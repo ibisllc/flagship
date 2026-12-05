@@ -4676,7 +4676,7 @@
           "anchors": [
             [
               "apps/web/public/recovery/recovery.js",
-              "passkeySheet\\(hexToBytes\\(meta\\.credentialId\\)"
+              "attestationObject: attestationField\\(cred\\.response\\.attestationObject\\)"
             ],
             [
               "apps/web/public/webapp/lib/recovery.js",
@@ -4769,10 +4769,6 @@
             [
               "apps/web/public/webapp/lib/recoveryTotp.js",
               "export async function setRecoveryTotp"
-            ],
-            [
-              "apps/web/public/recovery/recovery.js",
-              "meta\\.totpRequired === true"
             ]
           ]
         },

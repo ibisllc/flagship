@@ -7,9 +7,6 @@ import {
   setActiveKeystoreProfile,
   signWithIrk,
   bytesToHex,
-  persistSeedForProfile,
-  adoptProfileKeys,
-  resetDevice,
 } from "../keystore.js";
 import { humanError } from "../lib/humanError.js";
 import { failureText, rateLimitedError } from "../lib/rateLimited.js";
@@ -34,9 +31,8 @@ import {
 import { accessOptions } from "../lib/accountAccess.js";
 import { CONNECT_BAD_LINK, readConnectField } from "../lib/connectAccount.js";
 import { loginRealAccount } from "../lib/loginTakeover.js";
-import { openAccount } from "../lib/openAccount.js";
 import { addProfile, getActiveProfile, loadProfiles } from "../lib/profiles.js";
-import { unlockSession, getSession, lockSession } from "../lib/state.js";
+import { unlockSession, getSession } from "../lib/state.js";
 import { controlApex } from "../lib/apex.js";
 import { toast } from "../lib/toast.js";
 import { escapeHtml } from "../lib/util.js";
@@ -45,6 +41,8 @@ import { set as profileSet } from "../lib/profilesStore.js";
 import { tr } from "../lib/i18n.js";
 import { isValidName, nameProblemText, voiciNameProblem } from "../lib/nameRules.js";
 import { forgetNameGrant, peekNameGrant, saveNameChoice } from "../lib/chooseName.js";
+import { signUpWithRecoverySurface } from "../lib/recoverySurface.js";
+import { saveBrowserCredential } from "../lib/credential.js";
 import { finishChosenName, inlineChooseOwnName } from "./choose-name.js";
 registerView("view-bootstrap");
 registerView("view-keyfile-signin");
@@ -200,51 +198,11 @@ async function fetchSuggestion(deviceKey) {
   return { name: body.name, retryAfterMs: Number(body.retryAfterMs) || 2000 };
 }
 
-/** Sign-up cancelled before an account was opened: drop the key it just made,
- *  so this browser is back at the cover rather than holding a key that
- *  belongs to no account. */
-async function abandonNewKey() {
-  try {
-    await resetDevice();
-  } catch {
-    /* nothing stored */
-  }
-  lockSession();
-}
-
-/** CREATE ACCOUNT: a free, random, dashless handle. Passphrase → device key →
- *  fetch candidates → shuffle/accept → claim that EXACT name (no free-text edit,
- *  so a custom name stays a paid change) → Home, where the voi.ci intro is the one
- *  onboarding step and cloud recovery / a backup file are reminders (owner,
- *  2026-11-21: no backup page after creating an account). */
+/** CREATE ACCOUNT: a free, random, dashless handle, then the recovery surface (recovery.<apex>, owner decision D1)
+ *  makes the account. This page makes only its own browser credential and sends its PUBLIC record; the surface
+ *  makes the account key (UMK), escrows it behind the recovery passkey and passphrase, enrols this browser and hands
+ *  back the public enrolment result (lib/recoverySurface.js). Nothing that can recover the account ever lands here. */
 async function createAccount() {
-  const pass = await inlinePrompt({
-    title: tr("Create your account"),
-    message:
-      tr("Choose a passphrase (8+ chars). It encrypts your key in this browser — flagshipserver.com never sees it."),
-    placeholder: tr("Passphrase"),
-    type: "password",
-    validate: (v) => (!v || v.length < 8 ? "8+ characters" : null),
-  });
-  if (!pass) return;
-  const confirm = await inlinePrompt({
-    title: tr("Confirm passphrase"),
-    message: tr("Type it again."),
-    placeholder: tr("Passphrase"),
-    type: "password",
-    validate: (v) => (v !== pass ? tr("passphrases don't match") : null),
-  });
-  if (confirm == null) return;
-
-  let seed;
-  try {
-    seed = await bootstrapNewIdentity(pass);
-    await unlockSession(seed);
-  } catch (e) {
-    console.error(e);
-    return toast(humanError(e), "err");
-  }
-
   // Hand them ONE random handle + a (rate-limited) regenerate button. No
   // free-text field — a custom name is the paid name-change.
   const deviceKey = newSuggestDeviceKey();
@@ -254,8 +212,6 @@ async function createAccount() {
   } catch (e) {
     return toast(failureText(e), "err");
   }
-  // Or "Choose your own account name" (views/choose-name.js): the account still opens under the suggestion, and is
-  // renamed to the chosen name right after (lib/chooseName.js).
   let chosen = first.name;
   let wanted = null;
   let retryAfterMs = first.retryAfterMs;
@@ -269,7 +225,7 @@ async function createAccount() {
       fetchNext: () => fetchSuggestion(deviceKey),
       allowChooseOwn: true,
     });
-    if (!pick) return abandonNewKey(); // cancelled
+    if (!pick) return; // cancelled
     if (typeof pick === "string") {
       chosen = pick;
       wanted = null;
@@ -279,19 +235,6 @@ async function createAccount() {
     retryAfterMs = 0;
     wanted = await inlineChooseOwnName({ initialName: "", grant });
   }
-  const shownName = wanted?.name ?? chosen;
-
-  const suggestedAccountName = shownName.split("-")
-    .map((part) => part ? part[0].toUpperCase() + part.slice(1) : part)
-    .join(" ");
-  const accountDisplayName = await inlinePrompt({
-    title: tr("Name this account"),
-    message: tr("This private name appears above @{0} and is never used in links.", shownName),
-    placeholder: tr("Account name"),
-    initial: suggestedAccountName,
-    validate: (v) => (!v?.trim() ? tr("Enter an account name") : null),
-  });
-  if (!accountDisplayName) return abandonNewKey();
   const deviceDisplayName = await inlinePrompt({
     title: tr("Name this device"),
     message: tr("This private name applies only inside this Flagship account."),
@@ -299,36 +242,20 @@ async function createAccount() {
     initial: tr("This browser"),
     validate: (v) => (!v?.trim() ? tr("Enter a device name") : null),
   });
-  if (!deviceDisplayName) return abandonNewKey();
+  if (!deviceDisplayName) return;
 
-  // Claim that EXACT name (idempotent, IRK-signed). No editable field, so a
-  // free custom name is impossible — that's the paid name-change.
   try {
-    const session = getSession();
-    // Before the account exists: nothing may bind its keys to the suggested name meanwhile (lib/adminSigning.js).
     const grantNow = grant && wanted?.name === grant.name ? grant : null;
     if (wanted) saveNameChoice({ suggested: chosen, wanted: wanted.name, method: wanted.method, grant: grantNow, stage: "quote" });
-    const opened = await openAccount(chosen, {
-      session,
-      signWithIrk,
-      bytesToHex,
-      setUsername: (u) => {
-        try { profileSet("username", u); } catch { /* swallow */ }
-        session.username = u;
-      },
-      adoptProfileKeys,
-      // Asked only when there is no key to carry onto the profile.
-      prompt: inlinePrompt,
-      persistSeedForProfile,
-      addProfile,
-      accountDisplayName,
-      deviceDisplayName,
-    });
+    const enrolled = await signUpWithRecoverySurface({ username: chosen, label: labelOf(deviceDisplayName) });
+    await saveBrowserCredential(`credential:${enrolled.accountId}`, enrolled.stored);
+    try { profileSet("username", chosen); } catch { /* swallow */ }
+    addProfile({ cloudName: chosen, accountId: enrolled.accountId, credId: enrolled.credId, deviceCapability: null, demoServer: null });
     let finalName = chosen;
     if (wanted) {
       const done = await finishChosenName({
         suggested: chosen, wanted: wanted.name, method: wanted.method, code: wanted.code, grant: grantNow,
-        stage: "quote", deviceId: opened.deviceId, oldGrantId: opened.grantId,
+        stage: "quote", deviceId: enrolled.credId,
       });
       if (done.redirected) return; // off to the card payment; the choice resumes after the unlock
       finalName = done.name;
@@ -347,7 +274,28 @@ async function createAccount() {
     }
   } catch (e) {
     console.error(e);
-    toast(humanError(e), "err");
+    toast(recoverySurfaceText(e), "err");
+  }
+}
+
+/** A device name the enrolment request carries: 1-64 UTF-8 bytes (§34.4). */
+function labelOf(name) {
+  let s = name.trim();
+  while (new TextEncoder().encode(s).length > 64) s = s.slice(0, -1);
+  return s || tr("This browser");
+}
+
+/** What the recovery surface's refusal means here. */
+function recoverySurfaceText(e) {
+  switch (e?.code) {
+    case "popup-blocked":
+      return tr("Allow pop-ups for this site, then try again: your account is made in a separate recovery window.");
+    case "cancelled":
+      return tr("Account creation was cancelled. Nothing was created.");
+    case "taken":
+      return tr("That name was just taken. Pick another.");
+    default:
+      return humanError(e);
   }
 }
 

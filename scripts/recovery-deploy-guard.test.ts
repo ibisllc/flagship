@@ -54,7 +54,7 @@ describe("the recovery release: assets and manifest", () => {
   it("builds the page, its translations, the phones' .well-known files and the signed _headers", () => {
     const dir = built();
     try {
-      for (const f of ["index.html", "recovery.js", "recoveryWrap.js", "i18n/es.json", "_headers", ".well-known/apple-app-site-association", ".well-known/assetlinks.json"]) {
+      for (const f of ["index.html", "recovery.js", "rsFlows.js", "lib/credential.js", "vendor/mldsa-wasm/mldsa65.wasm", "i18n/es.json", "_headers", ".well-known/apple-app-site-association", ".well-known/assetlinks.json"]) {
         expect(existsSync(join(dir, f)), f).toBe(true);
       }
       const m = recoveryManifest(dir, APEX);
@@ -71,7 +71,7 @@ describe("the recovery release: assets and manifest", () => {
 
   it("serves the recovery CSP: no inline script, no framing, and only .com's recovery routes to talk to", () => {
     const h = recoveryHeadersFile(APEX);
-    expect(h).toMatch(/Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self';/);
+    expect(h).toMatch(/Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';/);
     expect(h).toContain("connect-src 'self' https://flagshipserver.com/api/recovery/;");
     expect(h).toContain("frame-ancestors 'none'");
     expect(h).toContain("X-Frame-Options: DENY");

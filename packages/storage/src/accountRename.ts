@@ -157,6 +157,7 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["auth_checkpoints", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["recovery_pending", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["unlock_wraps", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["recovery_records_v4", "account_id", "the random Q01 accountId, which a rename keeps"],
 ];
 
 /** (table, column) pairs a rename DELETES for the old account, inside the rename transaction: each row is signed over

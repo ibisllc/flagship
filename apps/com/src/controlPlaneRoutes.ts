@@ -334,7 +334,8 @@ import {
   handleRecoveryTotpBegin,
   handleRecoveryTotpChange,
   handleGatedRecoveryFetch,
-  handleUploadWebauthnRecovery,
+  handleRecoverySignup,
+  recoveryRecipientsV4,
   handleCreateDemoAccount,
   handleCleanupDemoAccount,
   handleGetDemoUser,
@@ -407,7 +408,7 @@ import {
   resolveAccountId,
   type AuthStateServiceDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, RequestD1, type D1Database } from "@flagship/storage";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -1152,7 +1153,6 @@ const ROUTE_RE = {
   CERT_REVOCATIONS_POST: /^\/api\/cert-revocations$/,
   CERT_REVOCATIONS_GET: /^\/api\/cert-revocations\/([^/]+)$/,
   REVOCATIONS_LIST: /^\/api\/revocations$/,
-  RECOVERY_UPLOAD: /^\/api\/recovery$/,
   RECOVERY_TOTP: /^\/api\/users\/([^/]+)\/recovery-totp(\/begin)?$/,
   RECOVERY_FETCH_GATED: /^\/api\/recovery\/by-username\/([^/]+)\/fetch$/,
   RECOVERY_CHALLENGE: /^\/api\/recovery\/by-username\/([^/]+)\/challenge$/,
@@ -2054,7 +2054,7 @@ export async function tryControlPlane(
           pushTokens: storage.pushTokens,
           serverOrders: storage.serverOrders,
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
-          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database),
+          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database), recoveryRecordsV4: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           // §5 box-side delivery: deposit the content-wipe order for each owned
           // server so an online box consumes it on its heartbeat and wipes.
           secretMailbox: storage.secretMailbox,
@@ -2103,7 +2103,7 @@ export async function tryControlPlane(
           serverOrders: storage.serverOrders,
           // The name is claimable again later: the account's voi.ci links, page, mailbox and state go first.
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
-          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database),
+          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database), recoveryRecordsV4: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           ...(reclaimDns ? { dns: reclaimDns } : {}),
         },
         decodeURIComponent(m[1]!),
@@ -3077,15 +3077,18 @@ export async function tryControlPlane(
   }
 
   // ---- Webapp cloud-shard recovery (WebAuthn PRF) ----
-  if (method === "POST" && ROUTE_RE.RECOVERY_UPLOAD.test(path)) {
+  // Account creation from the recovery surface (pq-suites.md §32.5, owner decision D1): genesis, the first browser
+  // credential's enrolment, its checkpoint and recovery record v4 in one call. Record v3 takes no new writes.
+  if (method === "POST" && path === "/api/recovery/signup") {
     return finishPlain(
-      await handleUploadWebauthnRecovery(
+      await handleRecoverySignup(
         {
           usernames: storage.usernames,
-          webauthnRecovery: storage.webauthnRecovery,
-          grants: storage.deviceCapabilityGrants,
+          offers: storage.usernameOffers,
+          orgs: storage.orgs,
+          authState: authStateDeps(storage, env),
+          records: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
-          auditEvents: storage.auditEvents,
         },
         await readJson(request),
       ),
@@ -5549,6 +5552,11 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     replay: (accountId) => new D1CommandReplayStore(env.DB as D1Database, accountId),
     ...(env.AUTH_STATE_GYM === "1" ? { gym: true } : {}),
     ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+    recoveryRecipients: (accountId) =>
+      recoveryRecipientsV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => {
+        const username = await store.usernameFor(id);
+        return !!username && !!(await storage.recoveryTotp.get(username))?.secretEncrypted;
+      }, accountId),
     ...(push
       ? {
           notify: async (accountId: string) => {

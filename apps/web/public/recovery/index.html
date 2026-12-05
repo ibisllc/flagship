@@ -20,34 +20,35 @@
 
     <main>
       <section id="view-idle" class="card">
-        <p>This window opens automatically from the Flagship webapp. If you got here directly, close this tab and click <em>Set up cloud recovery</em> (or <em>Recover from passkey</em>) inside the webapp.</p>
+        <p>This window opens from the Flagship webapp when you create an account or add a browser to it. If you got here directly, close this tab.</p>
       </section>
 
-      <section id="view-enroll" class="card hidden">
-        <h2>Set up cloud recovery</h2>
-        <p class="note">Pick a recovery passphrase of at least 8 characters. Longer is stronger and there is no upper limit: a whole sentence you will remember works well. Write it down somewhere safe (a password manager, or paper in a drawer). You'll need this <strong>and</strong> your phone to recover on a new device. We cannot reset it if it's lost.</p>
-        <label for="enroll-passphrase">Passphrase</label>
-        <input id="enroll-passphrase" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
-        <label for="enroll-passphrase-2">Confirm</label>
-        <input id="enroll-passphrase-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
-        <p id="enroll-username" class="meta"></p>
-        <button id="enroll-go" type="button">Create passkey + upload wrapped UMK</button>
-        <p id="enroll-status" class="status" aria-live="polite"></p>
-      </section>
-
-      <section id="view-recover" class="card hidden">
-        <h2>Recover from passkey</h2>
-        <p class="note">Enter your username and the recovery passphrase you chose when you set this up. Your passkey then confirms it is you and unlocks your account key, all on this device. The passphrase never leaves your browser.</p>
-        <label for="recover-username">Username</label>
-        <input id="recover-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" />
-        <label for="recover-passphrase">Passphrase</label>
-        <input id="recover-passphrase" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
-        <div id="recover-totp-row" class="hidden">
-          <label for="recover-totp">Code from your authenticator app</label>
-          <input id="recover-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      <section id="view-signup" class="card hidden">
+        <h2>Create your Flagship account</h2>
+        <div id="signup-form" class="hidden">
+          <p id="signup-name" class="meta"></p>
+          <p id="signup-fingerprint" class="meta"></p>
+          <p>This browser can then:</p>
+          <ul id="signup-perms" class="perms"></ul>
+          <p class="note">Pick a recovery passphrase of at least 8 characters. Longer is stronger and there is no upper limit: a whole sentence you will remember works well. Write it down somewhere safe (a password manager, or paper in a drawer). You'll need this <strong>and</strong> your phone to recover on a new device. We cannot reset it if it's lost.</p>
+          <label for="signup-passphrase">Passphrase</label>
+          <input id="signup-passphrase" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <label for="signup-passphrase-2">Confirm</label>
+          <input id="signup-passphrase-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <button id="signup-go" type="button">Create account</button>
         </div>
-        <button id="recover-go" type="button">Fetch + unlock</button>
-        <p id="recover-status" class="status" aria-live="polite"></p>
+        <p id="signup-status" class="status" aria-live="polite"></p>
+      </section>
+
+      <section id="view-enrol" class="card hidden">
+        <h2 id="enrol-title">Add a browser</h2>
+        <div id="enrol-form" class="hidden">
+          <p id="enrol-fingerprint" class="meta"></p>
+          <p>This browser can then:</p>
+          <ul id="enrol-perms" class="perms"></ul>
+          <button id="enrol-go" type="button">Add this browser</button>
+        </div>
+        <p id="enrol-status" class="status" aria-live="polite"></p>
       </section>
 
       <p class="footnote">You're on <code>recovery.flagshipserver.com</code> — a separate address used only for recovery, so your passkey is kept apart from the main app. (Technical: rpId <code>recovery.flagshipserver.com</code>, passkey isolated by sub-origin.)</p>

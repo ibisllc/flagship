@@ -11713,28 +11713,8 @@
     "en": "This is your account's recovery page. It runs on its own separate address (recovery.flagshipserver.com), walled off from the rest of the site, so your recovery passkey can never be touched by anything else.",
     "ctx": "recovery/index.html"
   },
-  "This window opens automatically from the Flagship webapp. If you got here directly, close this tab and click <em>Set up cloud recovery</em> (or <em>Recover from passkey</em>) inside the webapp.": {
-    "en": "This window opens automatically from the Flagship webapp. If you got here directly, close this tab and click <em>Set up cloud recovery</em> (or <em>Recover from passkey</em>) inside the webapp.",
-    "ctx": "recovery/index.html"
-  },
   "Pick a recovery passphrase of at least 8 characters. Longer is stronger and there is no upper limit: a whole sentence you will remember works well. Write it down somewhere safe (a password manager, or paper in a drawer). You'll need this <strong>and</strong> your phone to recover on a new device. We cannot reset it if it's lost.": {
     "en": "Pick a recovery passphrase of at least 8 characters. Longer is stronger and there is no upper limit: a whole sentence you will remember works well. Write it down somewhere safe (a password manager, or paper in a drawer). You'll need this <strong>and</strong> your phone to recover on a new device. We cannot reset it if it's lost.",
-    "ctx": "recovery/index.html"
-  },
-  "Create passkey + upload wrapped UMK": {
-    "en": "Create passkey + upload wrapped UMK",
-    "ctx": "recovery/index.html"
-  },
-  "Recover from passkey": {
-    "en": "Recover from passkey",
-    "ctx": "recovery/index.html"
-  },
-  "Enter your username and the recovery passphrase you chose when you set this up. Your passkey then confirms it is you and unlocks your account key, all on this device. The passphrase never leaves your browser.": {
-    "en": "Enter your username and the recovery passphrase you chose when you set this up. Your passkey then confirms it is you and unlocks your account key, all on this device. The passphrase never leaves your browser.",
-    "ctx": "recovery/index.html"
-  },
-  "Fetch + unlock": {
-    "en": "Fetch + unlock",
     "ctx": "recovery/index.html"
   },
   "You're on <code>recovery.flagshipserver.com</code> — a separate address used only for recovery, so your passkey is kept apart from the main app. (Technical: rpId <code>recovery.flagshipserver.com</code>, passkey isolated by sub-origin.)": {
@@ -17948,5 +17928,109 @@
   "<strong>Ask for a code when recovering</strong>": {
     "en": "<strong>Ask for a code when recovering</strong>",
     "ctx": "webapp/index.html"
+  },
+  "Allow pop-ups for this site, then try again: your account is made in a separate recovery window.": {
+    "en": "Allow pop-ups for this site, then try again: your account is made in a separate recovery window.",
+    "ctx": "webapp/views/bootstrap.js:292"
+  },
+  "Account creation was cancelled. Nothing was created.": {
+    "en": "Account creation was cancelled. Nothing was created.",
+    "ctx": "webapp/views/bootstrap.js:294"
+  },
+  "That name was just taken. Pick another.": {
+    "en": "That name was just taken. Pick another.",
+    "ctx": "webapp/views/bootstrap.js:296"
+  },
+  "Install, change and remove apps": {
+    "en": "Install, change and remove apps",
+    "ctx": "recovery/recovery.js:30"
+  },
+  "Update, restart, move and delete servers": {
+    "en": "Update, restart, move and delete servers",
+    "ctx": "recovery/recovery.js:31"
+  },
+  "Invite people to apps as members": {
+    "en": "Invite people to apps as members",
+    "ctx": "recovery/recovery.js:32"
+  },
+  "Turn on debug access to a server": {
+    "en": "Turn on debug access to a server",
+    "ctx": "recovery/recovery.js:33"
+  },
+  "Start your servers after a restart": {
+    "en": "Start your servers after a restart",
+    "ctx": "recovery/recovery.js:34"
+  },
+  "Spend from your voucher wallet": {
+    "en": "Spend from your voucher wallet",
+    "ctx": "recovery/recovery.js:35"
+  },
+  "Cancelled. Nothing was changed.": {
+    "en": "Cancelled. Nothing was changed.",
+    "ctx": "recovery/recovery.js:39"
+  },
+  "That name was just taken. Go back to the webapp and pick another.": {
+    "en": "That name was just taken. Go back to the webapp and pick another.",
+    "ctx": "recovery/recovery.js:40"
+  },
+  "The webapp asked for more than a browser may hold. Nothing was changed.": {
+    "en": "The webapp asked for more than a browser may hold. Nothing was changed.",
+    "ctx": "recovery/recovery.js:41"
+  },
+  "The webapp's key check failed. Close this window and try again.": {
+    "en": "The webapp's key check failed. Close this window and try again.",
+    "ctx": "recovery/recovery.js:42"
+  },
+  "This browser doesn't hold the recovery key for that account.": {
+    "en": "This browser doesn't hold the recovery key for that account.",
+    "ctx": "recovery/recovery.js:45"
+  },
+  "The account's records don't match what this browser saw before. Nothing was changed.": {
+    "en": "The account's records don't match what this browser saw before. Nothing was changed.",
+    "ctx": "recovery/recovery.js:47"
+  },
+  "Couldn't finish ({0}). Try again.": {
+    "en": "Couldn't finish ({0}). Try again.",
+    "ctx": "recovery/recovery.js:66"
+  },
+  "Browser \"{0}\", key {1}": {
+    "en": "Browser \"{0}\", key {1}",
+    "ctx": "recovery/recovery.js:96"
+  },
+  "Account name: @{0}": {
+    "en": "Account name: @{0}",
+    "ctx": "recovery/recovery.js:121"
+  },
+  "Add a browser to @{0}": {
+    "en": "Add a browser to @{0}",
+    "ctx": "recovery/recovery.js:139"
+  },
+  "Waiting for the webapp…": {
+    "en": "Waiting for the webapp…",
+    "ctx": "recovery/recovery.js:251"
+  },
+  "This window opens from the Flagship webapp when you create an account or add a browser to it. If you got here directly, close this tab.": {
+    "en": "This window opens from the Flagship webapp when you create an account or add a browser to it. If you got here directly, close this tab.",
+    "ctx": "recovery/index.html"
+  },
+  "Create your Flagship account": {
+    "en": "Create your Flagship account",
+    "ctx": "recovery/index.html"
+  },
+  "This browser can then:": {
+    "en": "This browser can then:",
+    "ctx": "recovery/index.html"
+  },
+  "Create account": {
+    "en": "Create account",
+    "ctx": "recovery/index.html"
+  },
+  "Add a browser": {
+    "en": "Add a browser",
+    "ctx": "recovery/index.html"
+  },
+  "Add this browser": {
+    "en": "Add this browser",
+    "ctx": "recovery/index.html"
   }
 }

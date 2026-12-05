@@ -737,6 +737,10 @@ const OPTIONAL_SHELL = [
   "/lib/installService.js",
   "/lib/leases.js",
   "/lib/recovery.js",
+  "/lib/recoverySurface.js",
+  "/lib/authState.js",
+  "/lib/credential.js",
+  "/lib/enrolmentV3.js",
   "/lib/keyfile.js",
   "/lib/keyfileBackup.js",
   "/vendor/noble-hashes/argon2.js",
@@ -871,7 +875,6 @@ const OPTIONAL_SHELL = [
   "/lib/adminByGrant.js",
   "/lib/serverRekeys.js",
   "/lib/identityRollover.js",
-  "/lib/adminKeyRecovery.js",
   "/lib/accountKeyChange.js",
   "/lib/recoveredDevice.js",
   "/lib/accountKeyRotation.js",
@@ -1084,7 +1087,6 @@ const OPTIONAL_SHELL = [
   "/views/secured-sessions.js",
   "/views/service-access.js",
   "/views/trusted-devices.js",
-  "/views/adminKeyRecoveryCard.js",
 ];
 
 // Combined list kept for the existing webappStatic test, which scans

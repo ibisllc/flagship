@@ -91,10 +91,9 @@ describe("the recovery page's own catalogs", () => {
   it("hold the recovery page's sentences, translated, and only keys of i18n/webapp", () => {
     const mustHave = [
       "Use at least 8 characters.",
-      "Enter the 6-digit code from your authenticator app.",
-      "Code from your authenticator app",
-      "This recovery needs your passkey. Try again and choose your Flagship passkey.",
-      "Too many tries for this account name. Try again {0}.",
+      "Create your Flagship account",
+      "Install, change and remove apps",
+      "The webapp's key check failed. Close this window and try again.",
       "Hardening your passphrase (Argon2id, ~1.5s)…",
     ];
     for (const code of GA) {
@@ -121,7 +120,7 @@ describe("the recovery page's own catalogs", () => {
 });
 
 describe("every sentence the recovery page shows goes through tr()", () => {
-  const files = ["recovery.js", "recoveryPasskey.js", "recoveryRecordCheck.js", "recoveryWrap.js"];
+  const files = ["recovery.js", "recoveryPasskey.js", "rsSurface.js", "rsFlows.js"];
   // diagnostics that are English by design: protocol reasons for the webapp and internal decoding failures
   const ENGLISH_BY_DESIGN = new Set(["umk missing or wrong shape", "username missing", "invalid hex", "wrapped blob too short"]);
 
@@ -157,12 +156,12 @@ describe("every sentence the recovery page shows goes through tr()", () => {
     expect(bare).toEqual([]);
   });
 
-  it("the passkey sentences and limits stay the shared English keys", () => {
+  it("the limits stay the shared English keys", () => {
     const page = readFileSync(resolve(RECOVERY, "recovery.js"), "utf8");
-    for (const s of ["This recovery needs your passkey. Try again and choose your Flagship passkey.", "The passkey check expired. Try again.", "That passkey isn't the one your account recovery uses.", "Passkey recovery isn't available right now. Try again later.", "Use at least 8 characters."]) {
+    for (const s of ["Use at least 8 characters.", "Passphrases don't match.", "WebAuthn PRF is not supported by this authenticator."]) {
       expect(page).toContain(`tr(${JSON.stringify(s)})`);
     }
-    expect(page).toContain('import { tr, trn } from "./recoveryI18n.js";');
+    expect(page).toContain('import { tr } from "./recoveryI18n.js";');
     // the relying-party name is saved with the passkey: one name in every language
     expect(page).toContain('const RP_NAME = "Flagship recovery"; // i18n: keep');
   });

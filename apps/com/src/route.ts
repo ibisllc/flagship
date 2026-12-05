@@ -576,11 +576,29 @@ function internalErrorResponse(request: Request, env: RouteEnv, err: unknown): R
   }
 }
 
+/**
+ * The recovery surface's CSP lets it reach only `/api/recovery/` (pq-suites.md §32.5), so the account routes its
+ * key-surface admin credential uses are served under that prefix too: `/api/recovery/accounts/<id>/<route>` is the
+ * same request as `/api/accounts/<id>/<route>` for the authorization state, checkpoints and the read token, and for
+ * nothing else.
+ */
+const RECOVERY_ACCOUNT_ALIAS = /^\/api\/recovery(\/accounts\/[^/]+\/(?:auth-state|auth-state\/head|checkpoint|read-token))$/;
+export function recoveryAccountAlias(pathname: string): string | null {
+  const m = RECOVERY_ACCOUNT_ALIAS.exec(pathname);
+  return m ? `/api${m[1]}` : null;
+}
+
 async function routeUnguarded(
   request: Request,
   env: RouteEnv,
   ctx?: WaitUntilLike,
 ): Promise<Response> {
+  const aliased = recoveryAccountAlias(new URL(request.url).pathname);
+  if (aliased) {
+    const u = new URL(request.url);
+    u.pathname = aliased;
+    request = new Request(u, request);
+  }
   const requestUrl = new URL(request.url);
 
   // ---- fshp.app: the direct domain's bare apex only points at the site ----

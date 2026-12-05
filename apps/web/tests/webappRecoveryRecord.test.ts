@@ -4,7 +4,6 @@ import { ed } from "@flagship/protocol";
 // @ts-expect-error plain browser module
 import { buildRecoveryEnvelope, canonicalRecoveryRecordBytes, ciphertextMismatch, recoveryRecordDigest, verifySignedRecord } from "../public/webapp/lib/recoveryRecord.js";
 // @ts-expect-error plain browser module
-import { ciphertextMismatch as subOriginMismatch } from "../public/recovery/recoveryRecordCheck.js";
 
 const vectors = JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/recovery-record/vectors.json", import.meta.url), "utf8"));
 const seed = Uint8Array.from(Buffer.from(vectors.userSeedHex, "hex"));
@@ -55,7 +54,7 @@ describe("the webapp's recovery record v2", () => {
       wrappedAdminRootB64: b64([4, 5]), sign,
     });
     const good = { wrappedUmkB64: b64([1, 2, 3]), wrappedAdminRootB64: b64([4, 5]) };
-    for (const check of [ciphertextMismatch, subOriginMismatch]) {
+    for (const check of [ciphertextMismatch]) {
       expect(await check(env.claim, good)).toBeNull();
       expect(await check(env.claim, { ...good, wrappedUmkB64: b64([9]) })).toBe("wrappedUmk");
       expect(await check(env.claim, { ...good, wrappedAdminRootB64: b64([9]) })).toBe("wrappedAdminRoot");

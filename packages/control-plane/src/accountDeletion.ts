@@ -30,6 +30,7 @@ import {
 } from "@flagship/protocol";
 import type {
   AuthStateStorage,
+  RecoveryRecordV4Storage,
   AuthCodeStorage,
   AuditEventStorage,
   AutoUnlockLeaseStorage,
@@ -70,6 +71,8 @@ export interface AccountDeletionDeps {
   usernames: UsernameStorage;
   /** The account's authorization state (D1 0185): dropped with the account, so the name's next claim starts fresh. */
   authStates?: AuthStateStorage;
+  /** The account's recovery record v4 (D1 0186): the escrow goes with the account. */
+  recoveryRecordsV4?: RecoveryRecordV4Storage;
   servers: ServerStorage;
   routing: RoutingStorage;
   authCodes: AuthCodeStorage;
@@ -399,7 +402,10 @@ async function commitAccountHardDelete(
   // link names and codes for good (docs/voici-namespace-spec.md, Lifecycle).
   await deps.usernames.delete(username, now);
   const authId = await deps.authStates?.accountIdFor(username);
-  if (authId !== undefined) await deps.authStates!.deleteAccount(authId);
+  if (authId !== undefined) {
+    await deps.recoveryRecordsV4?.delete(authId);
+    await deps.authStates!.deleteAccount(authId);
+  }
   return { serversTornDown };
 }
 

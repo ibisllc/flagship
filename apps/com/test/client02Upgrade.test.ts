@@ -100,20 +100,14 @@ describe("0.2 app requests 0.3 refuses get an update sentence", () => {
     }
   });
 
-  it("cloud recovery: a 0.2 upload or delete ({request, signature}) is told to update", async () => {
+  it("cloud recovery: a 0.2 delete ({request, signature}) is told to update", async () => {
     const { env, close } = await setup();
     try {
-      for (const [method, path] of [["POST", "/api/recovery"], ["DELETE", "/api/recovery/by-username/alice"]] as const) {
-        const r = await call(env, method, path, V02_RECOVERY_REQUEST);
-        expect(r.status, path).toBe(400);
-        const b = (await r.json()) as { error: string; code: string };
-        expect(b.code).toBe(APP_UPDATE_REQUIRED);
-        expect(shownBy02Phone(b)).toBe(UPDATE_APP_SENTENCES.recoverySave);
-      }
-      // A 0.3-shaped envelope still gets the ordinary refusal (here: no claim parses), not the update line.
-      const r = await call(env, "POST", "/api/recovery", { claim: { op: "put" }, signature: "dd".repeat(64) });
+      const r = await call(env, "DELETE", "/api/recovery/by-username/alice", V02_RECOVERY_REQUEST);
       expect(r.status).toBe(400);
-      expect(((await r.json()) as { code?: string }).code).not.toBe(APP_UPDATE_REQUIRED);
+      const b = (await r.json()) as { error: string; code: string };
+      expect(b.code).toBe(APP_UPDATE_REQUIRED);
+      expect(shownBy02Phone(b)).toBe(UPDATE_APP_SENTENCES.recoverySave);
     } finally {
       close();
     }

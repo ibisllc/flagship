@@ -220,24 +220,12 @@ describe("the one-time update prompt", () => {
 describe("the recovery window (recovery.<apex>)", () => {
   const page = readFileSync(resolve(__dirname, "../public/recovery/recovery.js"), "utf8");
   const html = readFileSync(resolve(__dirname, "../public/recovery/index.html"), "utf8");
-  it("asks .com for a challenge, signs it in the one passkey sheet and sends the answer with the fetch", () => {
-    expect(page).toContain('import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";');
-    expect(page).toContain("/challenge`, { method: \"POST\" }");
-    expect(page).toContain("challengeBytes(challenge)");
-    expect(page).toContain("...(totpCode ? { totpCode } : {})");
-    expect(page).toContain("passkeyAttestationObject: attestationField(cred.response.attestationObject)");
-    // Passphrase first, then the challenge, then the sheet, then the fetch.
-    const order = ["derivePrfSalt(pp, username)", "recoveryChallenge(username", "passkeySheet(hexToBytes(meta.credentialId)", "fetchWrappedUmk(username, fetchPasskeyField"].map((s) => page.indexOf(s));
-    expect(order.every((i) => i > 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-  });
-  it("says the shared sentences, asks for a code only when the record says so, and offers no in-window update", () => {
-    for (const s of ["This recovery needs your passkey. Try again and choose your Flagship passkey.", "The passkey check expired. Try again.", "That passkey isn't the one your account recovery uses.", "Passkey recovery isn't available right now. Try again later.", "Use at least 8 characters."]) {
-      expect(page).toContain(s);
-    }
+  it("makes the account itself: sends the passkey's attestation with the signup, never a key from the webapp", () => {
+    expect(page).toContain('import { attestationField } from "./recoveryPasskey.js";');
+    expect(page).toContain("attestationObject: attestationField(cred.response.attestationObject)");
+    expect(page).toContain('signup: (body) => call("POST", "/signup", body)');
+    expect(page).not.toContain("flagship-recovery-enroll-payload");
     expect(html).toContain("Longer is stronger and there is no upper limit: a whole sentence you will remember works well");
-    expect(html).not.toContain('id="recover-update-later"');
-    expect(html).toContain('id="recover-totp"');
-    expect(page).not.toContain("passkeyLegacy");
+    expect(html).not.toContain('id="recover-go"');
   });
 });

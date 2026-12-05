@@ -218,13 +218,8 @@ async function renderTrustedDevices() {
       </div>`;
     const keyChange = await import("./rotateAccountKey.js");
     const progressCard = await keyChange.renderAccountKeyProgress().catch(() => "");
-    // Recovering the admin key after its device is lost (docs/account-key-rotation.md).
-    const akr = await import("./adminKeyRecoveryCard.js");
     const live = state.devices.filter((d) => d.revokedAt == null);
-    const { pinnedAdminRoot } = await import("../lib/accountKeyChange.js");
-    const akrState = await akr.adminKeyRecoveryState(state.username, { accountHasAdminRoot: !!pinnedAdminRoot(state.username) }).catch(() => ({ kind: "none" }));
-    root.innerHTML = bannerHtml + akr.adminKeyRecoveryHtml(akrState) + progressCard + accountHeader + live.map(renderDeviceCard).join("");
-    akr.bindAdminKeyRecovery(akrState, { username: state.username, devices: live, nameOf: deviceName, rerender: () => renderTrustedDevices() });
+    root.innerHTML = bannerHtml + progressCard + accountHeader + live.map(renderDeviceCard).join("");
     keyChange.bindAccountKeyProgress(root, () => renderTrustedDevices());
     bindPrivateNameActions(root);
     bindRemoveDevice(root);

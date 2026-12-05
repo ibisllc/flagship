@@ -1015,6 +1015,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && pathname === "/api/update-receipts") return "update-receipt";
   if (m === "POST" && pathname === "/api/username/claim") return "username-claim";
   if (m === "POST" && pathname === "/api/accounts") return "username-claim";
+  if (m === "POST" && pathname === "/api/recovery/signup") return "username-claim";
   if (m === "POST" && pathname === "/api/username/suggest") return "username-suggest";
   if (m === "POST" && (pathname === "/api/name-dibs/initiate" || pathname === "/api/name-dibs/verify")) return "name-dibs";
   if (m === "GET" && /^\/api\/users\/[^/]+\/voici-name-check$/.test(pathname)) return "voici-name-check";

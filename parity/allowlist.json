@@ -788,16 +788,6 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/admin-key-recovery-local/v1",
-      "reason": "The webapp's own storage key for a pending admin-key recovery (HKDF from the account key over its browser copy), local only and never on the wire; iOS keeps the same request in the Keychain and Android in the Android Keystore (AdminKeyRecovery Store)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/admin-key-recovery-local/v1",
-      "reason": "The webapp's own storage key for a pending admin-key recovery (HKDF from the account key over its browser copy), local only and never on the wire; iOS keeps the same request in the Keychain and Android in the Android Keystore (AdminKeyRecovery Store)."
-    },
-    {
-      "check": "signed-tags",
       "key": "web:flagship/ohttp-relay-list/v1",
       "reason": "Community OHTTP relays are a native-app extra (docs/outbound-proxy.md \"Community relays\"): the webapp sends its voucher spends through the relays .com lists and the direct fallback only, and never reads the community list. Its absence changes nothing (owner rule: privacy infrastructure failing breaks nothing)."
     },
@@ -845,6 +835,106 @@
       "check": "test-vectors",
       "key": "web:app-sync-crown",
       "reason": "Live sync's crown is between .com and the boxes only (docs/app-sync-and-failover.md §10): .com signs it, boxes check and relay it. No phone, watch or browser makes or reads a crown; the apps only show the box's status and the sync-direct-access refusal."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/admin-root-recovery/v1",
+      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/admin-root-recovery-veto/v1",
+      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/admin-root-recovery-cancel/v1",
+      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/admin-root-recovery-release/v1",
+      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:admin-root-recovery",
+      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recovery-acme-wrap/v1",
+      "reason": "Record v3's escrow wrap salts left the recovery surface with record v3 (Q01 P12); the native v3 escrow is deleted with the native recovery flows in P26."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/key-surface-prf/v1",
+      "reason": "The recovery surface's own at-rest wrap of its key-surface admin credential (PRF eval.second salt and AES key salt, pq-suites.md §32.5): this origin's IndexedDB only, never on the wire; phones hold no key-surface credential."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/key-surface-prf/v1",
+      "reason": "The recovery surface's own at-rest wrap of its key-surface admin credential (PRF eval.second salt and AES key salt, pq-suites.md §32.5): this origin's IndexedDB only, never on the wire; phones hold no key-surface credential."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/key-surface-wrap/v1",
+      "reason": "The recovery surface's own at-rest wrap of its key-surface admin credential (PRF eval.second salt and AES key salt, pq-suites.md §32.5): this origin's IndexedDB only, never on the wire; phones hold no key-surface credential."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/key-surface-wrap/v1",
+      "reason": "The recovery surface's own at-rest wrap of its key-surface admin credential (PRF eval.second salt and AES key salt, pq-suites.md §32.5): this origin's IndexedDB only, never on the wire; phones hold no key-surface credential."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/directory-key/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/directory-key/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/household-key/v2",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/household-key/v2",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/thread-seed-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/thread-seed-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/vault-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/vault-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/visitor-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/visitor-root/v1",
+      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
     }
   ]
 }

@@ -124,3 +124,14 @@ code {
   padding: 1px 5px;
 }
 .hidden { display: none !important; }
+.perms {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+.perms li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}

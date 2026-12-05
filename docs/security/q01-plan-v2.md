@@ -904,7 +904,7 @@ From the owner's decisions:
 - Pins and rotation chains (`adminRootRotationConsumer`, `fileAdminRootPinStore`) [P05]
 - `adminAuthorityLocal.ts` and `adminAuthorityGate.ts` [P04, P05]
 - `wrappedAdminRoot` (39 files) [P06, P43]
-- Admin-root escrow `recovery-admin-root-wrap/v1` and `adminRootWrapKey` [P12]
+- Admin-root escrow `recovery-admin-root-wrap/v1` and `adminRootWrapKey` [P12: done on the web (the surface's `recoveryWrap.js`); the native `AdminRootEscrow` goes with the native recovery flows, P26]
 - `adminRootRecovery.ts` (both) [P25]
 - `auth-code-admin/v1` [P33]
 - `pq-key-binding` roles for the admin root, the account IRK and devices [P04]
@@ -912,11 +912,11 @@ From the owner's decisions:
 - `device-revocation-list` [P43]
 
 **Recovery**
-- Record v3 and the unsigned legacy rows from D1 0183 [P12, P25]
+- Record v3 and the unsigned legacy rows from D1 0183 [P12: no route writes v3 (`POST /api/recovery` removed; signup writes v4); P25: the v3 download, `handleUploadWebauthnRecovery` (unrouted, kept only to seed the v3 download's tests) and the rows]
 - Fixed-salt `flagship/recovery/v1` [P11]
 - The apex RP ID [P11]
-- Popup results carrying `umk`, `adminRootSeed` or `adminRootWrapKey` [P12]
-- `lib/adminKeyRecovery.js` [P12]
+- Popup results carrying `umk`, `adminRootSeed` or `adminRootWrapKey` [P12: done; the surface has no enroll/recover mode. The webapp's callers of those modes in `lib/recovery.js` (`setupCloudRecovery`, `recoverFromCloud`, `enrollNewRecoveryPasskey`, the admin-key import) and `lib/recoveryRecord.js` wrap a browser-held UMK and go with it in P14]
+- `lib/adminKeyRecovery.js` [P12: done, with `views/adminKeyRecoveryCard.js`]
 - The iOS Keychain wrap key kept for the wait [P26]
 - The webapp's re-wrap of the UMK under the browser passphrase (`keystore.js wrappedUmk`, the `pinLock.js` copy) [P14]
 

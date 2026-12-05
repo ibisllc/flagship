@@ -339,9 +339,9 @@
    "pq": "symmetric",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AdminRootEscrow.kt:6",
-    "apps/web/public/recovery/recoveryWrap.js:28"
-   ]
+    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AdminRootEscrow.kt:6"
+   ],
+   "notes": "Record v3: the recovery surface no longer writes or opens it (Q01 P12 writes record v4, env.recovery-record-v4); the native v3 escrow goes in P26."
   },
   {
    "id": "env.device-pairing",
@@ -1681,6 +1681,60 @@
     "packages/server-daemon/src/bootPqTpm.ts:187"
    ],
    "notes": "Without measured boot, whoever can write the disk can replace the premount; the floor file and TPM counter protect only against parties who cannot (\u00a728.8)."
+  },
+  {
+   "id": "env.recovery-record-v4",
+   "kind": "storage-envelope",
+   "label": "Cloud recovery record v4 (the escrow: UMK, recovery-authority seeds, chain anchor)",
+   "algorithms": [
+    "Argon2id",
+    "HKDF-SHA256",
+    "AES-256-GCM",
+    "WebAuthn PRF"
+   ],
+   "location": ".com D1 recovery_records_v4 (0186); sealed and opened only on the recovery surface and admin phones",
+   "pq": "symmetric",
+   "owner": "Q01 P12 (write), P25/P26 (read)",
+   "evidence": [
+    "packages/protocol/src/recoveryRecordV4.ts:118",
+    "apps/web/public/recovery/rsSurface.js:196",
+    "packages/control-plane/src/recoverySignup.ts:67"
+   ],
+   "notes": "pq-suites \u00a732.1. Key = HKDF(PRF output of the recovery passkey at RP ID recovery.<apex>, salt chosen by Argon2id(passphrase, accountId)). .com gates the download on the passkey (+ code); it cannot open the blob."
+  },
+  {
+   "id": "key.recovery-authority",
+   "kind": "key",
+   "label": "Recovery authority (Ed25519 + ML-DSA-65, random seeds)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": "only inside env.recovery-record-v4 (made on the recovery surface at signup; seeds wiped after)",
+   "pq": "hybrid",
+   "owner": "Q01 P12",
+   "evidence": [
+    "apps/web/public/recovery/rsSurface.js:77"
+   ],
+   "notes": "Co-signs the genesis; with the UMK proof key it signs recovery-replace (\u00a728.3, P25)."
+  },
+  {
+   "id": "key.key-surface-credential",
+   "kind": "key",
+   "label": "Key-surface admin credential (a device credential of kind key-surface)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65",
+    "X-Wing"
+   ],
+   "location": "recovery.<apex> IndexedDB: non-extractable AES-GCM wrap plus an AES-GCM layer under the recovery passkey's PRF eval.second (user verification on every use)",
+   "pq": "hybrid",
+   "owner": "Q01 P12",
+   "evidence": [
+    "apps/web/public/recovery/rsSurface.js:250",
+    "apps/web/public/recovery/rsFlows.js:182"
+   ],
+   "notes": "Permissions admin, checkpoint, restore-unlock: how a browser-only account administers itself. Software custody, uv none, so it never cancels a recovery (O-12)."
   }
  ],
  "edges": [
@@ -1804,8 +1858,9 @@
    "to": "key.umk",
    "type": "recovers",
    "evidence": [
-    "apps/web/public/recovery/recoveryWrap.js:28"
-   ]
+    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AdminRootEscrow.kt:33"
+   ],
+   "notes": "Record v3 (native only since Q01 P12: the recovery surface writes record v4; the native v3 escrow goes in P26)."
   },
   {
    "from": "env.recovery-escrow",
@@ -2795,6 +2850,65 @@
     "packages/control-plane/src/accountReadToken.ts:116"
    ],
    "notes": "com.read-token (pq-suites \u00a729.5)"
+  },
+  {
+   "from": "key.passkey-prf",
+   "to": "env.recovery-record-v4",
+   "type": "unwraps",
+   "evidence": [
+    "packages/protocol/src/recoveryRecordV4.ts:88"
+   ],
+   "group": "prf-v4"
+  },
+  {
+   "from": "key.recovery-passphrase",
+   "to": "env.recovery-record-v4",
+   "type": "unwraps",
+   "evidence": [
+    "packages/protocol/src/recoveryRecordV4.ts:69"
+   ],
+   "group": "prf-v4"
+  },
+  {
+   "from": "env.recovery-record-v4",
+   "to": "key.umk",
+   "type": "recovers",
+   "evidence": [
+    "packages/protocol/src/recoveryRecordV4.ts:141"
+   ]
+  },
+  {
+   "from": "env.recovery-record-v4",
+   "to": "key.recovery-authority",
+   "type": "recovers",
+   "evidence": [
+    "packages/protocol/src/recoveryRecordV4.ts:141"
+   ]
+  },
+  {
+   "from": "key.recovery-authority",
+   "to": "art.auth-state",
+   "type": "authorizes",
+   "evidence": [
+    "apps/web/public/recovery/rsSurface.js:95"
+   ],
+   "notes": "genesis (with an admin credential); recovery-replace with the UMK proof key, 72 h at stateful holders (P25)"
+  },
+  {
+   "from": "key.key-surface-credential",
+   "to": "art.auth-state",
+   "type": "authorizes",
+   "evidence": [
+    "apps/web/public/recovery/rsSurface.js:123"
+   ]
+  },
+  {
+   "from": "key.passkey-prf",
+   "to": "key.key-surface-credential",
+   "type": "unwraps",
+   "evidence": [
+    "apps/web/public/recovery/rsSurface.js:271"
+   ]
   }
  ],
  "targets": [

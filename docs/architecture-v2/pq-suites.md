@@ -2402,6 +2402,7 @@ plaintext = canonicalJson({ "v": 4, "accountId", "umk": hex 32 B, "umkEpoch", "r
                             "raMldsaXi": hex 32 B, "genesisHash": hex 32 B,
                             "head": { "version", "stateHash" } })
 blob      = nonce(12, random) ‖ AES-256-GCM(wrapKey, nonce, aad = ASCII("flagship/recovery-record/v4|" + accountId hex + "|" + recipientKeyId), plaintext)
+            (on the wire and in D1: lowercase hex, at most 4096 bytes)
 ```
 
 - The salt uses `accountId`, not the username, so a rename keeps recovery working (the user still types the
@@ -2508,10 +2509,46 @@ Pure transition function `recoveryStep(record | null, head, event, now, holder: 
   pipelines (`scripts/deploy-recovery-static.sh`, P11).
 - Strict CSP (no inline script; `connect-src` only `.com`'s recovery and auth-state routes), no JavaScript shared
   with the app origin, `frame-ancestors 'none'`, no third-party script.
-- postMessage to the app origin carries only: `{ type: "enrol-result", version, stateHash, credId }`,
-  `{ type: "status", op, ok, code? }`, `{ type: "sealed-reply", replyId }`. Requests from the app origin
-  (`{ type: "enrol-request", record, permissions, pop, kemConfirm }`) are shown on the recovery surface with the
-  credential fingerprint (§34.4) and permissions and confirmed there with user verification.
+- **postMessage (amended by P12, 2026-12-05).** The app origin opens the surface as a top-level popup
+  (`#signup` or `#enrol`, then `&lang=`). Both sides pin the peer's origin **and** window (`event.source` is the popup
+  / `window.opener`). The enrolment rides the §34.4 messages unchanged, with `transcript = none` (§27.4):
+  - surface → app `{ type: "flagship-recovery-ready", mode }`;
+  - app → surface `{ type: "flagship-recovery-signup", username, msg: enrol-request }` or
+    `{ type: "flagship-recovery-enrol", account, msg: enrol-request }` (`account`: the accountId or the username);
+  - surface → app `{ type: "flagship-recovery-msg", msg: enrol-challenge }`, app → surface
+    `{ type: "flagship-recovery-msg", msg: enrol-proof }`;
+  - surface → app `{ type: "flagship-recovery-msg", msg: enrol-result }` (§34.4 step 5: the chain from genesis, the
+    checkpoint, the sub-roots sealed to the browser's `kemBackup`, the wallet key only when `wallet` was confirmed;
+    never `umk`, which `acceptEnrolResult` refuses for a browser), or `{ type: "flagship-recovery-status", op,
+    ok: false, code }`.
+
+  Everything posted to the app is public or sealed to the app's own credential. The surface refuses, before showing
+  anything, a record that is not `kind: "browser"` with `software` custody (`enrol-mismatch`) and any requested
+  permission a browser may not hold (`permission-denied`; §28.4 kind limits). It shows the device label, the
+  fingerprint (§34.4 step 4) and each permission with a plain line; the user may untick any; the confirmation is the
+  passkey ceremony with user verification.
+- **Signup (P12).** The surface makes `accountId`, the UMK and the recovery authority (OS RNG), its own key-surface
+  credential (`admin`, `checkpoint`, `restore-unlock`; software, `uv: none`), the genesis (key-surface credential +
+  recovery authority), a `change` hop enrolling the browser, a checkpoint of that head, and record v4 (§32.1; the
+  passkey's user handle is the accountId). One request, `POST /api/recovery/signup`
+  `{ username, hops: [genesis, change], checkpoint, recovery: { passkeyCredentialId, passkeyAttestationObject, blob } }`:
+  `.com` verifies both hops and the checkpoint, accepts only that shape (genesis = the key-surface admin alone and no
+  server; the change adds exactly one browser credential), reads the passkey key from the attestation (RP ID
+  `recovery.<apex>` only), claims the name (offered within the hour), binds the accountId, stores the chain and the
+  record. A retry of the same body completes an interrupted signup. A 0.5 account has no account key: its name row
+  holds `SHA-256("flagship/no-account-key/v1|" ‖ accountId)` where the IRK was, which nobody can sign for.
+- **The key-surface credential at rest (P12).** IndexedDB on `recovery.<apex>` keeps the credential's stored form
+  (seeds under a non-extractable AES-GCM key, as every browser credential) with that ciphertext wrapped once more
+  under `HKDF-SHA256(PRF(eval = SHA-256("flagship/key-surface-prf/v1|" ‖ accountId)), salt =
+  "flagship/key-surface-wrap/v1", info = accountId ‖ credId)`, the sub-roots and wallet key under the same key, the
+  passkey id and the head it last accepted. The PRF needs the recovery passkey with user verification, not the
+  passphrase. To administer, the surface reads `.com`'s public head, signs a `com.read-token` command, reads the chain
+  from genesis and refuses one that ends below its pinned head (`auth-state-rollback`) or differs at it
+  (`auth-state-fork`).
+- **Routes under the CSP (P12).** The surface reaches `.com` only below `/api/recovery/`: `/api/recovery/signup` and
+  the aliases `/api/recovery/accounts/<id>/{auth-state, auth-state/head, checkpoint, read-token}` (the same handlers
+  as `/api/accounts/…`; `<id>` is the username for `read-token`). The surface's CSP adds `'wasm-unsafe-eval'` for the
+  pinned ML-DSA module (WebAssembly compile only).
 
 ## 33. Revocation and UMK rotation
 

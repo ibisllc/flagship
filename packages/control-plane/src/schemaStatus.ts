@@ -229,6 +229,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0184",
   // The account authorization state on .com (pq-suites.md §28, §32, Q01 P04).
   "0185",
+  // Cloud recovery record v4, the escrow the recovery surface writes at signup (pq-suites.md §32.1, Q01 P12).
+  "0186",
 ];
 
 export interface SchemaStatusDeps {

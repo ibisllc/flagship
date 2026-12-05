@@ -50,41 +50,27 @@ describe("recovery sub-origin static surface", () => {
     expect(r.body).toContain("ev.origin !== PARENT_ORIGIN");
   });
 
-  it("/recovery/recovery.js uses WebAuthn PRF + AES-GCM (no plaintext UMK uploaded)", async () => {
+  it("/recovery/recovery.js runs signup and enrol with WebAuthn PRF on this origin only", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain("navigator.credentials.create");
     expect(r.body).toContain("navigator.credentials.get");
-    expect(r.body).toContain("AES-GCM");
-    expect(r.body).toContain("prf:");
+    expect(r.body).toContain("prf: { eval:");
+    expect(r.body).toContain('userVerification: "required"');
+    expect(r.body).toContain('from "./rsFlows.js"');
+    // Record v3 and the UMK-in / UMK-out popup modes are gone (Q01 P12, owner decision D1).
+    expect(r.body).not.toContain("flagship-recovery-enroll-payload");
+    expect(r.body).not.toContain("flagship-recovery-recover-result");
+    expect(r.body).not.toMatch(/\bumk\s*:/);
+    expect(r.body).not.toContain("adminRootWrapKey");
   });
 
-  it("/recovery/recoveryWrap.js is served and wraps with HKDF over the three mobile salts", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recoveryWrap.js" });
-    expect(r.statusCode).toBe(200);
-    // The escrow wrap now derives its AES key via HKDF-SHA256 (mobile-identical)
-    // — NOT the raw PRF bytes. Regressing to raw bytes reopens the cross-platform
-    // divergence this KAT-backed module closed.
-    expect(r.body).toContain("HKDF");
-    expect(r.body).toContain("AES-GCM");
-    // The three domain-separation salts must match iOS/Android verbatim.
-    expect(r.body).toContain("flagship/recovery-wrap/v1");
-    expect(r.body).toContain("flagship/recovery-acme-wrap/v1");
-    expect(r.body).toContain("flagship/recovery-admin-root-wrap/v1");
-  });
-
-  it("/recovery/recovery.js delegates the wrap to recoveryWrap.js (no inline raw-PRF key)", async () => {
+  it("the postMessage peer is checked by origin AND by window", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).toContain('from "./recoveryWrap.js"');
-    // The pre-reconciliation code keyed AES-GCM off the raw PRF output
-    // (`prfBytes.slice(0, 32)`). That must be gone — the key is HKDF-derived.
-    expect(r.body).not.toContain("prfBytes.slice(0, 32)");
-    // And it must escrow the admin root as its OWN blob, never a concatenation.
-    expect(r.body).toContain("wrappedAdminRootB64");
+    expect(r.body).toContain("ev.source !== window.opener");
+    expect(r.body).toContain("window.opener.postMessage(msg, PARENT_ORIGIN)");
   });
 
   it("/recovery/recovery.css is reachable and self-hosted", async () => {
@@ -99,54 +85,25 @@ describe("recovery sub-origin static surface", () => {
   });
 });
 
-describe("webapp lib/recovery.js — drives the sub-origin", () => {
-  it("opens the recovery sub-origin via window.open", async () => {
+describe("webapp lib/recoverySurface.js — drives the surface", () => {
+  it("opens the recovery origin as a top-level popup and pins its origin and window", async () => {
     const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
+    const r = await app.inject({ method: "GET", url: "/webapp/lib/recoverySurface.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("https://recovery.flagshipserver.com");
     expect(r.body).toContain("window.open(");
-    // The webapp must postMessage only to the recovery origin, never
-    // to anywhere else.
-    expect(r.body).toContain("RECOVERY_ORIGIN");
-  });
-
-  it("strict origin check on inbound postMessages from the sub-origin", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("ev.origin !== RECOVERY_ORIGIN");
-  });
-
-  it("no longer declares an inline rpId — the sub-origin owns WebAuthn", async () => {
-    // After Task #73 the lib/recovery.js module in the webapp delegates
-    // every WebAuthn call to the sub-origin. We check that the
-    // delegation primitives are present and the inline rpId constants
-    // are gone. (Docstrings can still mention navigator.credentials.*
-    // when explaining the historical / sub-origin behaviour, so this
-    // test focuses on positive evidence of delegation rather than
-    // string-grepping out the API name.)
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).not.toContain('const RP_ID = "flagshipserver.com"');
-    expect(r.body).not.toContain('const RP_ID = "recovery.flagshipserver.com"');
-    // No PRF salt constant lives in the webapp any more; the sub-origin
-    // is the only place that materialises one.
-    expect(r.body).not.toContain('const PRF_SALT');
-    // Delegation evidence:
-    expect(r.body).toContain("runSubOriginFlow");
-    expect(r.body).toContain("flagship-recovery-hello");
+    expect(r.body).toContain("ev.origin !== origin || ev.source !== popup");
+    expect(r.body).toContain("acceptEnrolResult");
   });
 });
 
-describe("the passphrase stays on the recovery origin (sub-origin code)", () => {
-  it("/recovery/recovery.js imports argon2id from the vendored noble module", async () => {
+describe("the passphrase and the UMK stay on the recovery origin", () => {
+  it("rsSurface.js derives the record v4 PRF salt with the vendored Argon2id", async () => {
     const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
+    const r = await app.inject({ method: "GET", url: "/recovery/rsSurface.js" });
     expect(r.statusCode).toBe(200);
-    // The CSP forbids external scripts, so Argon2 must be self-hosted.
     expect(r.body).toMatch(/import\s*\{\s*argon2id\s*\}\s*from\s*["'].\/vendor\/noble-hashes\/argon2.js["']/);
+    expect(r.body).toContain('"flagship/recovery-argon2/v4"');
+    expect(r.body).toContain('"flagship/recovery-salt/v4"');
   });
 
   it("vendored noble argon2 module is reachable + minified-but-readable", async () => {
@@ -154,66 +111,13 @@ describe("the passphrase stays on the recovery origin (sub-origin code)", () => 
     const r = await app.inject({ method: "GET", url: "/recovery/vendor/noble-hashes/argon2.js" });
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain("export ");
-    // Cheap shape check — RFC 9106 references the t/m/p params.
     expect(r.body).toContain("argon2id");
   });
 
-  it("recovery.js documents the Argon2 parameter choice + Pixel-6 budget", async () => {
+  it("the flows wipe the UMK, the recovery seeds and the PRF outputs", async () => {
     const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
+    const r = await app.inject({ method: "GET", url: "/recovery/rsFlows.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("ARGON2_M_KB");
-    expect(r.body).toContain("ARGON2_T");
-    expect(r.body).toContain("ARGON2_P");
-    // Document the OWASP-aligned choice so future reviewers can audit
-    // the parameter selection without spelunking docs.
-    expect(r.body).toContain("OWASP");
-  });
-
-  it("recovery.js derives only the PRF salt from the passphrase (no fetch token, nothing sent)", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("flagship.recovery.salt.v1");
-    expect(r.body).toContain("HKDF");
-    expect(r.body).not.toContain("flagship.recovery.fetch.v1");
-    expect(r.body).not.toMatch(/fetchToken|prfSaltHash/);
-  });
-
-  it("recovery.js POSTs the passkey's answer (and the code when asked) to the gated fetch", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("/api/recovery/by-username/");
-    expect(r.body).toContain("/fetch");
-    expect(r.body).toContain("totpCode");
-    expect(r.body).toContain("meta.totpRequired === true");
-    // A wrong passphrase shows as the AES-GCM unwrap failing on this page.
-    expect(r.body).toContain("WRONG_PASSPHRASE");
-  });
-
-  it("recovery.js wipes the Argon2 master key from memory after splitting", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    // .fill(0) the masterKey buffer — best-effort hygiene; documented
-    // as best-effort in the source itself.
-    expect(r.body).toMatch(/masterKey\.fill\(0\)/);
-  });
-});
-
-describe("the webapp receives nothing passphrase-derived from the recovery window", () => {
-  it("lib/recovery.js uploads only the wrapped key, the credential and the attestation", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).not.toMatch(/fetchTokenHash|prfSaltHash/);
-  });
-
-  it("the recovery window posts no passphrase-derived value back", async () => {
-    const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
-    expect(r.body).not.toContain("fetchTokenHashHex");
-    expect(r.body).not.toContain("prfSaltHashHex");
+    expect(r.body).toContain("wipe(umk, ra.edSeed, ra.mldsaXi, ...tmp)");
   });
 });

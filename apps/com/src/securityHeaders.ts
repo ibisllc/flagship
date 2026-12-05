@@ -66,13 +66,16 @@ export function securityHeaders(kind: "shell" | "site", o: SecurityHeaderOptions
 /**
  * CSP for the recovery surface on `recovery.<apex>` (pq-suites.md §32.5), served by its own static
  * Worker `flagship-recovery` (apps/recovery-static). Scripts, styles and fonts only from itself, no
- * inline script or style, no eval, and the only network peer is `.com`'s recovery routes: an
+ * inline script or style, no script eval (WebAssembly compile only), and the only network peer is `.com`'s
+ * recovery routes: an
  * injected script there could not send anything elsewhere.
  */
 export function recoveryCspFor(apex: string): string {
   return (
     "default-src 'self'; " +
-    "script-src 'self'; " +
+    // ML-DSA signing runs in the pinned WebAssembly module (lib/mldsaWasm.js checks its SHA-256 before compiling);
+    // 'wasm-unsafe-eval' allows compiling WebAssembly only, never eval of script.
+    "script-src 'self' 'wasm-unsafe-eval'; " +
     "style-src 'self'; " +
     "img-src 'self' data:; " +
     "font-src 'self'; " +

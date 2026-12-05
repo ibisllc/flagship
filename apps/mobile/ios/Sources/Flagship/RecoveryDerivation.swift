@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import FlagshipArgon2
+import FlagshipCore
 
 /// Passphrase → prfSalt derivation for WebAuthn-PRF cloud recovery. This
 /// is the iOS mirror of the webapp's canonical reference
@@ -79,5 +80,23 @@ public enum RecoveryDerivation {
             outputByteCount: 32
         ).withUnsafeBytes { Data($0) }
         return Secrets(prfSalt: prfSalt)
+    }
+
+    /// Record v4's Argon2id step (pq-suites.md §32.1): `master = Argon2id(passphrase, "flagship/recovery-argon2/v4|" +
+    /// accountId)` with the same parameters; `RecoveryRecordV4.prfSalt(master:)` turns it into the PRF input. Salted by
+    /// the random accountId, not the username, so a rename keeps recovery working.
+    public static func recordV4Master(_ passphrase: String, accountId: String) throws -> [UInt8] {
+        guard passphrase.count >= RecoveryRecordV4.passphraseMin else { throw RecoveryRecordV4.Failure.badEncoding }
+        let digest = try Argon2.hash(
+            password: Data(passphrase.utf8),
+            salt: Data(try RecoveryRecordV4.argon2Salt(accountId: accountId)),
+            iterations: argon2Iterations,
+            memory: argon2MemoryKiB,
+            threads: argon2Parallelism,
+            length: argon2KeyBytes,
+            type: .id,
+            version: .v13
+        )
+        return Array(digest.rawData)
     }
 }

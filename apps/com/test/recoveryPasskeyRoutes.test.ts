@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
-import { recoveryPasskeyPolicy } from "@flagship/control-plane";
+import { handleUploadWebauthnRecovery, recoveryPasskeyPolicy } from "@flagship/control-plane";
 import * as OTPAuth from "otpauth";
 import { canonicalRecoveryRecord, canonicalRecoveryTotpChange, ed, recoveryTotpSecretDigestHex, signDeviceCapabilityGrant, signRecoveryRecord, type DeviceScope, type RecoveryRecordV2 } from "@flagship/protocol";
 
@@ -34,6 +34,19 @@ const call = async (env: ControlPlaneEnv, method: string, path: string, body?: u
   return { status: r!.status, body: (await r!.json()) as Record<string, unknown> };
 };
 
+/**
+ * Record v3 takes no new writes through the routes (Q01 P12: account creation writes record v4 at
+ * `/api/recovery/signup`); these suites seed a v3 row through the unrouted handler to keep covering the v3 download
+ * until P25 replaces it.
+ */
+async function seedV3(w: { storage: D1Storage }, body: unknown) {
+  const r = await handleUploadWebauthnRecovery(
+    { usernames: w.storage.usernames, webauthnRecovery: w.storage.webauthnRecovery, grants: w.storage.deviceCapabilityGrants, passkeyPolicy: recoveryPasskeyPolicy(), auditEvents: w.storage.auditEvents },
+    body,
+  );
+  return { status: r.status, body: r.body as Record<string, unknown> };
+}
+
 const ANDROID_ORIGIN = recoveryPasskeyPolicy().origins.find((o) => o.startsWith("android:"))!;
 
 function assertion(challenge: string, rpId = "recovery.flagshipserver.com", origin = ANDROID_ORIGIN) {
@@ -44,6 +57,16 @@ function assertion(challenge: string, rpId = "recovery.flagshipserver.com", orig
 }
 
 describe("recovery passkey through the routes and D1", () => {
+  it("takes no record v3 write through the routes", async () => {
+    const w = await setup();
+    try {
+      const r = await tryControlPlane(new Request(`${ORIGIN}/api/recovery`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), w.env);
+      expect(r?.status ?? 404).toBe(404);
+    } finally {
+      w.close();
+    }
+  });
+
   it("enrols with the key, issues a challenge, and fetches only with the passkey's signature over it", async () => {
     const w = await setup();
     try {
@@ -54,7 +77,7 @@ describe("recovery passkey through the routes and D1", () => {
         kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1,
         nonceHex: "ab".repeat(16), priorDigestHex: "genesis", issuedAt: Date.now(),
       };
-      const up = await call(w.env, "POST", "/api/recovery", {
+      const up = await seedV3(w, {
         claim, signature: hex(signRecoveryRecord(claim, { privateKey: w.irkSeed, publicKey: ed.getPublicKey(w.irkSeed) })),
         wrappedUmk: Buffer.from(wrapped).toString("base64"), passkeyAttestationObject: ED.attestationObject,
       });
@@ -115,9 +138,9 @@ describe("an account that pins an admin root: an admin signs the recovery record
         claim, signature: hex(signRecoveryRecord(claim, { privateKey: w.irkSeed, publicKey: ed.getPublicKey(w.irkSeed) })),
         wrappedUmk: Buffer.from(wrapped).toString("base64"), passkeyAttestationObject: ED.attestationObject,
       };
-      expect(await call(w.env, "POST", "/api/recovery", body)).toMatchObject({ status: 403, body: { code: "admin-key-required" } });
+      expect(await seedV3(w, body)).toMatchObject({ status: 403, body: { code: "admin-key-required" } });
       const adminSignature = hex(ed.sign(canonicalRecoveryRecord(claim), deviceSeed));
-      expect(await call(w.env, "POST", "/api/recovery", { ...body, adminSignature })).toMatchObject({ status: 200 });
+      expect(await seedV3(w, { ...body, adminSignature })).toMatchObject({ status: 200 });
     } finally {
       w.close();
     }
@@ -137,7 +160,7 @@ describe("the admin's code check on the recovery download (routes, D1, migration
         kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1,
         nonceHex: "ab".repeat(16), priorDigestHex: "genesis", issuedAt: Date.now(),
       };
-      expect((await call(env, "POST", "/api/recovery", {
+      expect((await seedV3(w, {
         claim, signature: hex(signRecoveryRecord(claim, { privateKey: w.irkSeed, publicKey: ed.getPublicKey(w.irkSeed) })),
         wrappedUmk: Buffer.from(wrapped).toString("base64"), passkeyAttestationObject: ED.attestationObject,
       })).status).toBe(200);

@@ -56,6 +56,6 @@ describe("recovery copy names the passphrase", () => {
     }
     expect(read("apps/web/public/webapp/views/unlock.js")).toContain("cloud recovery passkey and your recovery passphrase");
     expect(read("apps/web/public/webapp/index.html")).not.toContain("no password to make up");
-    expect(read("apps/web/public/recovery/index.html")).toContain("the recovery passphrase you chose when you set this up");
+    expect(read("apps/web/public/recovery/index.html")).toContain("Pick a recovery passphrase of at least 8 characters.");
   });
 });
