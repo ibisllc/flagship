@@ -79,8 +79,14 @@ function setStatus(id, msg, kind) {
   el.classList.toggle("ok", kind === "ok");
 }
 
+/** The code posted to the webapp: a refusal's own, `cancelled` for a dismissed passkey prompt (a DOMException, whose numeric `code` is not one). */
+function refusalCode(e) {
+  if (typeof e?.code === "string") return e.code;
+  return e?.name === "NotAllowedError" || e?.name === "AbortError" ? "cancelled" : "failed";
+}
+
 function refusalText(e) {
-  const code = e?.code;
+  const code = refusalCode(e);
   if (code && REFUSALS[code]) return REFUSALS[code];
   return tr("Couldn't finish ({0}). Try again.", String(code ?? e?.message ?? e));
 }
@@ -231,7 +237,7 @@ async function add() {
     setStatus("add-status", tr("Done. The other browser is now part of @{0}.", out.username), "ok");
   } catch (e) {
     setStatus("add-status", refusalText(e), "err");
-    post({ type: "flagship-recovery-status", op: "add", ok: false, code: String(e?.code ?? "failed") });
+    post({ type: "flagship-recovery-status", op: "add", ok: false, code: refusalCode(e) });
   }
 }
 
@@ -367,7 +373,7 @@ async function signup() {
     setStatus("signup-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
     setStatus("signup-status", refusalText(e), "err");
-    post({ type: "flagship-recovery-status", op: "signup", ok: false, code: String(e?.code ?? "failed") });
+    post({ type: "flagship-recovery-status", op: "signup", ok: false, code: refusalCode(e) });
   }
 }
 
@@ -384,7 +390,7 @@ async function enrol() {
     setStatus("enrol-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
     setStatus("enrol-status", refusalText(e), "err");
-    post({ type: "flagship-recovery-status", op: "enrol", ok: false, code: String(e?.code ?? "failed") });
+    post({ type: "flagship-recovery-status", op: "enrol", ok: false, code: refusalCode(e) });
   }
 }
 
