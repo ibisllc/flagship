@@ -115,6 +115,13 @@ func Claim(dir, nonce string) ([]byte, error) {
 // used, so the premount makes a fresh request. It reports whether the request is (now) dead.
 func Expire(dir, nonce string, now uint64) (bool, error) {
 	w, err := ReadLiveRequest(dir, nonce)
+	if errors.Is(err, os.ErrNotExist) {
+		// Already expired or claimed: the nonce stays spent, so expiring it again is a no-op.
+		if _, e := os.Stat(filepath.Join(dir, nonce+".used")); e == nil {
+			erase(filepath.Join(dir, nonce+".key"))
+			return true, nil
+		}
+	}
 	if err != nil {
 		return false, err
 	}

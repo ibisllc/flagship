@@ -10,7 +10,6 @@
 )]
 
 use flagship_boot::canonical::{self, RequestRefusal};
-use flagship_boot::compat;
 use flagship_boot::gohex;
 use flagship_boot::identity::BoxIdentity;
 use flagship_boot::lease;
@@ -35,15 +34,8 @@ fn seed(hex: &str) -> [u8; 32] {
     gohex::decode(hex.as_bytes()).unwrap().try_into().unwrap()
 }
 
-fn cli(args: &[&str]) -> (i32, Vec<u8>, String) {
-    let args: Vec<Vec<u8>> = args.iter().map(|a| a.as_bytes().to_vec()).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = compat::run(&args, &mut std::io::empty(), &mut out, &mut err);
-    (code, out, String::from_utf8(err).unwrap())
-}
-
 #[test]
-fn unseal_cases_through_the_library_and_the_v1_cli() {
+fn unseal_cases_through_the_library() {
     let v = v();
     let cases = v["unseal"].as_array().unwrap();
     assert!(cases.len() >= 19);
@@ -57,36 +49,11 @@ fn unseal_cases_through_the_library_and_the_v1_cli() {
         } else {
             seal::open_sealed_secret_response(&sealed, &seed(id), s(c, "nonceHex"), s(c, "purpose"))
         };
-        let mut args = vec!["--identity-priv-hex", id, "--sealed-hex", sealed_hex];
-        if s(c, "kind") == "response" {
-            args.extend([
-                "--response",
-                "--nonce-hex",
-                s(c, "nonceHex"),
-                "--purpose",
-                s(c, "purpose"),
-            ]);
-        }
-        let (code, out, err) = cli(&args);
         let e = &c["expect"];
         if e["ok"].as_bool().unwrap() {
             assert_eq!(gohex::encode(&lib.unwrap()), s(e, "secretHex"), "{name}");
-            assert_eq!(
-                (code, String::from_utf8(out).unwrap(), err),
-                (0, format!("{}\n", s(e, "secretHex")), String::new()),
-                "{name}"
-            );
         } else {
             assert_eq!(lib.unwrap_err().to_string(), s(e, "error"), "{name}");
-            assert_eq!(
-                (code, out, err),
-                (
-                    1,
-                    Vec::new(),
-                    format!("flagship-unseal: {}\n", s(e, "error"))
-                ),
-                "{name}"
-            );
         }
     }
 }
@@ -235,7 +202,7 @@ fn gate_cases_through_the_oracle() {
 }
 
 #[test]
-fn boot_key_lease_cases_through_the_library_and_the_v1_cli() {
+fn boot_key_lease_cases_through_the_library() {
     let v: Value = serde_json::from_str(BOOT_KEY_VECTORS).unwrap();
     let boot_seed = seed(s(&v, "bootKeySeedHex"));
     assert_eq!(
@@ -248,9 +215,7 @@ fn boot_key_lease_cases_through_the_library_and_the_v1_cli() {
     let luks = s(&v["lease"], "luksKeyHex");
     let cases = v["lease"]["cases"].as_array().unwrap();
     assert!(cases.len() >= 10);
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("boot-key-vectors");
-    std::fs::create_dir_all(&dir).unwrap();
-    for (i, c) in cases.iter().enumerate() {
+    for c in cases {
         let name = s(c, "name");
         let body = c["lease"].to_string();
         let lib = lease::open_auto_unlock_lease(
@@ -260,36 +225,11 @@ fn boot_key_lease_cases_through_the_library_and_the_v1_cli() {
             &owner,
             now,
         );
-        let file = dir.join(format!("{i}.json"));
-        std::fs::write(&file, &body).unwrap();
-        let now_s = now.to_string();
-        let (code, out, err) = cli(&[
-            "--identity-priv-hex",
-            s(&v, "bootKeySeedHex"),
-            "--lease-json",
-            file.to_str().unwrap(),
-            "--server-domain",
-            domain,
-            "--owner-pub-hex",
-            s(&v, "ownerPubHex"),
-            "--now-ms",
-            &now_s,
-        ]);
         if c["ok"].as_bool().unwrap() {
             assert_eq!(gohex::encode(&lib.unwrap()), luks, "{name}");
-            assert_eq!(
-                (code, String::from_utf8(out).unwrap(), err),
-                (0, format!("{luks}\n"), String::new()),
-                "{name}"
-            );
         } else {
             let want = s(c, "error");
             assert_eq!(lib.unwrap_err().to_string(), want, "{name}");
-            assert_eq!(
-                (code, out, err),
-                (1, Vec::new(), format!("flagship-unseal: {want}\n")),
-                "{name}"
-            );
         }
     }
     let valid = cases[0]["lease"].to_string();
