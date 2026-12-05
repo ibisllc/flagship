@@ -178,7 +178,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("unknown-op", "home", signed("unknown-op", "admin-phone", "server.reboot", HOME, {}), "unsupported-version");
   verify("recovery-cancel-not-a-command", "com", signed("recovery-cancel-not-a-command", "admin-phone", "recovery.cancel", "*", { proposalHash: D32("proposal") }), "unsupported-version");
   verify("version-2", "home", { ...signed("version-2", "admin-phone", "server.power", HOME, restart), v: 2 }, "unsupported-version");
+  verify("backup-policy-cluster-vault", "home", signed("backup-policy-cluster-vault", "admin-phone", "server.backup-policy", HOME, { policy: "cluster", limitBytes: 0, vault: true }), "ok");
   // step 2
+  verify("backup-policy-without-vault", "home", signed("backup-policy-without-vault", "admin-phone", "server.backup-policy", HOME, { policy: "peer", limitBytes: 0 }), "bad-encoding");
   verify("extra-payload-field", "home", signed("extra-payload-field", "admin-phone", "server.power", HOME, { action: "restart", force: true }), "bad-encoding");
   verify("missing-payload-field", "home", signed("missing-payload-field", "admin-phone", "server.backup-policy", HOME, { policy: "peer" }), "bad-encoding");
   {

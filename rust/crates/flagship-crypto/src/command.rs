@@ -289,8 +289,13 @@ pub const OPS: &[OpSpec] = &[
         sensitive: true,
         routine_when: None,
         fields: &[
-            ("policy", Field::Enum(&["phone", "peer", "none"]), false),
+            (
+                "policy",
+                Field::Enum(&["phone", "peer", "cluster", "none"]),
+                false,
+            ),
             ("limitBytes", Uint, false),
+            ("vault", Bool, false),
         ],
     },
     OpSpec {

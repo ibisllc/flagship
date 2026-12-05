@@ -88,7 +88,7 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.self-delete": op("account", "order:lifecycle", D, "F", { reason: { t: "enum", v: ["account-delete"] } }),
   "server.order": op("account", "order:lifecycle", D, "F", { order: { t: "sids" } }),
   "server.power": op("server", "order:lifecycle", R, "F", { action: { t: "enum", v: ["restart", "power-off", "shut-down"] } }),
-  "server.backup-policy": op("server", "order:lifecycle", R, "F", { policy: { t: "enum", v: ["phone", "peer", "none"] }, limitBytes: uint }),
+  "server.backup-policy": op("server", "order:lifecycle", R, "F", { policy: { t: "enum", v: ["phone", "peer", "cluster", "none"] }, limitBytes: uint, vault: { t: "bool" } }),
   "server.backup-now": op("server", "order:lifecycle", R, "-", {}),
   "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32 }),
   "server.rescue": op("server", "order:lifecycle", R, "F", { rescueKeyId: h32 }),

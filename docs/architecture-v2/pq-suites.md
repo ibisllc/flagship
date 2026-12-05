@@ -2678,7 +2678,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.self-delete` | account | `order:lifecycle` | F | D | `{ reason: "account-delete", opId }` |
 | `server.order` | account | `order:lifecycle` | F | D | `{ order: [sid, …] (no duplicates, order significant), opId }` |
 | `server.power` | server | `order:lifecycle` | F | R | `{ action: "restart" \| "power-off" \| "shut-down", opId }` (R2: two restarts are observable) |
-| `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "none", limitBytes: int, opId }` |
+| `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "cluster" \| "none", limitBytes: int, vault: bool, opId }` (P29b: `limitBytes` is the space a phone reserves, nonzero exactly for `phone`; `vault` is the off-site copy switch) |
 | `server.backup-now` | server | `order:lifecycle` | — (a backup of the box's own data; credential wraps are added only under a fresh receipt, §31.3) | R | `{ opId }` |
 | `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32, opId }` (R2: §31.4 binding) |
 | `server.rescue` | server | `order:lifecycle` | F | R | `{ rescueKeyId: h32, opId }` |
