@@ -3743,6 +3743,53 @@ owner declines it, the label stays with the wording of owner decision O-3: "This
 re-encrypt to finish securing it." Rewrapping alone never clears it. After any rotation the apps state that the old
 UMK can still open account-recipient copies made before it (O-8).
 
+### 33.5 As built (Q01 P27, 2026-12-05) **[P27]**
+
+- **Library** `packages/protocol/src/umkRotation.ts` (vectors `umk-migration`, read by TS, the recovery window's
+  `rsRotation.js`, Swift `UmkRotation.swift`, Kotlin `UmkRotation.kt`): `stageUmkRotation` (fresh UMK, a fresh SRK when
+  `rotateSrk`, the `umk-rotate` hop signed by the initiator and both proof keys and verified before it leaves the device,
+  one `umkSeal[P, toEpoch]` per admin person with factors, one `flagship/umk-delivery/v1` per other UMK holder: every
+  other admin phone and the key surface), `openUmkDelivery` (only once the receiver's own chain holds the committed
+  `umk-rotate` to `toEpoch`, `auth-state-unknown` before; the hop's credential signer must be the initiator and an admin
+  before it; the receiver must be a UMK holder in its effective head, `not-a-holder`; both UMKs must derive the proof
+  keys and recipients on either side of the hop, `umk-mismatch`), `candidateMatches` (derive and compare),
+  `sealMigrationKey` (the current disk passphrase sealed to the box, in keyd's one `disk-rekey-key` shape), the journal
+  (`flagship/umk-migration/v1`, `migrationPath`, `nextMigrationStep`, `advanceMigration` one step only, `setReencrypt`,
+  `diskExposure`, `oldMaterialDestroyable`) and `archiveRewrapStatement`
+  (`flagship/archive-rewrap/v1|accountId|serverId|migrationId|archiveId|newRecipientKeyId|wrapDigest`, STK-signed). New
+  refusal codes (§26.5): `umk-mismatch`, `delivery-mismatch`, `not-a-holder`, `migration-step`.
+- **The delivery's plaintext** is `canonicalJson({ migrationId, newUmk, oldUmk, newSrk, oldSrk? })` (both SRKs when the
+  rotation replaced it, so a holder can re-derive old per-app keys for `visitor-rebind`), purpose `flagship/umk-delivery/v1`,
+  context [accountId, credId, u64be(toEpoch), migrationId]; the initiator signs
+  `flagship/umk-delivery/v1|accountId|credId|fromEpoch|toEpoch|migrationId|SHA-256(seal)`.
+- **`.com`** (D1 **0195**, `umkRotationService.ts`): `POST /api/accounts/:id/umk-rotation { hop, umkSeals, deliveries,
+  compromise }` stages after verifying the hop on its head, exactly one seal per admin person with factors (the seal's
+  header names that person's escrow KEM key) and exactly one delivery per other holder signed by the hop's credential
+  signer (one staged rotation per account). `POST …/auth-state` refuses a `umk-rotate` nobody staged (`409
+  umk-rotation-not-staged`) and commits the head, the rotation and every active recovery row's new seal and epoch in one
+  transaction (`AuthCommit.umk`). `GET …/deliveries?cred=` (read token) returns the credential's grant deliveries and its
+  UMK deliveries of committed rotations; `POST …/umk-rotation/<migrationId>/done { sig }` (an admin credential over
+  `flagship/umk-rotation-done/v1|accountId|migrationId`) drops the deliveries (the old UMK in them, step 7). Grant
+  deliveries (`POST …/deliveries`) are kept only when the widening hop's credential signer signed them, and are dropped
+  with the credential (`dropRevoked`).
+- **Box** (`server-daemon/src/umkMigration.ts`): the journal `<dataDir>/umk-migration.key` (0600, `durableFile`) runs
+  the §33.2 step 4 path, each step checked against the real system: `diskkey add` / `diskkey test` (the new passphrase
+  opens its own keyslot, not the old one), keyd's manifest for the deposited backup (generation + 1 on a compromise),
+  `server.disk-backup-verified` for exactly that manifest digest and generation, keyd's `disk.keyslot.advance` with the
+  wraps re-deposited and acknowledged, `diskkey kill` (exactly one keyslot), `diskkey reencrypt-start` (a transient
+  `flagship-reencrypt` unit running `cryptsetup reencrypt --resilience checksum`, resumed with `--resume-only` after an
+  interruption) polled by `diskkey reencrypt-status`. The broker admits only these fixed arguments (TS privd and Rust
+  broker, shared policy vectors). Without a compromise only the backup is resealed (generation unchanged). P' stays in
+  the journal while a declined re-encryption may still be asked for (the journal lives on the volume P' opens); the old
+  passphrase goes at `done`. The current passphrase reaches the box only from a UMK holder (sealed beside
+  `server.umk-migrate`, its `keyDigest`). Ops: `server.umk-migrate { migrationId, toEpoch, compromise, keyDigest }`,
+  `server.reencrypt { migrationId, action: start | decline }` (admin, F), in every port and the `command-v1` vectors;
+  `executeUmkMigrationOp` is the executor the box command gate registers once box orders run on command v1 (P29). The
+  heartbeat carries the journal's step and `exposure` (unsigned hint, `/pods` `umkMigration`).
+- **Not built yet:** the native and recovery-window rotation flows (staging is ported to the recovery window and
+  tested, but no screen starts it), admin phones fetching and adopting their delivery, the per-archive rewrap (needs
+  P24's `.flagship` v3 `account` wraps), the visitor rebind and vault rewrap of step 6, and the box command route (P29).
+
 ## 34. QR pipe v3 and enrolment v3
 
 ### 34.1 Roles and the QR
