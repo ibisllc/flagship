@@ -72,6 +72,53 @@ fn run(cmd: &mut Command, what: &str) -> Result<(), String> {
 /// # Errors
 /// A message naming the step that failed.
 pub fn unseal_seed(dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+    let b = unseal_hex(dir)?;
+    <[u8; 32]>::try_from(b.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| "the sealed seed is not 32 bytes".to_owned())
+}
+
+/// The TPM NV index of the projection counter and of its base (server-daemon `bootPqTpm.ts`).
+pub const NV_COUNTER: &str = "0x01000f50";
+/// See [`NV_COUNTER`].
+pub const NV_BASE: &str = "0x01000f51";
+
+fn nv_read8(index: &str, auth: &str) -> Result<u64, String> {
+    let out = Command::new("tpm2_nvread")
+        .args([index, "-C", auth, "-s", "8"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("tpm2_nvread: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("tpm2_nvread {index} failed"));
+    }
+    let b: [u8; 8] = out
+        .stdout
+        .as_slice()
+        .try_into()
+        .map_err(|_| format!("tpm2_nvread {index}: not 8 bytes"))?;
+    Ok(u64::from_be_bytes(b))
+}
+
+/// The projection floor the TPM holds (§35.2): counter minus base, both read from the TPM, never
+/// the base in the `/boot` hint.
+///
+/// # Errors
+/// Either index could not be read, or the counter is below its base.
+pub fn read_counter_floor() -> Result<u64, String> {
+    let counter = nv_read8(NV_COUNTER, NV_COUNTER)?;
+    let base = nv_read8(NV_BASE, "o")?;
+    counter
+        .checked_sub(base)
+        .ok_or_else(|| "the TPM counter is below its base".to_owned())
+}
+
+/// Unseals a hex secret (`K_boot` or a seed) and returns its bytes.
+///
+/// # Errors
+/// A message naming the step that failed.
+pub fn unseal_hex(dir: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
     let pcrs = read_pcr_selection(dir)?;
     let work = std::env::temp_dir().join(format!("flagship-tpm-{}", std::process::id()));
     std::fs::create_dir_all(&work).map_err(|e| format!("work dir: {e}"))?;
@@ -122,10 +169,9 @@ pub fn unseal_seed(dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
             ));
         }
         let t = stdout.strip_suffix(b"\n").unwrap_or(&stdout);
-        let b = Zeroizing::new(crate::gohex::decode(t).map_err(|_| "the sealed seed is not hex")?);
-        <[u8; 32]>::try_from(b.as_slice())
+        crate::gohex::decode(t)
             .map(Zeroizing::new)
-            .map_err(|_| "the sealed seed is not 32 bytes".to_owned())
+            .map_err(|_| "the sealed secret is not hex".to_owned())
     })();
     // Without a resource manager loaded objects stay in the TPM's few slots: flush them.
     for flag in ["-t", "-l", "-s"] {

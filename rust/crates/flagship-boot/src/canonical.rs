@@ -1,11 +1,11 @@
-//! Signed boot-worker requests, byte for byte with the Debian initramfs
-//! premount (`packages/boot-chain/src/unlockPremount.ts`, which signs
-//! with the boot key in the `stkPub` slot) and the TS protocol
-//! (`bootAuth.ts`, `phoneEndpoint.ts`), which the worker verifies
-//! (`packages/boot-core/src/gate.ts`, `routes.ts`).
+//! The box-auth header on the boot worker's GETs (lease, reply poll), byte for
+//! byte with the Debian initramfs premount
+//! (`packages/boot-chain/src/unlockPremount.ts`, which signs with the boot key)
+//! and the TS protocol (`bootAuth.ts`), which the worker's gate verifies
+//! (`packages/boot-core/src/gate.ts`). The unlock request itself signs itself
+//! (`crate::v3`).
 //!
 //! ```text
-//! secret-request: flagship/secret-request/v1|<serverDomain>|<hex stkPub>|<purpose>|<hex nonce>|<issuedAt>
 //! box-auth:       flagship/boot-auth/v1|box|<serverDomain>|<METHOD>|<path>|<hex pub>|<hex nonce>|<issuedAt>
 //! Authorization:  Flagship-Boot-v1 base64url-nopad(JSON envelope)
 //! ```
@@ -16,8 +16,6 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use core::fmt;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-/// `TAG_SECRET_REQUEST`.
-pub const TAG_SECRET_REQUEST: &str = "flagship/secret-request/v1";
 /// `TAG_BOOT_AUTH`.
 pub const TAG_BOOT_AUTH: &str = "flagship/boot-auth/v1";
 /// `BOOT_AUTH_SCHEME`.
@@ -77,20 +75,6 @@ pub fn check_server_domain(domain: &str) -> Result<(), FieldError> {
             reason: "must be a host name (letters, digits, '.', '-')".into(),
         })
     }
-}
-
-/// `canonicalSecretRequest`.
-pub fn canonical_secret_request(
-    server_domain: &str,
-    stk_pub_hex: &str,
-    purpose: &str,
-    nonce_hex: &str,
-    issued_at: u64,
-) -> Result<String, FieldError> {
-    field_guard("serverDomain", server_domain)?;
-    Ok(format!(
-        "{TAG_SECRET_REQUEST}|{server_domain}|{stk_pub_hex}|{purpose}|{nonce_hex}|{issued_at}"
-    ))
 }
 
 /// `canonicalBootAuth` (method upper-cased, hex lower-cased, as the TS does).
@@ -156,25 +140,6 @@ fn check_path(path: &str) -> Result<(), FieldError> {
             reason: "must be a plain absolute path".into(),
         })
     }
-}
-
-/// The body of `POST /api/boot/request`: the shell's `printf` output exactly.
-/// Built once per boot and re-sent unchanged on every heartbeat, as today.
-pub fn secret_request_body(
-    id: &BoxIdentity,
-    server_domain: &str,
-    purpose: &str,
-    nonce_hex: &str,
-    issued_at: u64,
-) -> Result<String, FieldError> {
-    check_server_domain(server_domain)?;
-    let canon =
-        canonical_secret_request(server_domain, id.pub_hex(), purpose, nonce_hex, issued_at)?;
-    let sig = gohex::encode(&id.sign(canon.as_bytes()));
-    Ok(format!(
-        "{{\"request\":{{\"serverDomain\":\"{server_domain}\",\"stkPub\":\"{}\",\"purpose\":\"{purpose}\",\"nonce\":\"{nonce_hex}\",\"issuedAt\":{issued_at}}},\"signature\":\"{sig}\"}}",
-        id.pub_hex()
-    ))
 }
 
 /// A decoded `Authorization` envelope (what the worker's gate parses).
@@ -297,19 +262,6 @@ pub fn verify_box_auth(
         return Err(RequestRefusal::WrongKey);
     }
     Ok(e)
-}
-
-/// `verifySecretRequest`.
-pub fn verify_secret_request(
-    server_domain: &str,
-    stk_pub_hex: &str,
-    purpose: &str,
-    nonce_hex: &str,
-    issued_at: u64,
-    signature_hex: &str,
-) -> bool {
-    canonical_secret_request(server_domain, stk_pub_hex, purpose, nonce_hex, issued_at)
-        .is_ok_and(|c| verify_hex_sig(stk_pub_hex, signature_hex, c.as_bytes()))
 }
 
 #[cfg(test)]

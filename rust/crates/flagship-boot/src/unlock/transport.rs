@@ -37,12 +37,12 @@ pub const MAX_BODY: u64 = 64 * 1024;
 
 /// One HTTP exchange. `Err` is a transport failure (curl's `000`).
 pub trait Transport {
-    /// Send one request with the `Authorization` header and optional JSON body.
+    /// Send one request with an optional `Authorization` header and JSON body.
     fn send(
         &self,
         method: Method,
         url: &str,
-        authorization: &str,
+        authorization: Option<&str>,
         json_body: Option<&str>,
     ) -> Result<HttpResponse, String>;
 }
@@ -95,21 +95,27 @@ impl Transport for UreqTransport {
         &self,
         method: Method,
         url: &str,
-        authorization: &str,
+        authorization: Option<&str>,
         json_body: Option<&str>,
     ) -> Result<HttpResponse, String> {
         let result = match (method, json_body) {
-            (Method::Get, _) => self
-                .agent
-                .get(url)
-                .header("Authorization", authorization)
-                .call(),
-            (Method::Post, body) => self
-                .agent
-                .post(url)
-                .header("Authorization", authorization)
-                .header("content-type", "application/json")
-                .send(body.unwrap_or_default().as_bytes()),
+            (Method::Get, _) => {
+                let mut req = self.agent.get(url);
+                if let Some(a) = authorization {
+                    req = req.header("Authorization", a);
+                }
+                req.call()
+            }
+            (Method::Post, body) => {
+                let mut req = self
+                    .agent
+                    .post(url)
+                    .header("content-type", "application/json");
+                if let Some(a) = authorization {
+                    req = req.header("Authorization", a);
+                }
+                req.send(body.unwrap_or_default().as_bytes())
+            }
         };
         let mut resp = result.map_err(|e| e.to_string())?;
         let status = resp.status().as_u16();
