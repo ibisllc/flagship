@@ -235,6 +235,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0187",
   // Recovery records v4 per admin person with the UMK seal, staged beside their hop (pq-suites.md §32.1 R2, Q01 P12R).
   "0188",
+  // Head receipts: the transparency inbox and the signed cancelled decision (pq-suites.md §26.7, Q01 P46).
+  "0189",
 ];
 
 export interface SchemaStatusDeps {
