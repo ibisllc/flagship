@@ -1,0 +1,77 @@
+// The TypeScript reader of test-vectors/enrolment-v3 (pq-suites.md §34.4). The webapp, Swift and Kotlin read the same file.
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { EnrolError, acceptEnrolResult, credentialFingerprint, enrolProve, parseEnrolRequest, verifyEnrolProof } from "../src/enrolmentV3.js";
+import { hexToBytes } from "../src/webEnvelope.js";
+
+const ROOT = resolve(__dirname, "../../..");
+const V = JSON.parse(readFileSync(resolve(ROOT, "packages/protocol/test-vectors/enrolment-v3/vectors.json"), "utf8"));
+const CV = JSON.parse(readFileSync(resolve(ROOT, "packages/protocol/test-vectors/credential/vectors.json"), "utf8"));
+const h = (b: Uint8Array) => Buffer.from(b).toString("hex");
+const code = (f: () => unknown): string => {
+  try {
+    f();
+    return "ok";
+  } catch (e) {
+    if (e instanceof EnrolError) return e.code;
+    throw e;
+  }
+};
+function secretsOf(name: string) {
+  const f = CV.fixtures.credentials[name];
+  return {
+    edSeed: hexToBytes(f.edSeed),
+    mldsaSeed: hexToBytes(f.mldsaXi),
+    kemUnlockSeed: hexToBytes(f.kemUnlockSeed),
+    ...(f.record.kemBackupPub ? { kemBackupSeed: hexToBytes(f.kemBackupSeed) } : {}),
+    ...(f.record.checkpointKey ? { ckptEdSeed: hexToBytes(f.ckptEdSeed), ckptMldsaSeed: hexToBytes(f.ckptMldsaXi) } : {}),
+  };
+}
+
+describe("enrolment-v3 vectors", () => {
+  it("are what the generator writes", async () => {
+    const reg = await import("../../../scripts/q01-vectors.mjs");
+    const gen = await import("../../../scripts/q01-vectors/enrolment-v3.mjs");
+    const fresh = reg.sortKeys(await gen.generate({ fixtures: reg.fixtures(), fx: reg.fx, now: reg.NOW, caseRandom: reg.caseRandom }));
+    expect(JSON.stringify(fresh, null, 2) + "\n").toBe(readFileSync(resolve(ROOT, "packages/protocol/test-vectors/enrolment-v3/vectors.json"), "utf8"));
+  }, 120_000);
+
+  for (const c of V.cases) {
+    it(`${c.kind}: ${c.name} → ${c.expect}`, () => {
+      const i = c.input;
+      if (c.kind === "request") {
+        expect(code(() => parseEnrolRequest(i.message))).toBe(c.expect);
+        if (c.expect === "ok") {
+          const r = parseEnrolRequest(i.message);
+          expect({ credId: r.credId, recordHash: r.recordHash, fingerprint: credentialFingerprint(r.credId) }).toEqual(c.output);
+        }
+      } else if (c.kind === "proof") {
+        const secret = { accountId: i.accountId, challenge: i.secret.challenge, ssU: hexToBytes(i.secret.ssU), ...(i.secret.ssB ? { ssB: hexToBytes(i.secret.ssB) } : {}) };
+        expect(verifyEnrolProof(i.record, secret, i.transcript, i.proof)).toBe(c.expect);
+        if (c.expect === "ok") {
+          const f = CV.fixtures.credentials[i.credential];
+          const again = enrolProve(secretsOf(i.credential), { record: f.record, credId: f.credId, recordHash: f.recordHash }, i.challenge, i.transcript, { deterministic: true });
+          expect(again).toEqual(i.proof);
+        }
+      } else if (c.kind === "result") {
+        const f = CV.fixtures.credentials[i.credential];
+        const run = () => acceptEnrolResult({ message: i.message, credId: f.credId, recordHash: f.recordHash, requested: i.requested, kemBackupSeed: secretsOf(i.credential).kemBackupSeed, now: V.now });
+        expect(code(run)).toBe(c.expect);
+        if (c.expect === "ok") {
+          const r = run();
+          expect({
+            version: r.state.body.version,
+            stateHash: r.state.stateHash,
+            permissions: r.permissions,
+            ...(r.subRoots ? { subRoots: r.subRoots } : {}),
+            ...(r.walletKey ? { walletKey: h(r.walletKey) } : {}),
+            ...(r.umk ? { umk: h(r.umk) } : {}),
+          }).toEqual(c.output);
+        }
+      } else {
+        throw new Error(`unknown kind ${c.kind}`);
+      }
+    });
+  }
+});

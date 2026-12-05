@@ -450,7 +450,11 @@ Conventions for every package:
 - **Vectors:** `qr-pipe-v3`, `enrolment-v3` (commitment mismatch, substituted encapsulation → SAS mismatch, PoP on the
   wrong challenge).
 - **Deletes:** `devicePairingPq.ts` v2, `pairingRelay.js` v2, `LivePairingRelayClient`'s v2, `LiveDevicePairingRelay`'s
-  v2, legacy `wrappedAdminRoot` receive, `crossDevicePairing.js` bundle v2.
+  v2, legacy `wrappedAdminRoot` receive, `crossDevicePairing.js` bundle v2. **Moved (P06, 2026-12-04):** the v2 code is
+  still the only thing behind every app's Add a device / Join flow, and v3 enrolment needs the credential and the
+  auth-state chain those flows do not have yet, so each client deletes its v2 when it switches the flow: iOS in P07,
+  Android in P08, the webapp in P14 (`devicePairingPq.ts` and its vectors go with the last of them). P06 ships the v3
+  libraries and vectors in every port.
 - **Closes:** review §6 "classical second-device channel", AT-12 (no silent enrolment).
 
 **P07. iOS: credentials, enrolment, admin approval, checkpoints (5 d).**

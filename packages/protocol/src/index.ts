@@ -178,3 +178,5 @@ export * from "./overlayPunch.js";
 export * from "./vault.js";
 export * from "./clusterBackup.js";
 export * from "./authState.js";
+export * from "./qrPipeV3.js";
+export * from "./enrolmentV3.js";

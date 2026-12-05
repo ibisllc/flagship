@@ -1624,6 +1624,42 @@
    "notes": "24-hour rule (\u00a728.7): .com can relay a checkpoint but holds no key that signs one, so it can withhold a revocation for at most 24 h for sensitive operations."
   },
   {
+   "id": "env.qr-pipe-v3",
+   "kind": "transport",
+   "label": "QR pipe v3 (flagship/qr-pipe/v3): X-Wing channel through the /qr-pipe relay",
+   "algorithms": [
+    "X-Wing (ML-KEM-768 + X25519)",
+    "SHA-256",
+    "HKDF-SHA256",
+    "AES-256-GCM",
+    "6-digit SAS"
+   ],
+   "location": "packages/protocol qrPipeV3.ts; webapp lib/qrPipeV3.js; Swift FlagshipCore/QrPipeV3.swift; Kotlin core/pq/QrPipeV3.kt",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/qrPipeV3.ts:1"
+   ],
+   "notes": "Q01 P06 (pq-suites \u00a734.1-\u00a734.3). The QR commits to the displayer's one-session X-Wing key; the scanner encapsulates; keys and the SAS come from the shared secret and the transcript. Replaces env.device-pairing (v2) and the classical QR channels once P07/P08/P09/P10/P14 switch their flows."
+  },
+  {
+   "id": "art.enrolment-v3",
+   "kind": "artifact",
+   "label": "Enrolment v3 result (flagship/enrol-subroots/v1, enrol-wallet/v1, enrol-umk/v1)",
+   "algorithms": [
+    "X-Wing hybrid seal",
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": "packages/protocol enrolmentV3.ts and its ports; carried over env.qr-pipe-v3",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/enrolmentV3.ts:1"
+   ],
+   "notes": "Q01 P06 (pq-suites \u00a734.4). The admin device checks the new credential's proof of possession (\u00a727.4), signs a change hop, and seals to the credential's kemBackup key only what its permissions allow: sub-roots (not watch/share), the wallet key (wallet), the UMK (admin phones only)."
+  },
+  {
    "id": "art.unlock-projection",
    "kind": "artifact",
    "label": "/boot unlock projection (flagship/unlock-authority/v1)",
@@ -2718,6 +2754,30 @@
    "type": "authorizes",
    "evidence": [
     "packages/protocol/src/authState.ts:792"
+   ]
+  },
+  {
+   "from": "env.qr-pipe-v3",
+   "to": "art.enrolment-v3",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/enrolmentV3.ts:1"
+   ]
+  },
+  {
+   "from": "art.enrolment-v3",
+   "to": "key.umk",
+   "type": "unwraps",
+   "evidence": [
+    "packages/protocol/src/enrolmentV3.ts:1"
+   ]
+  },
+  {
+   "from": "env.qr-pipe-v3",
+   "to": "env.device-pairing",
+   "type": "replaces",
+   "evidence": [
+    "packages/protocol/src/qrPipeV3.ts:1"
    ]
   }
  ],
