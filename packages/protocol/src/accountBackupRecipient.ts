@@ -37,7 +37,14 @@ export const PURPOSE_DISK_BACKUP_V3 = "flagship/disk-backup/v3";
 export const DISK_BACKUP_FORMAT_VERSION = 3;
 export const DISK_BACKUP_PASSPHRASE_LEN = 64;
 
-export type DiskBackupErrorCode = "bad-encoding" | "unsupported-version" | "bad-public-key" | "wrong-server" | "decrypt-failed";
+export type DiskBackupErrorCode =
+  | "bad-encoding"
+  | "unsupported-version"
+  | "bad-public-key"
+  | "wrong-server"
+  | "decrypt-failed"
+  | "bad-signature"
+  | "backup-generation";
 
 export class DiskBackupError extends Error {
   constructor(readonly code: DiskBackupErrorCode) {

@@ -129,6 +129,7 @@ export * from "./caKeyPq.js";
 export * from "./bootUnlockV2.js";
 export * from "./boxKem.js";
 export * from "./accountBackupRecipient.js";
+export * from "./diskBackupManifest.js";
 export * from "./accountIrkPq.js";
 export * from "./signedTime.js";
 export * from "./deviceRevocationList.js";

@@ -23,6 +23,7 @@ export const SETS = [
   { set: "disk-unlock-wrap", spec: "§30.1-§30.2", owner: "P17" },
   { set: "boot-unlock-v3", spec: "§30.3-§30.7", owner: "P18" },
   { set: "account-backup-v3", spec: "§31.1-§31.2", owner: "P23" },
+  { set: "disk-backup-manifest", spec: "§31.2 (R2)", owner: "P23" },
   { set: "server-backup-v3", spec: "§31.3-§31.4", owner: "P24" },
   { set: "recovery-record-v4", spec: "§32", owner: "P12" },
   { set: "umk-migration", spec: "§33.3", owner: "P27" },
