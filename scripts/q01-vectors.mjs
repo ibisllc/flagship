@@ -48,6 +48,8 @@ export const REFUSALS = new Set([
   "backup-generation",
   // R2 P06R (§34.3): the QR session ended (aborted by either side, a failed frame, a second attempt, a spent counter).
   "session-closed",
+  // R2 P12R (§32.1): a recovery record or UMK seal that does not derive to what the effective head names.
+  "recovery-mismatch",
 ]);
 // R2 (§26.6 "Result schema"): `ok` is the one shared outcome; a set lists its own non-error statuses (`needs-fetch`,
 // `already-done`, …) in a top-level `statuses` array.
