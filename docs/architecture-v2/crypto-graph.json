@@ -1754,6 +1754,41 @@
     "packages/control-plane/src/unlockWrapsService.ts:38"
    ],
    "notes": "Q01 P17. S alone opens nothing: the premount needs K_boot from /boot (custody backend, \u00a730.1). A revocation rotates K_boot, so a revoked credential's old S stops opening the disk once the old share leaves /boot."
+  },
+  {
+   "id": "key.head-receipt",
+   "kind": "key",
+   "label": "Head-receipt key (.com)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com Worker secret HEAD_RECEIPT_KEY; certified \u226490 days by the cold CA key (release/head-receipt-keys.json)",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/headReceipt.ts:1",
+    "packages/control-plane/src/headReceiptService.ts:1"
+   ],
+   "notes": "Q01 P46 (pq-suites \u00a726.7). Signs only flagship/head-receipt/v1 and flagship/recovery-decision/v1; cannot change the state, only say what its head is. Lying is caught by cross-checks (equivocation proofs)."
+  },
+  {
+   "id": "art.head-receipt",
+   "kind": "artifact",
+   "label": "Head receipt and recovery decision (flagship/head-receipt/v1, flagship/recovery-decision/v1)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65",
+    "SHA-256"
+   ],
+   "location": "issued by .com with every head read; verified by every port (TS, Rust, Go boot time, Swift, Kotlin, webapp)",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/headReceipt.ts:1",
+    "rust/crates/flagship-crypto/src/head_receipt.rs:1"
+   ],
+   "notes": "24 h freshness bound on the effective head for sensitive (F) work; decisions are the authenticated evidence of .com's recovery outcome for boxes and keyd."
   }
  ],
  "edges": [
@@ -2952,6 +2987,32 @@
    "evidence": [
     "packages/protocol/src/diskUnlockWrap.ts:243"
    ]
+  },
+  {
+   "from": "key.ca-pq",
+   "to": "key.head-receipt",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/headReceipt.ts:1"
+   ],
+   "notes": "flagship/head-receipt-key/v1 certificate, \u226490 days, pinned by CA_LEASE_PQ_PIN"
+  },
+  {
+   "from": "key.head-receipt",
+   "to": "art.head-receipt",
+   "type": "authorizes",
+   "evidence": [
+    "packages/control-plane/src/headReceiptService.ts:1"
+   ]
+  },
+  {
+   "from": "art.head-receipt",
+   "to": "ver.command-v1",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/headReceipt.ts:1"
+   ],
+   "notes": "freshness() gates F operations (wired by P04R/P05R)"
   }
  ],
  "targets": [

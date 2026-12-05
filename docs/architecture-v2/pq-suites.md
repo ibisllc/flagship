@@ -1997,6 +1997,35 @@ enrolment (§34.4), delivering a secret to a credential (UMK, sub-roots, wallet 
 (§30.6), signing any hop, and starting a rotation (§33.2). Answering a routine unlock (§30.5) does not need one (an
 offline-from-`.com` box must still start), but uses the effective head.
 
+#### 26.7.6 As built (P46)
+
+- **Library** `packages/protocol/src/headReceipt.ts`; ports `flagship_crypto::head_receipt` (Rust), `internal/headreceipt`
+  (Go, `cert` and `receipt` only), `FlagshipCore/HeadReceipt.swift`, `core/pq/HeadReceipt.kt`, webapp
+  `lib/headReceipt.js`; vectors `test-vectors/head-receipt` (74 cases; statuses `fresh`, `needs-fetch`).
+- **Certificate wire** `{v:1, keyId, edPub, mldsaPub, notBefore, notAfter, ca:{edPub, mldsaPub, ed, mldsa}}`: the CA's
+  hybrid public key travels with it and its `keyId(0x0002, ed ‖ mldsa)` must be in the pin. Production pin =
+  `CA_LEASE_PQ_PIN.keyIds` (the ca-track key: YubiKey slot 9c ‖ the release ML-DSA seed). A certificate still counts
+  until `notAfter + 24 h` so receipts it covered stay verifiable; each receipt and decision must fall inside
+  `[notBefore, notAfter]`. `release/head-receipt-keys.json` holds the committed certificates (boxes read it from
+  their checkout); `scripts/head-receipt-key.mjs` (`make`, `statement`, `certify`) is the owner's ceremony tool.
+- **Freshness** `freshness(head, held[], {trustedNow, elapsedMs, keys})`, each held receipt carrying
+  `firstVerifiedAt` (trustedNow) and `firstVerifiedElapsedMs`; `trustedNow = null` ⇒ `auth-state-stale`.
+- **Cross-check, pairwise.** `crossCheck(a, b, keys)` returns a proof `{v:1, accountId, reason, a, b}` (statements in
+  canonical-JSON order), `reason ∈ same-version | rollback | decisions | hidden-pending`. Rule (d) as built, since a
+  pair of statements carries no intake time: every decision moves the head (cancel → retire hop, effect → S'), so
+  (d1) two receipts at the same `(version, stateHash)` where a named proposal later vanishes or changes, more than
+  SKEW apart, and (d2) a receipt still naming a proposal more than SKEW after its decision. Proof id =
+  SHA-256("flagship/equivocation-proof/v1|" ‖ canonicalJson(proof)).
+- `pending`'s `cancelBy` is at most 15 digits (a JavaScript safe integer in every port).
+- **`.com`** (`headReceiptService.ts`): secret `HEAD_RECEIPT_KEY` (128 hex); a receipt rides on `GET …/auth-state/head`,
+  the chain read, every accepted POST and the cancel reply, and on `GET /api/accounts/:id/head-receipt` (503
+  `receipt-unavailable` without the key); cached per account, reissued after 60 s or when head or pending changes.
+  The effect entry's decision and the cancel's `cancelled` decision (cancelDigest over the cancel as kept, rp3
+  stripped; stored in `recovery_pending.decision_json`) are signed. `GET /api/receipt-keys`; the public inbox
+  `POST /api/transparency/equivocation` (rate budget `equivocation-post`) and `GET …?account=<id>`; D1 **0189**.
+- **Left to P04R/P05R:** receipts on the daemon-status reply and the doorbell, the box's elapsed clock and receipt
+  store, devices attaching their newest receipt to commands, holders comparing and alerting, `equivocation` refusals.
+
 ### 26.8 Parsing rules and caps **[R2]**
 
 - **Duplicate JSON members** are refused (`bad-encoding`) before a language-native parser can collapse them: every port
