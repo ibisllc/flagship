@@ -52,6 +52,8 @@ export const OPS = [
   "provision.cgk",
   "org.pin",
   "org.head",
+  "authority.pin",
+  "authority.project",
   "cgk.orgAdopt",
   "policy.rename",
   "owner.rotate",

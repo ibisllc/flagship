@@ -817,6 +817,20 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "authority.pin",
+        Limit {
+            per_second: 0.1,
+            burst: 3.0,
+        },
+    ),
+    (
+        "authority.project",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
         "cgk.orgAdopt",
         Limit {
             per_second: 0.1,
