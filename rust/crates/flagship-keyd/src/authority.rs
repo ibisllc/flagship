@@ -33,7 +33,9 @@ pub struct AuthorityPin {
     pub account_id: String,
     pub genesis_hash: String,
     pub head: Option<(u64, String)>,
-    pub proposal: Option<(String, u64)>,
+    /// (hash, firstSeenAt, retry): keyd treats a proposal that follows a different, unapplied one within
+    /// 30 days as a retry (7-day delay); it never sees cancels (TS `AuthorityPin.proposal`).
+    pub proposal: Option<(String, u64, bool)>,
 }
 
 fn is_hex(s: &str, bytes: usize) -> bool {
@@ -94,7 +96,11 @@ pub fn check_pin(x: &Value) -> Result<AuthorityPin, AuthorityError> {
                 .filter(|s| is_hex(s, 32))
                 .ok_or_else(|| err("malformed", "bad proposal"))?;
             let t = time(p.get("firstSeenAt")).ok_or_else(|| err("malformed", "bad proposal"))?;
-            Some((h.to_owned(), t))
+            let r = p
+                .get("retry")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| err("malformed", "bad proposal"))?;
+            Some((h.to_owned(), t, r))
         }
     };
     Ok(AuthorityPin {
@@ -118,14 +124,47 @@ pub fn pin_json(p: &AuthorityPin) -> String {
         m.insert("stateHash".into(), Value::from(h.clone()));
         o.insert("head".into(), Value::Object(m));
     }
-    if let Some((h, t)) = &p.proposal {
+    if let Some((h, t, r)) = &p.proposal {
         let mut m = Map::new();
         m.insert("hash".into(), Value::from(h.clone()));
         m.insert("firstSeenAt".into(), Value::from(*t));
+        m.insert("retry".into(), Value::from(*r));
         o.insert("proposal".into(), Value::Object(m));
     }
     Value::Object(o).to_string()
 }
+
+/// A proposal seen for the first time; a retry when it follows a different, unapplied one within
+/// 30 days (TS `sighting`).
+fn sighting(
+    prev: Option<&(String, u64, bool)>,
+    hash: &str,
+    issued_at: u64,
+    now: u64,
+) -> (String, u64, bool) {
+    let retry = prev.is_some_and(|(h, first, _)| {
+        h != hash && issued_at.saturating_sub(*first) < auth_state::RECOVERY_RETRY_WINDOW_MS
+    });
+    (hash.to_owned(), now, retry)
+}
+
+/// The box's rule (§32.3): max(firstSeenAt + delay, cancelBy + R + SKEW), cancelBy = issuedAt + delay.
+fn keyd_effect_at(first_seen: u64, retry: bool, issued_at: u64, normal_delay_ms: u64) -> u64 {
+    let delay = if retry {
+        auth_state::RECOVERY_RETRY_DELAY_MS
+    } else {
+        normal_delay_ms
+    };
+    first_seen.saturating_add(delay).max(
+        issued_at
+            .saturating_add(delay)
+            .saturating_add(COMMAND_WINDOW_R)
+            .saturating_add(auth_state::AUTH_SKEW_MS),
+    )
+}
+
+/// The `recovery.cancel` command's window R (pq-suites §29.5), as `commandOps.ts`.
+const COMMAND_WINDOW_R: u64 = 600_000;
 
 fn refusal(r: &auth_state::Refusal, what: &str) -> AuthorityError {
     err(r.code, &format!("{what} refused: {}", r.code))
@@ -193,9 +232,10 @@ pub fn project_for_keyd(
                 .and_then(Value::as_u64)
                 .unwrap_or(auth_state::RECOVERY_DELAY_SEC)
                 .saturating_mul(1000);
+            let issued = s.body.get("issuedAt").and_then(Value::as_u64).unwrap_or(0);
             match &pin.proposal {
-                Some((h, first)) if *h == s.state_hash => {
-                    if now < first.saturating_add(delay_ms) {
+                Some((h, first, retry)) if *h == s.state_hash => {
+                    if now < keyd_effect_at(*first, *retry, issued, delay_ms) {
                         return Err(err(
                             "recovery-pending",
                             "keyd has not seen this account recovery for its full delay yet",
@@ -205,7 +245,8 @@ pub fn project_for_keyd(
                 }
                 _ => {
                     let mut seen_now = pin.clone();
-                    seen_now.proposal = Some((s.state_hash.clone(), now));
+                    seen_now.proposal =
+                        Some(sighting(pin.proposal.as_ref(), &s.state_hash, issued, now));
                     return Err(AuthorityError {
                         pin: Some(Box::new(seen_now)),
                         ..err(
@@ -250,7 +291,8 @@ pub fn project_for_keyd(
             ));
         }
         if next.proposal.as_ref().map(|x| x.0.as_str()) != Some(r.state_hash.as_str()) {
-            next.proposal = Some((r.state_hash.clone(), now));
+            let issued = r.body.get("issuedAt").and_then(Value::as_u64).unwrap_or(0);
+            next.proposal = Some(sighting(next.proposal.as_ref(), &r.state_hash, issued, now));
         }
     }
     let body = auth_state::unlock_projection(&head, server_id, share_gen, share_id, now)

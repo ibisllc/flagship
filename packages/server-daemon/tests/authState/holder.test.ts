@@ -5,11 +5,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { stateHash } from "@flagship/protocol";
+import { randomBytes } from "node:crypto";
+import { signCommand, stateHash, type AuthHop } from "@flagship/protocol";
 import { BoxAuthStateHolder, type AuthStateAlert } from "../../src/authState/holder.js";
 import { AUTH_FLOOR_FILE, AUTH_STATE_FILE, chooseLoad } from "../../src/authState/store.js";
 import { onCorruptState } from "../../src/durableFile.js";
-import { Chain, FakeSource } from "./fixture.js";
+import { Chain, FakeSource, type Cred } from "./fixture.js";
 
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
@@ -270,14 +271,37 @@ describe("auth-state holder: checkpoints and the 24-hour rule (OT-7)", () => {
     await h.load();
     await h.sync();
     const { signCheckpoint } = await import("@flagship/protocol");
-    const bad = signCheckpoint({ accountId: c.accountId, version: 2, stateHash: stateHash(c.head.body), issuedAt: now }, c.member.id, c.member.secret);
+    const bad = signCheckpoint({ accountId: c.accountId, version: 2, stateHash: stateHash(c.head.body), issuedAt: now }, c.member.id, c.member.ckpt!.secret);
     expect(await h.offerCheckpoint(bad)).toBe("permission-denied");
     expect(h.freshness()).not.toBe("fresh");
   });
 });
 
-describe("auth-state holder: recovery-replace (§32.3)", () => {
-  it("waits 72 h from first sight here, then takes effect", async () => {
+describe("auth-state holder: recovery-replace (§32.3, O-12)", () => {
+  const R_SKEW = 600_000 + 300_000;
+
+  function cancelCmd(c: Chain, by: Cred, proposal: AuthHop, issuedAt: number) {
+    const base = c.head;
+    return signCommand(
+      {
+        v: 1,
+        op: "recovery.cancel",
+        accountId: c.accountId,
+        serverId: "*",
+        signer: by.id,
+        authVersion: base.body.version,
+        stateHash: stateHash(base.body),
+        payload: { proposalHash: stateHash(proposal.body) },
+        nonce: randomBytes(16).toString("hex"),
+        issuedAt,
+        expiresAt: issuedAt + 600_000,
+      },
+      by.secret.subarray(0, 32),
+      by.secret.subarray(32),
+    );
+  }
+
+  async function withProposal() {
     const c = new Chain(T0);
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
@@ -285,24 +309,58 @@ describe("auth-state holder: recovery-replace (§32.3)", () => {
     await h.load();
     await h.sync();
     const p = c.recoveryProposal(now);
-    const r = await h.offerHops([p]);
-    expect(r).toMatchObject({ ok: true, pending: stateHash(p.body) });
-    expect(h.head()!.body.version).toBe(1);
+    return { c, src, h, p };
+  }
+
+  it("applies a proposal only once .com serves it as head and the box's own wait has passed", async () => {
+    const { c, src, h, p } = await withProposal();
+    expect(await h.offerHops([p])).toMatchObject({ ok: true, pending: stateHash(p.body) });
     expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-pending");
-    now += 72 * HOUR - 1;
-    expect(await h.tick()).toBe(false);
-    // A restart keeps the proposal and its first-sight time.
+    // effectAt = max(firstSeen + 72 h, cancelBy + R + SKEW) with cancelBy = issuedAt + 72 h.
+    now += 72 * HOUR + R_SKEW;
+    // .com has not applied it: the box keeps waiting, whatever its own clock says.
+    await h.sync();
+    expect(h.head()!.body.version).toBe(1);
+    // .com now serves it as head; a restart in between keeps the record.
+    src.hopsServed = [...c.hops, p];
     const h2 = holder(c, src);
     await h2.load();
     expect(h2.pendingRecovery()?.proposalHash).toBe(stateHash(p.body));
-    now += 1;
-    expect(await h2.tick()).toBe(true);
+    await h2.sync();
     expect(h2.head()!.body.transition).toBe("recovery-replace");
     expect(h2.head()!.body.credentials.map((x) => x.id)).toEqual([c.member.id]);
   });
 
-  it("an admin's change voids the proposal; a cancel cancels it; a second proposal is refused while one is pending", async () => {
+  it("does not apply it before its own wait even when .com already serves it", async () => {
+    const { c, src, h, p } = await withProposal();
+    await h.offerHops([p]);
+    src.hopsServed = [...c.hops, p];
+    now += 72 * HOUR;
+    await h.sync();
+    expect(h.head()!.body.version).toBe(1);
+    now += R_SKEW;
+    await h.sync();
+    expect(h.head()!.body.version).toBe(2);
+  });
+
+  it("takes a cancel only as relayed by .com, checks it itself, and refuses an unqualified signer", async () => {
+    const { c, h, p } = await withProposal();
+    await h.offerHops([p]);
+    expect(await h.offerRelayedCancel(cancelCmd(c, c.member, p, now))).toMatchObject({ ok: false, code: "signer-unknown" });
+    const forged = cancelCmd(c, c.admin, p, now);
+    forged.issuedAt += 1;
+    expect(await h.offerRelayedCancel(forged)).toMatchObject({ ok: false });
+    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now + 73 * HOUR))).toMatchObject({ ok: false, code: "recovery-effective" });
+    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now))).toEqual({ ok: true });
+    expect(h.pendingRecovery()).toBeNull();
+    expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-cancelled");
+  });
+
+  it("a software admin cannot cancel (O-12), and its change is refused while a recovery is pending", async () => {
     const c = new Chain(T0);
+    c.change({
+      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.softAdmin, ["admin", "checkpoint", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
     const h = holder(c, src);
@@ -310,20 +368,28 @@ describe("auth-state holder: recovery-replace (§32.3)", () => {
     await h.sync();
     const p = c.recoveryProposal(now);
     await h.offerHops([p]);
-    const p2 = c.recoveryProposal(now + 1);
-    expect(await h.offerHops([p2])).toMatchObject({ ok: false, code: "recovery-pending" });
-    expect(await h.cancelRecovery(stateHash(p.body))).toEqual({ ok: true });
-    expect(h.pendingRecovery()).toBeNull();
-    expect(await h.cancelRecovery(stateHash(p.body))).toMatchObject({ ok: false, code: "recovery-not-pending" });
-
-    const p3 = c.recoveryProposal(now + 2);
-    await h.offerHops([p3]);
-    c.change();
-    expect((await h.offerHops([c.head])).ok).toBe(true);
+    expect(await h.offerRelayedCancel(cancelCmd(c, c.softAdmin, p, now))).toMatchObject({ ok: false, code: "permission-denied" });
+    const bySoft = c.pendingChange({ credentials: c.head.body.credentials }, c.softAdmin);
+    expect(await h.offerHops([bySoft])).toMatchObject({ ok: false, code: "recovery-pending" });
+    expect(h.head()!.body.version).toBe(2);
+    // A qualified admin's change voids it.
+    const byAdmin = c.pendingChange({ credentials: c.head.body.credentials }, c.admin);
+    expect((await h.offerHops([byAdmin])).ok).toBe(true);
     expect(h.pendingRecovery()).toBeNull();
     expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-void");
-    now += 100 * HOUR;
-    expect(await h.tick()).toBe(false);
-    expect(h.head()!.body.transition).toBe("change");
+  });
+
+  it("a second proposal is refused while one is pending; a retry within 30 days cannot be cancelled and freezes the state", async () => {
+    const { c, h, p } = await withProposal();
+    await h.offerHops([p]);
+    expect(await h.offerHops([c.recoveryProposal(now + 1)])).toMatchObject({ ok: false, code: "recovery-pending" });
+    await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now));
+    now += HOUR;
+    const retry = c.recoveryProposal(now);
+    expect(await h.offerHops([retry])).toMatchObject({ ok: true, pending: stateHash(retry.body) });
+    expect(h.pendingRecovery()?.retry).toBe(true);
+    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, retry, now))).toMatchObject({ ok: false, code: "recovery-not-cancellable" });
+    const byAdmin = c.pendingChange({ credentials: c.head.body.credentials }, c.admin);
+    expect(await h.offerHops([byAdmin])).toMatchObject({ ok: false, code: "recovery-pending" });
   });
 });

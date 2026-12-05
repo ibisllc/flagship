@@ -21,6 +21,10 @@
  * The Rust backend (`rust/crates/flagship-keyd/src/authority.rs`) implements the same rule.
  */
 import {
+  AUTH_SKEW_MS,
+  COMMAND_WINDOW_R,
+  RECOVERY_RETRY_DELAY_MS,
+  RECOVERY_RETRY_WINDOW_MS,
   stateHash,
   unlockProjection,
   verifyHop,
@@ -55,8 +59,12 @@ export interface AuthorityPin {
   genesisHash: string;
   /** The head keyd last projected; a later chain must reach it. */
   head?: { version: number; stateHash: string };
-  /** The recovery-replace proposal keyd has seen and when it first saw it (its own clock). */
-  proposal?: { hash: string; firstSeenAt: number };
+  /**
+   * The recovery-replace proposal keyd has seen, when it first saw it (its own clock), and whether keyd treats it as
+   * a retry (7-day delay): keyd never sees cancels, so a proposal that follows a different, unapplied one within
+   * 30 days is a retry for keyd. Stricter than the box at worst (a void is not a retry there), never looser.
+   */
+  proposal?: { hash: string; firstSeenAt: number; retry: boolean };
 }
 
 export function checkAuthorityPin(x: unknown): AuthorityPin {
@@ -71,8 +79,8 @@ export function checkAuthorityPin(x: unknown): AuthorityPin {
   }
   if (x.proposal !== undefined) {
     const p = x.proposal as Record<string, unknown>;
-    if (!isObj(p) || typeof p.hash !== "string" || !HEX32.test(p.hash) || !isTime(p.firstSeenAt)) throw new AuthorityError("malformed", "bad proposal");
-    pin.proposal = { hash: p.hash, firstSeenAt: p.firstSeenAt };
+    if (!isObj(p) || typeof p.hash !== "string" || !HEX32.test(p.hash) || !isTime(p.firstSeenAt) || typeof p.retry !== "boolean") throw new AuthorityError("malformed", "bad proposal");
+    pin.proposal = { hash: p.hash, firstSeenAt: p.firstSeenAt, retry: p.retry };
   }
   return pin;
 }
@@ -84,7 +92,7 @@ export function authorityPinJson(p: AuthorityPin): string {
     accountId: p.accountId,
     genesisHash: p.genesisHash,
     ...(p.head ? { head: { version: p.head.version, stateHash: p.head.stateHash } } : {}),
-    ...(p.proposal ? { proposal: { hash: p.proposal.hash, firstSeenAt: p.proposal.firstSeenAt } } : {}),
+    ...(p.proposal ? { proposal: { hash: p.proposal.hash, firstSeenAt: p.proposal.firstSeenAt, retry: p.proposal.retry } } : {}),
   });
 }
 
@@ -117,15 +125,14 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
     }
     if (s.body.transition === "recovery-replace" && s.body.version > (pin.head?.version ?? 0)) {
       const p = pin.proposal;
-      const delayMs = state!.body.recoveryDelaySec * 1000;
       if (!p || p.hash !== s.stateHash) {
         // First sight here: keyd's own delay starts now.
         throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet", {
           ...pin,
-          proposal: { hash: s.stateHash, firstSeenAt: now },
+          proposal: sighting(pin.proposal, s.stateHash, s.body.issuedAt, now),
         });
       }
-      if (now < p.firstSeenAt + delayMs) {
+      if (now < keydEffectAt(p, s.body.issuedAt, state!.body.recoveryDelaySec)) {
         throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet");
       }
       // Taken: the proposal is spent.
@@ -143,12 +150,24 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
     const r = verifyHop(head, args.proposal, head.records, now, opts);
     if (!r.ok) throw new AuthorityError(r.code, `proposal refused: ${r.code}`);
     if (r.state.body.transition !== "recovery-replace") throw new AuthorityError("bad-encoding", "the proposal is not a recovery-replace");
-    if (next.proposal?.hash !== r.state.stateHash) next.proposal = { hash: r.state.stateHash, firstSeenAt: now };
+    if (next.proposal?.hash !== r.state.stateHash) next.proposal = sighting(next.proposal, r.state.stateHash, r.state.body.issuedAt, now);
   }
   const body = unlockProjection(head, serverId, { shareGen: args.shareGen, shareId: args.shareId, issuedAt: now });
   if ("ok" in body && body.ok === false) throw new AuthorityError(body.code, "this box is not in the account's server set");
   next = { ...next, head: { version: head.body.version, stateHash: head.stateHash } };
   return { body: body as UnlockProjectionBody, pin: next };
+}
+
+/** A proposal seen for the first time; a retry when it follows a different, unapplied one within 30 days. */
+function sighting(prev: AuthorityPin["proposal"], hash: string, issuedAt: number, now: number): NonNullable<AuthorityPin["proposal"]> {
+  const retry = !!prev && prev.hash !== hash && issuedAt - prev.firstSeenAt < RECOVERY_RETRY_WINDOW_MS;
+  return { hash, firstSeenAt: now, retry };
+}
+
+/** The box's rule (§32.3): max(firstSeenAt + delay, cancelBy + R + SKEW) with cancelBy = issuedAt + delay. */
+function keydEffectAt(p: NonNullable<AuthorityPin["proposal"]>, issuedAt: number, recoveryDelaySec: number): number {
+  const delay = p.retry ? RECOVERY_RETRY_DELAY_MS : recoveryDelaySec * 1000;
+  return Math.max(p.firstSeenAt + delay, issuedAt + delay + COMMAND_WINDOW_R + AUTH_SKEW_MS);
 }
 
 /** Exposed for tests: the hash keyd records for a proposal hop. */
