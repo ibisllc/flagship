@@ -21,7 +21,8 @@ public enum CommandV1 {
         "keys.cgk-deliver": "F", "share.update": "F", "server.op-ack": "F", "com.read-token": "com", "com.server-create": "com",
         "com.rck-register": "com", "com.lock-clear": "com", "com.voici-name": "com", "com.recovery-totp": "com",
         "com.assurance-connector": "com", "com.lease-deposit": "com", "com.unlock-wraps-read": "com",
-        "com.account-rename": "com", "wallet.reissue": "com", "com.op-ack": "com",
+        "com.account-rename": "com", "wallet.reissue": "com", "com.op-ack": "com", "com.profile-write": "com",
+        "com.device-label": "com", "com.push-token": "com",
     ]
 
     /// The op names of the §29.5 table (the verifiers check each op's payload, permission and window).
@@ -52,7 +53,8 @@ public enum CommandV1 {
             "com.lock-clear": ("admin", R), "com.voici-name": ("order:apps", R), "com.recovery-totp": ("admin", R),
             "com.assurance-connector": ("admin", R), "com.lease-deposit": ("lease:<server>", R),
             "com.unlock-wraps-read": ("unlock:<server> or lease:<server>", R), "com.account-rename": ("order:lifecycle", R),
-            "wallet.reissue": ("wallet", R), "com.op-ack": ("admin", R),
+            "wallet.reissue": ("wallet", R), "com.op-ack": ("admin", R), "com.profile-write": ("order:lifecycle", R),
+            "com.device-label": ("use:directory", R), "com.push-token": ("any unexpired credential", R),
         ]
     }()
 
@@ -64,7 +66,7 @@ public enum CommandV1 {
         case "members.invite": return [payload["rank"]?.string == "member" ? "order:members" : "admin"]
         case "members.invite-withdraw": return ["order:members", "admin"]
         case "share.update": return ["order:lifecycle"]
-        case "com.read-token": return nil
+        case "com.read-token", "com.push-token": return nil
         case "com.lease-deposit": return ["lease:\(payload["server"]?.string ?? "")"]
         case "com.unlock-wraps-read": return ["unlock:\(payload["server"]?.string ?? "")", "lease:\(payload["server"]?.string ?? "")"]
         case "server.disk-backup-verified": return ["admin", "restore-unlock"]
@@ -90,7 +92,7 @@ public enum CommandV1 {
     /// The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member).
     static let comSensitiveOps: Set<String> = [
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
-        "com.assurance-connector", "com.account-rename", "com.op-ack",
+        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write",
     ]
 
     /// The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive.

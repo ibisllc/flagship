@@ -315,6 +315,7 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
     case "share.update":
       return ["order:lifecycle"];
     case "com.read-token":
+    case "com.push-token":
       return null;
     case "com.lease-deposit":
       return [`lease:${p.server as string}`];

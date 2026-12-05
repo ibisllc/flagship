@@ -44,7 +44,7 @@ export interface LifecycleAccount {
   lifecycle: LifecycleCredential;
   /** Holds `admin` (and `restore-unlock`) only: signs the genesis. */
   keySurface: LifecycleCredential;
-  /** Holds `order:apps` only. */
+  /** Holds `order:apps` and `use:directory`. */
   browser: LifecycleCredential;
   /** Never in the state. */
   stranger: LifecycleCredential;
@@ -60,7 +60,7 @@ export function lifecycleAccount(now: number): LifecycleAccount {
   };
   const ks = made("key-surface", ["admin", "restore-unlock"]);
   const phone = made("phone", ["admin", "order:lifecycle"]);
-  const browser = made("browser", ["order:apps"]);
+  const browser = made("browser", ["order:apps", "use:directory"]);
   const stranger = made("phone", ["admin", "order:lifecycle"]);
   const raSecret = cat(rnd(), rnd());
   const raPk = hybridSigKeygen(raSecret.subarray(0, 32), raSecret.subarray(32)).publicKey;
@@ -135,5 +135,29 @@ export function accountRenameCommand(
     } as Parameters<typeof signCommand>[0],
     cred.edSeed,
     cred.mldsaSeed,
+  );
+}
+
+/** Any command of the account at its genesis head (`com.profile-write`, `com.push-token`, …), by `cred`. */
+export function accountCommand(
+  account: LifecycleAccount,
+  x: { op: string; payload: Record<string, unknown>; now: number; cred: LifecycleCredential },
+): Command {
+  return signCommand(
+    {
+      v: 1,
+      op: x.op,
+      accountId: account.accountId,
+      serverId: "*",
+      signer: x.cred.id,
+      authVersion: 1,
+      stateHash: account.stateHash,
+      payload: { ...x.payload, opId: commandOpId(x.now) },
+      nonce: hex(rnd(16)),
+      issuedAt: x.now,
+      expiresAt: x.now + 240_000,
+    } as Parameters<typeof signCommand>[0],
+    x.cred.edSeed,
+    x.cred.mldsaSeed,
   );
 }
