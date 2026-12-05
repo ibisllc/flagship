@@ -3,7 +3,7 @@
 //
 // HARDENING pass: the single/multi/demo/unknown flows already convert
 // every "absent" server state into a rendered in-app STATE (see
-// LoginFlowTest, AccountResolveTest, DevicePairingFlowTest). This file
+// LoginFlowTest, AccountResolveTest). This file
 // pins the FULL decision matrix from
 // docs/login-and-account-redesign.md "The unified login decision tree"
 // as one cohesive contract so a future edit can't silently regress a

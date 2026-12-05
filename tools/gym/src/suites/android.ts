@@ -462,10 +462,9 @@ const TOTAL: readonly Scenario[] = [
 //   - web-total-transfer-claim — deep-link/QR-only entry on mobile; verify
 //     needs a REAL signed offer (a signed-offer fixture seam is
 //     disproportionate for a render assert);
-//   - web-total-promote-admin-toggle — the toggle renders only at ConfirmSas,
-//     which needs a scripted peer hello the in-composable
-//     MockDevicePairingRelay can't provide from instrumentation (iOS mirrors
-//     it — its promote card renders pre-peer).
+//   - web-total-promote-admin-toggle — "Make this an admin phone" renders only
+//     at the review, after a device joined over QR pipe v3 (Q01 P08); a v3
+//     mock-gym seam is open work, EnrolV3Test covers it in the meantime.
 
 const FEATURE_MIRRORS: readonly Scenario[] = [
   androidTotal(
