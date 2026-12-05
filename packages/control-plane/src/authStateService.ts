@@ -8,10 +8,9 @@
  * proposals), `GET …/auth-state/head` (public: version and hash only), `GET …/recovery-pending` (read-token gated;
  * boxes replay the cancel `.com` decided), `POST …/recovery-cancel`.
  *
- * Interim (P02R → P04R): checkpoints and their routes are gone (R2 §28.7); the head receipts, the signed decisions,
- * per-person factor records, the factor-grant rp3 and compare-and-set publication are P04R/P25/P46. Until then an
- * effect entry carries the decision's fields unsigned and a cancel's factor grant is the old rp3 bound to the
- * proposalHash.
+ * Every head read and accepted write carries `.com`'s head receipt, and decisions are signed by the receipt key
+ * (`headReceiptService.ts`, P46) when `.com` holds one. Interim (→ P04R/P25): per-person factor records, the
+ * factor-grant rp3 and compare-and-set publication; a cancel's factor grant is the old rp3 bound to the proposalHash.
  */
 import {
   applyRecoveryDelta,
@@ -37,6 +36,7 @@ import {
 import type { AuthStateStorage, RecoveryPendingRow } from "@flagship/storage";
 import type { ComAccountCommandState } from "./commandGate.js";
 import { changedRecoverySets, parseEscrowItems, retiredPersons, stageForDelta, stageForHop, syncEscrow, type EscrowItem, type RecoveryEscrowDeps } from "./recoveryEscrow.js";
+import { cancelledDecision, receiptField, signDecision } from "./headReceiptService.js";
 import { verifyRecoveryProof, type RecoveryProofRecipient } from "./recoveryProofV3.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -65,6 +65,8 @@ export interface AuthStateServiceDeps {
   recoveryProofSecret?: string;
   /** The account's recovery recipients, for rp3 (the v4 record store, P12); unset ⇒ none. */
   recoveryRecipients?: (accountId: string) => Promise<readonly RecoveryProofRecipient[]>;
+  /** The receipt key, edSeed ‖ mldsaSeed (§26.7.1): signs head receipts and recovery decisions; unset ⇒ neither. */
+  receiptSecret?: Uint8Array;
   /** Content-free pushes to the account's devices (start, cancel, effect, fork). Best effort. */
   notify?: (accountId: string, event: AuthStateEvent) => Promise<void>;
   /**
@@ -216,7 +218,7 @@ export async function storeGenesis(deps: AuthStateServiceDeps, username: string,
 export async function handleGetAuthStateHead(deps: AuthStateServiceDeps, accountId: string): Promise<HandlerResponseWithHeaders> {
   const head = await loadAuthHead(deps.store, accountId);
   if (!head) return refusal("auth-state-unknown");
-  return ok({ accountId, version: head.body.version, stateHash: head.stateHash, issuedAt: head.body.issuedAt }, { ...NO_STORE });
+  return ok({ accountId, version: head.body.version, stateHash: head.stateHash, issuedAt: head.body.issuedAt, ...(await receiptField(deps, accountId)) }, { ...NO_STORE });
 }
 
 function pendingWire(p: RecoveryPendingRow): Record<string, unknown> {
@@ -232,6 +234,7 @@ function pendingWire(p: RecoveryPendingRow): Record<string, unknown> {
     hop: JSON.parse(p.hopJson) as unknown,
     ...(p.cancelledAt !== null ? { cancelledAt: p.cancelledAt } : {}),
     ...(p.cancelJson ? { cancel: JSON.parse(p.cancelJson) as unknown } : {}),
+    ...(p.decisionJson ? { decision: JSON.parse(p.decisionJson) as unknown } : {}),
   };
 }
 
@@ -252,6 +255,7 @@ export async function handleGetAuthState(deps: AuthStateServiceDeps, accountId: 
       head: { version: head.version, stateHash: head.stateHash },
       hops: rows.map((r) => JSON.parse(r.hopJson) as unknown),
       ...(pending ? { recovery: pendingWire(pending) } : {}),
+      ...(await receiptField(deps, accountId)),
     },
     { ...NO_STORE },
   );
@@ -295,7 +299,12 @@ export async function handlePostAuthState(deps: AuthStateServiceDeps, accountId:
   const head = await deps.store.head(accountId);
   return {
     status: pendingOut ? 202 : 200,
-    body: { ok: true, head: head ? { version: head.version, stateHash: head.stateHash } : null, ...(pendingOut ? { recovery: pendingOut } : {}) },
+    body: {
+      ok: true,
+      head: head ? { version: head.version, stateHash: head.stateHash } : null,
+      ...(pendingOut ? { recovery: pendingOut } : {}),
+      ...(await receiptField(deps, accountId)),
+    },
     headers: { ...NO_STORE },
   };
 }
@@ -435,14 +444,11 @@ export async function runRecoveryTick(deps: AuthStateServiceDeps, limit = RECOVE
       const r = base.stateHash === rec.baseHash ? applyRecoveryDelta(head, base, rec.hop, { gym: deps.gym === true }) : null;
       if (r?.ok) {
         version = r.state.body.version;
-        const entry: AuthEffectEntry = {
-          effect: r.state.stateHash,
-          delta: rec.hop,
-          decision: {
-            v: 1, accountId: row.accountId, proposalHash: rec.proposalHash, outcome: "effective", baseVersion: rec.baseVersion,
-            baseHash: rec.baseHash, cancelBy: rec.cancelBy, decidedAt: now, cancelDigest: "none",
-          },
+        const fields = {
+          accountId: row.accountId, proposalHash: rec.proposalHash, outcome: "effective" as const, baseVersion: rec.baseVersion,
+          baseHash: rec.baseHash, cancelBy: rec.cancelBy, decidedAt: now, cancelDigest: "none",
         };
+        const entry: AuthEffectEntry = { effect: r.state.stateHash, delta: rec.hop, decision: signDecision(deps, fields) ?? { v: 1, ...fields } };
         appended = await deps.store.appendState(
           { accountId: row.accountId, version, stateHash: r.state.stateHash, transition: "recovery-replace", hopJson: JSON.stringify(entry), acceptedAt: now },
           rec.hop.records.map((x) => ({ recordHash: recordHash(x), recordJson: JSON.stringify(x) })),
@@ -502,9 +508,20 @@ export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId
   // §32.3: the cancel deletes the initiating person's passkey, record and seals with their retired factor set.
   if (deps.escrow) await syncEscrow(deps.escrow.records, accountId, head.body, retired.body, now);
   const { rp3: _rp3, ...kept } = v.cancel;
-  await deps.store.putRecoveryPending({ ...row, state: "cancelled", cancelJson: JSON.stringify(kept), cancelledAt: v.cancel.issuedAt, updatedAt: now });
+  const decision = signDecision(deps, cancelledDecision(row, kept, now));
+  await deps.store.putRecoveryPending({
+    ...row, state: "cancelled", cancelJson: JSON.stringify(kept), cancelledAt: v.cancel.issuedAt, updatedAt: now,
+    ...(decision ? { decisionJson: JSON.stringify(decision) } : {}),
+  });
   await notify(deps, accountId, { kind: "recovery-cancelled", proposalHash: rec.proposalHash });
-  return ok({ ok: true, state: "cancelled", proposalHash: rec.proposalHash, head: { version: retired.body.version, stateHash: retired.stateHash } }, { ...NO_STORE });
+  return ok(
+    {
+      ok: true, state: "cancelled", proposalHash: rec.proposalHash, head: { version: retired.body.version, stateHash: retired.stateHash },
+      ...(decision ? { decision } : {}),
+      ...(await receiptField(deps, accountId)),
+    },
+    { ...NO_STORE },
+  );
 }
 
 async function notify(deps: AuthStateServiceDeps, accountId: string, event: AuthStateEvent): Promise<void> {

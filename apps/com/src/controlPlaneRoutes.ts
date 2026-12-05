@@ -407,10 +407,16 @@ import {
   handlePostUnlockWraps,
   handleReadUnlockWrap,
   handleRecoveryCancel,
+  handleGetHeadReceipt,
+  handleGetReceiptKeys,
+  handleListEquivocation,
+  handlePostEquivocation,
   resolveAccountId,
   type AuthStateServiceDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
+import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -788,6 +794,14 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * is unavailable rather than unauthenticated.
    */
   FLAGSHIP_RECOVERY_PROOF_SECRET?: string;
+  /**
+   * The head-receipt key (pq-suites.md §26.7.1): hex of its Ed25519 seed (32) ‖ ML-DSA-65 seed (32). Signs head
+   * receipts and recovery decisions only. `wrangler secret put HEAD_RECEIPT_KEY`; its certificate goes in
+   * `release/head-receipt-keys.json` (`scripts/head-receipt-key.mjs`). Unset: `.com` issues no receipts.
+   */
+  HEAD_RECEIPT_KEY?: string;
+  /** Gym only: extra receipt-key certificates (JSON array) under the gym CA. */
+  HEAD_RECEIPT_KEY_CERTS?: string;
   /** "1" only in the gym: auth-state genesis may carry a recoveryDelaySec other than 3 days (pq-suites.md §28.1). */
   AUTH_STATE_GYM?: string;
 
@@ -1181,6 +1195,7 @@ const ROUTE_RE = {
   AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
   AUTH_RECOVERY_CANCEL: /^\/api\/accounts\/([^/]+)\/recovery-cancel$/,
+  HEAD_RECEIPT: /^\/api\/accounts\/([^/]+)\/head-receipt$/,
   AUTH_RECOVERY_PENDING: /^\/api\/accounts\/([^/]+)\/recovery-pending$/,
   // Disk-unlock wraps (pq-suites.md §30.2, Q01 P17): a box deposits its set; a credential reads its own.
   UNLOCK_WRAPS: /^\/api\/server\/([0-9a-f]{64})\/unlock-wraps$/,
@@ -3398,6 +3413,21 @@ export async function tryControlPlane(
   }
   // The account's authorization state (pq-suites.md §28, §32): head public, chain behind the read token, writes
   // verified hop by hop; checkpoints and recovery cancels go through the same holder.
+  // Head receipts and the transparency inbox (pq-suites.md §26.7): receipts are public (a version and a hash).
+  if ((m = path.match(ROUTE_RE.HEAD_RECEIPT)) && method === "GET") {
+    const deps = authStateDeps(storage, env);
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    return finish(await handleGetHeadReceipt(deps, id));
+  }
+  if (path === "/api/receipt-keys" && method === "GET") return finish(handleGetReceiptKeys(receiptKeyCerts(env)));
+  if (path === "/api/transparency/equivocation") {
+    const proofs = new D1EquivocationProofStorage(env.DB as D1Database);
+    if (method === "POST") {
+      return finish(await handlePostEquivocation({ proofs, certs: receiptKeyCerts(env), caPin: { keyIds: CA_LEASE_PQ_PIN.keyIds } }, await readJson(request)));
+    }
+    if (method === "GET") return finish(await handleListEquivocation({ proofs }, new URL(request.url).searchParams.get("account")));
+  }
   if ((m = path.match(ROUTE_RE.AUTH_STATE_HEAD)) && method === "GET") {
     const deps = authStateDeps(storage, env);
     const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
@@ -5575,6 +5605,18 @@ function accountReadTokenDeps(storage: D1Storage, env: ControlPlaneEnv) {
 }
 
 /** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
+/** Receipt-key certificates: the committed ones, plus the gym's (`HEAD_RECEIPT_KEY_CERTS`). */
+export function receiptKeyCerts(env: ControlPlaneEnv): unknown[] {
+  let extra: unknown[] = [];
+  try {
+    const parsed = env.HEAD_RECEIPT_KEY_CERTS ? (JSON.parse(env.HEAD_RECEIPT_KEY_CERTS) as unknown) : [];
+    if (Array.isArray(parsed)) extra = parsed;
+  } catch {
+    extra = [];
+  }
+  return [...(committedReceiptKeys as { certs: unknown[] }).certs, ...extra];
+}
+
 export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
   const store = new D1AuthStateStorage(env.DB as D1Database);
   const forwarder = buildOptionalPushForwarder(env);
@@ -5585,6 +5627,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     ...(env.AUTH_STATE_GYM === "1" ? { gym: true } : {}),
     ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
     escrow: { records: new D1RecoveryRecordV4Storage(env.DB as D1Database), passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX) },
+    ...(env.HEAD_RECEIPT_KEY && /^[0-9a-f]{128}$/.test(env.HEAD_RECEIPT_KEY) ? { receiptSecret: hexToBytes(env.HEAD_RECEIPT_KEY) } : {}),
     recoveryRecipients: (accountId) =>
       recoveryRecipientsV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => {
         const username = await store.usernameFor(id);

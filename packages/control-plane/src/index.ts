@@ -153,6 +153,7 @@ export * from "./vaultObjectStore.js";
 export * from "./commandGate.js";
 export * from "./authStateService.js";
 export * from "./unlockWrapsService.js";
+export * from "./headReceiptService.js";
 export * from "./recoveryProofV3.js";
 export * from "./recoverySignup.js";
 export * from "./recoveryEscrow.js";

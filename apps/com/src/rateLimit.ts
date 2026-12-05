@@ -125,6 +125,9 @@ export type RateLimitEndpoint =
   // The authorization state (pq-suites.md §28, Q01 P04): new hops and recovery cancels. Each is
   // hybrid-signed and verified with ML-DSA; an honest account sends a hop on each admin change; a cancel is rare.
   | "auth-state-post"
+  // The transparency inbox (pq-suites.md §26.7.2, Q01 P46): equivocation proofs, two ML-DSA verifies each; anyone may
+  // post, an honest holder posts a proof once.
+  | "equivocation-post"
   // Watch delegate keys (Phase 2c) — same shape as device grants:
   //   list is a public read (per-IP); mint + revoke are IRK-signed but the
   //   wire shape doesn't expose the IRK pub at edge speed, so per-IP only.
@@ -459,6 +462,7 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   ],
   "boot-suspension-box": [{ axis: "ip", limit: 30, windowSec: 3600 }],
   "auth-state-post": [{ axis: "ip", limit: 20, windowSec: 60 }],
+  "equivocation-post": [{ axis: "ip", limit: 10, windowSec: 600 }],
   "watch-delegates-list": [{ axis: "ip", limit: 60, windowSec: 60 }],
   "watch-delegates-revoke": [
     { axis: "ip", limit: 10, windowSec: 60 },
@@ -997,6 +1001,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   const m = method.toUpperCase();
   if (m === "PUT" && /^\/api\/server\/[^/]+\/(?:pq-key-binding|boot-key)$/.test(pathname)) return "pq-binding-put";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:auth-state|recovery-cancel)$/.test(pathname)) return "auth-state-post";
+  if (m === "POST" && pathname === "/api/transparency/equivocation") return "equivocation-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/assurance-policy$/.test(pathname)) return "assurance-policy-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/serving-leases$/.test(pathname)) return "serving-lease";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:serving-policy|renewal-delegations)$/.test(pathname)) return "serving-signed";

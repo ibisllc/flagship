@@ -42,6 +42,8 @@ export interface RecoveryPendingRow {
   /** That command's `issuedAt` (the retry rule reads it). */
   cancelledAt: number | null;
   updatedAt: number;
+  /** The receipt-key-signed `cancelled` decision (§32.3, P46); absent before a cancel or without a receipt key. */
+  decisionJson?: string | null;
 }
 
 export interface UnlockWrapRow {
@@ -248,6 +250,7 @@ interface PendingDbRow {
   retry: number;
   state: RecoveryPendingRowState;
   cancel_json: string | null;
+  decision_json: string | null;
   cancelled_at: number | null;
   updated_at: number;
 }
@@ -263,6 +266,7 @@ const pendingRow = (r: PendingDbRow): RecoveryPendingRow => ({
   retry: r.retry === 1,
   state: r.state,
   cancelJson: r.cancel_json,
+  decisionJson: r.decision_json,
   cancelledAt: r.cancelled_at,
   updatedAt: r.updated_at,
 });
@@ -279,7 +283,7 @@ interface WrapDbRow {
 
 const STATE_COLS = "account_id, version, state_hash, transition, hop_json, accepted_at";
 const PENDING_COLS =
-  "account_id, proposal_hash, base_version, base_hash, hop_json, first_seen_at, cancel_by, effect_at, retry, state, cancel_json, cancelled_at, updated_at";
+  "account_id, proposal_hash, base_version, base_hash, hop_json, first_seen_at, cancel_by, effect_at, retry, state, cancel_json, cancelled_at, updated_at, decision_json";
 
 export class D1AuthStateStorage implements AuthStateStorage {
   constructor(private readonly db: D1Database) {}
@@ -406,15 +410,16 @@ export class D1AuthStateStorage implements AuthStateStorage {
   async putRecoveryPending(row: RecoveryPendingRow): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO recovery_pending (${PENDING_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        `INSERT INTO recovery_pending (${PENDING_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (account_id) DO UPDATE SET proposal_hash = excluded.proposal_hash, base_version = excluded.base_version,
            base_hash = excluded.base_hash, hop_json = excluded.hop_json, first_seen_at = excluded.first_seen_at,
            cancel_by = excluded.cancel_by, effect_at = excluded.effect_at, retry = excluded.retry, state = excluded.state,
-           cancel_json = excluded.cancel_json, cancelled_at = excluded.cancelled_at, updated_at = excluded.updated_at`,
+           cancel_json = excluded.cancel_json, cancelled_at = excluded.cancelled_at, updated_at = excluded.updated_at,
+           decision_json = excluded.decision_json`,
       )
       .bind(
         row.accountId, row.proposalHash, row.baseVersion, row.baseHash, row.hopJson, row.firstSeenAt, row.cancelBy, row.effectAt,
-        row.retry ? 1 : 0, row.state, row.cancelJson, row.cancelledAt, row.updatedAt,
+        row.retry ? 1 : 0, row.state, row.cancelJson, row.cancelledAt, row.updatedAt, row.decisionJson ?? null,
       )
       .run();
   }

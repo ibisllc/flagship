@@ -29,4 +29,5 @@ export * from "./accountKeyRotations.js";
 export * from "./vault.js";
 export * from "./commandNonces.js";
 export * from "./authStates.js";
+export * from "./equivocationProofs.js";
 export * from "./recoveryRecordsV4.js";

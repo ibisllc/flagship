@@ -743,6 +743,7 @@ const OPTIONAL_SHELL = [
   "/lib/authState.js",
   "/lib/credential.js",
   "/lib/enrolmentV3.js",
+  "/lib/headReceipt.js",
   "/lib/keyfile.js",
   "/lib/keyfileBackup.js",
   "/vendor/noble-hashes/argon2.js",

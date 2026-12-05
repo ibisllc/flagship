@@ -1,0 +1,4 @@
+{
+  "about": "Head-receipt key certificates (pq-suites.md §26.7.1), each signed by the cold CA key with scripts/head-receipt-key.mjs. Boxes read this file from their checkout; .com serves it at GET /api/receipt-keys.",
+  "certs": []
+}
