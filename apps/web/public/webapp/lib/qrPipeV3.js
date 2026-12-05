@@ -2,6 +2,9 @@
 // the displayer shows a commitment to a fresh X-Wing key, the scanner checks the revealed key against it and
 // encapsulates, both derive the direction keys and the 6-digit SAS from the shared secret and the transcript T.
 // One version only (§26.1). Vectors: packages/protocol/test-vectors/qr-pipe-v3/ (apps/web/tests/webappQrPipeV3.test.ts).
+// R2 session rules (§34.3, R-6): one committed attempt per session, 10 minutes from the QR (`expired`), any failure,
+// "No" or abort ends the session on both sides (`session-closed`, the peer learns it from a plain abort frame), one
+// channel per key set, in-order 64-bit counters that end the session at 2^64 - 1.
 
 import { gcm, hkdf, ml_kem768_x25519, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
 import {
@@ -12,12 +15,16 @@ import {
   hybridSealKeygen,
   parseHybridSealPublicKey,
 } from "./voiciCore.js";
+import { parseJsonStrict } from "./credential.js";
 
 export const TAG_QR_PIPE_V3 = "flagship/qr-pipe/v3";
 export const TAG_QR_PIPE_V3_COMMIT = "flagship/qr-pipe/v3/commit";
 export const QR_CHANNELS = ["enrol", "voici-sign-in", "call-handoff", "remote", "studio"];
 export const QR_PATHS = { enrol: "join" };
 export const QR_SID_LEN = 16;
+export const QR_SESSION_MS = 600_000;
+export const QR_FRAME_MAX = 512 * 1024;
+export const QR_COUNTER_MAX = (1n << 64n) - 1n;
 
 export class QrPipeError extends Error {
   constructor(code, got) {
@@ -130,11 +137,27 @@ export function qrKeys(channel, sid, ekPub, ct, ss) {
   return { T, kDS, kSD, sas: String(n % 1_000_000).padStart(6, "0") };
 }
 
-function frameOf(x, want) {
+/** True for an `abort` frame (object or text): its sender ended the session (§34.3 R2). */
+export function isQrAbort(x) {
   let o = x;
   if (typeof x === "string") {
+    if (x.length > 64) return false;
     try {
-      o = JSON.parse(x);
+      o = parseJsonStrict(x);
+    } catch {
+      return false;
+    }
+  }
+  return typeof o === "object" && o !== null && !Array.isArray(o) && o.t === "abort" && Object.keys(o).length === 1;
+}
+
+function frameOf(x, want) {
+  if (isQrAbort(x)) throw new QrPipeError("session-closed");
+  let o = x;
+  if (typeof x === "string") {
+    if (x.length > QR_FRAME_MAX) throw new QrPipeError("bad-encoding");
+    try {
+      o = parseJsonStrict(x);
     } catch {
       throw new QrPipeError("bad-encoding");
     }
@@ -146,13 +169,14 @@ function frameOf(x, want) {
   return o;
 }
 
-/** The displayer's side: a fresh X-Wing key for one session (never stored). `ekSeed`/`sid` are for vectors only. */
+/** The displayer's side: a fresh X-Wing key for one session (never stored). `ekSeed`/`sid` are for vectors only; `now` = when the QR is shown. */
 export class QrDisplayer {
   #ekSeed;
   #used = false;
 
   constructor(channel, opts = {}) {
     this.channel = checkChannel(channel);
+    this.deadline = (opts.now ?? Date.now()) + QR_SESSION_MS;
     this.#ekSeed = opts.ekSeed ? Uint8Array.from(opts.ekSeed) : crypto.getRandomValues(new Uint8Array(32));
     this.sid = opts.sid ? Uint8Array.from(opts.sid) : crypto.getRandomValues(new Uint8Array(QR_SID_LEN));
     if (this.sid.length !== QR_SID_LEN) throw new QrPipeError("bad-encoding");
@@ -173,11 +197,28 @@ export class QrDisplayer {
     return { t: "reveal", ek: b64u(this.ekPub) };
   }
 
-  /** §34.2 step 3: decapsulates S's ciphertext; the session key is erased from this object afterwards. */
-  acceptEncap(frame) {
+  /** Ends the session here (the key is erased); send the returned frame. */
+  abort() {
+    this.#used = true;
+    this.#ekSeed.fill(0);
+    return { t: "abort" };
+  }
+
+  /** §34.2 step 3: decapsulates S's ciphertext once (any outcome erases the key); past the deadline `expired`. */
+  acceptEncap(frame, now = Date.now()) {
     if (this.#used) throw new QrPipeError("decrypt-failed");
-    const ct = unb64u(frameOf(frame, "encap").ct);
-    if (ct.length !== HYBRID_SEAL_ENC_LEN) throw new QrPipeError("bad-encoding");
+    if (now > this.deadline) {
+      this.abort();
+      throw new QrPipeError("expired");
+    }
+    let ct;
+    try {
+      ct = unb64u(frameOf(frame, "encap").ct);
+      if (ct.length !== HYBRID_SEAL_ENC_LEN) throw new QrPipeError("bad-encoding");
+    } catch (e) {
+      this.abort();
+      throw e;
+    }
     let ss;
     try {
       ss = ml_kem768_x25519.decapsulate(ct, this.#ekSeed);
@@ -188,7 +229,7 @@ export class QrDisplayer {
       this.#ekSeed.fill(0);
     }
     try {
-      return qrKeys(this.channel, this.sid, this.ekPub, ct, ss);
+      return { ...qrKeys(this.channel, this.sid, this.ekPub, ct, ss), deadline: this.deadline };
     } finally {
       ss.fill(0);
     }
@@ -222,28 +263,66 @@ export function qrScannerAccept(qr, revealFrame, opts = {}) {
   }
 }
 
-function nonceOf(counter) {
+/** The scanner's session (§34.3 R2): one committed attempt per scanned QR; `now` = when it was scanned. */
+export class QrScanner {
+  #used = false;
+
+  constructor(qr, opts = {}) {
+    this.qr = qr;
+    this.deadline = (opts.now ?? Date.now()) + QR_SESSION_MS;
+  }
+
+  accept(revealFrame, now = Date.now(), opts = {}) {
+    if (this.#used) throw new QrPipeError("session-closed");
+    this.#used = true;
+    if (now > this.deadline) throw new QrPipeError("expired");
+    const r = qrScannerAccept(this.qr, revealFrame, opts);
+    return { encap: r.encap, keys: { ...r.keys, deadline: this.deadline } };
+  }
+
+  abort() {
+    this.#used = true;
+    return { t: "abort" };
+  }
+}
+
+/** §34.3: 4 zero bytes ‖ u64be(counter); R2: a counter at 2^64 − 1 ends the session (`session-closed`). */
+export function qrNonce(counter) {
+  const c = BigInt(counter);
+  if (c < 0n || c >= QR_COUNTER_MAX) throw new QrPipeError("session-closed");
   const n = new Uint8Array(12);
-  new DataView(n.buffer).setBigUint64(4, BigInt(counter));
+  new DataView(n.buffer).setBigUint64(4, c);
   return n;
 }
 
+const OPENED = new WeakSet();
+
 /**
- * The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse. Counters start at 0 per direction
- * and advance by one per message; an out-of-order, repeated or altered frame is `decrypt-failed`.
+ * The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse; in-order counters, an out-of-order,
+ * repeated or altered frame is `decrypt-failed`. R2: one channel per key set, `expired` past the keys' deadline, and any
+ * failure, a received abort or `abort()` ends the session (keys erased, every later call `session-closed`). `afterSas`
+ * frames leave only after `confirmSas()`.
  */
 export class QrSecureChannel {
   #keys;
   #sendKey;
   #recvKey;
-  #sendCounter = 0;
-  #recvCounter = 0;
+  #sendCounter = 0n;
+  #recvCounter = 0n;
+  #deadline;
+  #now;
+  #closed = false;
+  #sasConfirmed = false;
 
-  constructor(keys, role) {
+  constructor(keys, role, opts = {}) {
+    if (OPENED.has(keys)) throw new QrPipeError("session-closed");
+    OPENED.add(keys);
     this.#keys = keys;
     this.role = role;
     this.#sendKey = role === "displayer" ? keys.kDS : keys.kSD;
     this.#recvKey = role === "displayer" ? keys.kSD : keys.kDS;
+    this.#deadline = keys.deadline ?? Number.POSITIVE_INFINITY;
+    this.#now = opts.now ?? Date.now;
   }
 
   get sas() {
@@ -254,29 +333,71 @@ export class QrSecureChannel {
     return this.#keys.T;
   }
 
-  seal(object) {
-    const pt = enc.encode(canonicalJson(object));
-    const c = gcm(this.#sendKey, nonceOf(this.#sendCounter), this.#keys.T).encrypt(pt);
+  get isClosed() {
+    return this.#closed;
+  }
+
+  confirmSas() {
+    if (this.#closed) throw new QrPipeError("session-closed");
+    this.#sasConfirmed = true;
+  }
+
+  close() {
+    this.#closed = true;
+    this.#keys.kDS.fill(0);
+    this.#keys.kSD.fill(0);
+  }
+
+  abort() {
+    this.close();
+    return { t: "abort" };
+  }
+
+  #live() {
+    if (this.#closed) throw new QrPipeError("session-closed");
+    if (this.#now() > this.#deadline) {
+      this.close();
+      throw new QrPipeError("expired");
+    }
+  }
+
+  seal(object, opts = {}) {
+    this.#live();
+    if (opts.afterSas && !this.#sasConfirmed) throw new Error("qr-pipe-v3: this frame may leave only after the SAS was confirmed");
+    let nonce;
+    try {
+      nonce = qrNonce(this.#sendCounter);
+    } catch (e) {
+      this.close();
+      throw e;
+    }
+    const c = gcm(this.#sendKey, nonce, this.#keys.T).encrypt(enc.encode(canonicalJson(object)));
     this.#sendCounter++;
     return { t: "box", c: b64u(c) };
   }
 
   open(frame) {
-    const c = unb64u(frameOf(frame, "box").c);
-    let pt;
+    this.#live();
     try {
-      pt = gcm(this.#recvKey, nonceOf(this.#recvCounter), this.#keys.T).decrypt(c);
-    } catch {
-      throw new QrPipeError("decrypt-failed");
+      const c = unb64u(frameOf(frame, "box").c);
+      let pt;
+      try {
+        pt = gcm(this.#recvKey, qrNonce(this.#recvCounter), this.#keys.T).decrypt(c);
+      } catch (e) {
+        throw e instanceof QrPipeError ? e : new QrPipeError("decrypt-failed");
+      }
+      this.#recvCounter++;
+      let o;
+      try {
+        o = parseJsonStrict(dec.decode(pt));
+      } catch {
+        throw new QrPipeError("bad-encoding");
+      }
+      if (typeof o !== "object" || o === null || Array.isArray(o)) throw new QrPipeError("bad-encoding");
+      return o;
+    } catch (e) {
+      this.close();
+      throw e;
     }
-    this.#recvCounter++;
-    let o;
-    try {
-      o = JSON.parse(dec.decode(pt));
-    } catch {
-      throw new QrPipeError("bad-encoding");
-    }
-    if (typeof o !== "object" || o === null || Array.isArray(o)) throw new QrPipeError("bad-encoding");
-    return o;
   }
 }

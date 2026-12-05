@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { QrDisplayer, QrPipeError, QrSecureChannel, parseQrV3, qrCommit, qrKeys, qrScannerAccept, qrUrlV3, unb64u } from "../public/webapp/lib/qrPipeV3.js";
+import { QR_SESSION_MS, QrDisplayer, QrPipeError, QrScanner, QrSecureChannel, b64u, parseQrV3, qrCommit, qrKeys, qrNonce, qrScannerAccept, qrUrlV3, unb64u } from "../public/webapp/lib/qrPipeV3.js";
 
 const ROOT = join(__dirname, "../../..");
 const V = JSON.parse(readFileSync(join(ROOT, "packages/protocol/test-vectors/qr-pipe-v3/vectors.json"), "utf8"));
@@ -19,6 +19,86 @@ const code = (f: () => unknown): string => {
   }
 };
 const byName = (n: string) => V.cases.find((c: { name: string }) => c.name === n);
+
+/** The §34.3 R2 session rules, replayed by name from the session-enrol inputs (QR shown and scanned at `now`). */
+function runRule(name: string): string {
+  const sess = byName("session-enrol");
+  const now = V.now as number;
+  const ekSeed = b(sess.input.ekSeed);
+  const eseed = b(sess.input.eseed);
+  const qr = parseQrV3(sess.input.qr);
+  const firstFromS = sess.output.messages.find((m: { from: string }) => m.from === "S").frame;
+  const live = () => {
+    const d = new QrDisplayer("enrol", { ekSeed, sid: qr.sid, now });
+    const sc = new QrScanner(d.qr(), { now });
+    return { d, sc, s: sc.accept(d.reveal(), now, { eseed }) };
+  };
+  const channel = () => {
+    const { d, s } = live();
+    return new QrSecureChannel(d.acceptEncap(s.encap, now), "displayer", { now: () => now });
+  };
+  return code(() => {
+    switch (name) {
+      case "rule-encap-at-deadline": {
+        const { d, s } = live();
+        return d.acceptEncap(s.encap, now + QR_SESSION_MS);
+      }
+      case "rule-encap-after-deadline": {
+        const { d, s } = live();
+        return d.acceptEncap(s.encap, now + QR_SESSION_MS + 1);
+      }
+      case "rule-scan-after-deadline": {
+        const d = new QrDisplayer("enrol", { ekSeed, sid: qr.sid, now });
+        return new QrScanner(d.qr(), { now }).accept(d.reveal(), now + QR_SESSION_MS + 1, { eseed });
+      }
+      case "rule-second-scan": {
+        const { d, sc } = live();
+        return sc.accept(d.reveal(), now, { eseed });
+      }
+      case "rule-scan-after-mismatch": {
+        const d = new QrDisplayer("enrol", { ekSeed, sid: qr.sid, now });
+        const other = new QrDisplayer("enrol", { sid: qr.sid, now });
+        const sc = new QrScanner(d.qr(), { now });
+        expect(code(() => sc.accept(other.reveal(), now, { eseed }))).toBe("qr-commit-mismatch");
+        return sc.accept(d.reveal(), now, { eseed });
+      }
+      case "rule-encap-abort": {
+        const { d, s } = live();
+        expect(code(() => d.acceptEncap({ t: "abort" }, now))).toBe("session-closed");
+        return d.acceptEncap(s.encap, now);
+      }
+      case "rule-channel-abort": {
+        const D = channel();
+        expect(code(() => D.open({ t: "abort" }))).toBe("session-closed");
+        return D.open(firstFromS);
+      }
+      case "rule-after-failed-frame": {
+        const D = channel();
+        const c = Buffer.from(firstFromS.c, "base64url");
+        c[3] ^= 1;
+        expect(code(() => D.open({ t: "box", c: b64u(c) }))).toBe("decrypt-failed");
+        return D.open(firstFromS);
+      }
+      case "rule-local-abort": {
+        const D = channel();
+        D.abort();
+        return D.seal({ t: "hello", n: 1 });
+      }
+      case "rule-second-channel": {
+        const { d, s } = live();
+        const k = d.acceptEncap(s.encap, now);
+        new QrSecureChannel(k, "displayer");
+        return new QrSecureChannel(k, "displayer");
+      }
+      case "rule-channel-after-deadline": {
+        const { s } = live();
+        return new QrSecureChannel(s.keys, "scanner", { now: () => now + QR_SESSION_MS + 1 }).seal({ t: "hello", n: 1 });
+      }
+      default:
+        throw new Error(`unknown rule ${name}`);
+    }
+  });
+}
 
 describe("qr-pipe-v3 vectors (webapp)", () => {
   for (const c of V.cases) {
@@ -71,6 +151,11 @@ describe("qr-pipe-v3 vectors (webapp)", () => {
           if (got !== "ok") break;
         }
         expect(got).toBe(c.expect);
+      } else if (c.kind === "rule") {
+        expect(runRule(i.rule)).toBe(c.expect);
+      } else if (c.kind === "counter") {
+        expect(code(() => qrNonce(BigInt(i.counter)))).toBe(c.expect);
+        if (c.expect === "ok") expect(h(qrNonce(BigInt(i.counter)))).toBe(c.output.nonce);
       } else {
         throw new Error(`unknown kind ${c.kind}`);
       }

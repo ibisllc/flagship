@@ -66,16 +66,38 @@ function checkRequest(msg) {
   return parsed;
 }
 
+/** The browser's proof on a single-use challenge; resolves the verified challenge secret `enrolResult` needs. */
 async function proofOf(parsed, accountId, proofFrom) {
   const ch = enrolChallenge(accountId, parsed.request.record);
   try {
     const proof = await proofFrom(ch.message);
     const v = verifyEnrolProof(parsed.request.record, ch.secret, null, proof);
     if (v !== "ok") throw new SurfaceRefusal(v);
+    return ch.secret;
   } finally {
     wipe(ch.secret.ssU, ch.secret.ssB);
   }
 }
+
+const SUB_ROOT_WIRE = { directoryKey: "directory-key", householdKey: "household-key", threadSeedRoot: "thread-seed-root", vaultRoot: "vault-root", visitorRoot: "visitor-root" };
+const USE_OF = { "directory-key": "use:directory", "household-key": "use:household", "thread-seed-root": "use:calls", "vault-root": "use:vault", "visitor-root": "use:apps" };
+
+/**
+ * The secrets by §34.4 name for a browser granted `permissions` (§34.5: a sub-root only for its `use:*`, the wallet key
+ * only with `wallet`). INTERIM until P12R: the surface's sub-roots still come from the UMK (`subRootsOf`), not the SRK.
+ */
+function enrolSecretsFor(subRoots, walletKey, permissions) {
+  const out = {};
+  for (const [k, name] of Object.entries(SUB_ROOT_WIRE)) if (permissions.includes(USE_OF[name])) out[name] = hexToBytes(subRoots[k]);
+  if (permissions.includes("wallet")) out.wallet = walletKey;
+  return out;
+}
+
+/**
+ * INTERIM until P46/P12R: `.com` signs no head receipt yet. The surface itself just published the head, so it passes on
+ * whatever receipt `.com` returned (null today) and judges its own head fresh.
+ */
+const surfaceReceipt = (body) => body?.receipt ?? null;
 
 function okOrThrow(r) {
   if (r.status >= 200 && r.status < 300) return r.body;
@@ -93,7 +115,7 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
   let ks = null;
   const tmp = [];
   try {
-    await proofOf(parsed, accountId, proofFrom);
+    const challenge = await proofOf(parsed, accountId, proofFrom);
     const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username });
     if (!choice) throw new SurfaceRefusal("cancelled");
     const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
@@ -129,18 +151,21 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
     // Kept before the account exists, so a lost answer can be retried with the same credential.
     await deps.store.put(storeKey(accountId), wrapKeySurface({ stored: fresh.stored, prfOut: prf.second, accountId, username, passkeyCredentialId: passkeyIdHex, subRoots, walletKey, head: pinHead(head) }));
     await deps.store.put(nameKey(username), accountId);
-    okOrThrow(await deps.api.signup({
+    const signed = okOrThrow(await deps.api.signup({
       username,
       hops: [genesis, change],
       recovery: { passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob },
     }));
-    const result = enrolResult({
+    const result = await enrolResult({
       hops: [genesis, change],
+      challenge,
+      approver: { credId: ks.credId, secrets: ks.secrets },
       credId: parsed.credId,
       record: parsed.request.record,
-      approverCredId: ks.credId,
-      subRoots,
-      ...(permissions.includes("wallet") ? { walletKey } : {}),
+      secrets: enrolSecretsFor(subRoots, walletKey, permissions),
+      receipt: surfaceReceipt(signed),
+      freshness: "fresh",
+      channel: "none",
     });
     return { result, accountId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId };
   } finally {
@@ -182,7 +207,7 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
   let ks = null;
   let prf = null;
   try {
-    await proofOf(parsed, saved.accountId, proofFrom);
+    const challenge = await proofOf(parsed, saved.accountId, proofFrom);
     const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username });
     if (!choice) throw new SurfaceRefusal("cancelled");
     const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
@@ -195,15 +220,18 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
     const added = { record: parsed.request.record, credId: parsed.credId, recordHash: parsed.recordHash };
     const change = await buildEnrolChange({ prev: head, ks, added, permissions, now });
     const next = chainFrom(head, [change], now);
-    okOrThrow(await deps.api.postHops(saved.accountId, [change]));
+    const posted = okOrThrow(await deps.api.postHops(saved.accountId, [change]));
     await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
-    const result = enrolResult({
+    const result = await enrolResult({
       hops: [...hops, change],
+      challenge,
+      approver: { credId: ks.credId, secrets: ks.secrets },
       credId: parsed.credId,
       record: parsed.request.record,
-      approverCredId: ks.credId,
-      subRoots: ks.subRoots,
-      ...(permissions.includes("wallet") ? { walletKey: ks.walletKey } : {}),
+      secrets: enrolSecretsFor(ks.subRoots, ks.walletKey, permissions),
+      receipt: surfaceReceipt(posted),
+      freshness: "fresh",
+      channel: "none",
     });
     return { result, accountId: saved.accountId, username: saved.username, version: next.body.version, stateHash: next.stateHash, credId: parsed.credId };
   } finally {

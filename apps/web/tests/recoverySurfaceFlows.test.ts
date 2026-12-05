@@ -170,9 +170,12 @@ describe("signup on the recovery surface", () => {
     const { out, toApp, seen, auth, store } = await signUp(w);
     expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
     expect(out.state.body.version).toBe(2);
-    expect(out.subRoots && Object.keys(out.subRoots).sort()).toEqual(["directoryKey", "householdKey", "threadSeedRoot", "vaultRoot", "visitorRoot"]);
-    // The first browser asks for the wallet by default (orchestrator decision 2026-12-05): its key arrives sealed.
-    expect(out.walletKey).toBeInstanceOf(Uint8Array);
+    // §34.5 (finding 5): a browser receives a sub-root only for its use:* permission; these defaults hold none (P14
+    // part 2 adds use:apps and use:directory). The first browser asks for the wallet by default (orchestrator decision
+    // 2026-12-05): its key arrives sealed.
+    expect(Object.keys(out.secrets)).toEqual(["wallet"]);
+    expect(out.secrets.wallet).toBeInstanceOf(Uint8Array);
+    expect(out.enrolSecrets).toMatchObject({ v: 1, accountId: out.accountId, credId: out.credId, channel: "none" });
     expect(seen[0]).toMatchObject({ label: "Laptop", username: "quiet-harbour", fingerprint: expect.stringMatching(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/) });
     expect(auth.calls.create).toBe(1);
 
@@ -190,7 +193,7 @@ describe("signup on the recovery surface", () => {
     for (const secret of [plain.umk, plain.raEdSeed, plain.raMldsaXi, hex(prfOut)]) expect(leak).not.toContain(secret);
     expect(leak).not.toMatch(/"umk"|adminRoot/);
     // The wallet key travels only sealed to the browser's kemBackup: its plaintext is nowhere in the posts.
-    expect(leak).not.toContain(hex(out.walletKey!));
+    expect(leak).not.toContain(hex(out.secrets.wallet!));
     expect([...store.m.keys()].sort()).toEqual([`key-surface-name:quiet-harbour`, `key-surface:${out.accountId}`]);
   });
 

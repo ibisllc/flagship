@@ -1,7 +1,7 @@
 // The app origin's side of the recovery surface (docs/architecture-v2/pq-suites.md §32.5, §34.4; owner decision D1;
 // Q01 P12). The recovery surface (`recovery.<apex>`, its own Worker and RP ID) makes the account and holds the UMK;
 // this page only ever sends its browser credential's PUBLIC record and its proof of possession, and receives the
-// public enrolment result (the chain, a checkpoint, the sub-roots sealed to this credential's own key), which it
+// public enrolment result (the chain, a receipt, the granted secrets sealed to this credential's own key), which it
 // verifies like any device (acceptEnrolResult). The UMK, the recovery PRF output and every recovery seed stay there.
 //
 // Messages (postMessage, origin pinned both ways, the popup's window checked):
@@ -14,6 +14,7 @@
 
 import { generateBrowserCredential, openBrowserCredential, wipeSecrets } from "./credential.js";
 import { acceptEnrolResult, enrolProve } from "./enrolmentV3.js";
+import { stateHash } from "./authState.js";
 import { recoveryOrigin } from "./apex.js";
 import { currentLanguage } from "./i18n.js";
 
@@ -76,8 +77,14 @@ export async function enrolThroughSurface({ mode, username, account, label, requ
         } else if (m?.type === "flagship-recovery-msg" && m.msg?.t === "enrol-result") {
           const secrets = await openBrowserCredential(cred.stored);
           try {
-            const accepted = acceptEnrolResult({ message: m.msg, now: now(), credId: cred.credId, recordHash: cred.recordHash, requested: req, kemBackupSeed: secrets.kemBackupSeed });
-            finish(null, { stored: cred.stored, credId: cred.credId, accountId: accepted.state.body.accountId, state: accepted.state, permissions: accepted.permissions, subRoots: accepted.subRoots, walletKey: accepted.walletKey, result: m.msg });
+            const accepted = acceptEnrolResult({
+              message: m.msg, now: now(), credId: cred.credId, recordHash: cred.recordHash, requested: req, channel: "none",
+              kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: surfaceHeadReceipt(m.msg, now()),
+            });
+            finish(null, {
+              stored: cred.stored, credId: cred.credId, accountId: accepted.state.body.accountId, state: accepted.state, permissions: accepted.permissions,
+              secrets: accepted.secrets, enrolSecrets: accepted.stored, result: m.msg,
+            });
           } finally {
             wipeSecrets(secrets);
           }
@@ -87,6 +94,18 @@ export async function enrolThroughSurface({ mode, username, account, label, requ
       }
     });
   });
+}
+
+/**
+ * INTERIM until P46 / P14 part 2: `.com` signs no head receipt yet. The recovery surface (its own origin) has just
+ * published the result's head, so its newest hop is taken as the fresh head. Replace with the P46 receipt verifier.
+ */
+function surfaceHeadReceipt(msg, at) {
+  return () => {
+    const last = Array.isArray(msg?.hops) ? msg.hops[msg.hops.length - 1] : null;
+    if (!last?.body) return "receipt-bad";
+    return { accountId: last.body.accountId, version: last.body.version, stateHash: stateHash(last.body), pending: "none", issuedAt: at, firstVerifiedAt: at, elapsedSinceVerifyMs: 0, verifiedThisBoot: true };
+  };
 }
 
 /** Opens the surface as a top-level popup and wires `enrolThroughSurface`'s window to it (browser only). */

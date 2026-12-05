@@ -18,7 +18,7 @@ import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
 import { tr } from "./i18n.js";
 
-const CHAIN_V = 2;
+const CHAIN_V = 3;
 const READ_TOKEN_MARGIN_MS = 60_000;
 
 export const credentialRecordKey = (accountId) => `credential:${accountId}`;
@@ -64,8 +64,9 @@ function ownEntry(state, credId, record, now) {
 
 /**
  * Keeps what the recovery surface or an admin phone returned (lib/recoverySurface.js enrolThroughSurface, or the v3
- * join): the stored credential, and the public chain. The sealed sub-roots and wallet wrap stay
- * sealed to this credential's kemBackup (P15 opens them where needed).
+ * join): the stored credential, and the public chain. The delivered secrets stay sealed to this credential's kemBackup
+ * in their §31.5 stored form (`enrolSecrets`: the seals with the approver's delivery signature, re-verified by
+ * openStoredEnrolSecrets before P15 opens them). Chain record v3 (v2 kept bare seals).
  */
 export async function saveEnrolment(enrolled, kv) {
   const k = await kvOf(kv);
@@ -75,7 +76,7 @@ export async function saveEnrolment(enrolled, kv) {
     v: CHAIN_V,
     genesisHash: m.genesisHash,
     hops: m.hops,
-    sealed: { ...(m.subRoots ? { subRoots: m.subRoots } : {}), ...(m.wallet ? { wallet: m.wallet } : {}) },
+    ...(enrolled.enrolSecrets ? { enrolSecrets: enrolled.enrolSecrets } : {}),
   });
 }
 
