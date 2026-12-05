@@ -347,6 +347,8 @@ export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: num
   "boot.share.status": { perSecond: 1, burst: 20 },
   "unlock.wraps": { perSecond: 0.1, burst: 10 },
   "boot.share.commit": { perSecond: 0.1, burst: 10 },
+  "disk.backup.sign": { perSecond: 0.1, burst: 10 },
+  "disk.keyslot.advance": { perSecond: 0.1, burst: 5 },
   "cgk.orgAdopt": { perSecond: 0.1, burst: 10 },
   "policy.rename": { perSecond: 0.1, burst: 3 },
   "owner.rotate": { perSecond: 0.1, burst: 10 },

@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyRecoveryDelta, bootShareId, hybridSigKeygen, openUnlockWrap, proposalHash, verifyChain, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
+import { applyRecoveryDelta, bootShareId, checkDiskBackupManifest, checkDiskBackupPassphrase, sealDiskBackup, hybridSigKeygen, openUnlockWrap, proposalHash, verifyChain, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
 import { KeydService } from "../src/index.js";
 import { Chain, newCred, newServer, type Cred } from "../../server-daemon/tests/authState/fixture.js";
 import { KEM_SEED, PQ_SEED, SEED } from "./helpers.js";
@@ -69,7 +69,7 @@ describe("keyd boot share and unlock wraps", () => {
       expect(first.shareId).toBe(bootShareId(1, Buffer.from(first.kBoot, "hex")));
       expect(x.call(s, "disk.provision", { passphrase: hex(P), ceremony: hex(TOKEN) })).toMatchObject({ stored: false, already: true, kBoot: first.kBoot });
       expect(() => x.call(s, "disk.provision", { passphrase: "ff".repeat(64), ceremony: hex(TOKEN) })).toThrow(/already holds/);
-      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, shareGen: 1, shareId: first.shareId });
+      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, keyslotGen: 1, shareGen: 1, shareId: first.shareId });
       for (const r of [first, x.call(s, "boot.share.status")]) expect(JSON.stringify(r)).not.toContain(hex(P));
       // After the ceremony window the passphrase cannot be set on a fresh keyd.
       now.t = T0 + 3 * HOUR;
@@ -126,7 +126,7 @@ describe("keyd boot share and unlock wraps", () => {
       expect(r.deposit.body.wraps.map((w) => w.credId)).toEqual([x.chain.admin.id]);
       expect(openP(r.deposit, x.chain.admin, x.chain.accountId, x.box.entry.serverId, g2.kBoot)).toBe(hex(P));
       // Until commit the box still serves generation 1: the projection says so.
-      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, shareGen: 1, shareId: g1.shareId, pending: { shareGen: 2, shareId: g2.shareId } });
+      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, keyslotGen: 1, shareGen: 1, shareId: g1.shareId, pending: { shareGen: 2, shareId: g2.shareId } });
       const before = x.call(s, "authority.project", { chain: x.chain.hops }) as { projection: unknown };
       const vb = verifyUnlockProjection(before.projection, STK, 1);
       expect(vb.ok && vb.body.shareGen).toBe(1);
@@ -136,7 +136,7 @@ describe("keyd boot share and unlock wraps", () => {
       expect(again.newShare).toEqual(g2);
       expect(() => x.call(s, "boot.share.commit", { shareGen: 3 })).toThrow(/share-gen-mismatch/);
       expect(x.call(s, "boot.share.commit", { shareGen: 2 })).toEqual({ shareGen: 2, shareId: g2.shareId, retired: 1 });
-      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, shareGen: 2, shareId: g2.shareId });
+      expect(x.call(s, "boot.share.status")).toEqual({ provisioned: true, keyslotGen: 1, shareGen: 2, shareId: g2.shareId });
       const after = x.call(s, "authority.project", { chain: x.chain.hops }) as { projection: unknown };
       const va = verifyUnlockProjection(after.projection, STK, 1);
       expect(va.ok && va.body.shareGen).toBe(2);
@@ -145,7 +145,7 @@ describe("keyd boot share and unlock wraps", () => {
       expect(x.call(s, "boot.share.commit", { shareGen: 2 })).toEqual({ shareGen: 2, shareId: g2.shareId, retired: 0 });
       // The file survives a restart byte for byte.
       const file = readFileSync(join(x.dir, "boot-share.json"), "utf8");
-      expect(x.call(x.svc(), "boot.share.status")).toEqual({ provisioned: true, shareGen: 2, shareId: g2.shareId });
+      expect(x.call(x.svc(), "boot.share.status")).toEqual({ provisioned: true, keyslotGen: 1, shareGen: 2, shareId: g2.shareId });
       expect(file).not.toContain(g1.kBoot);
     } finally {
       x.cleanup();
@@ -234,6 +234,46 @@ describe("keyd boot share and unlock wraps", () => {
     }
   });
 
+  it("signs the disk-backup manifest at its keyslot generation and advances P after a keyslot change (§31.2 R2)", () => {
+    const now = { t: T0 + HOUR };
+    const x = setup(now);
+    try {
+      const s = x.svc();
+      const head = x.chain.head.body;
+      const seal = (pass: Uint8Array, serverId = x.box.entry.serverId) =>
+        sealDiskBackup({ recipient: head.accountBackupRecipient, accountId: x.chain.accountId, serverId, umkEpoch: head.umkEpoch, issuedAt: now.t, passphrase: pass });
+      const backup = seal(P);
+      expect(() => x.call(s, "disk.backup.sign", { backup })).toThrow(/no-boot-share/);
+      x.ready(s);
+      const m1 = (x.call(s, "disk.backup.sign", { backup }) as { manifest: unknown }).manifest;
+      const v1 = checkDiskBackupManifest(m1, backup, STK);
+      expect(v1.manifest).toMatchObject({ keyslotGen: 1, issuedAt: now.t, accountId: x.chain.accountId, serverId: x.box.entry.serverId });
+      checkDiskBackupPassphrase(v1.manifest, P);
+      // Another server's copy, or another account's, is refused.
+      expect(() => x.call(s, "disk.backup.sign", { backup: seal(P, "ab".repeat(32)) })).toThrow(/wrong-server/);
+      // A keyslot change: the manifest names generation 2 and commits to the new passphrase, before keyd moves.
+      const N = new Uint8Array(64).fill(0x5c);
+      const nb = seal(N);
+      const m2 = checkDiskBackupManifest((x.call(s, "disk.backup.sign", { backup: nb, next: hex(N) }) as { manifest: unknown }).manifest, nb, STK).manifest;
+      expect(m2.keyslotGen).toBe(2);
+      checkDiskBackupPassphrase(m2, N);
+      expect(() => x.call(s, "disk.keyslot.advance", { current: "ee".repeat(64), next: hex(N) })).toThrow(/keyslot-mismatch/);
+      expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: false });
+      expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: true });
+      expect(x.call(s, "boot.share.status")).toMatchObject({ keyslotGen: 2 });
+      // After the move, the same backup still signs at generation 2; the file survives a restart.
+      const s2 = x.svc();
+      expect(checkDiskBackupManifest((x.call(s2, "disk.backup.sign", { backup: nb }) as { manifest: unknown }).manifest, nb, STK).manifest.keyslotGen).toBe(2);
+      const file = readFileSync(join(x.dir, "boot-share.json"), "utf8");
+      expect(file).not.toContain(hex(P));
+      // The wraps follow the new P.
+      const w = x.wraps(s2);
+      expect(openP(w.deposit, x.chain.admin, x.chain.accountId, x.box.entry.serverId, (x.call(s2, "disk.provision", { passphrase: hex(N), ceremony: hex(TOKEN) }) as { kBoot: string }).kBoot)).toBe(hex(N));
+    } finally {
+      x.cleanup();
+    }
+  });
+
   it("an unreadable boot share file refuses every boot-share operation", async () => {
     const now = { t: T0 + HOUR };
     const x = setup(now);
@@ -307,7 +347,7 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd boot share: Rust backend", () => {
       expect(r2.newShare!.shareGen).toBe(2);
       expect(r2.deposit.body.wraps.map((w) => w.credId)).toEqual([chain.admin.id]);
       expect(openP(r2.deposit, chain.admin, chain.accountId, box.entry.serverId, r2.newShare!.kBoot)).toBe(hex(P));
-      await expect(c.call("boot.share.status", {})).resolves.toEqual({ provisioned: true, shareGen: 1, shareId: g1.shareId, pending: { shareGen: 2, shareId: r2.newShare!.shareId } });
+      await expect(c.call("boot.share.status", {})).resolves.toEqual({ provisioned: true, keyslotGen: 1, shareGen: 1, shareId: g1.shareId, pending: { shareGen: 2, shareId: r2.newShare!.shareId } });
       // The file Rust wrote with a rotation open: the TS backend parses it and writes the same bytes.
       const mid = readFileSync(join(dir, "boot-share.json"), "utf8");
       expect(bootShareJson(checkBootShareState(JSON.parse(mid)))).toBe(mid);
@@ -318,6 +358,26 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd boot share: Rust backend", () => {
       expect(v.ok && v.body.shareId).toBe(r2.newShare!.shareId);
       const end = readFileSync(join(dir, "boot-share.json"), "utf8");
       expect(bootShareJson(checkBootShareState(JSON.parse(end)))).toBe(end);
+      // The manifest and the keyslot advance (§31.2 R2) answer as the TS backend does.
+      const head = chain.head.body;
+      const seal = (pass: Uint8Array) =>
+        sealDiskBackup({ recipient: head.accountBackupRecipient, accountId: chain.accountId, serverId: box.entry.serverId, umkEpoch: head.umkEpoch, issuedAt: Date.now(), passphrase: pass });
+      const b1 = seal(P);
+      const m1 = checkDiskBackupManifest(((await c.call("disk.backup.sign", { backup: b1 })) as { manifest: unknown }).manifest, b1, STK).manifest;
+      expect(m1.keyslotGen).toBe(1);
+      checkDiskBackupPassphrase(m1, P);
+      const N = new Uint8Array(64).fill(0x5c);
+      const b2 = seal(N);
+      const m2 = checkDiskBackupManifest(((await c.call("disk.backup.sign", { backup: b2, next: hex(N) })) as { manifest: unknown }).manifest, b2, STK).manifest;
+      expect(m2.keyslotGen).toBe(2);
+      checkDiskBackupPassphrase(m2, N);
+      await expect(c.call("disk.backup.sign", { backup: { ...b1, v: 2 } })).rejects.toMatchObject({ code: "bad-request" });
+      await expect(c.call("disk.keyslot.advance", { current: "ee".repeat(64), next: hex(N) })).rejects.toMatchObject({ code: "forbidden", message: "keyslot-mismatch" });
+      expect(await c.call("disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: false });
+      expect(await c.call("disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: true });
+      const moved = readFileSync(join(dir, "boot-share.json"), "utf8");
+      expect(bootShareJson(checkBootShareState(JSON.parse(moved)))).toBe(moved);
+      expect(checkBootShareState(JSON.parse(moved))).toMatchObject({ keyslotGen: 2, wrapped: [] });
       c.close?.();
     } finally {
       proc.kill("SIGTERM");

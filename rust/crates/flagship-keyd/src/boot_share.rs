@@ -41,6 +41,8 @@ pub struct ShareGen {
 pub struct BootShareState {
     /// hex, 128 characters
     pub p: String,
+    /// Which keyslot generation `p` is (1 at install, +1 per keyslot change; §31.2 R2).
+    pub keyslot_gen: u64,
     pub current: ShareGen,
     pub wrapped: Vec<String>,
     pub pending: Option<(ShareGen, Vec<String>)>,
@@ -135,6 +137,8 @@ pub fn check_state(x: &Value) -> Result<BootShareState, BootShareError> {
         .and_then(Value::as_str)
         .filter(|s| is_hex64(s))
         .ok_or_else(|| err("malformed", "bad passphrase"))?;
+    let keyslot_gen =
+        gen_of(o.get("keyslotGen")).ok_or_else(|| err("malformed", "bad keyslot generation"))?;
     let current = check_gen(o.get("current"), "current share")?;
     let wrapped = check_wrapped(o.get("wrapped"))?;
     let pending = match o.get("pending") {
@@ -152,6 +156,7 @@ pub fn check_state(x: &Value) -> Result<BootShareState, BootShareError> {
     };
     Ok(BootShareState {
         p: p.to_owned(),
+        keyslot_gen,
         current,
         wrapped,
         pending,
@@ -174,6 +179,7 @@ pub fn state_json(s: &BootShareState) -> String {
     let mut o = Map::new();
     o.insert("v".into(), Value::from(1));
     o.insert("P".into(), Value::from(s.p.clone()));
+    o.insert("keyslotGen".into(), Value::from(s.keyslot_gen));
     o.insert("current".into(), gen_json(&s.current, None));
     o.insert("wrapped".into(), Value::from(s.wrapped.clone()));
     if let Some((g, w)) = &s.pending {
@@ -201,6 +207,7 @@ pub fn provision(passphrase: &[u8], key: &[u8]) -> Result<BootShareState, BootSh
     }
     Ok(BootShareState {
         p: hex(passphrase),
+        keyslot_gen: 1,
         current: ShareGen {
             generation: 1,
             key: hex(key),
@@ -310,6 +317,7 @@ pub fn commit(
         Some((p, w)) if g == p.generation => Ok((
             BootShareState {
                 p: s.p.clone(),
+                keyslot_gen: s.keyslot_gen,
                 current: p.clone(),
                 wrapped: w.clone(),
                 pending: None,
@@ -321,4 +329,142 @@ pub fn commit(
             "no rotation is open for that generation",
         )),
     }
+}
+
+/// `disk.keyslot.advance` (TS `advanceKeyslot`): once the old keyslot is gone, P becomes `next` at the next generation.
+/// `Ok((state, true))` when keyd already holds `next`.
+///
+/// # Errors
+/// `malformed` for a wrong length or `next == current`, `keyslot-mismatch` when `current` is not keyd's P.
+pub fn advance_keyslot(
+    s: &BootShareState,
+    current: &[u8],
+    next: &[u8],
+) -> Result<(BootShareState, bool), BootShareError> {
+    if current.len() != 64 || next.len() != 64 {
+        return Err(err("malformed", "the disk passphrase must be 64 bytes"));
+    }
+    let p = unhex(&s.p);
+    if crate::crypto::ct_eq(&p, next) {
+        return Ok((s.clone(), true));
+    }
+    if !crate::crypto::ct_eq(&p, current) {
+        return Err(err(
+            "keyslot-mismatch",
+            "the current passphrase is not the one keyd holds",
+        ));
+    }
+    let keyslot_gen = s
+        .keyslot_gen
+        .checked_add(1)
+        .filter(|g| *g <= 9_007_199_254_740_991)
+        .ok_or_else(|| err("malformed", "bad keyslot generation"))?;
+    Ok((
+        BootShareState {
+            p: hex(next),
+            keyslot_gen,
+            current: s.current.clone(),
+            wrapped: Vec::new(),
+            pending: s.pending.as_ref().map(|(g, _)| (g.clone(), Vec::new())),
+        },
+        false,
+    ))
+}
+
+fn hex_of<const N: usize>(o: &Map<String, Value>, k: &str) -> Option<[u8; N]> {
+    let v = o.get(k)?.as_str()?;
+    if Some(v.len()) != N.checked_mul(2)
+        || !v
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return None;
+    }
+    unhex(v).as_slice().try_into().ok()
+}
+
+/// `disk.backup.sign` (TS `diskBackupManifestForKeyd`): the manifest fields for a `flagship/disk-backup/v3` wire the
+/// daemon sealed, at keyd's generation (no `next`) or the one a keyslot change moves to. The wire gets the public
+/// shape check (TS `parseDiskBackup`): exact keys, `v` 3, and an envelope header that agrees with it.
+///
+/// # Errors
+/// `malformed` for anything that is not such a wire, or a `next` that is not 64 bytes.
+pub fn manifest_for_keyd(
+    s: &BootShareState,
+    backup: Option<&Value>,
+    next: Option<&[u8]>,
+    issued_at: u64,
+) -> Result<flagship_crypto::disk_backup_manifest::DiskBackupManifest, BootShareError> {
+    use flagship_crypto::disk_backup_manifest::{DiskBackupManifest, p_commit, sealed_digest};
+    use flagship_protocol::envelope::EnvelopeHeader;
+    use flagship_protocol::suite::SuiteId;
+    let bad = || err("malformed", "bad backup");
+    let o = backup.and_then(Value::as_object).ok_or_else(bad)?;
+    let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    if keys
+        != [
+            "accountId",
+            "issuedAt",
+            "recipientKeyId",
+            "sealed",
+            "serverId",
+            "umkEpoch",
+            "v",
+        ]
+        || o.get("v").and_then(Value::as_u64) != Some(3)
+    {
+        return Err(bad());
+    }
+    let account_id: [u8; 16] = hex_of(o, "accountId").ok_or_else(bad)?;
+    let server_id: [u8; 32] = hex_of(o, "serverId").ok_or_else(bad)?;
+    let recipient_key_id: [u8; 32] = hex_of(o, "recipientKeyId").ok_or_else(bad)?;
+    let umk_epoch = gen_of(o.get("umkEpoch")).ok_or_else(bad)?;
+    let wire_issued_at = o
+        .get("issuedAt")
+        .and_then(Value::as_u64)
+        .filter(|n| *n <= 9_007_199_254_740_991)
+        .ok_or_else(bad)?;
+    let sealed_hex = o
+        .get("sealed")
+        .and_then(Value::as_str)
+        .filter(|v| {
+            !v.is_empty()
+                && v.len() % 2 == 0
+                && v.bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        })
+        .ok_or_else(bad)?;
+    let sealed = unhex(sealed_hex);
+    let (h, _, _) = EnvelopeHeader::decode_envelope(&sealed).map_err(|_| bad())?;
+    let body = flagship_crypto::seal::ENC_LEN + 64 + flagship_crypto::seal::TAG_LEN;
+    if h.suite != SuiteId::HybridSealV1
+        || h.purpose != flagship_crypto::account_backup::PURPOSE_DISK_BACKUP_V3
+        || h.sender_key_id != server_id
+        || h.recipient_key_id != Some(recipient_key_id)
+        || h.issued_at != wire_issued_at
+        || usize::try_from(h.body_len).ok() != Some(body)
+    {
+        return Err(bad());
+    }
+    let p = unhex(&s.p);
+    let (keyslot_gen, pass): (u64, &[u8]) = match next {
+        None => (s.keyslot_gen, &p),
+        Some(n) if n.len() != 64 => {
+            return Err(err("malformed", "the disk passphrase must be 64 bytes"));
+        }
+        Some(n) if crate::crypto::ct_eq(&p, n) => (s.keyslot_gen, n),
+        Some(n) => (s.keyslot_gen.checked_add(1).ok_or_else(bad)?, n),
+    };
+    let pass: &[u8; 64] = pass.try_into().map_err(|_| bad())?;
+    Ok(DiskBackupManifest {
+        account_id,
+        server_id,
+        recipient_key_id,
+        umk_epoch,
+        keyslot_gen,
+        p_commit: p_commit(&server_id, keyslot_gen, pass),
+        sealed_digest: sealed_digest(&sealed),
+        issued_at,
+    })
 }

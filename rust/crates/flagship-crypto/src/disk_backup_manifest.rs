@@ -56,7 +56,11 @@ impl ManifestError {
 
 /// The commitment to the passphrase at a keyslot generation.
 #[must_use]
-pub fn p_commit(server_id: &[u8; KEY_ID_LEN], keyslot_gen: u64, passphrase: &[u8; PASSPHRASE_LEN]) -> [u8; 32] {
+pub fn p_commit(
+    server_id: &[u8; KEY_ID_LEN],
+    keyslot_gen: u64,
+    passphrase: &[u8; PASSPHRASE_LEN],
+) -> [u8; 32] {
     let mut h = Sha256::new();
     #[allow(clippy::cast_possible_truncation)]
     h.update([TAG_PCOMMIT.len() as u8]);
@@ -100,7 +104,11 @@ pub fn statement(m: &DiskBackupManifest) -> Result<Vec<u8>, ManifestError> {
 ///
 /// # Errors
 /// [`CryptoError::BadSecretKey`] for a zero generation or epoch; the signer's errors.
-pub fn sign(m: &DiskBackupManifest, stk: &HybridSigningKey, deterministic: bool) -> Result<Vec<u8>, CryptoError> {
+pub fn sign(
+    m: &DiskBackupManifest,
+    stk: &HybridSigningKey,
+    deterministic: bool,
+) -> Result<Vec<u8>, CryptoError> {
     let s = statement(m).map_err(|_| CryptoError::BadSecretKey)?;
     if deterministic {
         stk.sign_deterministic(PURPOSE_DISK_BACKUP_MANIFEST, &s)
@@ -126,13 +134,23 @@ pub struct Expect<'a> {
 /// # Errors
 /// [`ManifestError::BadSignature`], [`ManifestError::WrongServer`], [`ManifestError::BadEncoding`] (the fields do
 /// not describe this copy or this head), [`ManifestError::BackupGeneration`] (older than the evidence).
-pub fn verify(m: &DiskBackupManifest, signature: &[u8], sealed: &[u8], e: &Expect<'_>) -> Result<(), ManifestError> {
+pub fn verify(
+    m: &DiskBackupManifest,
+    signature: &[u8],
+    sealed: &[u8],
+    e: &Expect<'_>,
+) -> Result<(), ManifestError> {
     let s = statement(m)?;
-    e.stk.verify(PURPOSE_DISK_BACKUP_MANIFEST, &s, signature).map_err(|_| ManifestError::BadSignature)?;
+    e.stk
+        .verify(PURPOSE_DISK_BACKUP_MANIFEST, &s, signature)
+        .map_err(|_| ManifestError::BadSignature)?;
     if &m.server_id != e.server_id {
         return Err(ManifestError::WrongServer);
     }
-    if &m.account_id != e.account_id || &m.recipient_key_id != e.recipient_key_id || m.umk_epoch != e.umk_epoch {
+    if &m.account_id != e.account_id
+        || &m.recipient_key_id != e.recipient_key_id
+        || m.umk_epoch != e.umk_epoch
+    {
         return Err(ManifestError::BadEncoding);
     }
     if m.sealed_digest != sealed_digest(sealed) {
@@ -149,9 +167,16 @@ pub fn verify(m: &DiskBackupManifest, signature: &[u8], sealed: &[u8], e: &Expec
 /// # Errors
 /// [`ManifestError::DecryptFailed`] otherwise.
 pub fn check_passphrase(m: &DiskBackupManifest, passphrase: &[u8]) -> Result<(), ManifestError> {
-    let p: &[u8; PASSPHRASE_LEN] = passphrase.try_into().map_err(|_| ManifestError::DecryptFailed)?;
+    let p: &[u8; PASSPHRASE_LEN] = passphrase
+        .try_into()
+        .map_err(|_| ManifestError::DecryptFailed)?;
     let got = p_commit(&m.server_id, m.keyslot_gen, p);
-    if got.iter().zip(m.p_commit.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0 {
+    if got
+        .iter()
+        .zip(m.p_commit.iter())
+        .fold(0u8, |d, (a, b)| d | (a ^ b))
+        == 0
+    {
         Ok(())
     } else {
         Err(ManifestError::DecryptFailed)

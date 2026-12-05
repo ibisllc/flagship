@@ -16,7 +16,16 @@
  * The Rust backend (`rust/crates/flagship-keyd/src/boot_share.rs`) writes the same file byte for byte.
  */
 import { randomBytes } from "node:crypto";
-import { bootShareId, holderKey, makeUnlockWraps, needsShareRotation, type AuthState, type UnlockWrapsDepositBody } from "@flagship/protocol";
+import {
+  bootShareId,
+  diskBackupManifestFields,
+  holderKey,
+  makeUnlockWraps,
+  needsShareRotation,
+  type AuthState,
+  type DiskBackupManifestFields,
+  type UnlockWrapsDepositBody,
+} from "@flagship/protocol";
 
 export const BOOT_SHARE_FILE = "boot-share.json";
 
@@ -44,6 +53,8 @@ export interface BootShareState {
   v: 1;
   /** The LUKS passphrase, hex. */
   P: string;
+  /** Which keyslot generation P is (1 at install, +1 per keyslot change; §31.2 R2), named in the disk-backup manifest. */
+  keyslotGen: number;
   current: ShareGen;
   /** `credId:recordHash` that received S under `current`, sorted. */
   wrapped: string[];
@@ -63,7 +74,8 @@ function checkWrapped(x: unknown): string[] {
 export function checkBootShareState(x: unknown): BootShareState {
   if (!isObj(x) || x.v !== 1) throw new BootShareError("malformed", "not a boot share file");
   if (typeof x.P !== "string" || !HEX64.test(x.P)) throw new BootShareError("malformed", "bad passphrase");
-  const s: BootShareState = { v: 1, P: x.P, current: checkGen(x.current, "current share"), wrapped: checkWrapped(x.wrapped) };
+  if (!isGen(x.keyslotGen)) throw new BootShareError("malformed", "bad keyslot generation");
+  const s: BootShareState = { v: 1, P: x.P, keyslotGen: x.keyslotGen, current: checkGen(x.current, "current share"), wrapped: checkWrapped(x.wrapped) };
   if (x.pending !== undefined) {
     const p = checkGen(x.pending, "pending share");
     if (p.gen !== s.current.gen + 1) throw new BootShareError("malformed", "the pending share is not the next generation");
@@ -77,6 +89,7 @@ export function bootShareJson(s: BootShareState): string {
   return JSON.stringify({
     v: 1,
     P: s.P,
+    keyslotGen: s.keyslotGen,
     current: { gen: s.current.gen, key: s.current.key },
     wrapped: s.wrapped,
     ...(s.pending ? { pending: { gen: s.pending.gen, key: s.pending.key, wrapped: s.pending.wrapped } } : {}),
@@ -89,7 +102,7 @@ export const shareRef = (g: ShareGen): { shareGen: number; shareId: string } => 
 export function provisionBootShare(passphrase: Uint8Array, key: Uint8Array = randomBytes(64)): BootShareState {
   if (passphrase.length !== 64) throw new BootShareError("malformed", "the disk passphrase must be 64 bytes");
   if (key.length !== 64) throw new BootShareError("malformed", "the boot share must be 64 bytes");
-  return { v: 1, P: Buffer.from(passphrase).toString("hex"), current: { gen: 1, key: Buffer.from(key).toString("hex") }, wrapped: [] };
+  return { v: 1, P: Buffer.from(passphrase).toString("hex"), keyslotGen: 1, current: { gen: 1, key: Buffer.from(key).toString("hex") }, wrapped: [] };
 }
 
 export interface WrapsResult {
@@ -149,9 +162,51 @@ export function commitBootShare(s: BootShareState, shareGen: unknown): { state: 
     throw new BootShareError("share-gen-mismatch", "no rotation is open for that generation");
   }
   if (shareGen !== s.pending.gen) throw new BootShareError("share-gen-mismatch", "no rotation is open for that generation");
-  return { state: { v: 1, P: s.P, current: { gen: s.pending.gen, key: s.pending.key }, wrapped: s.pending.wrapped }, retired: s.current.gen };
+  return { state: { v: 1, P: s.P, keyslotGen: s.keyslotGen, current: { gen: s.pending.gen, key: s.pending.key }, wrapped: s.pending.wrapped }, retired: s.current.gen };
 }
 
 function union(a: readonly string[], b: readonly string[]): string[] {
   return [...new Set([...a, ...b])].sort();
+}
+
+/**
+ * `disk.backup.sign` (§31.2 R2): the manifest fields for a backup the daemon sealed, with keyd's own generation. With
+ * no `next`, the backup is of keyd's P at its generation (install). With `next`, it is of the passphrase a keyslot
+ * change is moving to: generation + 1, or keyd's generation when keyd already moved to it. keyd commits to the
+ * passphrase it is shown and never returns P; the box tests a passphrase against LUKS before it seals it.
+ */
+export function diskBackupManifestForKeyd(s: BootShareState, backup: unknown, next: Uint8Array | undefined, issuedAt: number): DiskBackupManifestFields {
+  const P = Buffer.from(s.P, "hex");
+  try {
+    if (!next) return diskBackupManifestFields(backup as never, s.keyslotGen, P, issuedAt);
+    if (next.length !== 64) throw new BootShareError("malformed", "the disk passphrase must be 64 bytes");
+    return diskBackupManifestFields(backup as never, P.equals(Buffer.from(next)) ? s.keyslotGen : s.keyslotGen + 1, next, issuedAt);
+  } finally {
+    P.fill(0);
+  }
+}
+
+/**
+ * `disk.keyslot.advance`: once the old keyslot is gone, keyd's P becomes the new passphrase at the next generation.
+ * `already` when keyd already holds `next` (a retried step). The wraps of S = P xor K_boot change with P, so the
+ * holders' wraps are made again on the next `unlock.wraps` (the wrapped lists start empty).
+ */
+export function advanceKeyslot(s: BootShareState, current: Uint8Array, next: Uint8Array): { state: BootShareState; already: boolean } {
+  if (current.length !== 64 || next.length !== 64) throw new BootShareError("malformed", "the disk passphrase must be 64 bytes");
+  const P = Buffer.from(s.P, "hex");
+  try {
+    if (P.equals(Buffer.from(next))) return { state: s, already: true };
+    if (!P.equals(Buffer.from(current))) throw new BootShareError("keyslot-mismatch", "the current passphrase is not the one keyd holds");
+    const state: BootShareState = {
+      v: 1,
+      P: Buffer.from(next).toString("hex"),
+      keyslotGen: s.keyslotGen + 1,
+      current: s.current,
+      wrapped: [],
+      ...(s.pending ? { pending: { ...s.pending, wrapped: [] } } : {}),
+    };
+    return { state, already: false };
+  } finally {
+    P.fill(0);
+  }
 }

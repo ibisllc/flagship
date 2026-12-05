@@ -55,6 +55,8 @@ pub const OPS: &[&str] = &[
     "boot.share.status",
     "unlock.wraps",
     "boot.share.commit",
+    "disk.backup.sign",
+    "disk.keyslot.advance",
     "cgk.orgAdopt",
     "policy.rename",
     "owner.rotate",
