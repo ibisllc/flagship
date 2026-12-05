@@ -142,6 +142,11 @@ public enum AuthStateHops {
 }
 
 public enum EnrolApproveV3 {
+    /// Orchestrator decision 2026-12-05 (least privilege): a new phone is a member phone unless the approver turns on
+    /// "Make this an admin phone". These are the permissions that switch carries; the request still names them (§34.4:
+    /// granted ⊆ requested), but the review starts with them off.
+    public static let adminLevel: Set<String> = ["admin", "restore-unlock"]
+
     /// What D's admin is shown before confirming (§34.4 step 4).
     public struct Request: Equatable, Sendable {
         public let label: String
@@ -152,6 +157,11 @@ public enum EnrolApproveV3 {
         /// What S asked for, already limited to what its kind may hold.
         public let requested: [String]
         public let sas: String
+
+        /// Ticked when the review opens: everything requested but the admin-level permissions.
+        public var defaultKept: Set<String> { Set(requested.filter { !EnrolApproveV3.adminLevel.contains($0) }) }
+        /// Whether the review offers "Make this an admin phone".
+        public var offersAdmin: Bool { requested.contains { EnrolApproveV3.adminLevel.contains($0) } }
     }
 
     /// The permissions a credential of `kind` may hold (§28.4 kind limits).

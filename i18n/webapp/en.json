@@ -18284,5 +18284,13 @@
   "Add a phone to @{0}": {
     "en": "Add a phone to @{0}",
     "ctx": "recovery/recovery.js"
+  },
+  "Make this an admin phone": {
+    "en": "Make this an admin phone",
+    "ctx": "recovery/recovery.js"
+  },
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": {
+    "en": "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.",
+    "ctx": "recovery/recovery.js"
   }
 }

@@ -130,22 +130,31 @@ public struct AddDeviceScreen: View {
             FSCard {
                 VStack(alignment: .leading, spacing: FS.space.s2) {
                     Text("What it may do").font(FS.font.h4()).foregroundColor(c.text)
-                    ForEach(request.requested, id: \.self) { p in
+                    ForEach(request.requested.filter { !EnrolApproveV3.adminLevel.contains($0) }, id: \.self) { p in
                         Toggle(isOn: Binding(
                             get: { vm.kept.contains(p) },
                             set: { on in if on { vm.kept.insert(p) } else { vm.kept.remove(p) } }
                         )) {
-                            Text(EnrolText.permission(p)).font(FS.font.bodySm()).foregroundColor(p == "admin" && vm.kept.contains(p) ? c.danger : c.text)
+                            Text(EnrolText.permission(p)).font(FS.font.bodySm()).foregroundColor(c.text)
                         }
                         .accessibilityIdentifier("add-device-perm-\(p)")
                     }
-                    if vm.kept.contains("admin") {
+                    if request.offersAdmin {
+                        Toggle(isOn: Binding(get: { vm.makeAdmin }, set: { vm.makeAdmin = $0 })) {
+                            Text("Make this an admin phone").font(FS.font.bodySm()).foregroundColor(vm.makeAdmin ? c.danger : c.text)
+                        }
+                        .accessibilityIdentifier("add-device-make-admin")
                         Text("An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.")
-                            .font(FS.font.caption()).foregroundColor(c.danger)
+                            .font(FS.font.caption()).foregroundColor(vm.makeAdmin ? c.danger : c.textMuted)
+                        if vm.makeAdmin {
+                            ForEach(request.requested.filter { EnrolApproveV3.adminLevel.contains($0) }, id: \.self) { p in
+                                Text("• " + EnrolText.permission(p)).font(FS.font.caption()).foregroundColor(c.danger)
+                            }
+                        }
                     }
                 }
             }
-            FSPrimaryButton(String(localized: "Approve"), enabled: gateExpired && vm.codesMatch && !vm.kept.isEmpty, block: true) {
+            FSPrimaryButton(String(localized: "Approve"), enabled: gateExpired && vm.codesMatch && !vm.granted(request).isEmpty, block: true) {
                 vm.approve()
             }
             .accessibilityIdentifier("add-device-approve")

@@ -4526,5 +4526,6 @@
   "The other screen shows the same code": "La otra pantalla muestra el mismo código",
   "What it may do": "Lo que puede hacer",
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "Un dispositivo administrador puede añadir y quitar dispositivos y guarda la clave de tu cuenta. Permítelo solo para un dispositivo que controles por completo.",
-  "No, stop": "No, detener"
+  "No, stop": "No, detener",
+  "Make this an admin phone": "Convertir en teléfono de administración"
 }

@@ -4497,5 +4497,7 @@
   "Make and receive voi.ci calls and messages": "拨打和接听 voi.ci 通话并收发消息",
   "Open your Vault": "打开你的保险库",
   "Phone \"{0}\", key {1}": "手机“{0}”，密钥 {1}",
-  "Add a phone to @{0}": "向 @{0} 添加手机"
+  "Add a phone to @{0}": "向 @{0} 添加手机",
+  "Make this an admin phone": "设为管理员手机",
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "管理员设备可以添加和移除设备，并持有你的账户密钥。只对你完全掌控的设备允许。"
 }

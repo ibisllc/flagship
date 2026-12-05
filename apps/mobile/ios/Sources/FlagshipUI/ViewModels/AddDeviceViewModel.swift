@@ -35,8 +35,11 @@ public final class AddDeviceViewModel {
     }
 
     public private(set) var phase: Phase = .preparing
-    /// The permissions the admin keeps ticked on the review screen.
+    /// The member-level permissions the admin keeps ticked on the review screen.
     public var kept: Set<String> = []
+    /// "Make this an admin phone": adds the admin-level permissions the request named. Off by default (orchestrator
+    /// decision 2026-12-05: least privilege; the request names them as the ceiling, §34.4 granted ⊆ requested).
+    public var makeAdmin = false
     /// "Both screens show the same code".
     public var codesMatch = false
 
@@ -70,6 +73,7 @@ public final class AddDeviceViewModel {
         decision?.resume(returning: nil)
         decision = nil
         kept = []
+        makeAdmin = false
         codesMatch = false
         phase = .preparing
         let s: CredentialSession?
@@ -105,7 +109,8 @@ public final class AddDeviceViewModel {
 
     private func review(_ req: EnrolApproveV3.Request) async -> [String]? {
         lastRequest = req
-        kept = Set(req.requested)
+        kept = req.defaultKept
+        makeAdmin = false
         codesMatch = false
         phase = .review(request: req, gateExpired: false)
         Task { [weak self] in
@@ -119,10 +124,16 @@ public final class AddDeviceViewModel {
     /// The admin approves with the permissions still ticked (the codes must have been confirmed).
     public func approve() {
         guard case .review(let req, true) = phase, codesMatch else { return }
-        let perms = req.requested.filter { kept.contains($0) }
+        let perms = granted(req)
+        guard !perms.isEmpty else { return }
         phase = .approving
         decision?.resume(returning: perms)
         decision = nil
+    }
+
+    /// What Approve would grant now.
+    public func granted(_ req: EnrolApproveV3.Request) -> [String] {
+        req.requested.filter { EnrolApproveV3.adminLevel.contains($0) ? makeAdmin : kept.contains($0) }
     }
 
     /// "No": the session ends on both devices.
