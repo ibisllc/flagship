@@ -1,6 +1,10 @@
 # Q01 hybrid signing and disk-key recovery: trace, gap analysis, plan
 
 Answer to the Q01 review ([q01-review-hybrid-signing.md](q01-review-hybrid-signing.md), received 2026-12-04).
+
+> **Superseded plan.** §7-§9 below (the work packages and owner decisions) are replaced by
+> [q01-plan-v2.md](q01-plan-v2.md), which records the owner's decisions of 2026-12-04, including the clean cutover.
+> The trace (§1-§6) stays the reference for how the code works today.
 This is section 1 of the review, the trace, plus a gap analysis and a scoped plan. It was read off `release/0.5` at
 `cd3812ae8` by source inspection only: nothing was built, run on a device or changed. Line numbers are as of that
 commit. Owner rule: 0.5 is the last security-architecture release, so the plan implements the review in full within 0.5.

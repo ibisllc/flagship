@@ -171,6 +171,30 @@ Each needs a retest at every release or platform/provider update; reviewer: Q01 
 
 ## OPEN items (block sign-off), with size
 
+**Plan (2026-12-04).** Every OPEN row below is scheduled in [security/q01-plan-v2.md](security/q01-plan-v2.md) under the
+owner's clean-cutover decision. These are the packages that close each row:
+
+| Row | Package |
+|---|---|
+| B-1 (watch, recovery) | P21, P25 |
+| B-3 | P09, P10 |
+| B-4 | P04, P30, P33 |
+| B-5 | P30 |
+| B-6, B-7 | P38 |
+| B-8, B-9 | P37 |
+| B-10 | P41 |
+| B-12b | P22 |
+| B-13 | P34 |
+| B-14 | P35 |
+| B-15, B-16, B-18 | P39 |
+| B-17, B-19 | P36 |
+| B2 (iOS 26) | P41 |
+| E-1 | P44 |
+
+The plan also replaces the B-2, B-11 and B-12 constructions marked done below: pairing v2 becomes QR pipe v3 (P06),
+and the `account-kem/v1` deposit becomes the review §2 account backup recipient (P23). Since there is no migration,
+their compatibility paths are deleted rather than kept.
+
 | Id | What | Fix | Size |
 |---|---|---|---|
 | B-1 | ~~Strict only after an owner-signed change~~ **Partly done 2026-12-04**: every scope but a connector's is strict from genesis on the box, `.com`'s clients and the phones (`effectivePolicy`, pq-suites §21.4); phones send only v2 replies and v3 leases; a box with v2 material refuses v1 whatever its policy file says. Installer provisioning, the gym's v2 approver and hybrid gym orders done the same day. The account key's ML-DSA half derived from the IRK seed (pq-suites §25, Q-B1-1 (c)), webapp v2 unlock and v3 leases, the webapp's founding-grant companion and account-key binding at create, the health timer's hybrid boot-key fallback (Q-B1-3) done the same day. **Left:** the watch's PQ start-up path (owner Q-B1-4), recovery's passkey-only rule (Q-B1-2, pending), native tests | watch (Swift/Kotlin + Go/Rust/TS), recovery | 2-3 days left |
