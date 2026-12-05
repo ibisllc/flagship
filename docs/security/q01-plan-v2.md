@@ -1112,7 +1112,9 @@ distribution roots, not to the account protocol.
   P06R, P12R].
 - `uv` in credential records and the custody-based `canCancelRecovery` [P01R, P02R, P03R, P04R, P05R].
 - The recovery retry rule (`RETRY_DELAY`, `RETRY_WINDOW`, `recovery-not-cancellable`) [P02R, P04R, P05R].
-- `recovery.cancel` as a command and its vectors [P03R]; `commandStandIn.ts` [P03R].
+- `recovery.cancel` as a command and its vectors [P03R]; `commandStandIn.ts` [P03R]. **Done (P03R, 2026-12-05)**, with
+  `commandOps.canCancelRecovery` and the Rust `can_cancel_recovery`; D1 0184's single `command_nonces` table is replaced
+  by 0187.
 - Record v4's `umk` and `umkEpoch` plaintext fields (the UMK moves to per-person seals) [P12R].
 
 ## 6. UX impact and owner questions

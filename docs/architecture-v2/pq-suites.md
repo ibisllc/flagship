@@ -1865,7 +1865,12 @@ version (`needs-fetch`); expired key certificate (`receipt-bad`); two receipts s
 (`auth-state-stale` after it). `command-v1`: every op carries `opId`; add `op-conflict`, `op-expired`, re-signed retry
 after a crash (`outcome-unknown`), freshness classes per op (`F` op without a receipt → `auth-state-stale`; non-`F` op
 runs), share own-wrap read (`ok`); drop "admin-signed command as its own checkpoint" and every `recovery.cancel` case (no longer a
-command, §32.6).
+command, §32.6). **[P03R, as built]** the set declares `statuses: ["already-done"]` (the registry's R1 fallback for
+`needs-fetch`/`already-done` is gone); `verify` cases carry `input.receipts` (pre-verified receipt fields, judged with
+`receiptFreshness`) in place of checkpoints and their `ok` output adds `fresh` (`F`, `-` or `com`) and `opBinding`;
+`canonical` outputs add `opBinding` and the opId's `intentAt`; `replay` cases carry `runs` (effects begun) and steps
+`run`, `run-fail`, `start`, `crash-before-dispatch`, `restart`, `fail-next-write`, `submit`, with `already-done` outputs
+`{ state, reason? }`.
 
 | Set | kind | Cases (expect) |
 |---|---|---|
@@ -2614,6 +2619,27 @@ imports from `authState.ts` or `command.ts`), including the payload-conditional 
 
 A recovery cancel goes to `.com` only (§32.6): `.com` alone decides whether it was received in time and publishes its
 signed decision (§32.3).
+
+**[P03R, as built (2026-12-05)]** `commandOps.ts` holds column F as data (`fresh`, `sensitive`, `routineWhen` for the
+payload rows of chat and GPU approvals and of `members.invite`); `commandFreshClass(op, payload)` decides step 8 and
+`commandIsSensitive(op, payload)` (read by `authState.ts` `isSensitive`) is `F`, or a `com` row marked sensitive
+(`members.invite` above Member, `com.server-create`, `com.rck-register`, `com.lock-clear`, `com.recovery-totp`,
+`com.assurance-connector`, `com.account-rename`). Step 8 is never run at `.com`; `needs-fetch` answers
+`auth-state-unknown` so the holder fetches once, and the freshness hook may answer `equivocation`. `recovery.cancel`,
+`canCancelRecovery` and the R1 freshness stand-in are deleted in every port. Execute-once (`commandReplay.ts`): the
+store interface is `reserve` (§29.4 rules 2-5 in one write), `markRunning` (refuses, and nothing runs, when the
+reservation is no longer this nonce's, e.g. after a restart or past `.com`'s lease), `finish`, `settleUnknown` (a
+reconciliation, or an admin's acknowledgement: `failed` with reason `acknowledged`), `listUnknown`. A store that lost
+its history refuses commands issued at or before its floor (`replayed`) and operations intended at or before it
+(`outcome-unknown`). Box: `<dataDir>/command-ops/<family>.json` (table v2; an R1 v1 table is unreadable and floors);
+`BoxCommandGate.submit(input, execute, { receipt })` hands a receipt beside the command to the `acceptReceipt` hook (P46)
+before the verdict; `reconcile` hook, `reconcileUnknown(families)` at start-up, `acknowledgeUnknown(family, opId)`
+(the caller authorizes the admin; no route yet). `.com`: D1 **0187** replaces 0184's table with `command_nonces` +
+`command_ops`, reserved and read back in one batch; a `reserved` row past the 60 s lease reads `failed`/`not-started`,
+a `running` one `unknown`. The `com.read-token` route refuses any other op before the gate, so it reserves nothing.
+Signers (TS, webapp, Swift, Kotlin, recovery surface) add an `opId` (`commandOpId(intentAt)`) when the caller passes
+none; a retry passes the intent's own. Rust verifies steps 1-9 and exposes `op_binding`, `op_id_intent_at`,
+`op_id_expired`.
 
 Org seat operations that today accept the IRK (`orgAuthority.ts`) are **not** in this table; owner decision O-10
 moves org seats to per-device credentials (plan P45), which adds their ops here. P29-P33 add ops only by amending this table,
