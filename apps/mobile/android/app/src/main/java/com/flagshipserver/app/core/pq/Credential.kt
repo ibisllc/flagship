@@ -417,10 +417,10 @@ object Credential {
 
     private val rng = SecureRandom()
 
-    /** Approver, step 1: one X-Wing encapsulation per KEM key in the record. */
-    fun kemConfirmChallenge(r: CredentialRecord): KemChallenge {
-        val (ctU, ssU) = PqHybrid.xwingEncapsulate(r.kemUnlockPub, ByteArray(64).also(rng::nextBytes))
-        val b = r.kemBackupPub?.let { PqHybrid.xwingEncapsulate(it, ByteArray(64).also(rng::nextBytes)) }
+    /** Approver, step 1: one X-Wing encapsulation per KEM key in the record; [unlockEseed]/[backupEseed] (64 bytes) for vectors only. */
+    fun kemConfirmChallenge(r: CredentialRecord, unlockEseed: ByteArray? = null, backupEseed: ByteArray? = null): KemChallenge {
+        val (ctU, ssU) = PqHybrid.xwingEncapsulate(r.kemUnlockPub, unlockEseed ?: ByteArray(64).also(rng::nextBytes))
+        val b = r.kemBackupPub?.let { PqHybrid.xwingEncapsulate(it, backupEseed ?: ByteArray(64).also(rng::nextBytes)) }
         return KemChallenge(ctU, ssU, b?.first, b?.second)
     }
 

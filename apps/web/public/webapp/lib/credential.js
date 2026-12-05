@@ -245,15 +245,15 @@ export function kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU, 
   }
 }
 
-/** Approver, step 1: one X-Wing encapsulation per KEM key in the record. */
-export function kemConfirmChallenge(record) {
-  const encap = (pkHex) => {
-    const { cipherText, sharedSecret } = ml_kem768_x25519.encapsulate(unhex(pkHex));
+/** Approver, step 1: one X-Wing encapsulation per KEM key in the record; `eseeds` (64 bytes each) for vectors only. */
+export function kemConfirmChallenge(record, eseeds) {
+  const encap = (pkHex, eseed) => {
+    const { cipherText, sharedSecret } = eseed ? ml_kem768_x25519.encapsulate(unhex(pkHex), eseed) : ml_kem768_x25519.encapsulate(unhex(pkHex));
     return { ct: cipherText, ss: sharedSecret };
   };
-  const u = encap(record.kemUnlockPub);
+  const u = encap(record.kemUnlockPub, eseeds?.unlock);
   if (record.kemBackupPub === undefined) return { ctU: u.ct, ssU: u.ss };
-  const b = encap(record.kemBackupPub);
+  const b = encap(record.kemBackupPub, eseeds?.backup);
   return { ctU: u.ct, ssU: u.ss, ctB: b.ct, ssB: b.ss };
 }
 

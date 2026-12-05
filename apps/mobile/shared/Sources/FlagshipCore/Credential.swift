@@ -232,11 +232,12 @@ extension Credential {
         return Array(HMAC<SHA256>.authenticationCode(for: PqBin.utf8(tagEnrolKemConfirm + "|") + recordHash, using: confKey))
     }
 
-    /// Approver, step 1: one X-Wing encapsulation per KEM key in the record.
-    public static func kemConfirmChallenge(_ r: CredentialRecord) throws -> (ctU: [UInt8], ssU: [UInt8], ctB: [UInt8]?, ssB: [UInt8]?) {
-        guard let u = PqPrim.xwingEncapsulate(r.kemUnlockPub, PqBin.random(64)) else { throw CredentialError("bad-public-key") }
+    /// Approver, step 1: one X-Wing encapsulation per KEM key in the record; `eseeds` (64 bytes each) for vectors only.
+    public static func kemConfirmChallenge(_ r: CredentialRecord, eseeds: (unlock: [UInt8], backup: [UInt8]?)? = nil) throws
+        -> (ctU: [UInt8], ssU: [UInt8], ctB: [UInt8]?, ssB: [UInt8]?) {
+        guard let u = PqPrim.xwingEncapsulate(r.kemUnlockPub, eseeds?.unlock ?? PqBin.random(64)) else { throw CredentialError("bad-public-key") }
         guard let kb = r.kemBackupPub else { return (u.ct, u.ss, nil, nil) }
-        guard let b = PqPrim.xwingEncapsulate(kb, PqBin.random(64)) else { throw CredentialError("bad-public-key") }
+        guard let b = PqPrim.xwingEncapsulate(kb, eseeds?.backup ?? PqBin.random(64)) else { throw CredentialError("bad-public-key") }
         return (u.ct, u.ss, b.ct, b.ss)
     }
 
