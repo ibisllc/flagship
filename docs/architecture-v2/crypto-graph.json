@@ -1567,6 +1567,26 @@
     "packages/protocol/src/authTime.ts:81"
    ],
    "notes": "Sets the box's clock floor and AuthClock, which every expiry check reads. 0.5: a classical-only answer is pq-required (619ebef10)."
+  },
+  {
+   "id": "ver.command-v1",
+   "kind": "verifier",
+   "label": "flagship/command/v1 gate (box commandGate, .com commandGate): one credential's hybrid signature, permission from the auth state, execute-once",
+   "algorithms": [
+    "Ed25519 verify (strict)",
+    "ML-DSA-65 verify",
+    "SHA-256"
+   ],
+   "location": "packages/protocol (command.ts, commandReplay.ts), server-daemon, control-plane, rust flagship-crypto::command",
+   "pq": "hybrid",
+   "owner": "unassigned (Q01 P03)",
+   "evidence": [
+    "packages/protocol/src/command.ts:402",
+    "packages/server-daemon/src/commandGate.ts:138",
+    "packages/control-plane/src/commandGate.ts:38",
+    "rust/crates/flagship-crypto/src/command.rs:1088"
+   ],
+   "notes": "Built in P03, not yet wired: no order reaches it until P29-P33 move each owner order onto it and delete the classical order paths, so it has no edges yet. Both halves must verify; a half from another credential is mixed-credential."
   }
  ],
  "edges": [
