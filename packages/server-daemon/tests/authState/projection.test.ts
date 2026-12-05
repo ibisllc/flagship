@@ -3,7 +3,7 @@
  * TPM double: keyd decides and signs, the writer puts it on /boot, raises the floor and the counter, drops an expired
  * credential at its expiry, and leaves the file alone when keyd refuses (pq-suites §30.3, §35.2).
  */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,11 +25,21 @@ const STK = hybridSigKeygen(SEED, PQ).publicKey;
 class FakeTpm implements TpmRunner {
   counter: bigint | null = null;
   defined = false;
-  async run(cmd: string, args: readonly string[]) {
+  base: Buffer | null = null;
+  baseDefined = false;
+  baseLocked = false;
+  async run(cmd: string, args: readonly string[], input?: string | Uint8Array) {
     const ok = (stdout = Buffer.alloc(0)) => ({ code: 0, stdout, stderr: "" });
+    const no = (stderr: string) => ({ code: 1, stdout: Buffer.alloc(0), stderr });
+    const isBase = args[0] === "0x01000f51";
     if (cmd === "tpm2_flushcontext") return ok();
     if (cmd === "tpm2_nvdefine") {
-      if (this.defined) return { code: 1, stdout: Buffer.alloc(0), stderr: "already defined" };
+      if (isBase) {
+        if (this.baseDefined) return no("already defined");
+        this.baseDefined = true;
+        return ok();
+      }
+      if (this.defined) return no("already defined");
       this.defined = true;
       return ok();
     }
@@ -37,8 +47,18 @@ class FakeTpm implements TpmRunner {
       this.counter = this.counter === null ? 1000n : this.counter + 1n;
       return ok();
     }
+    if (cmd === "tpm2_nvwrite" && isBase) {
+      if (!this.baseDefined || this.baseLocked) return no("write locked");
+      this.base = Buffer.from(input as Uint8Array);
+      return ok();
+    }
+    if (cmd === "tpm2_nvwritelock" && isBase) {
+      this.baseLocked = true;
+      return ok();
+    }
     if (cmd === "tpm2_nvread") {
-      if (this.counter === null) return { code: 1, stdout: Buffer.alloc(0), stderr: "not written" };
+      if (isBase) return this.base ? ok(this.base) : no("not written");
+      if (this.counter === null) return no("not written");
       const b = Buffer.alloc(8);
       b.writeBigUInt64BE(this.counter);
       return ok(b);
@@ -86,7 +106,9 @@ describe("unlock projection writer", () => {
     expect(verifyUnlockProjection(await readProjection(), STK, 2).ok).toBe(true);
     expect((await readFile(join(boot, UNLOCK_FLOOR_FILE), "utf8")).trim()).toBe("2");
     const tpmFile = JSON.parse(await readFile(join(boot, "flagship-unlock-authority.tpm"), "utf8"));
-    expect(tpmFile).toEqual({ v: 1, index: "0x01000f50", base: "1000" });
+    expect(tpmFile).toEqual({ v: 1, index: "0x01000f50", baseIndex: "0x01000f51", base: "1000" });
+    expect(tpm.baseLocked).toBe(true);
+    expect(tpm.base!.readBigUInt64BE(0)).toBe(1000n);
     expect(tpm.counter! - 1000n).toBe(2n);
     // A newer head: projection, floor and counter move up.
     c.change();
@@ -99,6 +121,20 @@ describe("unlock projection writer", () => {
     chain = c.hops.slice(0, 2);
     expect(await w.refresh({ body: c.hops[1]!.body } as never)).toBe("refused");
     expect((await readProjection()).body.version).toBe(3);
+    w.stop();
+  });
+
+  it("takes the base from the TPM, not from the /boot hint (an edited hint cannot replay an old projection)", async () => {
+    const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
+    c.change();
+    const tpm = new FakeTpm();
+    const svc = keyd(c);
+    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), chain: () => [...c.hops], pending: () => null, counter: new TpmUnlockCounter(boot, tpm), now: () => now });
+    expect(await w.refresh({ body: c.head.body } as never)).toBe("written");
+    await writeFile(join(boot, "flagship-unlock-authority.tpm"), JSON.stringify({ v: 1, index: "0x01000f50", baseIndex: "0x01000f51", base: "1002" }));
+    c.change();
+    expect(await w.refresh({ body: c.head.body } as never)).toBe("written");
+    expect(tpm.counter! - 1000n).toBe(3n);
     w.stop();
   });
 

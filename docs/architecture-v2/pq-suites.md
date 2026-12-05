@@ -1695,6 +1695,7 @@ amending this table):**
 | `flagship/command/v1` | hybrid-sig purpose | §29 |
 | `flagship/boot-share-id/v1` | hash prefix | §30.1 |
 | `flagship/disk-unlock-wrap/v1` | hybrid-seal purpose | §30.2 |
+| `flagship/unlock-wraps-deposit/v1` | hybrid-sig purpose (STK) | §30.2 |
 | `flagship/unlock-authority/v1` | hybrid-sig purpose (STK) | §30.3 |
 | `flagship/boot-reply/v3` | hybrid-seal purpose, hybrid-sig purpose | §30.5 |
 | `flagship/auto-unlock-lease/v4` | hybrid-seal purpose, hybrid-sig purpose | §30.7 |
@@ -2686,6 +2687,23 @@ and **[R2]** every op they add states its F class and its reason.
   reseals the current `K_boot` under the new policy and erases the old sealed object; the old object still opens under
   the old PCR values on a disk image taken earlier, so an image taken before a revocation plus the revoked holder's
   share is the exposure case above, and the revocation path rotates `K_boot` (it never only reseals).
+- **[R2] Amendment (P17, accepted).** keyd's sandbox has no `/boot` and no TPM, so keyd returns `K_boot` (never `P`) to the daemon,
+  which stores it through the custody backend. keyd records, per generation, every `credId:recordHash` that received
+  `S`; a rotation is due when one of them is no longer an unlock holder (`unlock:<serverId>`, `unlock:*` or
+  `lease:<serverId>` in the effective head, not expired, a share credential only for its servers). A rotation is pending until committed: keyd makes the new
+  generation's wraps, the daemon stores the new `K_boot` **beside** the current one, deposits, calls
+  `boot.share.commit`, rewrites the projection (which then names the new `shareGen`), and only after that projection
+  is on `/boot` removes the old `K_boot`. A revocation during an open rotation restarts it with a fresh key under the
+  same generation number (that key was never in a projection). The projection is rewritten at every head even when
+  the deposit fails (it is what keeps a revoked credential off the unlock list).
+- `/boot` custody files: software `/boot/flagship-boot-share.key` (0600) = `{"v":1,"shares":[{"gen","key"}]}`
+  sorted by `gen`, `key` 128 hex characters, at most two entries (during a rotation); TPM
+  `/boot/flagship-boot-share.tpm/<gen>/` (one PolicyPCR-sealed object per generation). The premount uses the share
+  whose `gen` and `shareId` the projection names. A TPM box reads the install's software file until a rotation retires its
+  generation (the installer seals nothing: its PCRs are not the booted ones).
+- `P` reaches keyd at install with the boot ceremony's token (`disk.provision`); a box whose keyd is not running
+  during the bootstrap leaves `P` hex in `/var/flagship/disk-passphrase.provision` (0600, encrypted root) for the
+  daemon's first start, which deletes it once keyd holds `P`.
 
 ### 30.2 `flagship/disk-unlock-wrap/v1`
 
@@ -2701,7 +2719,16 @@ keyd makes one for each credential holding `unlock:<serverId>`, `unlock:*` **or 
 lease-only device needs `S` to seal its lease) in its **effective** head and deposits them
 (`POST /api/server/:serverId/unlock-wraps`, STK-authenticated); `.com` serves a credential its own wrap only for
 `com.unlock-wraps-read` (§29.5), **[R2] including a share credential for a covered server** (the co-manager's own wrap;
-no other delivery path exists). A wrap whose `authVersion` is below the box's head is stale; keyd replaces them all
+no other delivery path exists).
+
+**[R2] Deposit (P17, accepted).** `{ "body": { "v": 1, "accountId", "serverId", "shareGen", "shareId", "authVersion",
+"issuedAt", "wraps": [wire, ...] sorted by credId }, "sig": hex }`, `sig` = STK hybrid signature, purpose
+`flagship/unlock-wraps-deposit/v1`, over `canonicalJson(body)`. `.com` verifies it under the `stkEd ‖ stkMldsa` its
+head names for `serverId`, refuses an `authVersion` other than its head's (`auth-state-unknown` above,
+`auth-state-stale` below), a wrap set other than exactly the head's holders for that server (`permission-denied`), and
+a deposit below the stored `(authVersion, shareGen)` (`auth-state-rollback`); a stored deposit replaces every wrap held
+for that server. A credential reads its own wrap at `POST /api/accounts/:id/unlock-wrap` with a
+`com.unlock-wraps-read` command. A wrap whose `authVersion` is below the box's head is stale; keyd replaces them all
 at each new head. A substituted wrap can only make the unlock fail (the reply is sealed to a box-authenticated key,
 §30.4).
 
@@ -3653,6 +3680,17 @@ only go up; keyd increments until equal). The premount reads it with tpm2-tools 
 exact-agreement rule of §30.5 do that). Two more uses of the TPM: per-lease use counters for the lease verifier
 (§30.9; one NV counter per lease slot, at most 4 slots, reused after a lease expires with its base recorded the same
 way as the projection counter's) and the TPM `clock` as the box's elapsed clock (§26.7.4).
+
+**[R2] Amendment (P17, accepted): the counter base.** A TPM 2.0 counter starts at the highest value any counter on that TPM has
+reached, so it cannot equal a version. Defined as: the daemon (keyd has no devices) defines the counter
+`0x01000f50`, increments it once, and records that value as `base` in a second index `0x01000f51` (ordinary, 8 bytes
+big-endian, `TPMA_NV_OWNERREAD | TPMA_NV_OWNERWRITE | TPMA_NV_WRITEDEFINE`, written once then `tpm2_nvwritelock`,
+so it stays locked until undefined, which needs owner authorization). After each newer projection it increments
+until `counter − base ≥ version`. The premount reads both indices from the TPM and refuses a projection with
+`version < counter − base` (`unlock-below-floor`). `/boot/flagship-unlock-authority.tpm` =
+`{"v":1,"index":"0x01000f50","baseIndex":"0x01000f51","base":"<decimal>"}` is a hint only: the premount never takes
+`base` from `/boot`, since whoever can edit `/boot` could raise it and replay an older projection. A counter found
+without a base index (a define cut short) records its current value as the base.
 
 ### 35.3 Devices
 

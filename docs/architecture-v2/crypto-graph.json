@@ -1735,6 +1735,25 @@
     "apps/web/public/recovery/rsFlows.js:182"
    ],
    "notes": "Permissions admin, checkpoint, restore-unlock: how a browser-only account administers itself. Software custody, uv none, so it never cancels a recovery (O-12)."
+  },
+  {
+   "id": "env.disk-unlock-wrap",
+   "kind": "storage-envelope",
+   "label": "Disk-unlock wrap (flagship/disk-unlock-wrap/v1: S = P xor K_boot sealed to a credential's kemUnlock key)",
+   "algorithms": [
+    "X-Wing (ML-KEM-768 + X25519)",
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com D1 unlock_wraps, one row per (server, credential); deposited by keyd under the STK hybrid signature (flagship/unlock-wraps-deposit/v1), served only to its own credential",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/diskUnlockWrap.ts:151",
+    "packages/keyd/src/bootShare.ts:107",
+    "packages/control-plane/src/unlockWrapsService.ts:38"
+   ],
+   "notes": "Q01 P17. S alone opens nothing: the premount needs K_boot from /boot (custody backend, \u00a730.1). A revocation rotates K_boot, so a revoked credential's old S stops opening the disk once the old share leaves /boot."
   }
  ],
  "edges": [
@@ -2908,6 +2927,30 @@
    "type": "unwraps",
    "evidence": [
     "apps/web/public/recovery/rsSurface.js:271"
+   ]
+  },
+  {
+   "from": "key.device-credential",
+   "to": "env.disk-unlock-wrap",
+   "type": "unwraps",
+   "evidence": [
+    "packages/protocol/src/diskUnlockWrap.ts:177"
+   ]
+  },
+  {
+   "from": "env.disk-unlock-wrap",
+   "to": "data.disk-key",
+   "type": "unwraps",
+   "evidence": [
+    "packages/protocol/src/diskUnlockWrap.ts:68"
+   ]
+  },
+  {
+   "from": "key.stk-pq",
+   "to": "env.disk-unlock-wrap",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/diskUnlockWrap.ts:243"
    ]
   }
  ],
