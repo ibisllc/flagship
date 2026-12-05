@@ -233,3 +233,67 @@ export function httpDeposit(controlOrigin: string, fetchImpl: (url: string, init
     }
   };
 }
+
+/**
+ * A TPM box: new generations go into the TPM; a share the install wrote to the software file (the installer seals
+ * nothing, its PCRs are not the booted ones) stays readable until a rotation retires its generation.
+ */
+export class TpmFirstBootShareCustody implements BootShareCustody {
+  constructor(
+    private readonly tpm: BootShareCustody,
+    private readonly file: BootShareCustody,
+  ) {}
+
+  put(share: BootShareGrant): Promise<void> {
+    return this.tpm.put(share);
+  }
+
+  async keepOnly(gen: number): Promise<void> {
+    await this.tpm.keepOnly(gen);
+    await this.file.keepOnly(gen);
+  }
+
+  async generations(): Promise<number[]> {
+    return [...new Set([...(await this.tpm.generations()), ...(await this.file.generations())])].sort((a, b) => a - b);
+  }
+}
+
+/** Where the install leaves the LUKS passphrase for keyd when keyd is not running yet (on the encrypted root). */
+export const DISK_PASSPHRASE_STAGE = "disk-passphrase.provision";
+
+export async function stageDiskPassphrase(dataDir: string, passphrase: Uint8Array): Promise<void> {
+  if (passphrase.length !== 64) throw new Error("the disk passphrase must be 64 bytes");
+  await writeFileDurable(join(dataDir, DISK_PASSPHRASE_STAGE), Buffer.from(passphrase).toString("hex"), 0o600);
+}
+
+/**
+ * The first start under keyd: hands keyd the staged passphrase with the boot ceremony's token, puts the first share on
+ * `/boot`, and removes the staged copy (keyd keeps the only one from then on).
+ */
+export async function provisionStagedDisk(o: {
+  dataDir: string;
+  keyd: { provisionDisk(passphrase: Uint8Array, ceremonyToken: string): BootShareGrant };
+  ceremonyToken: string;
+  custody: BootShareCustody;
+}): Promise<"provisioned" | "none"> {
+  const path = join(o.dataDir, DISK_PASSPHRASE_STAGE);
+  const r = await readStateFile(path);
+  if (r.kind !== "ok") return "none";
+  const text = r.text.trim();
+  if (!/^[0-9a-f]{128}$/.test(text)) throw new Error("the staged disk passphrase is not 64 bytes of hex");
+  const P = Buffer.from(text, "hex");
+  try {
+    const g = o.keyd.provisionDisk(P, o.ceremonyToken);
+    await o.custody.put(g);
+  } finally {
+    P.fill(0);
+  }
+  await rm(path, { force: true });
+  return "provisioned";
+}
+
+/** The box's custody backend for `K_boot` (§35): the TPM where one is present, else the 0600 file. */
+export function bootShareCustody(bootDir: string, tpm: boolean): BootShareCustody {
+  const file = new FileBootShareCustody(bootDir);
+  return tpm ? new TpmFirstBootShareCustody(new TpmBootShareCustody(bootDir), file) : file;
+}

@@ -483,6 +483,8 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState } from "./authState/wiring.js";
+import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
+import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
 import { TrustedClock, setTrustedClock, trustedNow } from "./trustedClock.js";
 import { warnIfSharedApplianceDiskKey } from "./applianceDiskKey.js";
@@ -6361,6 +6363,17 @@ async function wireOwnerHandlers(deps: {
   // Q01 (P05): the account's authorization state, held and verified here from the recipe's genesis, and the /boot
   // unlock projection keyd signs from it. Runs only when the config carries the pin; the legacy device book below
   // stays until every order moves onto command v1 (P29-P33).
+  // Q01 (P17): the install left the LUKS passphrase for keyd when keyd was not running yet; keyd takes it with the
+  // boot ceremony's token and makes the first boot share for /boot.
+  if (deps.custodian instanceof KeydCustodian) {
+    const kd = deps.custodian;
+    await (async () => {
+      const ceremonyToken = (await tryReadFile(process.env.FLAGSHIP_KEYD_CEREMONY_TOKEN ?? KEYD_CEREMONY_TOKEN_PATH))?.trim() ?? "";
+      const tpm = await tpmAvailable().catch(() => false);
+      const r = await provisionStagedDisk({ dataDir: accessDataDir, keyd: kd, ceremonyToken, custody: bootShareCustody("/boot", tpm) });
+      if (r === "provisioned") console.log("[daemon] the disk passphrase moved into flagship-keyd; the boot share is on /boot");
+    })().catch((e: Error) => console.warn(`[daemon] flagship-keyd did not take the disk passphrase (${e.message})`));
+  }
   const authStateRun = cfg.authState
     ? await startAuthState({
         dataDir: accessDataDir,

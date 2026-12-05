@@ -1345,7 +1345,8 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      "52644963647cf7a01f4f0b455ef15e48f7d7afd4ca33d41b21c03bfae6342ff5",
+      // Re-pinned 2026-12-05 (Q01 P17): step C2 hands keyd the disk passphrase and puts the first boot share on /boot.
+      "c65181fead6f55afa52724ecaabbbe8d7616e95fbccf8fd91756627d7fc3301c",
     );
   });
 
