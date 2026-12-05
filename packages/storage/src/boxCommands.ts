@@ -78,6 +78,20 @@ export class D1BoxCommandStorage implements BoxCommandStorage {
     return (r.results ?? []).map(fromDb);
   }
 
+  /**
+   * The hashes of the account's unexpired commands, in one query by username: the box doorbell's stamp. Account-wide on
+   * purpose (no head read to learn the box's serverId): another server's command costs this box one extra lane read.
+   */
+  async hashesForUsername(username: string, now: number): Promise<string[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT command_hash FROM box_commands WHERE account_id = (SELECT account_id FROM account_ids WHERE username = ?1) AND expires_at > ?2 ORDER BY command_hash",
+      )
+      .bind(username, now)
+      .all<{ command_hash: string }>();
+    return (r.results ?? []).map((x) => x.command_hash);
+  }
+
   async newest(accountId: string, op: string, now: number): Promise<BoxCommandRow | undefined> {
     const r = await this.db
       .prepare(`SELECT ${COLS} FROM box_commands WHERE account_id = ?1 AND op = ?2 AND expires_at > ?3 ORDER BY issued_at DESC LIMIT 1`)

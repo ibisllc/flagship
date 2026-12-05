@@ -3778,15 +3778,7 @@ export async function tryControlPlane(
                   const id = await d.store.accountIdFor(username);
                   return id ? issueHeadReceipt(d, id) : null;
                 },
-                commandHashes: async (username, domain, now) => {
-                  const d = authStateDeps(storage, env);
-                  const accountId = await d.store.accountIdFor(username);
-                  const state = accountId ? await comAccountCommandState(d, accountId) : null;
-                  const sid = state?.head.body.servers?.find((x) => (x as { domain?: string }).domain === domain)?.serverId;
-                  if (!accountId || !sid) return null;
-                  const rows = await new D1BoxCommandStorage(env.DB as D1Database).forServer(accountId, sid, now);
-                  return rows.map((r) => r.commandHash);
-                },
+                commandHashes: (username, _domain, now) => new D1BoxCommandStorage(env.DB as D1Database).hashesForUsername(username, now),
               },
               server,
             ),

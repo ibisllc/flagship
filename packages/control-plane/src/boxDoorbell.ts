@@ -53,7 +53,7 @@ export interface BoxDoorbell {
   /** Lanes with something waiting: any of `swk`, `cgk`, `pairing`, `entitlement-deposit`,
    *  `rehome`, `migration` (box orders arrive by the box command lane, whose stamp is below). */
   lanes: string[];
-  /** `commands`: a digest of the command lane's rows for this box (boxCommandLane.ts); absent without them. */
+  /** `commands`: a digest of the command lane's rows for the account (boxCommandLane.ts). */
   stamps: { aliases: string; grants: string; rotations: string; keyRotations?: string; commands?: string };
   /**
    * The account's key epoch as `.com` holds it (account master-key rotation). A hint only: a box that
@@ -81,7 +81,7 @@ export interface BoxDoorbellDeps {
   accountKeyRotations?: AccountKeyRotationStorage;
   /** The account's current head receipt by username; absent or null, the doorbell carries none. */
   headReceipt?: (username: string) => Promise<HeadReceiptWire | null>;
-  /** The hashes of the commands the lane holds for this box, or null when `.com` cannot tell which box it is. */
+  /** The hashes of the commands the lane holds that may be this box's. */
   commandHashes?: (username: string, serverDomain: string, now: number) => Promise<string[] | null>;
   now?: () => number;
 }
