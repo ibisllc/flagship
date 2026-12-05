@@ -89,6 +89,16 @@ describe("the ISO bootstrap gives the daemon what cloud-init gives it", () => {
       });
     });
 
+    it("carries the recipe's account pin (pq-suites.md §28.5) as the daemon's auth-state keys", () => {
+      const pin = { accountId: "0a".repeat(16), genesisHash: K("1B"), headVersion: 3, headHash: K("2c") };
+      expect(run({ ...blob, ...pin }).out).toMatchObject({ accountId: "0a".repeat(16), authGenesisHash: K("1b"), authHeadVersion: 3, authHeadHash: K("2c") });
+      const { headVersion: _v, headHash: _h, ...noHead } = pin;
+      const out = run({ ...blob, ...noHead }).out as Record<string, unknown>;
+      expect(out).toMatchObject({ accountId: "0a".repeat(16), authGenesisHash: K("1b") });
+      expect(out.authHeadVersion).toBeUndefined();
+      expect((run({ ...blob, accountId: "short", genesisHash: K("1b") }).out as Record<string, unknown>).accountId).toBeUndefined();
+    });
+
     it("refuses a blob with no usable owner keys", () => {
       expect(run({ ...blob, authCode: { userPubKey: "nope" } }).ok).toBe(false);
       expect(run({ ...blob, phoneDelegatedPubKey: null }).ok).toBe(false);

@@ -58,7 +58,6 @@ class AutoUnlockLeaseSignerTest {
                 postedAt = issuedAt, expiresAt = issuedAt + 600_000,
             ),
         )
-        sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(luksKey, irkKp.publicKey))
     }
 
     private val irkAccess = object : IrkAccess {
@@ -75,6 +74,7 @@ class AutoUnlockLeaseSignerTest {
 
     /** A device that holds the admin root: the order key the coordinator is handed is the root. */
     private fun coordinator(mock: MockSecretMailboxClient, leases: PendingLeases? = null) = SecretRequestCoordinator(
+        diskKeyFor = { luksKey.copyOf() },
         firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
         mailbox = mock,
         username = user,
@@ -158,6 +158,7 @@ class AutoUnlockLeaseSignerTest {
             }
         }
         val c2 = SecretRequestCoordinator(
+        diskKeyFor = { luksKey.copyOf() },
         firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
             mailbox = failing, username = user, irk = irkAccess,
             adminSigner = { Ed25519Sign(adminKp.privateKey) }, now = { issuedAt },

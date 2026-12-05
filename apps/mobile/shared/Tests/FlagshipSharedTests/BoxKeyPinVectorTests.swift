@@ -137,7 +137,6 @@ final class BoxKeyPinCoordinatorTests: XCTestCase {
         let pins = BoxKeyPins(defaults: nil)
         pins.repin(username: "plucky-avocet", serverDomain: domain, stkHex: real)
         let mailbox = MockSecretMailboxClient()
-        mailbox.sealedLuksKeyHex = "00"
         var prompted = false
         let coord = SecretRequestCoordinator(
             mailbox: mailbox, username: "plucky-avocet",

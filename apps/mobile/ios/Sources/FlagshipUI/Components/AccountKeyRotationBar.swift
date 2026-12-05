@@ -38,9 +38,8 @@ public final class AccountKeyRotationCenter {
         defer { running = false }
         let name = app.activeProfile?.deviceDisplayName
         await AccountKeyRotationService.resumePending(server: server, username: user, deviceId: deviceId, selfName: name)
-        // Re-keys `.com` has not taken yet, and a disk-key reseal that did not finish (docs/account-key-rotation.md "Servers").
+        // Re-keys `.com` has not taken yet (docs/account-key-rotation.md "Servers").
         await ServerRekeys.flush(server: server)
-        await ServerRekeys.retryDiskReseal(server: server, username: user, reason: RotateAccountKeyViewModel.reason)
         if interactive { receive = .installing }
         var tookEpoch: Int64?
         switch await AccountKeyRotationService.receive(server: server, username: user, deviceId: deviceId, interactive: interactive, selfName: name) {

@@ -8,9 +8,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountKemPublicKey, buildDiskRekey, ed, hybridSealKeygen, openAtBox, openDiskDeposit, type RekeyCarrier } from "@flagship/protocol";
+import { accountBackupRecipient, buildDiskRekey, ed, hybridSealKeygen, openAtBox, openDiskBackup, type DiskBackupWire, type RekeyCarrier } from "@flagship/protocol";
 import { AccountKeyEpochGate, type AccountKeyPin, type AccountKeyPinStore } from "../src/accountKeyRotationConsumer.js";
-import { changeDiskKeyslot, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
+import { changeDiskKeyslot, diskBackupTarget, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
 import { pollServerRekeys, withDiskRekey, type ServerRekeyApply } from "../src/serverRekeyConsumer.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -21,9 +21,12 @@ const BOX_KEM_SEED = seed(0x32);
 const BOX_KEM = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 const ROOT = { seed: seed(0x32), pub: ed.getPublicKey(seed(0x32)) };
 const IRK = { seed: seed(0x34), pub: ed.getPublicKey(seed(0x34)) };
-/** The account root whose receive key the box's deposit is sealed to (pq-suites.md §24). */
+/** The account root whose backup recipient the box's copy is sealed to (pq-suites.md §31). */
 const UMK = seed(0x35);
-const ACCOUNT_KEM_PUB = accountKemPublicKey(UMK);
+const ACCOUNT_ID = "a1".repeat(16);
+const SERVER_ID = "5e".repeat(32);
+const TARGET = { recipient: accountBackupRecipient(UMK), accountId: ACCOUNT_ID, serverId: SERVER_ID, umkEpoch: 1 };
+const open = (w: DiskBackupWire) => openDiskBackup({ umk: UMK, wire: w, expect: { accountId: ACCOUNT_ID, serverId: SERVER_ID } });
 const OLD = new Uint8Array(64).fill(0x51);
 const NEW = new Uint8Array(64).fill(0x52);
 
@@ -62,15 +65,15 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function setup(verdicts: DepositVerdict[] = ["stored"]) {
   const keyDir = join(dir, "run");
   const vol = fakeVolume(keyDir);
-  const deposits: Uint8Array[] = [];
+  const deposits: DiskBackupWire[] = [];
   const o: DiskRekeyOptions = {
     journalPath: join(dir, "disk-rekey.key"),
     keyDir,
     runner: vol.runner,
     serverFqdn: FQDN,
-    accountKemPub: async () => ACCOUNT_KEM_PUB,
-    deposit: async (sealed) => {
-      deposits.push(sealed);
+    backupTarget: async () => TARGET,
+    deposit: async (backup) => {
+      deposits.push(backup);
       return verdicts.length > 1 ? verdicts.shift()! : verdicts[0]!;
     },
     randomKey: () => NEW.slice(),
@@ -86,7 +89,7 @@ describe("changeDiskKeyslot", () => {
     expect(t.vol.v.steps).toEqual(["add", "kill"]);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
     // `.com`'s copy is the new key, sealed to the new account key.
-    expect(openDiskDeposit({ umkSeed: UMK, serverDomain: FQDN, sealed: t.deposits[0]! })).toEqual(NEW);
+    expect(open(t.deposits[0]!)).toEqual(NEW);
     expect(t.journal()).toEqual({ v: 1, toEpoch: 1, state: "done" });
     expect(existsSync(t.keyDir)).toBe(false);
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: NEW })).toBe("already");
@@ -101,7 +104,7 @@ describe("changeDiskKeyslot", () => {
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
     expect(t.vol.v.steps).toEqual(["add", "kill"]);
     expect(t.deposits.length).toBe(2);
-    expect(openDiskDeposit({ umkSeed: UMK, serverDomain: FQDN, sealed: t.deposits[1]! })).toEqual(NEW);
+    expect(open(t.deposits[1]!)).toEqual(NEW);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
   });
 
@@ -155,6 +158,19 @@ describe("changeDiskKeyslot", () => {
     // The admin device found `mid` on `.com`: the earlier change's copy did land.
     expect(await changeDiskKeyslot(t.o, { toEpoch: 2, currentKey: mid })).toBe("done");
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
+  });
+});
+
+describe("diskBackupTarget (pq-suites.md §31.1: the recipient comes from the verified head)", () => {
+  const head = (servers: { domain: string; serverId: string }[], xwingPub = TARGET.recipient.xwingPub) =>
+    ({ body: { accountId: ACCOUNT_ID, umkEpoch: 2, accountBackupRecipient: { keyId: TARGET.recipient.keyId, xwingPub }, servers }, stateHash: "", records: new Map() }) as unknown as Parameters<typeof diskBackupTarget>[0];
+  it("takes the recipient, account, this server's id and the epoch from the head", () => {
+    expect(diskBackupTarget(head([{ domain: FQDN, serverId: SERVER_ID }]), FQDN)).toEqual({ ...TARGET, umkEpoch: 2 });
+  });
+  it("refuses without a head, for a server the head does not list, and a recipient whose id is not its key", () => {
+    expect(() => diskBackupTarget(null, FQDN)).toThrow(/no verified/);
+    expect(() => diskBackupTarget(head([{ domain: "other.alice.flagship.services", serverId: SERVER_ID }]), FQDN)).toThrow(/does not list/);
+    expect(() => diskBackupTarget(head([{ domain: FQDN, serverId: SERVER_ID }], accountBackupRecipient(seed(9)).xwingPub), FQDN)).toThrow();
   });
 });
 

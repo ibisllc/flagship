@@ -19,7 +19,6 @@ package com.flagshipserver.app.viewmodels
 import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.R
 import com.flagshipserver.app.core.UserErrorText
-import com.flagshipserver.app.api.SecretMailboxClient
 import com.flagshipserver.app.api.ServerTransferClient
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerTransferFlow
@@ -44,7 +43,6 @@ class TransferGiverViewModel(
     private val serverDomain: String,
     private val username: String,
     private val client: ServerTransferClient,
-    private val mailbox: SecretMailboxClient,
     /** Biometric-gated owner-IRK signer. */
     private val signer: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.deriveIRK(r) },
     /** The IRK pub hex (after the biometric). */
@@ -58,8 +56,9 @@ class TransferGiverViewModel(
     /** Admin-root pub hex — the QR `giverIrkPub` must TRACK the offer's signing
      *  key so the acquirer's local verify passes. Null ⇒ no admin root. */
     private val orderKeyPubHex: suspend () -> String? = { Keystore.adminRootPubHex() },
-    /** The IRK seed (after deriveIRK) — needed to unseal the box's disk key. */
-    private val irkSeed: () -> ByteArray = { Keystore.requireIrkSeedForVersion(Keystore.currentIrkVersion()) },
+    /** This phone's own copy of the box's disk key, or null (nothing to hand off). `.com`'s disk-key backup is the
+     *  account's (pq-suites.md §31.2) and is never read here. */
+    private val diskKey: suspend () -> ByteArray? = { null },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _phase = MutableStateFlow<TransferGiverPhase>(TransferGiverPhase.Idle)
@@ -127,15 +126,13 @@ class TransferGiverViewModel(
 
         _phase.value = TransferGiverPhase.Resealing
         try {
-            // Unseal the box's disk key (sealed FOR the giver IRK at install) and
-            // re-seal to the acquirer IRK. A box with no LUKS key has nothing to
-            // hand off — skip to completion.
-            val sealed = runCatching { mailbox.fetchSealedLuksKey(serverDomain, username) }.getOrNull()
-            if (sealed != null && sealed.sealedKey.isNotEmpty()) {
-                val diskKey = ServerTransferFlow.openGiverDiskKey(serverDomain, sealed.sealedKey, irkSeed())
+            // Re-seal this phone's copy of the box's disk key to the acquirer IRK.
+            // Without one there is nothing to hand off — skip to completion.
+            val disk = diskKey()?.takeIf { it.isNotEmpty() }
+            if (disk != null) {
                 val deposit = ServerTransferFlow.buildDiskKeyDeposit(
                     serverDomain = serverDomain, username = username, irk = key, irkPubHex = pub,
-                    diskKey = diskKey, acquirerIrkPubHex = acquirerIrk, issuedAt = now(),
+                    diskKey = disk, acquirerIrkPubHex = acquirerIrk, issuedAt = now(),
                 )
                 client.postDiskKey(serverDomain, deposit)
             }

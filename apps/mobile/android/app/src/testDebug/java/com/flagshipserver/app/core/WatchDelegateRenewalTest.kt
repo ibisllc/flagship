@@ -40,9 +40,7 @@ class WatchDelegateRenewalTest {
             nowMs = { now }
             watchDelegatesByUser[user] = mutableListOf(WatchDelegateInfo("g1", pub, listOf("boot-approval"), now - day, now + left))
         }
-        val mailbox = MockSecretMailboxClient().apply {
-            sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(ByteArray(64) { 1 }, irkKp.publicKey))
-        }
+        val mailbox = MockSecretMailboxClient()
         val irk = object : IrkAccess {
             override suspend fun resolve(reason: String) = IrkMaterial(Ed25519Sign(irkKp.privateKey), irkSeed, HexUtil.encode(irkKp.publicKey))
         }
@@ -54,7 +52,7 @@ class WatchDelegateRenewalTest {
             override fun remove(serverDomain: String) { m.remove(serverDomain) }
         })
         pins.recordFirstSeen(domain, "51".repeat(32))
-        val optIn = WatchBootOptIn(mailbox, irk, store, pins, { user }, now = { now })
+        val optIn = WatchBootOptIn(mailbox, irk, store, pins, { user }, now = { now }, diskKeyFor = { ByteArray(64) { 1 } })
         val renewal = WatchDelegateRenewal(
             server, { user }, { pub }, {}, { if (silent) Ed25519Sign(irkKp.privateKey) else null }, optIn, now = { now }, grantIdGen = { "g2" },
         )

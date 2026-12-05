@@ -16,9 +16,9 @@ import FlagshipAPI
 ///      directory only filters to servers of the account.
 ///   2. confirm — for the verified request the user taps "yes, this is my
 ///      box" (the device-info backstop). By purpose:
-///        - unlock-key:  GET the phone-sealed LUKS key, unseal it with the
-///                       phone's existing Ed25519 key material, re-seal it
-///                       for the box's STK (nonce/purpose-bound), POST it.
+///        - unlock-key:  take the disk key from `diskKeyProvider` (never `.com`'s
+///                       backup), re-seal it for the box (nonce/purpose-bound),
+///                       POST it.
 ///        - entitlement: sign a root-only `RootEntitlement` under the ADMIN
 ///                       master root (Slice D; owner-IRK when no admin root is
 ///                       held), serialize it as the daemon's EntitlementBundle
@@ -128,10 +128,8 @@ public final class SecretRequestCoordinator {
     /// auto-unlock lease + every boot/mailbox AUTH envelope stay IRK (the boot
     /// worker gates the lease on the owner IRK, not the admin root).
     private let orderKeyProvider: () async throws -> Curve25519.Signing.PrivateKey?
-    /// Resolves the phone's candidate Ed25519 unseal SEEDS for a given
-    /// serverDomain, in priority order (the per-server BAK first, then the
-    /// IRK). Whichever key the installer sealed the LUKS blob against, the
-    /// phone opens it. Injectable for tests.
+    /// The phone's Ed25519 unseal seeds for a serverDomain (BAK, then IRK). No
+    /// longer read: routine unlocks take the disk key from `diskKeyProvider`.
     private let unsealSeedProvider: (String) async throws -> [Data]
     /// Returns the watch-delegate signing key if the user has opted into
     /// quick-approve-from-Watch on THIS device, else nil. When present, a
@@ -157,12 +155,9 @@ public final class SecretRequestCoordinator {
     private let ownerPqProvider: (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner?
     /// Whether the server's policy (as this device replays it) is strict.
     private let strictFor: (String) -> Bool
-    /// The account receive keys' X-Wing seeds (current account root first, pq-suites.md §24): `.com`'s copy of a disk
-    /// key is sealed to one of them.
-    private let accountKemSeedProvider: () async throws -> [[UInt8]]
-    /// Moves a pre-0.5 X25519 copy to the hybrid form once it has been opened: (server, disk key, the copy read).
-    /// The one migration read `.com` allows until `CLASSICAL_DEPOSIT_READ_UNTIL`.
-    private let migrateClassicalCopy: (String, [UInt8], [UInt8]) async -> Void
+    /// The server's disk key for a routine unlock, or nil when this device holds none. Routine unlocks never read
+    /// `.com`'s disk-key backup (pq-suites.md §31.2); nil fails the unlock as `noSealedLuksKey`.
+    private let diskKeyProvider: (String) async throws -> Data?
 
     /// The owner key's hybrid public key and a signer for it.
     public struct OwnerPqSigner {
@@ -187,11 +182,9 @@ public final class SecretRequestCoordinator {
         pins: BoxKeyPins? = nil,
         ownerPqProvider: @escaping (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner? = { _ in nil },
         strictFor: @escaping (String) -> Bool = { _ in false },
-        accountKemSeedProvider: @escaping () async throws -> [[UInt8]] = { [] },
-        migrateClassicalCopy: @escaping (String, [UInt8], [UInt8]) async -> Void = { _, _, _ in }
+        diskKeyProvider: @escaping (String) async throws -> Data? = { _ in nil }
     ) {
-        self.accountKemSeedProvider = accountKemSeedProvider
-        self.migrateClassicalCopy = migrateClassicalCopy
+        self.diskKeyProvider = diskKeyProvider
         // One pin store: the PQ pins are a view of `serverKeys`.
         let boxPins = pins ?? BoxKeyPins(serverKeys: serverKeys)
         self.pins = boxPins
@@ -683,41 +676,13 @@ public final class SecretRequestCoordinator {
 
     // MARK: - unlock-key
 
-    /// Fetch the phone-sealed LUKS key, unseal it with the phone's existing
-    /// Ed25519 key material (the installer sealed it against one of these),
-    /// then re-seal it FOR `request.stkPub` (the boot key, or the STK) bound to (nonce, purpose).
+    /// Take the server's disk key from `diskKeyProvider`, then seal it FOR `request.stkPub` (the boot key, or the
+    /// STK) bound to (nonce, purpose).
     private func buildUnlockReply(request: SecretRequest, verified: VerifiedRequest? = nil,
                                   irk: Curve25519.Signing.PrivateKey? = nil, strict: Bool = false) async throws -> (sealedHex: String, luksKey: Data) {
-        let sealedLuks: SealedLuksKeyResponse
-        do {
-            sealedLuks = try await mailbox.fetchSealedLuksKey(serverDomain: request.serverDomain, username: username)
-        } catch ScreensClientError.http(let status, _) where status == 404 {
+        guard let key = try await diskKeyProvider(request.serverDomain), !key.isEmpty else {
             throw CoordinatorError.noSealedLuksKey
         }
-        guard let sealedBlob = HexUtil.decode(sealedLuks.sealedKey), !sealedBlob.isEmpty else {
-            throw CoordinatorError.noSealedLuksKey
-        }
-
-        // The hybrid copy (pq-suites.md §24) opens with the account receive key. A pre-0.5 X25519 copy opens with
-        // whichever Ed25519 key the installer sealed against, and is then moved to the hybrid form, once.
-        var luksKey: Data?
-        if DiskDeposit.isHybrid([UInt8](sealedBlob)) {
-            for seed in try await accountKemSeedProvider() {
-                if let opened = try? DiskDeposit.open(kemSeed: seed, serverDomain: request.serverDomain, sealed: [UInt8](sealedBlob)) {
-                    luksKey = Data(opened)
-                    break
-                }
-            }
-        } else {
-            for seed in try await unsealSeedProvider(request.serverDomain) {
-                if let opened = try? SecretSeal.openWithEd25519Seed(blob: sealedBlob, recipientEd25519Seed: seed) {
-                    luksKey = opened
-                    break
-                }
-            }
-            if let opened = luksKey { await migrateClassicalCopy(request.serverDomain, [UInt8](opened), [UInt8](sealedBlob)) }
-        }
-        guard let key = luksKey else { throw CoordinatorError.luksUnsealFailed }
 
         // Boot unlock v2 (pq-suites.md §19). Strict from genesis (0.5 PQ gate B-1): only a v2 reply leaves this
         // device; without the box's material or the owner key's ML-DSA half nothing is sent.

@@ -1385,6 +1385,12 @@ were sealed to the STK's X25519 form, so `.com`'s deposit lanes held material th
 
 ## 24. The disk key's copy on `.com` (`packages/protocol/src/diskDeposit.ts`, 0.5 gate B-12)
 
+> **Replaced by §31.2 and deleted (Q01 P23, clean cutover).** `diskDeposit.ts`, the `account-kem` route and table
+> reads, the `flagship/luks-deposit/v2` purpose, the IRK-signed `/rekey` re-seal, the `/hybrid` move and the
+> 2027-06-30 classical fallback are gone from every client, `.com` and the box. The old D1 tables
+> (`sealed_luks_keys`, `account_kem`) are no longer read or written; dropping them is an owner decision. The text
+> below is kept as the record of what 0.5 shipped before Q01.
+
 Before 0.5 the installer sealed each server's LUKS passphrase to the owner's IRK (or a per-server BAK) in its X25519
 form and `.com` kept that copy, so `.com`'s table held every disk key in a form that opens once X25519 falls.
 
@@ -2977,6 +2983,18 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
   ~~`.com` keeps one per server (newest `umkEpoch`).~~ **[R2]** `.com` keeps every manifest-backed copy per server
   for the current and the previous `keyslotGen` (the newest by `keyslotGen`, never by `umkEpoch`: two keyslot changes in
   one epoch are ordered by the generation). Routine unlocks never use it.
+
+- **As built (Q01 P23, R1 base; the R2 manifest below is P23's next step).** `packages/protocol/src/accountBackupRecipient.ts` (TS), `lib/accountBackupRecipient.js`
+  (webapp), `AccountBackupRecipient.swift`, `core/pq/AccountBackupRecipient.kt`, Rust
+  `flagship_crypto::account_backup`; vectors `test-vectors/account-backup-v3` from the public dummy UMK (0x51 × 32),
+  generator `scripts/q01-vectors/account-backup-v3.mjs`. `.com`: `POST /api/server/:host/sealed-luks-key` takes
+  `{request: {serverId: host, backup, issuedAt}, signature}`, the STK signing
+  `canonicalPutSealedLuksKey({serverId, sealedKey: envelope bytes, issuedAt})`; a wire that fails the shape check is
+  400 with its code, an older `umkEpoch` 409; D1 `disk_backups` (migration 0190). The installer
+  (`install-helper seal-disk-backup`, `server-daemon/src/installDiskBackup.ts`) mints its read token, verifies the
+  chain from the recipe's genesis up to at least the recipe's head, and seals to that head's recipient with its own
+  server id (the new box's STK is in no state yet). The box's keyslot change seals to the recipient of its held head
+  (`diskBackupTarget`, which also requires the head to list the box).
 
 **[R2] The disk-backup manifest (finding 4).** The box signs, with its STK hybrid key, every copy it deposits:
 

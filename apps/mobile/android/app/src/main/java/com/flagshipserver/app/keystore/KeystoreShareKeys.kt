@@ -16,8 +16,6 @@ class KeystoreShareKeys : ShareKeys {
 
     override suspend fun accountKey(reason: String): Ed25519Sign = Keystore.deriveIRK(reason)
 
-    override suspend fun irkSeed(reason: String): ByteArray = KeystoreIrkAccess().resolve(reason).seed
-
     override fun unlocked(): Boolean = BiometricAuthority.current()?.isFresh() ?: true
 
     override fun adminRootPubHex(): String? = Keystore.adminRootPubHex()

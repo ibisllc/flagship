@@ -449,12 +449,6 @@ public struct Keystore {
     }
 
     /// Per-server Ed25519 BAK keypair. Signs boot-approval challenges.
-    /// The account receive key's X-Wing seed (pq-suites.md §24): `.com`'s copy of every disk key is sealed to it.
-    public static func deriveAccountKemSeed(reason: String) async throws -> [UInt8] {
-        let umk = try await unwrappedUMK(reason: reason)
-        return try DiskDeposit.accountKemSeed(umk: umk.withUnsafeBytes { [UInt8]($0) })
-    }
-
     public static func deriveBAK(serverId: String, reason: String) async throws -> Curve25519.Signing.PrivateKey {
         let umk = try await unwrappedUMK(reason: reason)
         let seed = derive(umk: umk, info: "flagship/bak/v1|\(serverId)")

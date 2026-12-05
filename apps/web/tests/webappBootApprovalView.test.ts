@@ -50,10 +50,10 @@ describe("webapp boot-approval relay (parity with iOS SecretRequestsScreen)", ()
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/lib/bootApproval.js" });
     expect(r.statusCode).toBe(200);
-    // Boot worker host + the response route + the sealed-luks-key fetch.
+    // Boot worker host + the response route; `.com`'s disk-key backup is never fetched (pq-suites.md §31.2).
     expect(r.body).toContain("boot.flagshipserver.com");
     expect(r.body).toContain("/api/boot/response");
-    expect(r.body).toContain("/sealed-luks-key");
+    expect(r.body).not.toContain("/sealed-luks-key");
     // Owner role in the boot-auth envelope.
     expect(r.body).toContain('"owner"');
     expect(r.body).toContain("Flagship-Boot-v1");

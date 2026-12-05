@@ -460,7 +460,7 @@ import {
   resolvePinnedAccountKeys,
 } from "./accountKeyRotationConsumer.js";
 import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
-import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, fetchAccountKemPub, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
+import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, diskBackupTarget, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -482,7 +482,7 @@ import { AccessJournal, type AccessEntry } from "./accessJournal.js";
 import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSync } from "./accessSync.js";
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
-import { startAuthState } from "./authState/wiring.js";
+import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
 import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
@@ -497,6 +497,8 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
  * reply says is empty never leaves the box.
  */
 const doorbellRef: { current: Doorbell | null } = { current: null };
+/** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
+const authStateRef: { current: RunningAuthState | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
@@ -6185,8 +6187,9 @@ async function wireRuntimeSurfaces(deps: {
                   journalPath: defaultDiskRekeyJournalPath(dataDir),
                   runner: hostDiskKeyslotRunner,
                   serverFqdn: env.serverFqdn!,
-                  accountKemPub: () => fetchAccountKemPub({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, username: cfg.userId, ownerIrkPub: cfg.irkPublicKey }),
-                  deposit: (sealed) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, sealed, signAsBox: (m) => custodian.signAsBox(m) }),
+                  // Q01 P23: sealed to the account backup recipient of the box's verified head (authStateRef).
+                  backupTarget: async () => diskBackupTarget(authStateRef.current?.holder.head() ?? null, env.serverFqdn!),
+                  deposit: (backup) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, backup, signAsBox: (m) => custodian.signAsBox(m) }),
                   log: (m) => console.log(m),
                 },
                 req,
@@ -6392,7 +6395,7 @@ async function wireOwnerHandlers(deps: {
         return null;
       })
     : null;
-  void authStateRun;
+  authStateRef.current = authStateRun;
   const adminRootPin = await fileAdminRootPinStore(`${accessDataDir}/admin-root-pin.json`).read().catch(() => null);
   const deviceBook = new AccountDeviceBook({
     path: `${accessDataDir}/account-devices.json`,

@@ -227,10 +227,10 @@ describe("buildCloudConfigUserData", () => {
     expect(bootstrap).toContain("--out /var/flagship/entitlements.json");
     expect(bootstrap).toContain("/run/flagship-demo-irk.hex");
     expect(bootstrap).toContain("shred -u");
-    // seal-deposit is line-broken across a `\` continuation; just
-    // assert both pieces are present.
-    expect(bootstrap).toContain("install-helper.ts");
-    expect(bootstrap).toContain("seal-deposit");
+    // The disk-key backup is sealed after the first-boot register (it needs the box's read token).
+    expect(bootstrap).toContain("install -m 600 \"$LUKS_KEY\" /var/flagship/disk-backup-pending.key");
+    expect(bootstrap).toContain("install-helper.ts seal-disk-backup");
+    expect(bootstrap).not.toContain("seal-deposit");
     // flagship-data-services removed — daemon registration on the demo
     // path doesn't depend on docker/postgres.
     expect(bootstrap).toContain("flagship-daemon.service");

@@ -41,7 +41,6 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
     var endedOnBox: Set<String> = []
     var nonces: Set<String> = []
     var sessions: [String: String] = [:]
-    var sealedLuksForOwner: String?
     var pendingBoot: [[String: Any]] = []
     var bootResponses: [[String: Any]] = []
     var calls: [Call] = []
@@ -228,10 +227,6 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
                 return (200, ["ok": true])
             }
         }
-        if m == "GET", p == "/api/server/\(domain)/sealed-luks-key" {
-            guard let s = sealedLuksForOwner else { return (404, ["error": "none"]) }
-            return (200, ["serverDomain": domain, "sealedKey": s, "sealedAt": 1])
-        }
         return (404, ["error": "no route"])
     }
 
@@ -395,10 +390,9 @@ final class ServerShareFlowTests: XCTestCase {
     override func setUp() {
         backend = FakeShareBackend(domain: domain, ownerSensitivePub: ownerSensitive.publicKey.rawRepresentation,
                                    ownerAccountPub: ownerIrk.publicKey.rawRepresentation, stk: stk)
-        backend.sealedLuksForOwner = HexUtil.encode(try! SecretSeal.sealForEd25519Recipient(
-            plaintext: diskKey, recipientEd25519Pub: ownerIrk.publicKey.rawRepresentation))
         let sensitive = ownerSensitive
         let irk = ownerIrk
+        let disk = diskKey
         let household = ServiceInvite.deriveHouseholdKey(umkSeed: ownerUmk)!
         // The owner's device pinned the server at its first blessing; an offer names only that key.
         let pins = BoxKeyPins(defaults: nil)
@@ -406,7 +400,7 @@ final class ServerShareFlowTests: XCTestCase {
         owner = ServerShareOwnerFlow(
             client: backend.client(), username: "alice",
             keys: ShareOwnerKeys(sensitive: { _ in sensitive }, account: { irk }, household: { household },
-                                 diskKeySeeds: { _ in [irk.rawRepresentation] }),
+                                 diskKeySeeds: { _ in [irk.rawRepresentation] }, diskKey: { _ in disk }),
             apexOrigin: { "https://flagshipserver.com" }, pins: pins)
         let seed = memberUmk
         backend.joinAdminPub = memberAdmin.publicKey.rawRepresentation

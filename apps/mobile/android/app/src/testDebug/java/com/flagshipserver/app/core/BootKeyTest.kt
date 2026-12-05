@@ -119,7 +119,6 @@ class BootKeyTest {
     private fun world(req: PendingSecretRequest) = MockSecretMailboxClient().apply {
         directory = listOf(PodDirectoryEntry(serverDomain = domain, identityPubKey = stkPubHex))
         pending = listOf(req)
-        sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(luksKey, irkKp.publicKey))
     }
 
     private fun withBinding(mock: MockSecretMailboxClient, served: BootKeyBindingWire?): SecretMailboxClient =
@@ -136,6 +135,7 @@ class BootKeyTest {
         val store = ServerKeyPins(InMemoryServerKeyPinStore())
         val pins = if (pin) pinned(store) else BoxKeyPins(store)
         return SecretRequestCoordinator(
+            diskKeyFor = { luksKey.copyOf() },
             mailbox = mailbox, username = user, irk = irkAccess,
             now = { issuedAt }, nonceGen = { ByteArray(32) { 1 } },
             leaseRetryDelaysMs = listOf(0L, 0L), pins = pins,

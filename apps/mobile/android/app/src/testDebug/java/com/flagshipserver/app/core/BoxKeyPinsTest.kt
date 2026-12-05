@@ -139,7 +139,6 @@ class BoxKeyPinsTest {
             pending = listOf(PendingSecretRequest(
                 serverDomain = domain, requestNonceHex = nonceHex, stkPub = rogueHex, purpose = "unlock-key",
                 issuedAt = issuedAt, requestSignature = sig, postedAt = issuedAt, expiresAt = issuedAt + 600_000))
-            sealedLuksKeyHex = "00"
         }
         val irkKp = Ed25519Sign.KeyPair.newKeyPairFromSeed(ByteArray(32) { 7 })
         var unlockPrompts = 0

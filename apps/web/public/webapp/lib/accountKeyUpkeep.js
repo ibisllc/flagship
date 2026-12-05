@@ -23,7 +23,7 @@ import { getSession, unlockSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { accountReadFetch, clearAccountReadTokens } from "./accountRead.js";
 import { controlApex } from "./apex.js";
-import { buildServerRekeys, flushServerRekeys, queueServerRekeys, repairSessionsAfterKeyChange, resealDiskKeys, resendDueRekeys } from "./serverRekeys.js";
+import { buildServerRekeys, flushServerRekeys, queueServerRekeys, repairSessionsAfterKeyChange, resendDueRekeys } from "./serverRekeys.js";
 import { fetchDecryptedDirectory, signedDirectoryFetch, updateSelfDisplayName } from "./accountDirectory.js";
 import {
   ACCOUNT_KEY_COPY,
@@ -92,22 +92,16 @@ async function repairOwnSessions(username, pods = null) {
 
 /**
  * After a change this browser made (docs/account-key-rotation.md "Servers"): hand `.com` each server's
- * re-keys, seal the disk keys again to the new account key, and pair this browser again. Best-effort:
- * the re-keys stay in the outbox and go on the next pass.
+ * re-keys and pair this browser again. Best-effort: the re-keys stay in the outbox and go on the next pass.
  */
-export async function afterRotation({ username, oldUmk, newUmk, rotation, rekeys, pods }) {
+export async function afterRotation({ username, rotation, rekeys, pods }) {
   const list = pods ?? (await accountPods(username).catch(() => []));
   queueServerRekeys(username, rekeys ?? []);
   await flushServerRekeys(username).catch(() => null);
-  const reseal = { oldIrkPubHex: rotation.oldIrkPubHex, newIrkPubHex: rotation.newIrkPubHex, newIrkScheme: rotation.newIrkScheme, toEpoch: rotation.toEpoch };
-  const failed = await resealDiskKeys({ username, pods: list, oldUmk, newUmk, ...reseal }).catch(() => null);
-  // Tried again on the next pass with the retired key this browser keeps.
-  write(RESEAL_PREFIX, username, failed === null || failed.length ? reseal : null);
   await repairOwnSessions(username, list).catch(() => null);
   await moveOtherPeoplesPlaces(username, rotation.toEpoch).catch(() => null);
 }
 
-const RESEAL_PREFIX = "flagship.diskKeyReseal.";
 const ROLLOVER_PREFIX = "flagship.identityRolloverEpoch.";
 
 /**
@@ -133,19 +127,6 @@ export function otherPlacesProgress(username) {
   return typeof t === "number" ? rolloverProgress(username, t) : null;
 }
 
-/** A disk-key reseal that did not finish, done with the retired account key for that change. */
-async function retryDiskReseal(username, umk) {
-  const r = read(RESEAL_PREFIX, username);
-  if (!r) return;
-  for (const oldUmk of retiredUmksFor(umk)) {
-    const failed = await resealDiskKeys({ username, pods: await accountPods(username), oldUmk, newUmk: umk, ...r }).catch(() => null);
-    if (failed && failed.length === 0) {
-      write(RESEAL_PREFIX, username, null);
-      return;
-    }
-  }
-}
-
 /**
  * The re-keys a server still reports due, rebuilt and sent again (docs/account-key-rotation.md "Servers"): a
  * browser that closed after `.com` took the change, before its outbox held them, lost them. While a change this
@@ -162,7 +143,7 @@ export async function resendLostRekeys(username, deps = {}) {
   const statuses = await fetchServerKeyStatuses(pods, { screensFetchForPod });
   return resendDueRekeys({
     username: u, statuses, pods, keyEpoch: account.keyEpoch, umk: session.umk, retiredUmks: retiredUmksFor(session.umk),
-    adminRootSeed: session.adminRootSeed, irkPubHex: account.irkPub,
+    adminRootSeed: session.adminRootSeed,
   }, deps.rekeyDeps ?? {});
 }
 
@@ -273,7 +254,6 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
       await resumePendingRotation({ session, profile }, deps);
       // Re-keys `.com` has not taken yet (a network failure after a change this browser made).
       await flushServerRekeys(String(profile.accountId).toLowerCase()).catch(() => null);
-      await retryDiskReseal(String(profile.accountId).toLowerCase(), getSession().umk).catch(() => null);
       await resendLostRekeys(profile.accountId).catch(() => []);
       // Places on other people's servers and apps that have not moved yet (a server that was off).
       if (read(ROLLOVER_PREFIX, profile.accountId)) await moveOtherPeoplesPlaces(profile.accountId).catch(() => null);

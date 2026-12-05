@@ -53,6 +53,9 @@ public final class TransferGiverViewModel {
     /// — the giver's admin master root signs the offer AND the §9.8 hand-off.
     private let hasAdminRoot: @MainActor () -> Bool
     private let adminRootKey: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey
+    /// The box's disk key to hand to the acquirer, or nil when this device holds none (nothing is handed off).
+    /// `.com`'s disk-key backup is never read for this (pq-suites.md §31.2).
+    private let diskKey: (String) async throws -> Data?
 
     /// Derived once (in `start`) so the re-seal step needs no second biometric.
     private var irk: Curve25519.Signing.PrivateKey?
@@ -69,8 +72,10 @@ public final class TransferGiverViewModel {
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         randomNonce: @escaping () -> Data = { ServerTransferFlow.random32() },
         hasAdminRoot: @escaping @MainActor () -> Bool = { Keystore.isAdminDevice },
-        adminRootKey: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil
+        adminRootKey: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
+        diskKey: @escaping (String) async throws -> Data? = { _ in nil }
     ) {
+        self.diskKey = diskKey
         self.client = client
         self.mailbox = mailbox
         self.serverDomain = serverDomain
@@ -139,13 +144,9 @@ public final class TransferGiverViewModel {
 
         phase = .resealing
         do {
-            // Unseal the box's disk key (sealed FOR the giver IRK at install) and
-            // re-seal it to the acquirer IRK. A box with no LUKS key (un-encrypted)
-            // has nothing to hand off — skip straight to completion.
-            let sealed = try? await mailbox.fetchSealedLuksKey(serverDomain: serverDomain, username: username)
-            if let sealedHex = sealed?.sealedKey {
-                let diskKey = try ServerTransferFlow.openGiverDiskKey(serverDomain: serverDomain, sealedHex: sealedHex, giverIrk: key,
-                                                                      giverKemSeed: await DiskDeposit.accountKemSeeds().first)
+            // Re-seal the box's disk key to the acquirer IRK. Without one on this
+            // device there is nothing to hand off — skip straight to completion.
+            if let diskKey = try await self.diskKey(serverDomain) {
                 let auth = try ServerTransferFlow.buildDiskKeyDeposit(
                     serverDomain: serverDomain, username: username, irk: key,
                     diskKey: diskKey, acquirerIrkPubHex: acquirerIrk, issuedAt: now(),

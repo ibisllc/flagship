@@ -126,65 +126,41 @@ describe("install-helper", () => {
     expect(pem).toMatch(/-----END PRIVATE KEY-----/);
   });
 
-  it("seal-deposit seals to the account receive key it verified under the recipe's account key, and only to it", async () => {
-    const { createServer } = await import("node:http");
-    const { execFile } = await import("node:child_process");
-    const { ed, openDiskDeposit, signAccountKemBinding } = await import("@flagship/protocol");
-    const umk = new Uint8Array(32).fill(0x61);
-    const irkSeed = new Uint8Array(32).fill(0x62);
-    const irkPubHex = Buffer.from(ed.getPublicKey(irkSeed)).toString("hex");
-    const wire = signAccountKemBinding({ username: "alice", umkSeed: umk, irkPubHex, issuedAt: 1, irkSign: (m) => ed.sign(m, irkSeed) });
-    const server = createServer((req, res) => {
-      if (req.url === "/api/accounts/alice/account-kem") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(wire));
-      } else {
-        res.writeHead(404);
-        res.end();
-      }
-    });
-    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    const luksKey = new Uint8Array(64).map((_, i) => (i * 7) & 0xff);
+  it("seal-disk-backup refuses a recipe that pins no account authorization state", () => {
+    const blobPath = join(dir, "install-blob.json");
+    writeFileSync(blobPath, JSON.stringify({ serverDomain: "home.alice.flagship.services", username: "alice" }));
     const luksPath = join(dir, "luks.key");
-    writeFileSync(luksPath, luksKey);
-    const call = (irk: string, user = "alice") =>
-      new Promise<{ code: number; stdout: string }>((resolve) => {
-        execFile("npx", ["tsx", HELPER, "seal-deposit", "--control-plane", base, "--username", user, "--irk-pub", irk,
-          "--server-domain", "home.alice.flagship.services", "--in", luksPath, "--wait-ms", "0"],
-        (err, stdout) => resolve({ code: err ? 1 : 0, stdout: String(stdout) }));
-      });
-    try {
-      const ok = await call(irkPubHex);
-      expect(ok.code).toBe(0);
-      const opened = openDiskDeposit({ umkSeed: umk, serverDomain: "home.alice.flagship.services", sealed: hexToBytes(ok.stdout.trim()) });
-      expect(Buffer.from(opened)).toEqual(Buffer.from(luksKey));
-      // A binding the recipe's account key did not sign, or another account's, seals nothing.
-      expect((await call(Buffer.from(ed.getPublicKey(new Uint8Array(32).fill(0x63))).toString("hex"))).code).toBe(1);
-      expect((await call(irkPubHex, "bob")).code).toBe(1);
-    } finally {
-      server.close();
-    }
+    writeFileSync(luksPath, new Uint8Array(64));
+    expect(() =>
+      execFileSync("npx", ["tsx", HELPER, "seal-disk-backup", "--priv-hex", "11".repeat(32), "--control-plane", "http://127.0.0.1:9",
+        "--username", "alice", "--server-domain", "home.alice.flagship.services", "--blob", blobPath, "--in", luksPath,
+        "--data-dir", dir, "--keyd-state", dir, "--wait-ms", "0"], { encoding: "utf8", stdio: "pipe" }),
+    ).toThrow(/pins no account authorization state/);
   }, 60_000);
 
-  it("sign-sealed-key: produces a verifiable PutSealedLuksKey envelope", async () => {
+  it("sign-sealed-key signs the v3 copy's envelope bytes and forwards the copy", async () => {
+    const { accountBackupRecipient, canonicalPutSealedLuksKey, ed: edc, sealDiskBackup } = await import("@flagship/protocol");
     const priv = new Uint8Array(32);
     for (let i = 0; i < 32; i++) priv[i] = i + 1;
-    const privHex = Buffer.from(priv).toString("hex");
-    const sealedHex = "deadbeef".repeat(8);
-    const issuedAt = "1700000000000";
-    const { stdout } = run([
-      "sign-sealed-key",
-      "--priv", privHex,
-      "--server-id", "home.alice.flagship.services",
-      "--sealed-hex", sealedHex,
-      "--issued-at", issuedAt,
-    ]);
-    const env = JSON.parse(stdout) as { request: { serverId: string; sealedKey: string; issuedAt: number }; signature: string };
-    expect(env.request.serverId).toBe("home.alice.flagship.services");
-    expect(env.request.sealedKey).toBe(sealedHex);
-    expect(env.request.issuedAt).toBe(parseInt(issuedAt, 10));
-    expect(env.signature).toMatch(/^[0-9a-f]{128}$/);
+    const backup = sealDiskBackup({
+      recipient: accountBackupRecipient(new Uint8Array(32).fill(0x51)),
+      accountId: "ab".repeat(16),
+      serverId: "cd".repeat(32),
+      umkEpoch: 1,
+      issuedAt: 1_700_000_000_000,
+      passphrase: new Uint8Array(64).fill(7),
+    });
+    const backupPath = join(dir, "backup.json");
+    writeFileSync(backupPath, JSON.stringify(backup));
+    const { stdout } = run(["sign-sealed-key", "--priv", Buffer.from(priv).toString("hex"), "--server-id", "home.alice.flagship.services",
+      "--backup", backupPath, "--issued-at", "1700000000001"]);
+    const env = JSON.parse(stdout) as { request: { serverId: string; backup: unknown; issuedAt: number }; signature: string };
+    expect(env.request).toEqual({ serverId: "home.alice.flagship.services", backup, issuedAt: 1_700_000_000_001 });
+    const msg = canonicalPutSealedLuksKey({ serverId: "home.alice.flagship.services", sealedKey: hexToBytes(backup.sealed), issuedAt: 1_700_000_000_001 });
+    expect(edc.verify(hexToBytes(env.signature), msg, edc.getPublicKey(priv))).toBe(true);
+    // Anything but a well-formed v3 copy is refused before signing.
+    writeFileSync(backupPath, JSON.stringify({ ...backup, v: 2 }));
+    expect(() => run(["sign-sealed-key", "--priv", Buffer.from(priv).toString("hex"), "--server-id", "x", "--backup", backupPath, "--issued-at", "1"])).toThrow();
   });
 
   it("sign-server-register signs an org registration with the STK and the recipe's enrolment key", () => {

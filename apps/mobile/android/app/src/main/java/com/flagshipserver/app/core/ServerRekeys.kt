@@ -1,11 +1,6 @@
 package com.flagshipserver.app.core
 
-import com.flagshipserver.app.core.pq.PqHex
-import com.flagshipserver.app.core.pq.PqHybrid
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import java.security.MessageDigest
 
 /**
  * What the servers hold from the old account key, replaced after a change (docs/account-key-rotation.md
@@ -15,11 +10,9 @@ import java.security.MessageDigest
  *    device that changed it sends each server both, derived from the new account key, sealed to the
  *    server and signed by the admin root (with its hybrid half when this device holds one), through
  *    `.com`'s re-key lane, which keeps them for a server that is off.
- *  - The disk key's copy on `.com` was sealed to the old account key: it is opened with that key and
- *    sealed again to the new one, under `flagship/luks-rekey-confirm/v1` signed by the new key.
- *  - The disk's keyslot: a removed device may have kept the disk passphrase, so each server with a copy on
- *    `.com` is sent the passphrase it opens with now (`flagship/disk-rekey/v1`, sealed to it, signed by the
- *    admin root, confirmed by the new account key); the server adds a fresh one and kills the old.
+ *  - The disk's keyslot (`flagship/disk-rekey/v1`): built only from a passphrase the caller holds ([build]'s
+ *    `diskKeys`); `.com`'s disk-key backup (pq-suites.md §31.2) is the account's and never read here. Its
+ *    re-seal after a change is keyd's at `umk-rotate` (Q01 P27).
  *  - The change ends every session a server held: each kept device pairs itself again under the new
  *    account key, with the session token it already has.
  *  - A re-key lost on the way (the app closed after `.com` took the change, before the outbox held them)
@@ -76,41 +69,4 @@ object ServerRekeys {
         statuses.mapKeys { it.key.lowercase() }
             .filter { (d, st) -> st.trustedEpoch == keyEpoch && st.rekeyDue.isNotEmpty() && d !in waiting }
             .mapValues { it.value.rekeyDue.toSet() }
-
-    /**
-     * The disk passphrase in `.com`'s copy: the hybrid copy (pq-suites.md §24) opened with the account receive key of
-     * the first of [umks] that opens it, a pre-0.5 copy with the first of [irkSeeds]; or null.
-     */
-    fun openDiskKey(serverDomain: String, sealedOnFile: ByteArray, irkSeeds: List<ByteArray>, umks: List<ByteArray>): ByteArray? =
-        if (com.flagshipserver.app.core.pq.DiskDeposit.isHybrid(sealedOnFile)) com.flagshipserver.app.core.pq.DiskDeposit.openWithAny(umks, serverDomain, sealedOnFile)
-        else irkSeeds.firstNotNullOfOrNull { seed -> runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, seed) }.getOrNull() }
-
-    /**
-     * The body of `POST /api/server/:host/sealed-luks-key/rekey`: the disk key opened with the old account root (the
-     * hybrid copy, pq-suites.md §24) or [oldIrkSeed] (a pre-0.5 copy), sealed to the new account receive key, its
-     * digest confirmed by [newIrkSeed]. Null when the copy is already under the new account root or not this
-     * account's.
-     */
-    fun resealBody(serverDomain: String, sealedOnFile: ByteArray, oldIrkSeed: ByteArray, oldUmk: ByteArray, newIrkSeed: ByteArray, newUmk: ByteArray,
-                   toEpoch: Long, issuedAt: Long): JsonObject? {
-        val dd = com.flagshipserver.app.core.pq.DiskDeposit
-        val diskKey = if (dd.isHybrid(sealedOnFile)) {
-            if (dd.openWithAny(listOf(newUmk), serverDomain, sealedOnFile) != null) return null
-            dd.openWithAny(listOf(oldUmk), serverDomain, sealedOnFile) ?: return null
-        } else {
-            runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, oldIrkSeed) }.getOrNull() ?: return null
-        }
-        val again = dd.seal(dd.accountKemPublicKey(dd.accountKemSeed(newUmk)), serverDomain, diskKey, issuedAt)
-        diskKey.fill(0)
-        val digest = PqHex.encode(MessageDigest.getInstance("SHA-256").digest(again))
-        val domain = serverDomain.lowercase()
-        val sig = PqHybrid.ed25519Sign(newIrkSeed, AccountKeyRotation.canonicalLuksRekeyConfirm(domain, toEpoch, digest, issuedAt))
-        return buildJsonObject {
-            put("confirm", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("sealedKeyDigestHex", digest); put("issuedAt", issuedAt) })
-            put("sealedKey", PqHex.encode(again))
-            put("signatureHex", PqHex.encode(sig))
-            // The copy it opened: a server that replaced it since (a new keyslot) keeps its own.
-            put("replacesDigestHex", PqHex.encode(MessageDigest.getInstance("SHA-256").digest(sealedOnFile)))
-        }
-    }
 }

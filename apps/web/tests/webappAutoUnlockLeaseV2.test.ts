@@ -8,7 +8,6 @@ import {
   deriveIRK,
   deriveSTK,
   openAutoUnlockLeaseV2,
-  sealForEd25519Recipient,
   verifyAutoUnlockLeaseV2,
   verifyLeaseRevocation,
 } from "@flagship/protocol";
@@ -49,12 +48,19 @@ describe("enableLongLived deposits a box-sealed v2 lease", () => {
     expect(d.fetch.mock.calls.some((c) => String(c[0]).endsWith("/sealed-luks-key"))).toBe(false);
   });
 
+  it("with no disk-unlock wrap the lease fails as no disk key, and `.com`'s backup copy is never read", async () => {
+    const d = {
+      session: { umk: umkSeed, username: "plucky-avocet" }, fetch: vi.fn(async () => json(200, {})), comBase: "https://flagshipserver.com",
+      signWithIrk, now: () => NOW, boxStk: async () => hex(stk.publicKey), readSuspension: notLocked, ...pqUnlockDeps,
+    };
+    await expect(enableLongLived(DOMAIN, 1000, d)).rejects.toMatchObject({ code: "no-disk-key" });
+    expect(d.fetch.mock.calls.some((c) => String(c[0]).includes("sealed-luks-key") || String(c[0]).endsWith("/lease-v2"))).toBe(false);
+  });
+
   it("re-seals the disk key for the box's STK and signs the lease with the IRK", async () => {
-    const sealedForIrk = sealForEd25519Recipient(luksKey, irk.publicKey);
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith("/sealed-luks-key")) return json(200, { sealedKey: hex(sealedForIrk) });
       if (url.endsWith("/unlock-key/lease-v2")) return json(200, { ok: true });
       return json(404, {});
     });
@@ -66,8 +72,11 @@ describe("enableLongLived deposits a box-sealed v2 lease", () => {
       now: () => NOW,
       boxStk: async () => hex(stk.publicKey),
       readSuspension: notLocked,
+      readDiskKey: async () => luksKey.slice(),
       ...pqUnlockDeps,
     });
+    // `.com`'s disk-key copy is the account's backup, never read for a lease (pq-suites.md §31.2).
+    expect(calls.some((c) => c.url.endsWith("/sealed-luks-key"))).toBe(false);
     const post = calls.find((c) => c.url === `https://flagshipserver.com/api/server/${DOMAIN}/unlock-key/lease-v2`);
     expect(post?.init?.method).toBe("POST");
     const body = JSON.parse(String(post!.init!.body));
@@ -188,15 +197,13 @@ describe("the shared auto-unlock lease vector", () => {
 describe("a locked server takes no lease (SEC-LOCK-001)", () => {
   const base = (over: Record<string, unknown> = {}) => ({
     session: { umk: umkSeed, username: "plucky-avocet" },
-    fetch: vi.fn(async (url: string) => {
-      if (url.endsWith("/sealed-luks-key")) return json(200, { sealedKey: hex(sealForEd25519Recipient(luksKey, irk.publicKey)) });
-      return json(200, { ok: true });
-    }),
+    fetch: vi.fn(async () => json(200, { ok: true })),
     comBase: "https://flagshipserver.com",
     signWithIrk,
     now: () => NOW,
     boxStk: async () => hex(stk.publicKey),
     readSuspension: notLocked,
+    readDiskKey: async () => luksKey.slice(),
     ...pqUnlockDeps,
     ...over,
   });

@@ -170,14 +170,12 @@ final class FirstContactTests: XCTestCase {
         // `.com` lists the server under some other key: never consulted.
         m.directory = [PodDirectoryEntry(serverDomain: domain, identityPubKey: String(repeating: "cd", count: 32))]
         let unseal = Data(repeating: 0x0a, count: 32)
-        let unsealPub = try! Curve25519.Signing.PrivateKey(rawRepresentation: unseal).publicKey.rawRepresentation
-        m.sealedLuksKeyHex = HexUtil.encode(try! SecretSeal.sealForEd25519Recipient(plaintext: Data(repeating: 0x5a, count: 32),
-                                                                                     recipientEd25519Pub: unsealPub))
         let irk = self.irk, admin = self.admin
         let c = SecretRequestCoordinator(mailbox: m, username: username, irkProvider: { irk }, unsealSeedProvider: { _ in [unseal] },
                                          orderKeyProvider: { admin }, now: { 1_700_000_001_000 },
                                          serverKeys: pins, firstContactSecrets: secrets,
-                                         studioSeen: StudioSeenStore(secrets: { secrets }), wildcardGrants: keeper)
+                                         studioSeen: StudioSeenStore(secrets: { secrets }), wildcardGrants: keeper,
+                                         diskKeyProvider: { _ in Data(repeating: 0x5a, count: 32) })
         return (m, c)
     }
 
