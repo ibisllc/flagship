@@ -467,7 +467,7 @@ describe("two-tier boot-unlock policy (docs §7a.1) — auto default + approve",
     expect(b).not.toContain("/api/server/${SERVER_DOMAIN}/secret-request");
     expect(b).not.toContain("/api/server/${SERVER_DOMAIN}/secret-response");
     // The helper checks the lease against the owner key and opens it into cryptsetup.
-    expect(b).toContain('open_with --lease-json "$LEASE_RESP" --server-domain "$SERVER_DOMAIN" --owner-pub-hex "$OWNER_PUB"');
+    expect(b).toContain('open_with lease --lease-json "$LEASE_RESP"');
     expect(b).not.toContain("--identity-priv-hex");
     // auto dispatch: box-lease first, relay fallback.
     expect(b).toContain('if [ "$EFFECTIVE_MODE" = "auto" ] && unlock_via_box_lease; then');
@@ -591,7 +591,7 @@ describe("boot worker repoint — boot.flagshipserver.com + box-STK Flagship-Boo
     expect(b).toContain('APPROVED_BOOT_HOSTS="boot.flagshipserver.com boot.gym.flagshipserver.com"');
     expect(b).toContain('BOOT_HOST_RAW="$(cat "$R/boot/flagship-boot-host" 2>/dev/null || true)"');
     expect(b).toContain("is not https on an approved host");
-    expect(b).toContain("for _f in flagship-boot-key.pem server-domain flagship-boot-host flagship-boot-unlock-mode flagship-owner-key.pub; do");
+    expect(b).toContain("for _f in flagship-boot-key.pem server-domain flagship-boot-host flagship-boot-unlock-mode; do");
     // curl: https only, no proxy, the staged CA bundle, no config file.
     expect(b).toContain("curl -q --proto =https --noproxy '*' --cacert \"$CA_BUNDLE\"");
     expect(b).toContain("unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy");
@@ -603,16 +603,16 @@ describe("boot worker repoint — boot.flagshipserver.com + box-STK Flagship-Boo
     expect(b).toContain('LEASE_PATH="/api/boot/lease/${SERVER_DOMAIN}"');
     expect(b).toContain('REQ_PATH="/api/boot/request"');
     expect(b).toContain('POLL_PATH="/api/boot/response/${SERVER_DOMAIN}/${NONCE}"');
-    // Each call carries a fresh Authorization header signed by the boot key.
-    // Every call goes through boot_http, which signs the box-STK header for the method and path it is given (over
-    // the private relay or directly: tools/unseal-crosscheck/tests/premount.test.ts runs both).
+    // Every call goes through boot_http (over the private relay or directly: tools/unseal-crosscheck/tests/premount.test.ts
+    // runs both). The request carries its own hybrid signature (pq-suites §30.4); the reads are signed by the boot key.
     expect(b).toContain('boot_http GET "$LEASE_PATH" "$LEASE_RESP"');
     expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
     expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
-    expect(b).toContain('_da="$(sign_box_auth_header "$1" "$2")"');
-    expect(b).toContain('-H "Authorization: $_da"');
-    // The legacy .com unlock endpoints are gone (the SecretRequest BODY canonical
-    // `flagship/secret-request/v1|` legitimately stays — only the URL moved).
+    expect(b).toContain('case "$1 $2" in "POST /api/boot/request") return 0;; esac');
+    expect(b).toContain('_da="$(box_auth "$1" "$2")"');
+    expect(b).toContain('${_da:+-H} ${_da:+"Authorization: $_da"}');
+    // The legacy .com unlock endpoints are gone, and so is the classical request signature.
+    expect(b).not.toContain("flagship/secret-request/v1|");
     expect(b).not.toContain("/unlock-key/lease-v2");
     expect(b).not.toContain("/api/server/${SERVER_DOMAIN}/secret-request");
     expect(b).not.toContain("/api/server/${SERVER_DOMAIN}/secret-response");
@@ -699,7 +699,7 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     // The lifted functions + the two-tier dispatch (plaintext-consume RETIRED).
     expect(b).toContain("unlock_via_relay()");
     expect(b).toContain("unlock_via_box_lease()");
-    expect(b).toContain("flagship/secret-request/v1|");
+    expect(b).toContain('helper request --server-domain "$SERVER_DOMAIN" --nonce-hex "$NONCE"');
     expect(b).not.toContain("flagship/consume-unlock-key/v1|");
     expect(b).not.toContain("unlock_via_plaintext_consume");
     expect(b).toContain('if [ "$EFFECTIVE_MODE" = "auto" ] && unlock_via_box_lease; then');
@@ -1318,6 +1318,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
     expect(s).toContain('[ -n "$CRYPT_NAME" ] || CRYPT_NAME=flagship_root');
     expect(s).toContain('cryptsetup luksOpen --key-file - "$ROOT_LUKS_PART" "$CRYPT_NAME"');
     expect(createHash("sha256").update(s).digest("hex")).toBe(
+      // Re-pinned 2026-12-05 (Q01 P18): the premount is unlock v3 (projection, request v3, reply v3, lease v4).
       // Re-pinned 2026-11-15: a retail box (FLAGSHIP_BOX_KEY_IN_KEYD=1) keeps keyd's key and signs through keyd.
       // Re-pinned 2026-11-03 (second): daemon.env names the recipe's .com (FLAGSHIP_CONTROL_PLANE_BASE_URL)
       // and root's /etc/flagship/config.json; without them ISO boxes talked to production's .com.
@@ -1345,8 +1346,9 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      // Re-pinned 2026-12-05 (Q01 P17, then P23): step C2 hands keyd the disk passphrase; step B seals the disk-key backup.
-      "06f1595f6ae57df30d40afd1f153859e88e213ce927efbc240d250d5cac8c1bc",
+      // Re-pinned 2026-12-05 (Q01 P17, P23, then P18): step C2 hands keyd the disk passphrase and puts the first boot
+      // share on /boot; step B seals the disk-key backup; the initramfs carries the unlock v3 files.
+      "88af5110156df1b4c796e9b9aa5ebc537d59f40c55279efd6b1637ce910a2f73",
     );
   });
 
