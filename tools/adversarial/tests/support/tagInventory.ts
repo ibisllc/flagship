@@ -114,6 +114,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/boot-reply/v2": "aad hybrid-seal purpose of the boot reply; bootUnlockV2.test.ts",
   "flagship/account-kem-binding/v1": "vectors diskDeposit.test.ts and luksKeys.test.ts (verifyAccountKemBinding: another account key, another account, a field changed)",
   "flagship/account-kem/v1": "HKDF info for the account receive key's seed (not a signature); diskDeposit.test.ts pins the derivation",
+  "flagship/account-irk-mldsa/v1": "HKDF info for the account key's ML-DSA seed (not a signature); accountIrkPq.test.ts pins the derivation",
   "flagship/luks-deposit/v2": "hybrid-seal purpose to the account receive key; diskDeposit.test.ts (another server, another account root, another purpose refused)",
   "flagship/luks-deposit-hybrid/v1": "IRK consent to move a pre-0.5 disk key copy; luksKeys.test.ts (another key's signature 403, a copy it did not read 409, a second move 409)",
   "flagship/box-kem-binding/v1": "vectors boxKem.test.ts (verifyBoxKemBinding: another STK, another server, tampered signature, swapped key)",
