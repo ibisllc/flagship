@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hybridSigKeygen, verifyUnlockProjection, type AuthHop } from "@flagship/protocol";
 import { KeydService } from "@flagship/keyd";
 import { BoxAuthStateHolder } from "../../src/authState/holder.js";
-import { TpmUnlockCounter, UNLOCK_AUTHORITY_FILE, UNLOCK_FLOOR_FILE, UnlockProjectionWriter } from "../../src/authState/projection.js";
+import { STK_HYBRID_PUB_FILE, TpmUnlockCounter, UNLOCK_AUTHORITY_FILE, UNLOCK_FLOOR_FILE, UnlockProjectionWriter } from "../../src/authState/projection.js";
 import type { TpmRunner } from "../../src/bootPqTpm.js";
 import { Chain, FakeSource, newServer } from "./fixture.js";
 
@@ -122,6 +122,21 @@ describe("unlock projection writer", () => {
     expect(await w.refresh({ body: c.hops[1]!.body } as never)).toBe("refused");
     expect((await readProjection()).body.version).toBe(3);
     w.stop();
+  });
+
+  it("writes the STK hybrid key the premount checks the projection under, and refuses a malformed one", async () => {
+    const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
+    c.change();
+    const hex = Buffer.from(STK).toString("hex");
+    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(keyd(c)), chain: () => [...c.hops], pending: () => null, stkHybridPub: () => hex, now: () => now });
+    expect(await w.refresh({ body: c.head.body } as never)).toBe("written");
+    const onBoot = (await readFile(join(boot, STK_HYBRID_PUB_FILE), "utf8")).trim();
+    expect(onBoot).toBe(hex);
+    expect(verifyUnlockProjection(await readProjection(), Uint8Array.from(Buffer.from(onBoot, "hex")), 2).ok).toBe(true);
+    w.stop();
+    const bad = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(keyd(c)), chain: () => [...c.hops], pending: () => null, stkHybridPub: () => "00", now: () => now });
+    await expect(bad.refresh({ body: c.head.body } as never)).rejects.toThrow(/1984 bytes/);
+    bad.stop();
   });
 
   it("takes the base from the TPM, not from the /boot hint (an edited hint cannot replay an old projection)", async () => {
