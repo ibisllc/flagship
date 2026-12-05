@@ -34,7 +34,7 @@ import { hexToBytes, isLowerHex } from "./webEnvelope.js";
 import type { Bytes } from "./types.js";
 
 /** §30.4 keeps the §19.2 tag; the statement gained the R2 fields after `issuedAt`. */
-export const TAG_SECRET_REQUEST = "flagship/secret-request/v2";
+export const TAG_UNLOCK_REQUEST_V3 = "flagship/secret-request/v2";
 export const TAG_BOOT_REPLY_V3 = "flagship/boot-reply/v3";
 export const TAG_AUTO_UNLOCK_LEASE_V4 = "flagship/auto-unlock-lease/v4";
 /** §30.8: a request lives 6 hours. */
@@ -143,13 +143,13 @@ function checkRequest(r: SecretRequestV3): void {
 export function canonicalSecretRequestV3(r: SecretRequestV3): Bytes {
   checkRequest(r);
   return enc.encode(
-    [TAG_SECRET_REQUEST, r.serverDomain, r.bootPubHex, "unlock-key", r.nonce, kemKeyId(hexToBytes(r.replyKemPub)), r.issuedAt, r.expiresAt, r.projVersion, r.projHash, r.shareGen].join("|"),
+    [TAG_UNLOCK_REQUEST_V3, r.serverDomain, r.bootPubHex, "unlock-key", r.nonce, kemKeyId(hexToBytes(r.replyKemPub)), r.issuedAt, r.expiresAt, r.projVersion, r.projHash, r.shareGen].join("|"),
   );
 }
 
 /** Box side: sign with the boot hybrid secret key. */
 export function signSecretRequestV3(r: SecretRequestV3, bootHybridSecretKey: Bytes, opts: { deterministic?: boolean } = {}): SecretRequestV3Wire {
-  const sig = hybridSign(bootHybridSecretKey, TAG_SECRET_REQUEST, canonicalSecretRequestV3(r), opts);
+  const sig = hybridSign(bootHybridSecretKey, TAG_UNLOCK_REQUEST_V3, canonicalSecretRequestV3(r), opts);
   return { v: 3, purpose: "unlock-key", ...r, sig: hex(sig) };
 }
 
@@ -173,7 +173,7 @@ export function verifySecretRequestV3(wire: unknown, bootHybridPublicKey: Bytes,
   if (sigKeyId(bootHybridPublicKey) !== r.bootKeyId || hex(bootHybridPublicKey.subarray(0, 32)) !== r.bootPubHex) fail("wrong-server", "boot key");
   if (!isLowerHex(r.sig, HYBRID_SIG_LEN)) fail("bad-signature");
   try {
-    hybridVerify(bootHybridPublicKey, TAG_SECRET_REQUEST, canonicalSecretRequestV3(r), hexToBytes(r.sig));
+    hybridVerify(bootHybridPublicKey, TAG_UNLOCK_REQUEST_V3, canonicalSecretRequestV3(r), hexToBytes(r.sig));
   } catch {
     fail("bad-signature");
   }

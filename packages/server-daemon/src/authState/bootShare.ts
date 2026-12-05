@@ -297,3 +297,18 @@ export function bootShareCustody(bootDir: string, tpm: boolean): BootShareCustod
   const file = new FileBootShareCustody(bootDir);
   return tpm ? new TpmFirstBootShareCustody(new TpmBootShareCustody(bootDir), file) : file;
 }
+
+/**
+ * A keyslot change's rewrap (diskRekey.ts, after `disk.keyslot.stage`): the wraps under the staged passphrase are made
+ * and stored at `.com` before the old keyslot is killed. Resolves only when they are stored, or when the box makes no
+ * wraps at all (no coordinator, or no chain yet, so `.com` holds none of this box's); throws otherwise, and the old
+ * keyslot stays.
+ */
+export async function rewrapForKeyslot(run: { shares: Pick<BootShareCoordinator, "onHead"> | null; holder: { head(): AuthState | null } } | null): Promise<void> {
+  if (!run?.shares) return;
+  const head = run.holder.head();
+  if (!head) throw new Error("the box holds no verified authorization state to rewrap under; the old keyslot stays");
+  const outcome = await run.shares.onHead(head);
+  if (outcome === "deposited" || outcome === "rotated" || outcome === "no-chain") return;
+  throw new Error(`the unlock wraps under the new disk key are not stored (${outcome}); the old keyslot stays`);
+}

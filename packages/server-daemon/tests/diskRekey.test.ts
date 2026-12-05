@@ -49,7 +49,7 @@ const NEW = new Uint8Array(64).fill(0x52);
 
 /** A LUKS volume's keyslots, changed by the three steps exactly as DISK_REKEY_SCRIPT does. */
 function fakeVolume(keyDir: string) {
-  const v = { slots: [hex(OLD)], steps: [] as DiskRekeyStep[], fail: new Set<DiskRekeyStep>() };
+  const v = { slots: [hex(OLD)], steps: [] as (DiskRekeyStep | "rewrap")[], fail: new Set<DiskRekeyStep>() };
   const file = (n: string) => (existsSync(join(keyDir, n)) ? readFileSync(join(keyDir, n)).toString("hex") : "");
   const runner: DiskKeyslotRunner = {
     async step(s) {
@@ -85,7 +85,7 @@ function setup(verdicts: DepositVerdict[] = ["stored"]) {
   const deposits: DiskBackupWire[] = [];
   const manifests: DiskBackupManifestWire[] = [];
   /** keyd's P and keyslot generation (packages/keyd bootShare.ts), as `disk.backup.sign` / `disk.keyslot.advance` see them. */
-  const keyd = { P: hex(OLD), gen: 1, advances: 0 };
+  const keyd = { P: hex(OLD), gen: 1, advances: 0, staged: null as string | null, wrapsUnder: hex(OLD), wrapsStored: true };
   const o: DiskRekeyOptions = {
     journalPath: join(dir, "disk-rekey.key"),
     keyDir,
@@ -94,9 +94,21 @@ function setup(verdicts: DepositVerdict[] = ["stored"]) {
     backupTarget: async () => TARGET,
     signManifest: async (backup, next) =>
       signDiskBackupManifest(diskBackupManifestFields(backup, hex(next) === keyd.P ? keyd.gen : keyd.gen + 1, next, Date.now()), STK_SECRET),
+    rewrap: async (current, next) => {
+      vol.v.steps.push("rewrap");
+      if (keyd.P !== hex(next)) {
+        if (keyd.P !== hex(current)) throw new Error("keyslot-mismatch");
+        keyd.staged = hex(next);
+      }
+      if (!keyd.wrapsStored) throw new Error("the unlock wraps under the new disk key are not stored (deposit-failed)");
+      keyd.wrapsUnder = hex(next);
+    },
     advance: async (current, next) => {
       if (keyd.P === hex(next)) return;
       if (keyd.P !== hex(current)) throw new Error("keyslot-mismatch");
+      // The old keyslot may only have gone once the wraps at .com open the new one.
+      if (keyd.staged !== hex(next) || keyd.wrapsUnder !== hex(next)) throw new Error("keyslot-not-staged");
+      keyd.staged = null;
       keyd.P = hex(next);
       keyd.gen += 1;
       keyd.advances += 1;
@@ -116,7 +128,7 @@ describe("changeDiskKeyslot", () => {
   it("adds, stores the new copy, then leaves the new key as the only keyslot", async () => {
     const t = setup();
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
-    expect(t.vol.v.steps).toEqual(["add", "kill"]);
+    expect(t.vol.v.steps).toEqual(["add", "rewrap", "kill"]);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
     // `.com`'s copy is the new key, sealed to the new account key.
     expect(open(t.deposits[0]!)).toEqual(NEW);
@@ -137,7 +149,7 @@ describe("changeDiskKeyslot", () => {
     expect(t.journal()?.state).toBe("added");
     expect(existsSync(t.keyDir)).toBe(false);
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
-    expect(t.vol.v.steps).toEqual(["add", "kill"]);
+    expect(t.vol.v.steps).toEqual(["add", "rewrap", "kill"]);
     expect(t.deposits.length).toBe(2);
     expect(open(t.deposits[1]!)).toEqual(NEW);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
@@ -173,9 +185,26 @@ describe("changeDiskKeyslot", () => {
     expect(t.vol.v.slots).toEqual([hex(OLD), hex(NEW)]);
     t.vol.v.fail.clear();
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
-    expect(t.vol.v.steps).toEqual(["add", "kill", "kill"]);
+    expect(t.vol.v.steps).toEqual(["add", "rewrap", "kill", "rewrap", "kill"]);
     expect(t.deposits.length).toBe(1);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
+  });
+
+  it("keeps the old keyslot until the wraps under the new key are stored at `.com`", async () => {
+    const t = setup();
+    t.keyd.wrapsStored = false;
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).rejects.toThrow(/not stored/);
+    // Both keyslots still open the disk; the wraps `.com` holds open the old one, so a boot now still unlocks.
+    expect(t.vol.v.steps).toEqual(["add", "rewrap"]);
+    expect(t.vol.v.slots).toEqual([hex(OLD), hex(NEW)]);
+    expect(t.journal()?.state).toBe("deposited");
+    expect(t.keyd).toMatchObject({ P: hex(OLD), gen: 1, staged: hex(NEW), wrapsUnder: hex(OLD) });
+    t.keyd.wrapsStored = true;
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
+    expect(t.vol.v.steps).toEqual(["add", "rewrap", "rewrap", "kill"]);
+    expect(t.vol.v.slots).toEqual([hex(NEW)]);
+    expect(t.keyd).toMatchObject({ P: hex(NEW), gen: 2, staged: null, wrapsUnder: hex(NEW) });
+    expect(t.deposits.length).toBe(1);
   });
 
   it("resumes a change interrupted before its add, with the keys it journaled", async () => {

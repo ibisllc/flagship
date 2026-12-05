@@ -1860,20 +1860,25 @@ impl KeydService {
                 };
                 done(obj! { "report" => Value::Object(report) })
             }
-            "disk.keyslot.advance" => {
-                // TS `disk.keyslot.advance`: after the old keyslot is gone, P is the new passphrase.
+            "disk.keyslot.stage" | "disk.keyslot.advance" => {
+                // TS `disk.keyslot.stage` / `disk.keyslot.advance`: stage while both keyslots open the disk (the
+                // wraps move to the new passphrase); advance once the old keyslot is gone (P is the staged one).
                 no_extra_args(a, &["current", "next"])?;
                 let share = self.boot_share_or_err()?;
                 let current = zeroize::Zeroizing::new(hex_arg(a, "current", HexBounds::exact(64))?);
                 let next = zeroize::Zeroizing::new(hex_arg(a, "next", HexBounds::exact(64))?);
-                let (st, already) = crate::boot_share::advance_keyslot(&share, &current, &next)
-                    .map_err(|e| {
-                        if e.code == "malformed" {
-                            KeydError::bad_request(e.message)
-                        } else {
-                            KeydError::forbidden(e.code)
-                        }
-                    })?;
+                let step = if op == "disk.keyslot.stage" {
+                    crate::boot_share::stage_keyslot
+                } else {
+                    crate::boot_share::advance_keyslot
+                };
+                let (st, already) = step(&share, &current, &next).map_err(|e| {
+                    if e.code == "malformed" {
+                        KeydError::bad_request(e.message)
+                    } else {
+                        KeydError::forbidden(e.code)
+                    }
+                })?;
                 let g = st.keyslot_gen;
                 if !already {
                     self.save_boot_share(st)?;

@@ -59,6 +59,7 @@ export const OPS = [
   "unlock.wraps",
   "boot.share.commit",
   "disk.backup.sign",
+  "disk.keyslot.stage",
   "disk.keyslot.advance",
   "disk.keyslot.report",
   "cgk.orgAdopt",

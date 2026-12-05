@@ -13,6 +13,11 @@
  * then calls `boot.share.commit`; only then does keyd forget the old share. A crash in between leaves `pending`,
  * which the next `unlock.wraps` reuses.
  *
+ * A keyslot change (§31.2 R2) moves P without a moment where `.com`'s wraps open nothing: `disk.keyslot.stage` names
+ * the new passphrase while both keyslots open the disk, every later `unlock.wraps` wraps S under it, and only once
+ * those wraps are deposited does the daemon kill the old keyslot and call `disk.keyslot.advance`, which makes the
+ * staged passphrase keyd's P.
+ *
  * The Rust backend (`rust/crates/flagship-keyd/src/boot_share.rs`) writes the same file byte for byte.
  */
 import { randomBytes } from "node:crypto";
@@ -55,6 +60,8 @@ export interface BootShareState {
   P: string;
   /** Which keyslot generation P is (1 at install, +1 per keyslot change; §31.2 R2), named in the disk-backup manifest. */
   keyslotGen: number;
+  /** A keyslot change's new passphrase, hex, staged while both keyslots open the disk: the wraps are made under it. */
+  nextP?: string;
   current: ShareGen;
   /** `credId:recordHash` that received S under `current`, sorted. */
   wrapped: string[];
@@ -76,6 +83,10 @@ export function checkBootShareState(x: unknown): BootShareState {
   if (typeof x.P !== "string" || !HEX64.test(x.P)) throw new BootShareError("malformed", "bad passphrase");
   if (!isGen(x.keyslotGen)) throw new BootShareError("malformed", "bad keyslot generation");
   const s: BootShareState = { v: 1, P: x.P, keyslotGen: x.keyslotGen, current: checkGen(x.current, "current share"), wrapped: checkWrapped(x.wrapped) };
+  if (x.nextP !== undefined) {
+    if (typeof x.nextP !== "string" || !HEX64.test(x.nextP) || x.nextP === x.P) throw new BootShareError("malformed", "bad staged passphrase");
+    s.nextP = x.nextP;
+  }
   if (x.pending !== undefined) {
     const p = checkGen(x.pending, "pending share");
     if (p.gen !== s.current.gen + 1) throw new BootShareError("malformed", "the pending share is not the next generation");
@@ -90,6 +101,7 @@ export function bootShareJson(s: BootShareState): string {
     v: 1,
     P: s.P,
     keyslotGen: s.keyslotGen,
+    ...(s.nextP ? { nextP: s.nextP } : {}),
     current: { gen: s.current.gen, key: s.current.key },
     wrapped: s.wrapped,
     ...(s.pending ? { pending: { gen: s.pending.gen, key: s.pending.key, wrapped: s.pending.wrapped } } : {}),
@@ -119,7 +131,8 @@ export interface WrapsResult {
  */
 export function wrapsForKeyd(s: BootShareState, head: AuthState, serverId: string, now: number, newKey?: Uint8Array): WrapsResult {
   let state: BootShareState = { ...s, wrapped: [...s.wrapped], ...(s.pending ? { pending: { ...s.pending, wrapped: [...s.pending.wrapped] } } : {}) };
-  const P = Buffer.from(state.P, "hex");
+  // A staged keyslot change: both keyslots open the disk, and the wraps already name the passphrase that stays.
+  const P = Buffer.from(state.nextP ?? state.P, "hex");
   let rotated = false;
   try {
     const probe = makeUnlockWraps(head, serverId, { P, kBoot: Buffer.from(state.current.key, "hex"), shareGen: state.current.gen, issuedAt: now });
@@ -162,7 +175,10 @@ export function commitBootShare(s: BootShareState, shareGen: unknown): { state: 
     throw new BootShareError("share-gen-mismatch", "no rotation is open for that generation");
   }
   if (shareGen !== s.pending.gen) throw new BootShareError("share-gen-mismatch", "no rotation is open for that generation");
-  return { state: { v: 1, P: s.P, keyslotGen: s.keyslotGen, current: { gen: s.pending.gen, key: s.pending.key }, wrapped: s.pending.wrapped }, retired: s.current.gen };
+  return {
+    state: { v: 1, P: s.P, keyslotGen: s.keyslotGen, ...(s.nextP ? { nextP: s.nextP } : {}), current: { gen: s.pending.gen, key: s.pending.key }, wrapped: s.pending.wrapped },
+    retired: s.current.gen,
+  };
 }
 
 function union(a: readonly string[], b: readonly string[]): string[] {
@@ -187,26 +203,43 @@ export function diskBackupManifestForKeyd(s: BootShareState, backup: unknown, ne
 }
 
 /**
- * `disk.keyslot.advance`: once the old keyslot is gone, keyd's P becomes the new passphrase at the next generation.
- * `already` when keyd already holds `next` (a retried step). The wraps of S = P xor K_boot change with P, so the
- * holders' wraps are made again on the next `unlock.wraps` (the wrapped lists start empty).
+ * `disk.keyslot.stage`: the new keyslot opens the disk next to the old one; from now on the wraps are made under
+ * `next`. `already` when keyd holds `next` as P (the change is done) or has staged it. A different staged passphrase
+ * is replaced: an unfinished change is either finished or taken back before a new one starts (diskRekey.ts), and a
+ * staged one is only ever finished.
+ */
+export function stageKeyslot(s: BootShareState, current: Uint8Array, next: Uint8Array): { state: BootShareState; already: boolean } {
+  if (current.length !== 64 || next.length !== 64) throw new BootShareError("malformed", "the disk passphrase must be 64 bytes");
+  const P = Buffer.from(s.P, "hex");
+  const N = Buffer.from(next);
+  try {
+    if (P.equals(N) || (s.nextP !== undefined && s.nextP === N.toString("hex"))) return { state: s, already: true };
+    if (!P.equals(Buffer.from(current))) throw new BootShareError("keyslot-mismatch", "the current passphrase is not the one keyd holds");
+    return { state: { ...s, nextP: N.toString("hex") }, already: false };
+  } finally {
+    P.fill(0);
+    N.fill(0);
+  }
+}
+
+/**
+ * `disk.keyslot.advance`: once the old keyslot is gone, the staged passphrase becomes keyd's P at the next generation.
+ * `already` when keyd already holds `next` (a retried step). The wraps were made under it while it was staged, so the
+ * wrapped lists stay: everyone in them received S under one of the two passphrases.
  */
 export function advanceKeyslot(s: BootShareState, current: Uint8Array, next: Uint8Array): { state: BootShareState; already: boolean } {
   if (current.length !== 64 || next.length !== 64) throw new BootShareError("malformed", "the disk passphrase must be 64 bytes");
   const P = Buffer.from(s.P, "hex");
+  const N = Buffer.from(next);
   try {
-    if (P.equals(Buffer.from(next))) return { state: s, already: true };
+    if (P.equals(N)) return { state: s, already: true };
     if (!P.equals(Buffer.from(current))) throw new BootShareError("keyslot-mismatch", "the current passphrase is not the one keyd holds");
-    const state: BootShareState = {
-      v: 1,
-      P: Buffer.from(next).toString("hex"),
-      keyslotGen: s.keyslotGen + 1,
-      current: s.current,
-      wrapped: [],
-      ...(s.pending ? { pending: { ...s.pending, wrapped: [] } } : {}),
-    };
-    return { state, already: false };
+    const staged = s.nextP;
+    if (staged === undefined || staged !== N.toString("hex")) throw new BootShareError("keyslot-not-staged", "the new passphrase was not staged before the old keyslot went");
+    const { nextP: _staged, ...rest } = s;
+    return { state: { ...rest, P: staged, keyslotGen: s.keyslotGen + 1 }, already: false };
   } finally {
     P.fill(0);
+    N.fill(0);
   }
 }

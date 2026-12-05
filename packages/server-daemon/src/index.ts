@@ -484,7 +484,7 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
-import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
+import { bootShareCustody, provisionStagedDisk, rewrapForKeyslot } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
 import { TrustedClock, setTrustedClock, trustedNow } from "./trustedClock.js";
@@ -6209,13 +6209,16 @@ async function wireRuntimeSurfaces(deps: {
                     if (!(custodian instanceof KeydCustodian)) throw new Error("a disk-key backup needs flagship-keyd (it holds P and signs the manifest)");
                     return custodian.signDiskBackupManifest(backup, next);
                   },
+                  // S = P xor K_boot changes with P: every holder's wrap is made under the new passphrase and stored at
+                  // .com before the old keyslot goes, so no boot finds a wrap that opens nothing.
+                  rewrap: async (current, next) => {
+                    if (!(custodian instanceof KeydCustodian)) throw new Error("a keyslot change needs flagship-keyd");
+                    custodian.stageKeyslot(current, next);
+                    await rewrapForKeyslot(authStateRef.current);
+                  },
                   advance: async (current, next) => {
                     if (!(custodian instanceof KeydCustodian)) throw new Error("a keyslot change needs flagship-keyd");
                     custodian.advanceKeyslot(current, next);
-                    // S = P xor K_boot changed with P: every holder gets a new wrap.
-                    const run = authStateRef.current;
-                    const head = run?.holder.head();
-                    if (run?.shares && head) void run.shares.onHead(head).catch((e: Error) => console.warn(`[unlock-authority] ${e.message}`));
                   },
                   deposit: (copy) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, copy, signAsBox: (m) => custodian.signAsBox(m) }),
                   log: (m) => console.log(m),

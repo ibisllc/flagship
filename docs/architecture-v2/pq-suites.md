@@ -3084,9 +3084,12 @@ wire     = { "v": 1, "accountId", "serverId", "recipientKeyId", "umkEpoch", "key
 - keyd (TS `packages/keyd`, Rust `flagship-keyd`, the same bytes): `boot-share.json` gains `keyslotGen` right after `P`
   (1 at install). `disk.backup.sign {backup, next?}` signs the manifest at keyd's generation, or at generation + 1 when
   `next` ≠ `P` (the copy of a keyslot change, signed before the old slot is killed); it refuses a copy for another
-  server (`wrong-server`) or another account than the pinned one (`wrong-account`). `disk.keyslot.advance {current,
-  next}` makes `P = next`, generation + 1, and empties the wrapped lists (`already` when `P` is already `next`,
-  `keyslot-mismatch` otherwise); the daemon then refreshes the wraps from its head. `disk.keyslot.report` signs
+  server (`wrong-server`) or another account than the pinned one (`wrong-account`). `disk.keyslot.stage {current,
+  next}` (P18, after the new copy is stored and while both keyslots open the disk) records `nextP` right after
+  `keyslotGen`; every later `unlock.wraps` wraps S = nextP ⊕ K_boot, and the daemon kills the old keyslot only once
+  those wraps are stored at `.com` (so no boot finds a wrap that opens nothing). `disk.keyslot.advance {current, next}`
+  then makes `P = nextP`, generation + 1, and keeps the wrapped lists (`already` when `P` is already `next`,
+  `keyslot-mismatch` when `current` is not `P`, `keyslot-not-staged` when `next` was not staged). `disk.keyslot.report` signs
   `flagship/disk-keyslot/v1|<serverId>|<keyslotGen>|<issuedAt>` with the STK hybrid key; `boot.share.status` carries
   `keyslotGen`.
 - Box: the re-key (`diskRekey.ts`) seals the new `P` and has keyd sign it with `next` at the `added` step (the add

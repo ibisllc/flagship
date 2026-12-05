@@ -335,7 +335,11 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
     if (!this.bootShareStatus().provisioned) return null;
     return (this.#client.call("disk.keyslot.report", {}) as { report: DiskKeyslotReport }).report;
   }
-  /** After the old keyslot is gone: keyd's P is the new passphrase at the next generation. */
+  /** While both keyslots open the disk: keyd makes the unlock wraps under `next` from now on. */
+  stageKeyslot(current: Bytes, next: Bytes): void {
+    this.#client.call("disk.keyslot.stage", { current: hex(current), next: hex(next) });
+  }
+  /** After the old keyslot is gone: keyd's P is the staged passphrase at the next generation. */
   advanceKeyslot(current: Bytes, next: Bytes): number {
     return Number((this.#client.call("disk.keyslot.advance", { current: hex(current), next: hex(next) }) as { keyslotGen: number }).keyslotGen);
   }

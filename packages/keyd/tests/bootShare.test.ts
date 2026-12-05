@@ -257,7 +257,17 @@ describe("keyd boot share and unlock wraps", () => {
       const m2 = checkDiskBackupManifest((x.call(s, "disk.backup.sign", { backup: nb, next: hex(N) }) as { manifest: unknown }).manifest, nb, STK).manifest;
       expect(m2.keyslotGen).toBe(2);
       checkDiskBackupPassphrase(m2, N);
+      // The old keyslot may go only once the wraps name the new passphrase: an advance before the stage is refused.
+      expect(() => x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toThrow(/keyslot-not-staged/);
+      expect(() => x.call(s, "disk.keyslot.stage", { current: "ee".repeat(64), next: hex(N) })).toThrow(/keyslot-mismatch/);
+      expect(x.call(s, "disk.keyslot.stage", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 1, already: false });
+      expect(x.call(s, "disk.keyslot.stage", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 1, already: true });
+      // While both keyslots open the disk, the wraps already open to the passphrase that stays.
+      const kBoot = (x.call(s, "disk.provision", { passphrase: hex(P), ceremony: hex(TOKEN) }) as { kBoot: string }).kBoot;
+      expect(openP(x.wraps(s).deposit, x.chain.admin, x.chain.accountId, x.box.entry.serverId, kBoot)).toBe(hex(N));
+      expect(x.call(s, "boot.share.status")).toMatchObject({ keyslotGen: 1 });
       expect(() => x.call(s, "disk.keyslot.advance", { current: "ee".repeat(64), next: hex(N) })).toThrow(/keyslot-mismatch/);
+      expect(() => x.call(s, "disk.keyslot.advance", { current: hex(P), next: "ab".repeat(64) })).toThrow(/keyslot-not-staged/);
       expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: false });
       expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: true });
       expect(x.call(s, "boot.share.status")).toMatchObject({ keyslotGen: 2 });
@@ -374,12 +384,20 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd boot share: Rust backend", () => {
       expect(m2.keyslotGen).toBe(2);
       checkDiskBackupPassphrase(m2, N);
       await expect(c.call("disk.backup.sign", { backup: { ...b1, v: 2 } })).rejects.toMatchObject({ code: "bad-request" });
+      await expect(c.call("disk.keyslot.advance", { current: hex(P), next: hex(N) })).rejects.toMatchObject({ code: "forbidden", message: "keyslot-not-staged" });
+      await expect(c.call("disk.keyslot.stage", { current: "ee".repeat(64), next: hex(N) })).rejects.toMatchObject({ code: "forbidden", message: "keyslot-mismatch" });
+      expect(await c.call("disk.keyslot.stage", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 1, already: false });
+      expect(await c.call("disk.keyslot.stage", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 1, already: true });
+      const staged = readFileSync(join(dir, "boot-share.json"), "utf8");
+      expect(bootShareJson(checkBootShareState(JSON.parse(staged)))).toBe(staged);
+      expect(checkBootShareState(JSON.parse(staged)).nextP).toBe(hex(N));
       await expect(c.call("disk.keyslot.advance", { current: "ee".repeat(64), next: hex(N) })).rejects.toMatchObject({ code: "forbidden", message: "keyslot-mismatch" });
       expect(await c.call("disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: false });
       expect(await c.call("disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: true });
       const moved = readFileSync(join(dir, "boot-share.json"), "utf8");
       expect(bootShareJson(checkBootShareState(JSON.parse(moved)))).toBe(moved);
-      expect(checkBootShareState(JSON.parse(moved))).toMatchObject({ keyslotGen: 2, wrapped: [] });
+      expect(checkBootShareState(JSON.parse(moved))).toMatchObject({ keyslotGen: 2, P: hex(N) });
+      expect(checkBootShareState(JSON.parse(moved)).nextP).toBeUndefined();
       const rep = verifyDiskKeyslotReport(((await c.call("disk.keyslot.report", {})) as { report: unknown }).report, STK);
       expect(rep).toMatchObject({ serverId: box.entry.serverId, keyslotGen: 2 });
       c.close?.();

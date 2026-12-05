@@ -866,6 +866,13 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "disk.keyslot.stage",
+        Limit {
+            per_second: 0.1,
+            burst: 5.0,
+        },
+    ),
+    (
         "disk.keyslot.advance",
         Limit {
             per_second: 0.1,

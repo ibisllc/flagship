@@ -54,6 +54,7 @@ import { OrgCgkError, checkOrgCgkPin, verifyOrgCgkAdoption, verifyOrgHeadForKeyd
 import { AuthorityError, authorityPinJson, checkAuthorityPin, projectForKeyd, verifyChainForKeyd, type AuthorityPin } from "./authority.js";
 import {
   advanceKeyslot,
+  stageKeyslot,
   BootShareError,
   bootShareJson,
   checkBootShareState,
@@ -1025,15 +1026,17 @@ export class KeydService {
         const r = { serverId: this.#serverId(), keyslotGen: share.keyslotGen, issuedAt: this.#now() };
         return { result: { report: { ...r, sig: this.#stkHybridSign(PURPOSE_DISK_KEYSLOT, diskKeyslotStatement(r)) } } };
       }
+      case "disk.keyslot.stage":
       case "disk.keyslot.advance": {
-        // After the old keyslot is gone: keyd's P is the new passphrase at the next generation (bootShare.ts).
+        // stage: both keyslots open the disk and the wraps move to the new passphrase; advance: the old keyslot is
+        // gone and the staged passphrase is keyd's P at the next generation (bootShare.ts).
         noExtraArgs(a, ["current", "next"]);
         const share = this.#bootShareOrThrow();
         const current = hexArg(a, "current", { exact: 64 });
         const next = hexArg(a, "next", { exact: 64 });
         let r: ReturnType<typeof advanceKeyslot>;
         try {
-          r = advanceKeyslot(share, current, next);
+          r = (req.op === "disk.keyslot.stage" ? stageKeyslot : advanceKeyslot)(share, current, next);
         } catch (e) {
           if (e instanceof BootShareError) throw new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
           throw e;

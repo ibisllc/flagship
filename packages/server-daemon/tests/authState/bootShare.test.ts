@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hybridSigKeygen, openUnlockWrap, verifyUnlockWrapsDeposit, xorShare, type AuthHop, type AuthState } from "@flagship/protocol";
 import { KeydService } from "@flagship/keyd";
-import { BOOT_SHARE_KEY_FILE, BootShareCoordinator, DISK_PASSPHRASE_STAGE, FileBootShareCustody, provisionStagedDisk, stageDiskPassphrase } from "../../src/authState/bootShare.js";
+import { BOOT_SHARE_KEY_FILE, BootShareCoordinator, DISK_PASSPHRASE_STAGE, FileBootShareCustody, provisionStagedDisk, rewrapForKeyslot, stageDiskPassphrase, type WrapsOutcome } from "../../src/authState/bootShare.js";
 import { UNLOCK_AUTHORITY_FILE, UnlockProjectionWriter } from "../../src/authState/projection.js";
 import type { UnlockWrapsResult } from "../../src/keydCustodian.js";
 import { Chain, newServer, type Cred } from "./fixture.js";
@@ -194,5 +194,23 @@ describe("boot share coordinator", () => {
     expect(opens(c, c.admin, s.deposits[0]!, await shareOnBoot(1))).toBe(true);
     s.co.stop();
     s.writer.stop();
+  });
+});
+
+describe("rewrapForKeyslot (a keyslot change keeps the old keyslot until the new wraps are stored)", () => {
+  const head = { body: {} } as unknown as AuthState;
+  const run = (outcome: WrapsOutcome, h: AuthState | null = head) => ({ shares: { onHead: async () => outcome }, holder: { head: () => h } });
+  it("passes once the wraps are stored, or when the box makes none", async () => {
+    await expect(rewrapForKeyslot(run("deposited"))).resolves.toBeUndefined();
+    await expect(rewrapForKeyslot(run("rotated"))).resolves.toBeUndefined();
+    await expect(rewrapForKeyslot(run("no-chain"))).resolves.toBeUndefined();
+    await expect(rewrapForKeyslot(null)).resolves.toBeUndefined();
+    await expect(rewrapForKeyslot({ shares: null, holder: { head: () => head } })).resolves.toBeUndefined();
+  });
+  it("throws while they are not stored, or with no verified head", async () => {
+    await expect(rewrapForKeyslot(run("deposit-failed"))).rejects.toThrow(/not stored \(deposit-failed\)/);
+    await expect(rewrapForKeyslot(run("refused"))).rejects.toThrow(/not stored/);
+    await expect(rewrapForKeyslot(run("no-share"))).rejects.toThrow(/not stored/);
+    await expect(rewrapForKeyslot(run("deposited", null))).rejects.toThrow(/no verified/);
   });
 });

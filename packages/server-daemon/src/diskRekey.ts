@@ -13,9 +13,12 @@
  *   deposited  `.com`'s copy is the new passphrase as a `flagship/disk-backup/v3` backup (pq-suites.md §31.2), sealed
  *              to the account backup recipient of the box's verified authorization state, with keyd's manifest
  *              (`disk.backup.sign`: the STK-signed statement naming keyslot generation + 1 and committing to it)
+ *   rewrapped  keyd stages the new passphrase (`disk.keyslot.stage`) and every unlock holder's wrap of
+ *              S = P xor K_boot is made under it and deposited at `.com`: from here a boot's wrap opens the new
+ *              keyslot (both still open the disk). Not journaled: it is repeated until the deposit is stored.
  *   done       `diskkey kill`: every other keyslot is gone, the old passphrase no longer opens the volume,
  *              exactly one keyslot is left (the burn-time proof, docs/luks-burn-passphrase-removal.md); then keyd
- *              moves P to the new passphrase at the next generation (`disk.keyslot.advance`)
+ *              moves P to the staged passphrase at the next generation (`disk.keyslot.advance`)
  *
  * Rollback (`diskkey drop-new`) only before the copy on `.com` could have changed: a failed add, or a
  * deposit `.com` refused. A deposit whose answer was lost stays `added` and is sent again (both keys
@@ -66,7 +69,12 @@ export interface DiskRekeyOptions {
   backupTarget(): Promise<DiskBackupTarget>;
   /** keyd's manifest for the copy of `next` (`disk.backup.sign`), at the generation the change moves to. */
   signManifest(backup: DiskBackupWire, next: Uint8Array): Promise<DiskBackupManifestWire>;
-  /** keyd's P becomes `next` once the old keyslot is gone (`disk.keyslot.advance`; idempotent). */
+  /**
+   * Before the kill: keyd stages `next` (`disk.keyslot.stage`) and the unlock wraps under it are deposited at `.com`.
+   * Throws while they are not stored, so the old keyslot stays (idempotent).
+   */
+  rewrap(current: Uint8Array, next: Uint8Array): Promise<void>;
+  /** keyd's P becomes the staged `next` once the old keyslot is gone (`disk.keyslot.advance`; idempotent). */
   advance(current: Uint8Array, next: Uint8Array): Promise<void>;
   /** Posts `.com`'s copy and its manifest (`POST /api/server/:host/sealed-luks-key`, box-signed). */
   deposit(copy: DiskBackupDeposit): Promise<DepositVerdict>;
@@ -132,6 +140,7 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       const sent = Buffer.from(req.currentKey).toString("hex");
       await putKeys(j);
       if (j.state === "deposited" || (j.state === "added" && sent === j.newKeyHex)) {
+        await o.rewrap(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
         await o.runner.step("kill");
         await o.advance(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
       }
@@ -172,6 +181,7 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       j = { ...j, state: "deposited" };
       await write(j);
     }
+    await o.rewrap(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
     await o.runner.step("kill");
     await o.advance(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
     await write({ v: 1, toEpoch: j.toEpoch, state: "done" });
