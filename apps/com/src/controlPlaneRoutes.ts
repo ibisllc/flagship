@@ -396,6 +396,10 @@ import {
   buildAuthStateNotifier,
   handleGetAuthState,
   handleGetAuthStateHead,
+  handleGetDeliveries,
+  handlePostGrantDelivery,
+  handleStageUmkRotation,
+  handleUmkRotationDone,
   handleGetRecoveryHistory,
   handleGetRecoveryPending,
   handlePostAuthState,
@@ -414,7 +418,7 @@ import {
   handlePostPushToken,
   type AuthStateServiceDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
 import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
@@ -1191,6 +1195,9 @@ const ROUTE_RE = {
   // The authorization state (pq-suites.md §28, Q01 P04); `:id` is the accountId or the account's name.
   AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
+  UMK_ROTATION: /^\/api\/accounts\/([^/]+)\/umk-rotation$/,
+  UMK_ROTATION_DONE: /^\/api\/accounts\/([^/]+)\/umk-rotation\/([0-9a-f]{32})\/done$/,
+  SECRET_DELIVERIES: /^\/api\/accounts\/([^/]+)\/deliveries$/,
   AUTH_RECOVERY_HISTORY: /^\/api\/accounts\/([^/]+)\/recovery-history$/,
   HEAD_RECEIPT: /^\/api\/accounts\/([^/]+)\/head-receipt$/,
   AUTH_RECOVERY_PENDING: /^\/api\/accounts\/([^/]+)\/recovery-pending$/,
@@ -3459,6 +3466,27 @@ export async function tryControlPlane(
     }
     if (ROUTE_RE.AUTH_STATE.test(path) && method === "POST") return finish(await handlePostAuthState(deps, id, await readJson(request)));
   }
+  // UMK rotation staging and later secret deliveries (pq-suites.md §33.1-§33.3, Q01 P27): every object is signed by a
+  // credential and re-verified by the device that opens it; reads take the account's read token.
+  if (
+    ((m = path.match(ROUTE_RE.UMK_ROTATION)) && method === "POST") ||
+    ((m = path.match(ROUTE_RE.UMK_ROTATION_DONE)) && method === "POST") ||
+    ((m = path.match(ROUTE_RE.SECRET_DELIVERIES)) && (method === "GET" || method === "POST"))
+  ) {
+    const deps = { ...authStateDeps(storage, env), umk: new D1UmkRotationStorage(env.DB as D1Database) };
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    if (ROUTE_RE.SECRET_DELIVERIES.test(path) && method === "GET") {
+      const username = await deps.store.usernameFor(id);
+      const gate = await gateAccountRead(storage, env, request, username ?? "");
+      if (gate) return gate;
+      return finish(await handleGetDeliveries(deps, id, new URL(request.url).searchParams.get("cred")));
+    }
+    const body = await readJson(request);
+    if (ROUTE_RE.SECRET_DELIVERIES.test(path)) return finish(await handlePostGrantDelivery(deps, id, body));
+    if (ROUTE_RE.UMK_ROTATION.test(path)) return finish(await handleStageUmkRotation(deps, id, body));
+    return finish(await handleUmkRotationDone(deps, id, m[2]!, body));
+  }
   // The factor-proved recovery cancel (pq-suites.md §32.6): an admin person's factors, from the recovery surface.
   if (path === "/api/recovery/cancel" && method === "POST") {
     return finish(await handleRecoveryCancel(authStateDeps(storage, env), await readJson(request)));
@@ -5601,7 +5629,11 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     ...(env.HEAD_RECEIPT_KEY && /^[0-9a-f]{128}$/.test(env.HEAD_RECEIPT_KEY) ? { receiptSecret: hexToBytes(env.HEAD_RECEIPT_KEY) } : {}),
     grantRecipient: (accountId, personId) =>
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => !!(await recoveryTotpSecretFor(storage, env, id)), accountId, personId),
-    dropRevoked: (accountId, credIds) => new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds),
+    umk: new D1UmkRotationStorage(env.DB as D1Database),
+    dropRevoked: async (accountId, credIds) => {
+      await new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
+      await new D1UmkRotationStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
+    },
     ...(push
       ? {
           notify: async (accountId: string) => {

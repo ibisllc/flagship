@@ -164,6 +164,8 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["account_profiles_v3", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["credential_labels", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["unlock_wraps", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["umk_rotations", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["grant_deliveries", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["recovery_escrow_v4", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["recovery_escrow_v4", "person_id", "the random R2 person id, not a name"],
 ];
