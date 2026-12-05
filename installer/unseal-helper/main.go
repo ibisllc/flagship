@@ -1,81 +1,40 @@
-// Command flagship-unseal opens a phone-sealed boot secret using the box's
-// Ed25519 boot key (the only key on /boot; see packages/protocol/src/bootKey.ts). It is a static binary intended for the
-// pre-unlock initramfs, where the node runtime + @flagship/protocol live on the
-// still-encrypted root and are unavailable.
+// Command flagship-unseal is the premount's unlock v3 helper (docs/architecture-v2/pq-suites.md §30.3-§30.9): a
+// static binary for the pre-unlock initramfs, where the node runtime and @flagship/protocol sit on the still-locked
+// root. Every check is exact agreement with the STK-signed /boot projection, read at bootNow = max(clock, the
+// daemon's time floor, a CA-signed time the caller checked).
 //
-// Two modes:
+//	flagship-unseal projection   verify the projection; print {version, stateHash, shareGen, unlockMode}
+//	flagship-unseal request      sign a request bound to the projection; write its one-time reply key to the run dir
+//	flagship-unseal expire       erase a request's reply key once it has expired (exit 0 "expired" / "live")
+//	flagship-unseal reply        check a reply (§30.5 steps 1-8), claim the request's key, open it: prints P
+//	flagship-unseal lease        open a lease through §30.9's verifier with a durable use count: prints P
+//	flagship-unseal ohttp-seal | ohttp-open
 //
-//  1. Raw sealed blob (sealForRecipient / AutoUnlockLeaseV2.sealedKey):
+// The /boot files come from --boot-dir: flagship-unlock-authority (the projection), flagship-unlock-authority.floor
+// (its floor; --tpm-floor adds the TPM counter's), flagship-stk-hybrid.pub (the STK hybrid key, hex),
+// flagship-time-floor, flagship-boot-key.pem and flagship-boot-mldsa.key (the boot key), flagship-boot-share.key
+// (K_boot, software custody; --k-boot-file for the TPM's) and flagship-lease-uses/ (lease use counts, software
+// custody). The live request is in --run-dir (tmpfs).
 //
-//     flagship-unseal --identity-priv-hex <64hex> --sealed-hex <hex>
-//     -> prints the unsealed secret as hex on stdout.
-//
-//  2. SealedSecretResponse (phone's reply, nonce/purpose-bound). Provide the
-//     sealed blob plus the (nonce, purpose) of the request the box actually
-//     sent; the ctx header is verified before the secret is returned:
-//
-//     flagship-unseal --identity-priv-hex <64hex> --sealed-hex <hex> \
-//     --response --nonce-hex <hex> --purpose unlock-key
-//
-//     Or feed a SealedSecretResponse JSON (matching phoneEndpoint.ts wire
-//     shape, with `sealed` as hex) on stdin or via --response-json <path>:
-//
-//     flagship-unseal --identity-priv-hex <64hex> --response-json reply.json
-//
-// The key is read from a PKCS#8 PEM file (--identity-pem, what the initramfs
-// uses) or as hex on stdin (--identity-stdin). --identity-priv-hex still works
-// for tests, but puts the seed in /proc/<pid>/cmdline, so nothing on a box uses
-// it.
-//
-//  3. Auto-unlock lease, checked before it is opened (owner signature, server,
-//     recipient, expiry):
-//
-//     flagship-unseal --identity-pem /boot/flagship-boot-key.pem \
-//     --lease-json lease.json --server-domain <fqdn> --owner-pub-hex <hex>
-//
-//  4. Boot unlock v2 (docs/architecture-v2/pq-suites.md §19): --v2-request
-//     prints the hybrid-signed request body for /api/boot/request and writes a
-//     fresh per-boot reply key to --reply-kem-out; --response-json opens a v2
-//     reply with --reply-kem-key, and --lease-json a v3 lease with
-//     --lease-kem-key, both checking the owner's hybrid key from
-//     --owner-pq-pub-file. --unlock-policy-file decides whether a classical v1
-//     reply or lease is still taken (strict refuses it).
-//
-// Expiry is checked against the clock (or --now-ms) raised to the floor in
-// --time-floor-file, the daemon's last authenticated time.
-//
-// On any failure (bad key, tag mismatch, ctx/nonce/purpose mismatch, malformed
-// input) it writes a message to stderr and exits non-zero. On success it prints
-// the secret hex to stdout (newline-terminated unless --raw is given, which
-// writes the raw secret bytes instead).
+// On a refusal it prints the code to stderr and exits non-zero; on success P is printed as hex (or --raw bytes).
 package main
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/flagship/installer/unseal-helper/internal/bootv3"
 	"github.com/flagship/installer/unseal-helper/internal/unseal"
 )
-
-// sealedSecretResponseJSON mirrors the SealedSecretResponse wire shape from
-// phoneEndpoint.ts, with byte fields rendered as hex (the JSON the daemon would
-// have fetched from the .com mailbox, hex-encoded for transport to this tool).
-type sealedSecretResponseJSON struct {
-	ServerDomain    string `json:"serverDomain"`
-	RequestNonceHex string `json:"requestNonceHex"`
-	Purpose         string `json:"purpose"`
-	SealedHex       string `json:"sealedHex"`
-	IssuedAt        int64  `json:"issuedAt"`
-}
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
@@ -85,352 +44,324 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
-	if len(args) > 0 {
-		switch args[0] {
-		case "ohttp-seal":
-			return runOhttpSeal(args[1:], stdout)
-		case "ohttp-open":
-			return runOhttpOpen(args[1:], stdout)
-		}
+	if len(args) == 0 {
+		return fmt.Errorf("give a command: projection, request, expire, reply, lease, ohttp-seal or ohttp-open")
 	}
-	fs := flag.NewFlagSet("flagship-unseal", flag.ContinueOnError)
-	identityPrivHex := fs.String("identity-priv-hex", "", "box Ed25519 key seed, 32 bytes hex (tests only: it shows in the process list)")
-	identityPEM := fs.String("identity-pem", "", "path to the box's Ed25519 PKCS#8 PEM key")
-	identityStdin := fs.Bool("identity-stdin", false, "read the box's Ed25519 key seed (64 hex chars) from stdin")
-	sealedHex := fs.String("sealed-hex", "", "the sealed blob, hex")
-	response := fs.Bool("response", false, "treat --sealed-hex as a SealedSecretResponse and verify the bound (nonce, purpose)")
-	nonceHex := fs.String("nonce-hex", "", "the request nonce (hex) the box sent; required with --response")
-	purpose := fs.String("purpose", "", "the request purpose the box sent (e.g. unlock-key); required with --response")
-	responseJSON := fs.String("response-json", "", "path to a SealedSecretResponse JSON ('-' for stdin); implies --response")
-	leaseJSON := fs.String("lease-json", "", "path to an auto-unlock lease JSON ('-' for stdin); checked before it is opened")
-	serverDomain := fs.String("server-domain", "", "this box's FQDN; required with --lease-json")
-	ownerPubHex := fs.String("owner-pub-hex", "", "the owner key the lease must be signed by, 32 bytes hex; required with --lease-json")
-	nowMs := fs.String("now-ms", "", "the time to check lease expiry against, epoch ms (default: the clock)")
-	raw := fs.Bool("raw", false, "write the raw secret bytes to stdout instead of hex")
-	timeFloorFile := fs.String("time-floor-file", "", "the daemon's last authenticated time (epoch ms); the clock is never read earlier than it")
-	policyFile := fs.String("unlock-policy-file", "", "the box's unlock policy file (strict refuses a classical v1 reply or lease)")
-	ownerPqFile := fs.String("owner-pq-pub-file", "", "the owner's hybrid key (Ed25519 || ML-DSA-65, hex) v2 replies and v3 leases must be signed by")
-	replyKemKey := fs.String("reply-kem-key", "", "the per-boot reply key seed (hex) a v2 reply is sealed to")
-	leaseKemKey := fs.String("lease-kem-key", "", "the lease key seed (hex) a v3 lease is sealed to ('-' for stdin)")
-	bootPqKey := fs.String("boot-pq-key", "", "the boot key's ML-DSA-65 seed (hex); required with --v2-request")
-	v2Request := fs.Bool("v2-request", false, "print a hybrid-signed v2 unlock request body and write a fresh reply key to --reply-kem-out")
-	replyKemOut := fs.String("reply-kem-out", "", "where --v2-request writes the per-boot reply key seed (created, mode 0600)")
+	switch args[0] {
+	case "ohttp-seal":
+		return runOhttpSeal(args[1:], stdout)
+	case "ohttp-open":
+		return runOhttpOpen(args[1:], stdout)
+	case "projection", "request", "expire", "reply", "lease":
+		return runUnlock(args[0], args[1:], stdin, stdout)
+	}
+	return fmt.Errorf("unknown command %q", args[0])
+}
+
+type common struct {
+	bootDir, runDir, nonce, kBootFile string
+	nowMs, caTimeMs, tpmFloor         string
+	raw                               bool
+}
+
+func (c *common) boot(name string) string { return filepath.Join(c.bootDir, name) }
+
+func runUnlock(cmd string, args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("flagship-unseal "+cmd, flag.ContinueOnError)
+	c := &common{}
+	fs.StringVar(&c.bootDir, "boot-dir", "/boot", "where the /boot files are")
+	fs.StringVar(&c.runDir, "run-dir", "/run/flagship-boot", "the live request's directory (tmpfs)")
+	fs.StringVar(&c.nonce, "nonce-hex", "", "the live request's nonce (32 bytes hex)")
+	fs.StringVar(&c.nowMs, "now-ms", "", "the clock, epoch ms (default: the system clock)")
+	fs.StringVar(&c.caTimeMs, "ca-time-ms", "", "a CA-signed time the caller verified, epoch ms")
+	fs.StringVar(&c.tpmFloor, "tpm-floor", "", "the projection floor the TPM counter holds (counter minus base)")
+	fs.StringVar(&c.kBootFile, "k-boot-file", "", "K_boot of the projection's generation, hex ('-' for stdin); default the software custody file")
+	fs.BoolVar(&c.raw, "raw", false, "write P as raw bytes instead of hex")
+	serverDomain := fs.String("server-domain", "", "this box's name (request)")
+	responseJSON := fs.String("response-json", "", "the reply as .com returned it ('-' for stdin)")
+	leaseJSON := fs.String("lease-json", "", "the lease as .com returned it ('-' for stdin)")
+	leaseKemKey := fs.String("lease-kem-key", "", "the lease key seed, hex ('-' for stdin); default /boot/flagship-lease-kem.key")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-
-	sources := 0
-	for _, set := range []bool{*identityPrivHex != "", *identityPEM != "", *identityStdin} {
-		if set {
-			sources++
+	stdinUsers := 0
+	for _, s := range []string{c.kBootFile, *responseJSON, *leaseJSON, *leaseKemKey} {
+		if s == "-" {
+			stdinUsers++
 		}
 	}
-	if sources != 1 {
-		return fmt.Errorf("give exactly one of --identity-pem, --identity-stdin or --identity-priv-hex")
+	if stdinUsers > 1 {
+		return fmt.Errorf("only one input may come from stdin")
 	}
-	if *identityStdin && (*responseJSON == "-" || *leaseJSON == "-" || *leaseKemKey == "-") {
-		return fmt.Errorf("--identity-stdin cannot share stdin with a JSON input")
+	now, err := c.bootNow()
+	if err != nil {
+		return err
 	}
-	if *leaseKemKey == "-" && (*responseJSON == "-" || *leaseJSON == "-") {
-		return fmt.Errorf("--lease-kem-key - cannot share stdin with a JSON input")
-	}
-	now := time.Now().UnixMilli()
-	if *nowMs != "" {
-		n, perr := strconv.ParseInt(*nowMs, 10, 64)
-		if perr != nil {
-			return fmt.Errorf("--now-ms is not a number")
-		}
-		now = n
-	}
-	if *timeFloorFile != "" {
-		if f, ok := readTimeFloor(*timeFloorFile); ok && f > now {
-			now = f
-		}
-	}
-	var ownerPq []byte
-	if *ownerPqFile != "" {
-		b, rerr := os.ReadFile(*ownerPqFile)
-		if rerr == nil {
-			pq, derr := decodeHex("owner-pq-pub-file", string(b))
-			if derr != nil || len(pq) != unseal.HybridSigPublicKeyLen {
-				return fmt.Errorf("--owner-pq-pub-file must hold the owner's %d-byte hybrid key as hex", unseal.HybridSigPublicKeyLen)
-			}
-			ownerPq = pq
-		} else if !errors.Is(rerr, os.ErrNotExist) {
-			return fmt.Errorf("reading owner hybrid key: %w", rerr)
-		}
-	}
-	policy := "compat"
-	if *policyFile != "" {
-		b, rerr := os.ReadFile(*policyFile)
-		policy = unseal.ParseUnlockPolicy(b, rerr == nil, ownerPq != nil)
-	}
-	var seed []byte
-	var err error
-	switch {
-	case *identityPEM != "":
-		pem, rerr := os.ReadFile(*identityPEM)
-		if rerr != nil {
-			return fmt.Errorf("reading identity key %q: %w", *identityPEM, rerr)
-		}
-		seed, err = unseal.SeedFromPKCS8PEM(pem)
-		for k := range pem {
-			pem[k] = 0
-		}
+	if cmd == "expire" {
+		dead, err := bootv3.Expire(c.runDir, c.nonce, now)
 		if err != nil {
 			return err
 		}
-	case *identityStdin:
-		b, rerr := io.ReadAll(io.LimitReader(stdin, 256))
-		if rerr != nil {
-			return fmt.Errorf("reading identity seed from stdin: %w", rerr)
+		state := "live"
+		if dead {
+			state = "expired"
 		}
-		seed, err = decodeHex("identity-stdin", string(b))
-		for k := range b {
-			b[k] = 0
+		_, err = io.WriteString(stdout, state+"\n")
+		return err
+	}
+	stk, err := readHexFile(c.boot("flagship-stk-hybrid.pub"), unseal.HybridSigPublicKeyLen)
+	if err != nil {
+		return fmt.Errorf("the STK hybrid key: %w", err)
+	}
+	projFile, err := os.ReadFile(c.boot("flagship-unlock-authority"))
+	if err != nil {
+		return fmt.Errorf("the unlock projection: %w", err)
+	}
+	floor, err := c.floor()
+	if err != nil {
+		return err
+	}
+	p, err := bootv3.VerifyProjection(projFile, stk, floor)
+	if err != nil {
+		return err
+	}
+	switch cmd {
+	case "projection":
+		out, _ := json.Marshal(map[string]any{"version": p.Version, "stateHash": p.StateHash, "shareGen": p.ShareGen, "unlockMode": p.UnlockMode})
+		_, err = stdout.Write(append(out, '\n'))
+		return err
+
+	case "request":
+		if *serverDomain == "" || c.nonce == "" {
+			return fmt.Errorf("--server-domain and --nonce-hex are required")
 		}
+		pem, err := os.ReadFile(c.boot("flagship-boot-key.pem"))
+		if err != nil {
+			return fmt.Errorf("the boot key: %w", err)
+		}
+		ed, err := unseal.SeedFromPKCS8PEM(pem)
+		wipe(pem)
 		if err != nil {
 			return err
 		}
-	default:
-		seed, err = decodeHex("identity-priv-hex", *identityPrivHex)
+		defer wipe(ed)
+		ml, err := readHexFile(c.boot("flagship-boot-mldsa.key"), 32)
 		if err != nil {
-			return err
-		}
-	}
-	defer func() {
-		for k := range seed {
-			seed[k] = 0
-		}
-	}()
-	if len(seed) != 32 {
-		return fmt.Errorf("the identity seed must be 32 bytes (64 hex chars), got %d bytes", len(seed))
-	}
-
-	var secret []byte
-	defer func() {
-		for k := range secret {
-			secret[k] = 0
-		}
-	}()
-
-	switch {
-	case *v2Request:
-		if *serverDomain == "" || *nonceHex == "" || *bootPqKey == "" || *replyKemOut == "" {
-			return fmt.Errorf("--server-domain, --nonce-hex, --boot-pq-key and --reply-kem-out are required with --v2-request")
-		}
-		ml, rerr := readSeedFile("boot-pq-key", *bootPqKey, stdin)
-		if rerr != nil {
-			return rerr
+			return fmt.Errorf("the boot key's ML-DSA seed: %w", err)
 		}
 		defer wipe(ml)
 		reply := make([]byte, 32)
 		defer wipe(reply)
-		if _, rerr := io.ReadFull(rand.Reader, reply); rerr != nil {
-			return fmt.Errorf("no randomness for the reply key: %w", rerr)
+		if _, err := io.ReadFull(rand.Reader, reply); err != nil {
+			return fmt.Errorf("no randomness for the reply key: %w", err)
 		}
-		body, serr := unseal.SignRequestV2(seed, ml, *serverDomain, *nonceHex, now, reply, false)
-		if serr != nil {
-			return serr
+		pk := unseal.HybridPublicKey(ed, ml)
+		r := &bootv3.Request{
+			ServerDomain: strings.ToLower(*serverDomain), BootPubHex: hex.EncodeToString(pk[:32]), BootKeyID: bootv3.SigKeyID(pk),
+			Nonce: strings.ToLower(c.nonce), ReplyKemPub: hex.EncodeToString(unseal.KemPublicKey(reply)),
+			IssuedAt: now, ExpiresAt: now + bootv3.RequestLifetimeMs, ProjVersion: p.Version, ProjHash: p.StateHash, ShareGen: p.ShareGen,
 		}
-		f, oerr := os.OpenFile(*replyKemOut, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if oerr != nil {
-			return fmt.Errorf("writing the reply key: %w", oerr)
-		}
-		_, werr := io.WriteString(f, hex.EncodeToString(reply)+"\n")
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
-		}
-		if werr != nil {
-			return fmt.Errorf("writing the reply key: %w", werr)
-		}
-		out, _ := json.Marshal(body)
-		_, werr = stdout.Write(append(out, '\n'))
-		return werr
-
-	case *leaseJSON != "":
-		if *serverDomain == "" || *ownerPubHex == "" {
-			return fmt.Errorf("--server-domain and --owner-pub-hex are required with --lease-json")
-		}
-		owner, derr := decodeHex("owner-pub-hex", *ownerPubHex)
-		if derr != nil {
-			return derr
-		}
-		if len(owner) != 32 {
-			return fmt.Errorf("--owner-pub-hex must be 32 bytes (64 hex chars), got %d bytes", len(owner))
-		}
-		var body []byte
-		var rerr error
-		if *leaseJSON == "-" {
-			body, rerr = io.ReadAll(io.LimitReader(stdin, 1<<20))
-		} else {
-			body, rerr = os.ReadFile(*leaseJSON)
-		}
-		if rerr != nil {
-			return fmt.Errorf("reading lease JSON: %w", rerr)
-		}
-		var leaseKem []byte
-		if *leaseKemKey != "" {
-			k, kerr := readSeedFile("lease-kem-key", *leaseKemKey, stdin)
-			if kerr != nil {
-				return kerr
-			}
-			leaseKem = k
-			defer wipe(leaseKem)
-		}
-		secret, err = unseal.OpenAutoUnlockLeaseAny(body, seed, *serverDomain, owner, ownerPq, leaseKem, policy, now)
+		w, err := bootv3.SignRequest(r, ed, ml, false)
 		if err != nil {
 			return err
 		}
+		if err := bootv3.WriteLive(c.runDir, w, reply); err != nil {
+			return err
+		}
+		out, _ := json.Marshal(w)
+		_, err = stdout.Write(append(out, '\n'))
+		return err
 
-	case *responseJSON != "":
-		blob := []byte(*responseJSON)
-		if *responseJSON == "-" {
-			b, rerr := io.ReadAll(stdin)
-			if rerr != nil {
-				return fmt.Errorf("reading response JSON from stdin: %w", rerr)
-			}
-			blob = b
-		} else {
-			b, rerr := os.ReadFile(*responseJSON)
-			if rerr != nil {
-				return fmt.Errorf("reading response JSON %q: %w", *responseJSON, rerr)
-			}
-			blob = b
+	case "reply":
+		if c.nonce == "" || *responseJSON == "" {
+			return fmt.Errorf("--nonce-hex and --response-json are required")
 		}
-		var r sealedSecretResponseJSON
-		if jerr := json.Unmarshal(blob, &r); jerr != nil {
-			return fmt.Errorf("parsing SealedSecretResponse JSON: %w", jerr)
+		live, err := bootv3.ReadLiveRequest(c.runDir, strings.ToLower(c.nonce))
+		if err != nil {
+			return fmt.Errorf("the live request: %w", err)
 		}
-		sealed, derr := decodeHex("sealedHex", r.SealedHex)
-		if derr != nil {
-			return derr
+		body, err := readInput(*responseJSON, stdin)
+		if err != nil {
+			return err
 		}
-		if perr := unseal.BoxAcceptsVersion(policy, sealed); perr != nil {
-			return perr
+		checked, err := bootv3.CheckReply(bootv3.ReplyCheck{Reply: body, Projection: projFile, StkPub: stk, Floor: floor, BootNow: now,
+			Nonce: live.Nonce, BootKeyID: live.BootKeyID, ReplyKemPub: mustHex(live.ReplyKemPub)})
+		if err != nil {
+			return err
 		}
-		if unseal.IsV2Sealed(sealed) {
-			if *replyKemKey == "" || ownerPq == nil || *serverDomain == "" || r.Purpose != "unlock-key" {
-				return fmt.Errorf("a v2 reply needs --reply-kem-key, --owner-pq-pub-file and --server-domain, for unlock-key only")
-			}
-			k, kerr := readSeedFile("reply-kem-key", *replyKemKey, stdin)
-			if kerr != nil {
-				return kerr
-			}
-			defer wipe(k)
-			bootPub := unseal.PublicKeyHex(seed)
-			secret, err = unseal.OpenBootReplyV2(sealed, *serverDomain, bootPub, r.RequestNonceHex, k, ownerPq)
-			if err != nil {
+		var kBoot []byte
+		if checked.Reply.Kind == "unlock" {
+			if kBoot, err = c.kBoot(p.ShareGen, stdin); err != nil {
 				return err
 			}
-			// The reply key opens once.
-			_ = os.WriteFile(*replyKemKey, make([]byte, 65), 0o600)
-			_ = os.Remove(*replyKemKey)
-			break
+			defer wipe(kBoot)
 		}
-		secret, err = unseal.OpenSealedSecretResponse(sealed, seed, r.RequestNonceHex, r.Purpose)
+		seed, err := bootv3.Claim(c.runDir, live.Nonce)
 		if err != nil {
 			return err
 		}
-
-	case *response:
-		if *sealedHex == "" {
-			return fmt.Errorf("--sealed-hex is required with --response")
-		}
-		if *nonceHex == "" || *purpose == "" {
-			return fmt.Errorf("--nonce-hex and --purpose are required with --response")
-		}
-		sealed, derr := decodeHex("sealed-hex", *sealedHex)
-		if derr != nil {
-			return derr
-		}
-		if perr := unseal.BoxAcceptsVersion(policy, sealed); perr != nil {
-			return perr
-		}
-		secret, err = unseal.OpenSealedSecretResponse(sealed, seed, *nonceHex, *purpose)
+		defer wipe(seed)
+		P, err := checked.Open(seed, kBoot)
 		if err != nil {
 			return err
 		}
+		return c.emit(stdout, P)
 
-	default:
-		if *sealedHex == "" {
-			return fmt.Errorf("--sealed-hex is required (or use --response-json)")
+	case "lease":
+		if *leaseJSON == "" {
+			return fmt.Errorf("--lease-json is required")
 		}
-		sealed, derr := decodeHex("sealed-hex", *sealedHex)
-		if derr != nil {
-			return derr
-		}
-		if perr := unseal.BoxAcceptsVersion(policy, sealed); perr != nil {
-			return perr
-		}
-		secret, err = unseal.OpenSealedFromEd25519Recipient(sealed, seed)
+		body, err := readInput(*leaseJSON, stdin)
 		if err != nil {
 			return err
 		}
-	}
-
-	if *raw {
-		if _, werr := stdout.Write(secret); werr != nil {
-			return werr
+		lk := *leaseKemKey
+		if lk == "" {
+			lk = c.boot("flagship-lease-kem.key")
 		}
-		return nil
-	}
-	if _, werr := io.WriteString(stdout, hex.EncodeToString(secret)+"\n"); werr != nil {
-		return werr
+		seed, err := readSeed(lk, stdin)
+		if err != nil {
+			return fmt.Errorf("the lease key: %w", err)
+		}
+		defer wipe(seed)
+		kBoot, err := c.kBoot(p.ShareGen, stdin)
+		if err != nil {
+			return err
+		}
+		defer wipe(kBoot)
+		P, _, err := bootv3.OpenLease(bootv3.LeaseInput{Lease: body, Projection: projFile, StkPub: stk, Floor: floor, BootNow: now,
+			LeaseKemSeed: seed, KBoot: kBoot, Store: bootv3.FileUseStore{Dir: c.boot("flagship-lease-uses")}})
+		if err != nil {
+			return err
+		}
+		return c.emit(stdout, P)
 	}
 	return nil
 }
 
-func decodeHex(name, s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		return nil, fmt.Errorf("--%s is not valid hex: %w", name, err)
+func (c *common) emit(stdout io.Writer, P []byte) error {
+	defer wipe(P)
+	if c.raw {
+		_, err := stdout.Write(P)
+		return err
 	}
-	return b, nil
+	_, err := io.WriteString(stdout, hex.EncodeToString(P)+"\n")
+	return err
+}
+
+// bootNow is max(clock, /boot/flagship-time-floor, --ca-time-ms).
+func (c *common) bootNow() (uint64, error) {
+	rtc := uint64(time.Now().UnixMilli())
+	if c.nowMs != "" {
+		n, err := strconv.ParseUint(c.nowMs, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("--now-ms is not a number")
+		}
+		rtc = n
+	}
+	var ca uint64
+	if c.caTimeMs != "" {
+		n, err := strconv.ParseUint(c.caTimeMs, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("--ca-time-ms is not a number")
+		}
+		ca = n
+	}
+	f, _ := readDecimal(c.boot("flagship-time-floor"))
+	return bootv3.BootNow(rtc, f, ca), nil
+}
+
+// floor is the larger of the floor file and the TPM counter's floor. A floor file that exists but is unreadable
+// fails closed.
+func (c *common) floor() (uint64, error) {
+	f, err := readDecimal(c.boot("flagship-unlock-authority.floor"))
+	if err != nil && !os.IsNotExist(err) {
+		return 0, fmt.Errorf("the projection floor is unreadable")
+	}
+	if c.tpmFloor != "" {
+		t, perr := strconv.ParseUint(c.tpmFloor, 10, 64)
+		if perr != nil {
+			return 0, fmt.Errorf("--tpm-floor is not a number")
+		}
+		if t > f {
+			f = t
+		}
+	}
+	return f, nil
+}
+
+func (c *common) kBoot(gen uint64, stdin io.Reader) ([]byte, error) {
+	if c.kBootFile == "" {
+		return bootv3.ReadBootShare(c.boot("flagship-boot-share.key"), gen)
+	}
+	b, err := readInput(c.kBootFile, stdin)
+	if err != nil {
+		return nil, err
+	}
+	defer wipe(b)
+	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(k) != bootv3.BootSecretLen {
+		wipe(k)
+		return nil, fmt.Errorf("--k-boot-file must hold %d bytes as hex", bootv3.BootSecretLen)
+	}
+	return k, nil
+}
+
+// readDecimal reads the floor files as the Rust boot client does: decimal, at most 16 digits, one optional newline.
+func readDecimal(path string) (uint64, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	t := strings.TrimSuffix(string(b), "\n")
+	if t == "" || len(t) > 16 || strings.Trim(t, "0123456789") != "" {
+		return 0, fmt.Errorf("%s is not a decimal", path)
+	}
+	return strconv.ParseUint(t, 10, 64)
+}
+
+func readInput(path string, stdin io.Reader) ([]byte, error) {
+	if path == "-" {
+		return io.ReadAll(io.LimitReader(stdin, 1<<20))
+	}
+	return os.ReadFile(path)
+}
+
+func readHexFile(path string, n int) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer wipe(b)
+	k, err := hex.DecodeString(strings.TrimSuffix(string(b), "\n"))
+	if err != nil || len(k) != n {
+		wipe(k)
+		return nil, fmt.Errorf("%s must hold %d bytes as hex", path, n)
+	}
+	return k, nil
+}
+
+func readSeed(path string, stdin io.Reader) ([]byte, error) {
+	b, err := readInput(path, stdin)
+	if err != nil {
+		return nil, err
+	}
+	defer wipe(b)
+	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(k) != 32 {
+		wipe(k)
+		return nil, fmt.Errorf("must hold a 32-byte seed as hex")
+	}
+	return k, nil
+}
+
+func mustHex(s string) []byte {
+	b, _ := hex.DecodeString(s)
+	return b
 }
 
 func wipe(b []byte) {
 	for i := range b {
 		b[i] = 0
 	}
-}
-
-// readSeedFile reads a 32-byte seed written as hex (one trailing newline) from path, or stdin for "-".
-func readSeedFile(name, path string, stdin io.Reader) ([]byte, error) {
-	var b []byte
-	var err error
-	if path == "-" {
-		b, err = io.ReadAll(io.LimitReader(stdin, 256))
-	} else {
-		b, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading --%s: %w", name, err)
-	}
-	defer wipe(b)
-	s, derr := decodeHex(name, string(b))
-	if derr != nil {
-		return nil, derr
-	}
-	if len(s) != 32 {
-		wipe(s)
-		return nil, fmt.Errorf("--%s must hold a 32-byte seed as hex", name)
-	}
-	return s, nil
-}
-
-// readTimeFloor reads the floor as the Rust boot client does: decimal epoch ms, at most 16
-// digits, one optional trailing newline; anything else is ignored.
-func readTimeFloor(path string) (int64, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	t := strings.TrimSuffix(string(b), "\n")
-	if t == "" || len(t) > 16 || strings.Trim(t, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.ParseInt(t, 10, 64)
-	return n, err == nil
 }

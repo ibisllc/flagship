@@ -1,333 +1,160 @@
-// THE GATE. This is the authoritative wire-compat check for the flagship-unseal
-// static boot helper: it seals secrets with the REAL @flagship/protocol and
-// asserts the BUILT Go binary recovers them byte-for-byte. A protocol change
-// that breaks the boot-unlock wire format fails here — which is the whole point,
-// because a wire mismatch in production would BRICK a server's LUKS unlock.
-//
-// It covers both paths the box uses pre-unlock:
-//   - raw sealForEd25519Recipient (AutoUnlockLeaseV2.sealedKey shape)
-//   - SealedSecretResponse (the phone's nonce/purpose-bound reply)
-// plus tamper cases that MUST fail (flipped ciphertext, wrong identity key,
-// wrong nonce/purpose context), and a PINNED vector frozen from a known
-// protocol so future drift is caught even if the live builders change.
-
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+// THE GATE for the Go boot helper (installer/unseal-helper): unlock v3 (pq-suites.md §30.3-§30.9) made with the real
+// @flagship/protocol from fresh random keys, opened by the BUILT binary through its CLI over a /boot directory laid
+// out as the daemon writes it. The fixed vectors (test-vectors/boot-unlock-v3) pin the bytes; this pins that a
+// projection, reply, lease and request made today interoperate, and that the request the binary signs verifies in TS.
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  fromHex,
-  makeRawVector,
-  makeResponseVector,
-  toHex,
-} from "../src/vectors.js";
+  TAG_UNLOCK_AUTHORITY,
+  buildBootReplyV3,
+  canonicalJsonBytes,
+  credentialId,
+  hybridSealKeygen,
+  hybridSigKeygen,
+  hybridSign,
+  mldsa65PublicKey,
+  sealLeaseV4,
+  sigKeyId,
+  signCredential,
+  verifySecretRequestV3,
+} from "@flagship/protocol";
+import { ed25519 } from "@noble/curves/ed25519.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(here, "../../..");
-const helperDir = join(repoRoot, "installer", "unseal-helper");
+const helperDir = resolve(here, "../../../installer/unseal-helper");
+const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
+const unhex = (h: string): Uint8Array => Uint8Array.from(Buffer.from(h, "hex"));
+const rnd = (n: number): Uint8Array => Uint8Array.from(randomBytes(n));
 
-// Build a NATIVE binary for the test host. The shipped artifact is
-// linux/amd64 (see the Makefile / README) but the wire crypto is
-// architecture-independent, so a host-native build exercises the exact same
-// code paths the static linux binary runs in the initramfs.
 let bin: string;
-
-function findGo(): string {
-  for (const c of ["go", "/opt/homebrew/bin/go", "/usr/local/go/bin/go", "/usr/local/bin/go"]) {
-    try {
-      execFileSync(c, ["version"], { stdio: "ignore" });
-      return c;
-    } catch {
-      /* try next */
-    }
-  }
-  throw new Error("go toolchain not found on PATH; install Go to run the unseal cross-check");
-}
-
 beforeAll(() => {
-  const go = findGo();
-  const outDir = mkdtempSync(join(tmpdir(), "flagship-unseal-"));
-  bin = join(outDir, "flagship-unseal");
-  execFileSync(go, ["build", "-o", bin, "."], {
-    cwd: helperDir,
-    stdio: "pipe",
-    env: { ...process.env, CGO_ENABLED: "0" },
-  });
+  const out = mkdtempSync(join(tmpdir(), "flagship-unseal-"));
+  bin = join(out, "flagship-unseal");
+  execFileSync("go", ["build", "-o", bin, "."], { cwd: helperDir, stdio: "pipe", env: { ...process.env, CGO_ENABLED: "0" } });
   expect(existsSync(bin)).toBe(true);
-}, 120_000);
+}, 180_000);
 
-/** Run the binary; return { stdout, code }. Never throws on non-zero exit. */
-function runBin(args: string[], stdin?: string): { stdout: string; code: number; stderr: string } {
-  try {
-    const stdout = execFileSync(bin, args, {
-      encoding: "utf8",
-      input: stdin,
-    });
-    return { stdout, code: 0, stderr: "" };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: Buffer | string; stderr?: Buffer | string };
-    return {
-      stdout: err.stdout?.toString() ?? "",
-      code: err.status ?? -1,
-      stderr: err.stderr?.toString() ?? "",
-    };
-  }
+function helper(args: string[], input = ""): { code: number; out: string; err: string } {
+  const r = spawnSync(bin, args, { input, encoding: "utf8" });
+  return { code: r.status ?? -1, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 
-const SEED_HEX = "1f2e3d4c5b6a798897a6b5c4d3e2f1009f8e7d6c5b4a39281706f5e4d3c2b1a0";
+function pem(seed: Uint8Array): string {
+  const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed)]);
+  return `-----BEGIN PRIVATE KEY-----\n${der.toString("base64")}\n-----END PRIVATE KEY-----\n`;
+}
 
-describe("TS->Go unseal cross-check (raw sealForEd25519Recipient)", () => {
-  it("recovers a freshly-sealed secret", () => {
-    const secret = fromHex("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
-    const v = makeRawVector(SEED_HEX, secret);
-    const r = runBin(["--identity-priv-hex", v.identityPrivHex, "--sealed-hex", v.sealedHex]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(v.expectedSecretHex);
-  });
+function credential() {
+  const edSeed = rnd(32);
+  const mldsaSeed = rnd(32);
+  const edPub = hex(ed25519.getPublicKey(edSeed));
+  const mldsaPub = hex(mldsa65PublicKey(mldsaSeed));
+  return { id: credentialId(unhex(edPub), unhex(mldsaPub)), edPub, mldsaPub, sign: (purpose: string, payload: Uint8Array) => signCredential({ edSeed, mldsaSeed }, purpose, payload) };
+}
 
-  it("recovers a non-32-byte secret (length-independent)", () => {
-    const secret = new TextEncoder().encode("the disk key can be any length, even odd");
-    const v = makeRawVector(SEED_HEX, secret);
-    const r = runBin(["--identity-priv-hex", v.identityPrivHex, "--sealed-hex", v.sealedHex]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(v.expectedSecretHex);
-  });
-
-  it("--raw emits the secret bytes verbatim", () => {
-    const secret = fromHex("deadbeefcafef00d");
-    const v = makeRawVector(SEED_HEX, secret);
-    const out = execFileSync(bin, [
-      "--identity-priv-hex",
-      v.identityPrivHex,
-      "--sealed-hex",
-      v.sealedHex,
-      "--raw",
-    ]);
-    expect(toHex(new Uint8Array(out))).toBe(v.expectedSecretHex);
-  });
-
-  it("FAILS on a flipped ciphertext byte (GCM tag mismatch)", () => {
-    const secret = fromHex("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6");
-    const v = makeRawVector(SEED_HEX, secret);
-    const tampered = fromHex(v.sealedHex);
-    // flip a byte well inside the ciphertext (past the 44-byte header)
-    tampered[50] ^= 0x01;
-    const r = runBin(["--identity-priv-hex", v.identityPrivHex, "--sealed-hex", toHex(tampered)]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr.toLowerCase()).toContain("gcm");
-  });
-
-  it("FAILS with the wrong identity key", () => {
-    const secret = fromHex("0102030405060708");
-    const v = makeRawVector(SEED_HEX, secret);
-    const wrong = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-    const r = runBin(["--identity-priv-hex", wrong, "--sealed-hex", v.sealedHex]);
-    expect(r.code).not.toBe(0);
-  });
-
-  it("FAILS on a too-short blob", () => {
-    const r = runBin(["--identity-priv-hex", SEED_HEX, "--sealed-hex", "00112233"]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr.toLowerCase()).toContain("too short");
-  });
-
-  it("FAILS on a malformed identity key length", () => {
-    const secret = fromHex("0102030405060708");
-    const v = makeRawVector(SEED_HEX, secret);
-    const r = runBin(["--identity-priv-hex", "abcd", "--sealed-hex", v.sealedHex]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr.toLowerCase()).toContain("32 bytes");
-  });
-});
-
-describe("TS->Go unseal cross-check (SealedSecretResponse)", () => {
-  const nonce = fromHex("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899");
-
-  it("recovers the secret when (nonce, purpose) match", () => {
-    const secret = fromHex("5555555555555555aaaaaaaaaaaaaaaa5555555555555555aaaaaaaaaaaaaaaa");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "unlock-key",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const r = runBin([
-      "--identity-priv-hex",
-      v.identityPrivHex,
-      "--sealed-hex",
-      v.sealedHex,
-      "--response",
-      "--nonce-hex",
-      v.nonceHex,
-      "--purpose",
-      v.purpose,
-    ]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(v.expectedSecretHex);
-  });
-
-  it("recovers via --response-json on stdin", () => {
-    const secret = fromHex("1234567890abcdef1234567890abcdef");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "entitlement",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const reply = JSON.stringify({
-      serverDomain: v.serverDomain,
-      requestNonceHex: v.requestNonceHex,
-      purpose: v.purpose,
-      sealedHex: v.sealedHex,
-      issuedAt: 1_700_000_000_000,
-    });
-    const r = runBin(
-      ["--identity-priv-hex", v.identityPrivHex, "--response-json", "-"],
-      reply,
-    );
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(v.expectedSecretHex);
-  });
-
-  it("recovers via --response-json from a file", () => {
-    const secret = fromHex("cafecafecafecafe");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "unlock-key",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const dir = mkdtempSync(join(tmpdir(), "flagship-unseal-json-"));
-    const path = join(dir, "reply.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
-        serverDomain: v.serverDomain,
-        requestNonceHex: v.requestNonceHex,
-        purpose: v.purpose,
-        sealedHex: v.sealedHex,
-        issuedAt: 1_700_000_000_000,
-      }),
-    );
-    const r = runBin(["--identity-priv-hex", v.identityPrivHex, "--response-json", path]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(v.expectedSecretHex);
-  });
-
-  it("FAILS when the bound nonce does not match the request", () => {
-    const secret = fromHex("9999888877776666");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "unlock-key",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const wrongNonce = fromHex(
-      "0000000000000000000000000000000000000000000000000000000000000000",
-    );
-    const r = runBin([
-      "--identity-priv-hex",
-      v.identityPrivHex,
-      "--sealed-hex",
-      v.sealedHex,
-      "--response",
-      "--nonce-hex",
-      toHex(wrongNonce),
-      "--purpose",
-      "unlock-key",
-    ]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr.toLowerCase()).toContain("different (nonce, purpose)");
-  });
-
-  it("FAILS when the bound purpose does not match the request", () => {
-    const secret = fromHex("9999888877776666");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "unlock-key",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const r = runBin([
-      "--identity-priv-hex",
-      v.identityPrivHex,
-      "--sealed-hex",
-      v.sealedHex,
-      "--response",
-      "--nonce-hex",
-      v.nonceHex,
-      "--purpose",
-      "entitlement",
-    ]);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr.toLowerCase()).toContain("different (nonce, purpose)");
-  });
-
-  it("FAILS on a flipped ciphertext byte in the response", () => {
-    const secret = fromHex("9999888877776666");
-    const v = makeResponseVector(SEED_HEX, secret, {
-      serverDomain: "kitchen.bob.flagship.services",
-      purpose: "unlock-key",
-      nonce,
-      issuedAt: 1_700_000_000_000,
-    });
-    const tampered = fromHex(v.sealedHex);
-    tampered[60] ^= 0x01;
-    const r = runBin([
-      "--identity-priv-hex",
-      v.identityPrivHex,
-      "--sealed-hex",
-      toHex(tampered),
-      "--response",
-      "--nonce-hex",
-      v.nonceHex,
-      "--purpose",
-      v.purpose,
-    ]);
-    expect(r.code).not.toBe(0);
-  });
-});
-
-describe("PINNED protocol vector (frozen wire format)", () => {
-  const pinned = JSON.parse(
-    readFileSync(join(here, "pinned-vector.json"), "utf8"),
-  ) as {
-    raw: { identityPrivHex: string; sealedHex: string; expectedSecretHex: string };
-    response: {
-      identityPrivHex: string;
-      sealedHex: string;
-      nonceHex: string;
-      purpose: string;
-      expectedSecretHex: string;
-    };
+/** A box: its /boot as the daemon writes it, from fresh keys. */
+function box(unlockMode: "approve" | "lease") {
+  const now = Date.now();
+  const stkEd = rnd(32);
+  const stk = hybridSigKeygen(stkEd, rnd(32));
+  const bootEd = rnd(32);
+  const bootMl = rnd(32);
+  const boot = hybridSigKeygen(bootEd, bootMl);
+  const leaseSeed = rnd(32);
+  const kBoot = rnd(64);
+  const P = rnd(64);
+  const accountId = hex(rnd(16));
+  const serverId = sigKeyId(stk.publicKey);
+  const phone = credential();
+  const surface = credential();
+  const stateHash = hex(rnd(32));
+  const unlockers = [
+    { id: phone.id, edPub: phone.edPub, mldsaPub: phone.mldsaPub, perm: "unlock" as const },
+    { id: surface.id, edPub: surface.edPub, mldsaPub: surface.mldsaPub, perm: "lease" as const },
+  ].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const body = { v: 1, accountId, serverId, version: 3, stateHash, shareGen: 2, shareId: hex(rnd(16)), issuedAt: now - 1000, unlockMode, unlockers, recoveryAuthorities: [] };
+  const projection = { body, sig: hex(hybridSign(stk.secretKey, TAG_UNLOCK_AUTHORITY, canonicalJsonBytes(body))) };
+  const dir = mkdtempSync(join(tmpdir(), "flagship-boot-"));
+  const put = (name: string, text: string) => writeFileSync(join(dir, name), text, { mode: 0o600 });
+  put("flagship-unlock-authority", JSON.stringify(projection));
+  put("flagship-unlock-authority.floor", "3\n");
+  put("flagship-stk-hybrid.pub", `${hex(stk.publicKey)}\n`);
+  put("flagship-boot-share.key", JSON.stringify({ v: 1, shares: [{ gen: 1, key: hex(rnd(64)) }, { gen: 2, key: hex(kBoot) }] }));
+  put("flagship-lease-kem.key", `${hex(leaseSeed)}\n`);
+  put("flagship-boot-key.pem", pem(bootEd));
+  put("flagship-boot-mldsa.key", `${hex(bootMl)}\n`);
+  const share = P.map((b, i) => b ^ kBoot[i]!);
+  const reproject = (over: Partial<typeof body>) => {
+    const b2 = { ...body, ...over };
+    put("flagship-unlock-authority", JSON.stringify({ body: b2, sig: hex(hybridSign(stk.secretKey, TAG_UNLOCK_AUTHORITY, canonicalJsonBytes(b2))) }));
   };
+  return { reproject, now, dir, run: join(dir, "run"), stk, boot, leaseSeed, kBoot, P, share, accountId, serverId, phone, surface, stateHash };
+}
 
-  it("Go binary reproduces the pinned RAW secret", () => {
-    const r = runBin([
-      "--identity-priv-hex",
-      pinned.raw.identityPrivHex,
-      "--sealed-hex",
-      pinned.raw.sealedHex,
-    ]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(pinned.raw.expectedSecretHex);
+describe("Go helper ↔ @flagship/protocol, unlock v3", () => {
+  it("signs a request TS verifies, then opens the reply an app built for it, once", () => {
+    const b = box("approve");
+    const nonce = hex(rnd(32));
+    const req = helper(["request", "--boot-dir", b.dir, "--run-dir", b.run, "--nonce-hex", nonce, "--server-domain", "home.alice.flagship.services", "--now-ms", String(b.now)]);
+    expect(req.code, req.err).toBe(0);
+    const wire = verifySecretRequestV3(JSON.parse(req.out), b.boot.publicKey, b.now);
+    expect(wire).toMatchObject({ projVersion: 3, projHash: b.stateHash, shareGen: 2, nonce });
+
+    const reply = buildBootReplyV3({ kind: "unlock", accountId: b.accountId, serverId: b.serverId, request: wire, signer: b.phone.id, secret: b.share, issuedAt: b.now }, b.phone.sign);
+    const file = join(b.dir, "reply.json");
+    writeFileSync(file, JSON.stringify(reply));
+    const args = ["reply", "--boot-dir", b.dir, "--run-dir", b.run, "--nonce-hex", nonce, "--now-ms", String(b.now), "--response-json", file];
+    const opened = helper(args);
+    expect(opened.code, opened.err).toBe(0);
+    expect(opened.out).toBe(hex(b.P));
+    const again = helper(args);
+    expect(again.code).not.toBe(0);
+    expect(again.err).toContain("replayed");
+    expect(readdirSync(b.run).sort()).toEqual([`${nonce}.req`, `${nonce}.used`]);
   });
 
-  it("Go binary reproduces the pinned RESPONSE secret", () => {
-    const r = runBin([
-      "--identity-priv-hex",
-      pinned.response.identityPrivHex,
-      "--sealed-hex",
-      pinned.response.sealedHex,
-      "--response",
-      "--nonce-hex",
-      pinned.response.nonceHex,
-      "--purpose",
-      pinned.response.purpose,
-    ]);
-    expect(r.code).toBe(0);
-    expect(r.stdout.trim()).toBe(pinned.response.expectedSecretHex);
+  it("refuses a reply signed by a credential the projection does not hold, without spending the request", () => {
+    const b = box("approve");
+    const nonce = hex(rnd(32));
+    const req = helper(["request", "--boot-dir", b.dir, "--run-dir", b.run, "--nonce-hex", nonce, "--server-domain", "home.alice.flagship.services", "--now-ms", String(b.now)]);
+    const wire = verifySecretRequestV3(JSON.parse(req.out), b.boot.publicKey, b.now);
+    const stranger = credential();
+    const reply = buildBootReplyV3({ kind: "unlock", accountId: b.accountId, serverId: b.serverId, request: wire, signer: stranger.id, secret: b.share, issuedAt: b.now }, stranger.sign);
+    const file = join(b.dir, "reply.json");
+    writeFileSync(file, JSON.stringify(reply));
+    const r = helper(["reply", "--boot-dir", b.dir, "--run-dir", b.run, "--nonce-hex", nonce, "--now-ms", String(b.now), "--response-json", file]);
+    expect(r.err).toContain("signer-unknown");
+    expect(existsSync(join(b.run, `${nonce}.key`))).toBe(true);
+  });
+
+  it("opens a lease only while unattended mode is on, and counts its uses on /boot", () => {
+    const b = box("lease");
+    const leaseId = hex(rnd(16));
+    const lease = sealLeaseV4(
+      {
+        accountId: b.accountId, serverId: b.serverId, leaseKemPub: hex(hybridSealKeygen(b.leaseSeed).publicKey), leaseId, shareGen: 2, credId: b.surface.id,
+        authVersion: 3, projHash: b.stateHash, share: b.share, issuedAt: b.now - 1000, expiresAt: b.now + 86_400_000, maxUses: 2,
+      },
+      b.surface.sign,
+    );
+    const file = join(b.dir, "lease.json");
+    writeFileSync(file, JSON.stringify(lease));
+    const args = ["lease", "--boot-dir", b.dir, "--now-ms", String(b.now), "--lease-json", file];
+    for (let i = 0; i < 2; i++) {
+      const r = helper(args);
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toBe(hex(b.P));
+    }
+    expect(helper(args).err).toContain("lease-exhausted");
+
+    // The owner turned unattended mode off (§30.9 step 2, O-11): the same lease no longer opens.
+    b.reproject({ unlockMode: "approve", version: 4 });
+    writeFileSync(join(b.dir, "flagship-lease-uses", leaseId), "0\n");
+    expect(helper(args).err).toContain("permission-denied");
   });
 });

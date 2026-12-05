@@ -1,7 +1,7 @@
 // Generator of packages/protocol/test-vectors/boot-unlock-v3 (pq-suites.md §30.3-§30.9; P18).
 // Run: npx tsx scripts/q01-vectors.mjs --write boot-unlock-v3   (tsx: it imports the TypeScript sources)
 // Readers: packages/protocol/tests/bootUnlockV3Vectors.test.ts, the Go helper (installer/unseal-helper
-// internal/unseal/v3_vectors_test.go) and the Rust boot client (rust/crates/flagship-boot tests/boot_unlock_v3_vectors.rs).
+// internal/bootv3/vectors_test.go) and the Rust boot client (rust/crates/flagship-boot tests/boot_unlock_v3_vectors.rs).
 //
 // Kinds and how a port runs them:
 //   request  verifySecretRequestV3(input.wire, input.bootHybridPub, input.now)           → output { replyKemKeyId }
@@ -232,6 +232,9 @@ export async function generate({ fixtures: F, now, caseRandom }) {
       leaseKemSeed: S.leaseKemSeed,
       live,
       projections,
+      // The boot key's seeds and the request-ok fields: a box port signs them deterministically and must produce
+      // request-ok's wire byte for byte.
+      bootSign: { edSeed: S.bootEdSeed, mldsaXi: S.bootMldsaXi, request: reqFields() },
     },
     cases,
   };
