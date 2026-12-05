@@ -209,7 +209,7 @@ export async function storeGenesis(deps: AuthStateServiceDeps, username: string,
     { accountId: v.accountId, version: 1, stateHash: v.stateHash, transition: "genesis", hopJson: JSON.stringify(parsed.hop), acceptedAt: now },
     newRecords(parsed.hop),
   );
-  return stored ? v : { ok: false, code: "auth-state-fork" };
+  return stored ? v : { ok: false, code: "auth-state-conflict" };
 }
 
 // ── reads ─────────────────────────────────────────────────────────────────

@@ -2413,6 +2413,11 @@ R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt 
   rule of §26.7.3 over receipts P46 has verified (§26.6.3); the command op `recovery.cancel` and its signer rule are
   P03R's to delete.
 
+- **[P04R, as built (2026-12-05)]** D1 **0191** drops `auth_checkpoints`. Receipts ride every head read, every
+  accepted write (`POST …/auth-state`, the cancel, signup's reply), `GET …/head-receipt` and the box's heartbeat reply
+  (`doorbell.receipt`, `boxDoorbell.ts`; absent without `HEAD_RECEIPT_KEY` or on a failed read, which costs the box a
+  poll, nothing else). The box's use of the doorbell receipt (verify, then `offerReceipt`) is P05R's.
+
 ### 28.8 What the state cannot do (documented limits)
 
 - ~~`.com` can withhold a newer state. For sensitive operations the box learns of it within 24 h (no fresh checkpoint
@@ -2490,6 +2495,14 @@ under the then-effective state.
   sense (a revoked approver cannot rebase), signs a new hop and retries; it never re-sends a hop built on another
   head. Two concurrent admins therefore never produce two accepted siblings at `.com`; boxes adopt only receipt-covered
   hops (§28.5), so siblings at different boxes mean `.com` equivocated (detected, §26.7.2).
+
+- **[P04R, as built (2026-12-05)]** `.com` (`authStateService.ts`): an offered hop at or below the head is idempotent
+  when its hash matches and `409 auth-state-conflict` (body `{ code, head }`) otherwise; a `prevHash` that is not the
+  head is the same 409; a version gap is `auth-state-chain`. `.com` no longer reports `auth-state-fork` or
+  `-rollback` and emits no fork event. Every intake checks ±`SKEW` (`expired` behind, `not-yet-valid` ahead) before
+  any signature. The append is `AuthStateStorage.commit`: one D1 batch whose first statement inserts into
+  `auth_commit_guard (ok NOT NULL CHECK ok = 1)` a `CASE` over the preconditions (head version and hash, the pending
+  row, staged escrow rows), so a lost race rolls back the whole batch.
 
 ## 29. Commands (`flagship/command/v1`)
 
@@ -3157,6 +3170,13 @@ mac  = HMAC-SHA256(rp3 secret, "flagship/recovery-proof/v3|<accountId>|<personId
 - **`proposalHash`** = `SHA-256(lp8("flagship/recovery-proposal/v1") ‖ canonicalJson({ "body": delta, "records",
   "sigs" }))`: the `recovery-replace` hop without its `rp3`.
 
+- **[P04R, as built (2026-12-05)]** `recoveryProofV3.ts` mints and verifies this form; the gated download
+  (`handleEscrowFetch`) returns it for P's active record, marked `totp on` when it checked the code. Single use is a
+  primary key: `recovery_grants_used (grant_id, account_id, person_id, bound_to, used_at, expires_at)` (D1 **0191**),
+  inserted in the same batch as the action it proves (a second spend aborts it); the tick sweeps expired rows.
+  **Interim until P25:** the grant shares `FLAGSHIP_RECOVERY_PROOF_SECRET` with the download's challenge, and the TOTP
+  checked is the account's (`recovery_totp` by username), not a per-person one.
+
 ### 32.3 Pending, deadline, cancel, effect **[R2: rewritten]**
 
 **What the 72 h protects.** A recovery started with one admin person's factors waits 72 h while every admin device of
@@ -3254,6 +3274,14 @@ Pure function `recoveryStep(record | null, effectiveHead, event, now, holder)`:
 | two conflicting decisions | — | `equivocation` |
 
 Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and `RETRY_WINDOW` are deleted.
+
+- **[P04R, as built (2026-12-05)]** One `commit` per outcome on `.com`: the start (pending row + `proposal` history
+  entry + P's grant), the effect (effect entry with the decision + pending `effective` + `decision` history + escrow
+  activation/retirement of the changed factor sets), and the cancel (retire hop + pending `cancelled` + `cancel` and
+  `decision` history + Q's grant + every records-v4 row of P deleted). A hop after `cancelBy` first runs the due
+  effect. `recovery_history (seq, account_id, proposal_hash, kind proposal|cancel|decision, entry_json, at)` is
+  served to read-token holders at `GET /api/accounts/<id>/recovery-history`; `rp3` is stripped from every stored entry.
+  D1 **0191** also drops `recovery_pending.retry`. The 24 h reminder push is P25's.
 
 ### 32.4 Documented limits **[R2: rewritten]**
 
@@ -3420,6 +3448,13 @@ cancel    = { "v": 1, "accountId", "proposalHash", "canceller": personId, "baseH
   anywhere (the WebAuthn UV flag is requested by the platform's normal ceremony and nothing is promised on it).
 - Symmetry is intended: if an attacker started a recovery with a person's factors, that person (or another admin) cancels
   with factors; the deletion of the initiating passkey ends the exchange in one step.
+
+- **[P04R, as built (2026-12-05)]** `POST /api/recovery/cancel` takes the cancel with `accountId` in its body
+  (`handleRecoveryCancel`): a missing or settled proposal is `recovery-not-pending` before anything else, then the
+  signatures, Q's grant bound to the `proposalHash`, the deadline and ±`SKEW` on `retireHop.issuedAt`. A standalone
+  `recovery-retire` arrives on `POST …/auth-state` with `rp3` beside the hop; it must retire its own signer
+  (`auth-state-scope` otherwise) and binds the grant to the new `stateHash`. The old
+  `/api/recovery/accounts/<id>/recovery-cancel` is gone. Rate limit: the `auth-state-post` budget.
 
 ### 32.7 The clean-device order (recovery surface or a new phone) **[R2]**
 
