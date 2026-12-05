@@ -6,6 +6,7 @@
 
 pub mod access_orders;
 pub mod account_backup;
+pub mod disk_backup_manifest;
 pub mod auth_state;
 pub mod authority_records;
 pub mod command;
