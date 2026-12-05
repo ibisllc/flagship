@@ -9,8 +9,8 @@ import com.flagshipserver.app.R
 
 sealed interface ConnectInput {
     data object Empty : ConnectInput
-    /** A /join link (https or legacy flagship://) or a bare `sid=…&pk=…` code. */
-    data class Pairing(val link: JoinLink, val raw: String) : ConnectInput
+    /** A QR pipe v3 /join link or its bare `v=3&…` fragment. */
+    data class Pairing(val link: String, val raw: String) : ConnectInput
     data class Name(val name: String) : ConnectInput
     /** A link, but not a pairing link (or one missing its session). */
     data object BadLink : ConnectInput
@@ -18,7 +18,7 @@ sealed interface ConnectInput {
     sealed interface Field {
         data object None : Field
         data class SignIn(val name: String) : Field
-        data class Join(val link: JoinLink) : Field
+        data class Join(val link: String) : Field
         data class Error(val message: String) : Field
     }
 
@@ -26,12 +26,12 @@ sealed interface ConnectInput {
         val BAD_LINK get() = FSStrings.get(R.string.that_link_isnt_a_pairing_link)
 
         private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
-        private val SESSION_PARAM = Regex("(^|[?&])(sid|pk)=")
+        private val SESSION_PARAM = Regex("(^|[?&#])(v|sid|pk)=")
 
         fun classify(text: String): ConnectInput {
             val raw = text.trim()
             if (raw.isEmpty()) return Empty
-            JoinLink.parse(raw)?.let { return Pairing(it, raw) }
+            if (com.flagshipserver.app.core.pq.EnrolJoinV3.parseLink(raw) != null) return Pairing(raw, raw)
             if (SCHEME.containsMatchIn(raw) || "/join" in raw || SESSION_PARAM.containsMatchIn(raw)) return BadLink
             return Name(raw.lowercase().removePrefix("@"))
         }

@@ -107,21 +107,18 @@ class GymLiveAccountTest : GymBase() {
         for (w in rawWords) assertTrue("Peer-backup shows \"$w\"", textCount(w) == 0)
     }
 
-    /** Device report 2026-10-18 (A-8): a build with no live pairing relay says
-     *  so plainly instead of failing with the in-memory relay's error. */
+    /** Q01 P08: Add a device runs only on a phone whose own credential holds `admin`; a phone without one says so
+     *  plainly (and never reaches a relay). */
     @Test
-    fun addADeviceOnALiveBackendStartsTheRealPairingNotTheMock() {
-        // A debug build on a real backend pairs over the live relay like a release build (Variant.devicePairingRelays);
-        // here the backend is unreachable, so the real start fails and offers Try again. Never the mock relay.
+    fun addADeviceWithoutAnAdminCredentialSaysSo() {
         launchLive("settings")
         waitUntilExists("settings-title")
         tap("settings-trusted-devices")
         waitUntilExistsDesc("trusted-devices-add", timeoutMs = 30_000)
         tapDesc("trusted-devices-add")
         waitUntilExistsDesc("add-device")
-        waitUntilExists("add-device-retry", timeoutMs = 30_000)
-        assertTrue(descCount("device-pairing-unavailable") == 0)
-        assertTrue(textCount("MockDevicePairingRelay") == 0)
-        gymShot("add-device-live-unreachable")
+        val needs = com.flagshipserver.app.core.FSStrings.get(com.flagshipserver.app.R.string.enrol_needs_admin_device)
+        composeRule.waitUntil(30_000) { textCount(needs) > 0 }
+        gymShot("add-device-needs-admin-credential")
     }
 }

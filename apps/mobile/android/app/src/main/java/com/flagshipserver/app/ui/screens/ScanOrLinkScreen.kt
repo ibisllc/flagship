@@ -26,10 +26,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import com.flagshipserver.app.R
-import com.flagshipserver.app.core.Base64URL
 import com.flagshipserver.app.core.DeepLink
 import com.flagshipserver.app.core.FSStrings
-import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.core.LocalDeepLinker
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.FSPrimaryButton
@@ -42,7 +40,7 @@ import com.flagshipserver.app.ui.theme.FS
 fun scanOrLinkTarget(raw: String): DeepLink? {
     val text = raw.trim()
     if (text.isEmpty()) return null
-    JoinLink.parse(text)?.let { return DeepLink.JoinDevice(it.sid, Base64URL.encode(it.adminPubKey)) }
+    if (com.flagshipserver.app.core.pq.EnrolJoinV3.parseLink(text) != null) return DeepLink.JoinDevice(text)
     return runCatching { DeepLink.parse(Uri.parse(text)) }.getOrNull()
 }
 

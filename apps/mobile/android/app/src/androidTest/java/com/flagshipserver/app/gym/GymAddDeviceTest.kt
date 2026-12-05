@@ -1,6 +1,5 @@
-// GYM Android: adding a device is admin-only (owner rule 2026-10-16,
-// packages/protocol/test-vectors/device-pairing). A non-admin device sees
-// Add device disabled with the sentence; an admin device opens the pairing code.
+// GYM Android: adding a device is admin-only (owner rule 2026-10-16). A non-admin device sees Add device disabled
+// with the sentence; an admin device opens the Add a device screen (QR pipe v3, Q01 P08).
 // Mirror of the webapp's gym-misc "non-admin device" scenario.
 
 package com.flagshipserver.app.gym

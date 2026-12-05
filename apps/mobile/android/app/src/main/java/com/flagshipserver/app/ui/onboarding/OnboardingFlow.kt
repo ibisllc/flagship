@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.flagshipserver.app.core.Base64URL
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,7 +39,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flagshipserver.app.api.AccountResolution
 import com.flagshipserver.app.core.DeepLink
-import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.core.LocalDeepLinker
 import com.flagshipserver.app.ui.screens.SuggestUsernameScreen
 import com.flagshipserver.app.ui.screens.JoinDeviceScreen
@@ -83,11 +81,7 @@ fun OnboardingFlow(onFinished: () -> Unit, onCancel: (() -> Unit)? = null) {
         }
         if (link is DeepLink.JoinDevice) {
             deepLinker.consume()
-            nav.navigate(
-                "join-device-link/" +
-                    URLEncoder.encode(link.sid, "UTF-8") + "/" +
-                    URLEncoder.encode(link.pk, "UTF-8"),
-            )
+            nav.navigate("join-device-link/" + URLEncoder.encode(link.link, "UTF-8"))
         }
     }
     // Edge-to-edge (Android 15+): the root pads only the top and sides, so
@@ -188,15 +182,10 @@ fun OnboardingFlow(onFinished: () -> Unit, onCancel: (() -> Unit)? = null) {
             )
         }
         composable(
-            route = "join-device-link/{sid}/{pk}",
-            arguments = listOf(
-                navArgument("sid") { type = NavType.StringType },
-                navArgument("pk") { type = NavType.StringType },
-            ),
+            route = "join-device-link/{link}",
+            arguments = listOf(navArgument("link") { type = NavType.StringType }),
         ) { entry ->
-            val sid = URLDecoder.decode(entry.arguments?.getString("sid") ?: "", "UTF-8")
-            val pk = URLDecoder.decode(entry.arguments?.getString("pk") ?: "", "UTF-8")
-            val link = JoinLink.parse("https://${JoinLink.HOST}${JoinLink.PATH}?sid=$sid&pk=$pk")
+            val link = URLDecoder.decode(entry.arguments?.getString("link") ?: "", "UTF-8")
             JoinDeviceScreen(
                 initialLink = link,
                 onJoined = onFinished,
@@ -218,11 +207,7 @@ fun OnboardingFlow(onFinished: () -> Unit, onCancel: (() -> Unit)? = null) {
                     if (link == null) {
                         nav.navigate("join-device")
                     } else {
-                        nav.navigate(
-                            "join-device-link/" +
-                                URLEncoder.encode(link.sid, "UTF-8") + "/" +
-                                URLEncoder.encode(Base64URL.encode(link.adminPubKey), "UTF-8"),
-                        )
+                        nav.navigate("join-device-link/" + URLEncoder.encode(link, "UTF-8"))
                     }
                 },
                 onRecover = { resolution ->

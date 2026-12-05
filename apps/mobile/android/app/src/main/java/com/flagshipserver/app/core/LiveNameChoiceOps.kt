@@ -1,7 +1,7 @@
 // The live side of "Choose your own account name" (core/AccountNameChoice.kt has the flow and the why).
 //
 //   POST /api/account/name-change/quote          none                 → {available, units} | {available:false, code, ...}
-//   POST /api/account/name-change                none (admin-signed)  → {ok, ...} | {error, code, ...}
+//   POST /api/account/name-change                none (a com.account-rename command) → {ok, ...} | {error, code, ...}
 //   GET  /api/username/<u>                       none                 → {irkPub, ...}
 //   POST /api/users/<u>/device-grants            none (admin-signed)  → the grant
 //   POST /api/users/<u>/device-grants/revoke     none (IRK-signed)    → {ok}
@@ -149,17 +149,18 @@ class LiveNameChoiceOps(
     }
 
     private suspend fun postRename(oldName: String, newName: String, payment: Pair<String, JsonElement>?, grant: NameGrant?) {
-        val umk = Keystore.currentUmkSeed()
-        val aid = HexUtil.encode(ServerKeys.deriveAccountIdPub(umk))
-        val issuedAt = now()
-        val sig = Keystore.adminRootKey(reason()).sign(NameChangeEnvelope.canonicalBytes(aid, oldName, newName, issuedAt))
-        val request = JsonObject(
-            linkedMapOf(
-                "aidPubHex" to JsonPrimitive(aid), "oldUsername" to JsonPrimitive(oldName),
-                "newUsername" to JsonPrimitive(newName), "issuedAt" to JsonPrimitive(issuedAt),
-            ),
+        // Q01 P08: the rename is a `com.account-rename` command (permission `order:lifecycle`) signed by this phone's
+        // own credential; `.com` judges it on the account's authorization state. A phone without a credential cannot
+        // rename (clean cutover: no account-key form).
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw NameChangeRefused("needs-admin-device")
+        val command = session.signCommand(
+            "com.account-rename",
+            payload = JsonObject(mapOf("from" to JsonPrimitive(oldName), "to" to JsonPrimitive(newName))),
+            now = now,
+            signer = { store.signer(reason()) },
         )
-        val body = linkedMapOf<String, JsonElement>("request" to request, "signature" to JsonPrimitive(HexUtil.encode(sig)))
+        val body = linkedMapOf<String, JsonElement>("command" to command.wire())
         payment?.let { body[it.first] = it.second }
         grant?.let { body["nameGrant"] = grantJson(it) }
         // One op per paid rename until `.com` answers: a retry after a lost reply gets the stored reply, never a

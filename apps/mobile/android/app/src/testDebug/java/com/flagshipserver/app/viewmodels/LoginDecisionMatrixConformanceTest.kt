@@ -50,7 +50,6 @@ import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.keystore.MockWebAuthnProvider
 import com.flagshipserver.app.keystore.Recovery
 import com.flagshipserver.app.keystore.RecoveryDerivation
-import com.flagshipserver.app.ui.screens.quarantineCopy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -411,11 +410,6 @@ class LoginDecisionMatrixConformanceTest {
         )
         assertTrue(resp.ok)
         assertNotNull("a vouched admit lands quarantined (~14d)", resp.quarantineUntil)
-        // The quarantine countdown copy renders a clean STATE (not an
-        // error) on the joined panel.
-        val copy = quarantineCopy(resp.quarantineUntil, now = 0L)
-        assertTrue("countdown mentions non-admin window", copy.contains("non-admin"))
-        assertTrue("countdown surfaces the day count", copy.contains("day"))
     }
 
     @Test fun admit_rejectedProof_failsClosed() = runTest {

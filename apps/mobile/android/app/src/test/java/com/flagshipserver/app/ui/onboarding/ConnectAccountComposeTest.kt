@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.flagshipserver.app.core.ConnectInput
-import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.ui.theme.FlagshipTheme
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +50,7 @@ class ConnectAccountComposeTest {
         composeRule.onAllNodesWithTag("connect-pair-continue").assertCountEquals(0)
         composeRule.onAllNodesWithText("Sign in with your account name").assertCountEquals(0)
 
-        composeRule.onNodeWithTag("connect-name-field").performTextInput("https://${JoinLink.HOST}/share#s=1")
+        composeRule.onNodeWithTag("connect-name-field").performTextInput("https://${com.flagshipserver.app.core.Endpoints.controlHost}/share#s=1")
         composeRule.onNodeWithTag("connect-name-continue").performClick()
         composeRule.onNodeWithText(ConnectInput.BAD_LINK).performScrollTo().assertIsDisplayed()
     }
@@ -59,7 +58,7 @@ class ConnectAccountComposeTest {
     @Test fun pairingLinkInTheFieldOpensTheJoinFlow() {
         openConnectPage()
         composeRule.onNodeWithTag("connect-name-field")
-            .performTextInput("https://${JoinLink.HOST}/join?sid=gym123&pk=${"A".repeat(43)}")
+            .performTextInput(com.flagshipserver.app.core.pq.QrDisplayer("enrol").url(com.flagshipserver.app.core.Endpoints.controlHost))
         composeRule.onNodeWithTag("connect-name-continue").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("join-device").assertIsDisplayed()
@@ -68,7 +67,7 @@ class ConnectAccountComposeTest {
     @Test fun pastedBareCodeInTheFieldOpensTheJoinFlow() {
         openConnectPage()
         composeRule.onNodeWithTag("connect-name-field")
-            .performTextInput("sid=gym123&pk=${"A".repeat(43)}")
+            .performTextInput(com.flagshipserver.app.core.pq.QrDisplayer("enrol").url(com.flagshipserver.app.core.Endpoints.controlHost).substringAfter('#'))
         composeRule.onNodeWithTag("connect-name-continue").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("join-device").assertIsDisplayed()

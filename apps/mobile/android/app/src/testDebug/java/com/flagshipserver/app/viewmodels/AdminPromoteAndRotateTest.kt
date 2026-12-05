@@ -19,9 +19,6 @@ import com.flagshipserver.app.core.AppState
 import com.flagshipserver.app.core.DeviceAdmit
 import com.flagshipserver.app.core.DeviceAdmitClaim
 import com.flagshipserver.app.core.HexUtil
-import com.flagshipserver.app.core.JoinLink
-import com.flagshipserver.app.core.MockDevicePairingRelay
-import com.flagshipserver.app.core.PairingBundle
 import com.flagshipserver.app.core.Profile
 import com.flagshipserver.app.keystore.Keystore
 import com.google.crypto.tink.subtle.Ed25519Sign
@@ -82,126 +79,6 @@ class AdminPromoteAndRotateTest {
             ),
         )
         return umk
-    }
-
-    /** Drive the admin↔incoming handshake to completion. [promote] toggles the
-     *  promote-to-admin choice; [adminRootSeedHex] is the admin master root the
-     *  seal carries when promote is on. */
-    private suspend fun TestScope.runJoin(
-        server: MockFlagshipServerClient,
-        adminUmk: ByteArray,
-        promote: Boolean,
-        adminRootSeed: ByteArray?,
-    ): JoinDevicePhase {
-        val relay = MockDevicePairingRelay()
-        val incomingApp = AppState()
-
-        Keystore.setActiveProfile("$account-admin")
-        val adminVm = AddDeviceViewModel(
-            relay = relay.admin,
-            username = account,
-            umkSeed = { adminUmk },
-            signAdmit = { admit ->
-                Keystore.setActiveProfile("$account-admin")
-                DeviceAdmitClaim.sign(admit, Keystore.deriveIRK("vouch"))
-            },
-            sessionIdGen = { "sid-promote" },
-            now = { 1_000L },
-            canPromote = { adminRootSeed != null },
-            adminRootSeed = { adminRootSeed },
-        )
-        adminVm.setPromoteToAdmin(promote)
-
-        Keystore.setActiveProfile("personal")
-        val incomingVm = JoinDeviceViewModel(
-            joinLink = JoinLink.parse(adminVm.joinUrl)!!,
-            relay = relay.incoming,
-            server = server,
-            app = incomingApp,
-            pushToken = { "fcm" to "fcm-token" },
-            now = { 2_000L },
-        )
-
-        incomingVm.start()
-        adminVm.start()
-        advanceUntilIdle()
-        adminVm.confirmAndSeal()
-        assertEquals(AddDevicePhase.Delivered, adminVm.phase.first())
-        incomingVm.confirmDisplayName("Reviewer Android")
-        incomingVm.verifyAndJoin()
-        return incomingVm.phase.first()
-    }
-
-    @Test fun promoteOn_incomingBecomesAnAdminByGrantWithoutTheRoot() = runTest {
-        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        val adminUmk = seedAdmin(server)
-
-        // The admin device holds a real admin master root.
-        Keystore.setActiveProfile("$account-admin")
-        Keystore.generateAdminRoot()
-        val adminRootSeed = Keystore.adminRootSeed()!!
-        val expectedPub = Keystore.adminRootPubHex()!!
-
-        val joined = runJoin(server, adminUmk, promote = true, adminRootSeed = adminRootSeed)
-        assertTrue("must join: $joined", joined is JoinDevicePhase.Joined)
-
-        // docs/account-key-rotation.md: the promoted device gets an admin grant to its own key; the bare root
-        // stays on the device that held it. The joiner pins the root's public key from the SAS-checked bundle.
-        Keystore.setActiveProfile(account)
-        assertFalse("the root no longer travels in the bundle", Keystore.hasAdminRoot())
-        assertEquals(expectedPub, Keystore.adminRootPin())
-    }
-
-    @Test fun promoteOff_incomingStaysNonAdmin() = runTest {
-        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        val adminUmk = seedAdmin(server)
-
-        Keystore.setActiveProfile("$account-admin")
-        Keystore.generateAdminRoot()
-        val adminRootSeed = Keystore.adminRootSeed()!!
-
-        // Promote OFF (default) even though the admin CAN offer it.
-        val joined = runJoin(server, adminUmk, promote = false, adminRootSeed = adminRootSeed)
-        assertTrue("must join: $joined", joined is JoinDevicePhase.Joined)
-
-        Keystore.setActiveProfile(account)
-        assertFalse("a non-promoted join must NOT hold the admin root", Keystore.hasAdminRoot())
-        assertNull(Keystore.adminRootSeed())
-        assertEquals(Keystore.run { setActiveProfile("$account-admin"); adminRootPubHex() }, Keystore.run { setActiveProfile(account); adminRootPin() })
-    }
-
-    @Test fun bundle_carriesWrappedAdminRoot_onlyWhenPresent() {
-        val admit = DeviceAdmit(account, "00".repeat(16), "aa".repeat(32), 1L)
-        val grant = com.flagshipserver.app.core.PairingGrant(
-            "g", account, admit.deviceId, admit.newDevicePubHex,
-            listOf("view-directory"), 1L, 2L, "membership",
-        )
-        val withRoot = PairingBundle(
-            umkSeedHex = "11".repeat(32),
-            admit = admit,
-            admitSig = "22".repeat(64),
-            grant = grant,
-            grantSignature = "44".repeat(64),
-            wrappedAdminRoot = "33".repeat(32),
-        )
-        val roundTripped = PairingBundle.fromJsonBytes(withRoot.toJsonBytes())
-        assertEquals("33".repeat(32), roundTripped.wrappedAdminRoot)
-        // An old admin's bundle (sealed root) still parses; a current one carries only the root's public key and
-        // leaves the sealed-root field out of the JSON entirely.
-        val current = withRoot.copy(wrappedAdminRoot = null, adminRootPubHex = "55".repeat(32))
-        val json = current.toJsonBytes().decodeToString()
-        assertFalse(json, json.contains("wrappedAdminRoot"))
-        assertEquals("55".repeat(32), PairingBundle.fromJsonBytes(current.toJsonBytes()).adminRootPubHex)
-
-        val withoutRoot = PairingBundle(
-            umkSeedHex = "11".repeat(32),
-            admit = admit,
-            admitSig = "22".repeat(64),
-            grant = grant,
-            grantSignature = "44".repeat(64),
-        )
-        assertNull("default bundle carries no admin root", withoutRoot.wrappedAdminRoot)
-        assertNull(PairingBundle.fromJsonBytes(withoutRoot.toJsonBytes()).wrappedAdminRoot)
     }
 
     @Test fun rotation_canonicalBytes_and_signOldToNew() {

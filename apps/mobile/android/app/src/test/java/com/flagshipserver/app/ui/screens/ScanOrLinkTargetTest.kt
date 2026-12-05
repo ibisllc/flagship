@@ -18,12 +18,19 @@ import org.robolectric.annotation.Config
 class ScanOrLinkTargetTest {
     private val pk = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
+    private val v3 = com.flagshipserver.app.core.pq.QrDisplayer("enrol").url("flagshipserver.com")
+
     @Test fun aJoinLinkOpensTheJoinFlow() {
-        assertEquals(DeepLink.JoinDevice("abc123", pk), scanOrLinkTarget("https://flagshipserver.com/join?sid=abc123&pk=$pk"))
+        assertEquals(DeepLink.JoinDevice(v3), scanOrLinkTarget(v3))
     }
 
-    @Test fun aBarePairingCodeIsReadAsItsJoinLink() {
-        assertEquals(DeepLink.JoinDevice("abc123", pk), scanOrLinkTarget("  sid=abc123&pk=$pk  "))
+    @Test fun aBareJoinFragmentOpensTheJoinFlow() {
+        val frag = v3.substringAfter('#')
+        assertEquals(DeepLink.JoinDevice(frag), scanOrLinkTarget("  $frag  "))
+    }
+
+    @Test fun aTappedJoinLinkCarriesItsFragment() {
+        assertEquals(DeepLink.JoinDevice("#" + v3.substringAfter('#')), DeepLink.parse(android.net.Uri.parse(v3)))
     }
 
     @Test fun anAccessLinkOpensTheBrowserSignIn() {
@@ -41,5 +48,6 @@ class ScanOrLinkTargetTest {
         assertNull(scanOrLinkTarget(""))
         assertNull(scanOrLinkTarget("not a link"))
         assertNull(scanOrLinkTarget("https://example.com/join?sid=a&pk=$pk"))
+        assertNull(scanOrLinkTarget("https://flagshipserver.com/join?sid=a&pk=$pk"))
     }
 }

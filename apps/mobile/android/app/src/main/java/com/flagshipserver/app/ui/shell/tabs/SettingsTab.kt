@@ -12,7 +12,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flagshipserver.app.core.DeepLink
-import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.core.LocalDeepLinker
 import com.flagshipserver.app.ui.screens.AccountSecurityScreen
 import com.flagshipserver.app.ui.screens.AddDeviceScreen
@@ -54,11 +53,7 @@ fun SettingsTab() {
         val link = pending
         if (link is DeepLink.JoinDevice) {
             deepLinker.consume()
-            nav.navigate(
-                "join-device-link/" +
-                    URLEncoder.encode(link.sid, "UTF-8") + "/" +
-                    URLEncoder.encode(link.pk, "UTF-8"),
-            )
+            nav.navigate("join-device-link/" + URLEncoder.encode(link.link, "UTF-8"))
         }
         if (link is DeepLink.OrgJoin) {
             deepLinker.consume()
@@ -166,15 +161,10 @@ fun SettingsTab() {
         // Phase 3b — incoming join via App-Links deeplink while paired
         // (adds a 2nd profile to this phone).
         composable(
-            route = "join-device-link/{sid}/{pk}",
-            arguments = listOf(
-                navArgument("sid") { type = NavType.StringType },
-                navArgument("pk") { type = NavType.StringType },
-            ),
+            route = "join-device-link/{link}",
+            arguments = listOf(navArgument("link") { type = NavType.StringType }),
         ) { entry ->
-            val sid = URLDecoder.decode(entry.arguments?.getString("sid") ?: "", "UTF-8")
-            val pk = URLDecoder.decode(entry.arguments?.getString("pk") ?: "", "UTF-8")
-            val link = JoinLink.parse("https://${JoinLink.HOST}${JoinLink.PATH}?sid=$sid&pk=$pk")
+            val link = URLDecoder.decode(entry.arguments?.getString("link") ?: "", "UTF-8")
             JoinDeviceScreen(
                 initialLink = link,
                 onJoined = { nav.popBackStack("settings-root", inclusive = false) },

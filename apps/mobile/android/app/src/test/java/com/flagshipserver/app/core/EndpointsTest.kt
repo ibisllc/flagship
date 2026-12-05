@@ -69,7 +69,6 @@ class EndpointsTest {
             com.flagshipserver.app.api.LiveSecretMailboxClient.DEFAULT_BOOT_BASE_URL)
         assertEquals("flagshipserver.com", QrRelay.QR_HOST)
         assertEquals("flagshipserver.com", LiveQrRelayClient.DEFAULT_HOST)
-        assertEquals("flagshipserver.com", JoinLink.HOST)
 
         Endpoints.setOverride(controlHost = "gym.flagshipserver.com")
         assertEquals("https://gym.flagshipserver.com",
@@ -77,6 +76,5 @@ class EndpointsTest {
         assertEquals("https://boot.gym.flagshipserver.com",
             com.flagshipserver.app.api.LiveSecretMailboxClient.DEFAULT_BOOT_BASE_URL)
         assertEquals("gym.flagshipserver.com", QrRelay.QR_HOST)
-        assertEquals("gym.flagshipserver.com", JoinLink.HOST)
     }
 }

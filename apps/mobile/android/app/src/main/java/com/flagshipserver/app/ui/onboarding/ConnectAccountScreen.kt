@@ -59,7 +59,6 @@ import com.flagshipserver.app.api.DemoSessionRecord
 import com.flagshipserver.app.core.ConnectInput
 import com.flagshipserver.app.core.DemoAccount
 import com.flagshipserver.app.core.DemoSessionPairer
-import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
 import com.flagshipserver.app.core.LocalSessionStore
@@ -81,7 +80,7 @@ import kotlinx.coroutines.launch
 fun ConnectAccountScreen(
     onRecover: (AccountResolution) -> Unit,
     onDemoOpened: () -> Unit,
-    onJoin: (JoinLink?) -> Unit,
+    onJoin: (String?) -> Unit,
     onBack: () -> Unit,
 ) {
     val app = LocalAppState.current

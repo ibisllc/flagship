@@ -119,6 +119,13 @@ object Keystore {
         activeProfileId = prefs?.getString(KEY_ACTIVE_PROFILE, null)
     }
 
+    /**
+     * Where this profile's own credential lives ([PhoneCredentialStore], Q01 P08): the PQ key prefs under a
+     * `pq.mldsa.v1.<profile>.credential.` prefix, so [wipe] and [wipePq] erase it with the profile's other keys.
+     */
+    internal fun credentialPrefs(): SharedPreferences? = pqPrefs.firstOrNull()
+    internal fun credentialKeyPrefix(): String = "pq.mldsa.v1.${activeProfileId ?: "-"}.credential."
+
     /** Test-only: attach to a plain SharedPreferences. */
     fun attachForTest(testPrefs: SharedPreferences) {
         prefs = testPrefs
