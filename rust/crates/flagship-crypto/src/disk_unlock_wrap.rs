@@ -154,8 +154,9 @@ impl UnlockHolder {
     }
 }
 
-/// The credentials of `head` that get a wrap for `server_id` (active at `now`, `unlock:<server>` or `unlock:*`, a
-/// share only for a server it covers), sorted by id.
+/// The credentials of `head` that get a wrap for `server_id` (§30.2: active at `now`, `unlock:<server>`,
+/// `unlock:*` or `lease:<server>`, a share only for a server it covers), sorted by id. `head` must be the
+/// effective head (§28.3). P02R SWITCH POINT: callers pass the chain's head until `effective_head` lands.
 #[must_use]
 pub fn unlock_holders(head: &AuthState, server_id: &str, now: u64) -> Vec<UnlockHolder> {
     let creds = head
@@ -176,6 +177,7 @@ pub fn unlock_holders_from(
     now: u64,
 ) -> Vec<UnlockHolder> {
     let this = format!("unlock:{server_id}");
+    let lease = format!("lease:{server_id}");
     let mut out = Vec::new();
     for c in credentials {
         if c.get("expiresAt")
@@ -189,7 +191,10 @@ pub fn unlock_holders_from(
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        if !perms.iter().any(|p| *p == "unlock:*" || *p == this) {
+        if !perms
+            .iter()
+            .any(|p| *p == "unlock:*" || *p == this || *p == lease)
+        {
             continue;
         }
         if c.get("kind").and_then(Value::as_str) == Some("share") {
@@ -267,7 +272,7 @@ pub fn seal_unlock_wrap(
 ) -> Result<Value, &'static str> {
     let ok = hex_n(Some(&Value::from(f.account_id)), 16).is_some()
         && hex_n(Some(&Value::from(f.server_id)), 32).is_some()
-        && hex_n(Some(&Value::from(f.cred_id)), 16).is_some()
+        && hex_n(Some(&Value::from(f.cred_id)), 32).is_some()
         && hex_n(Some(&Value::from(f.share_id)), 16).is_some()
         && (1..=MAX_SAFE).contains(&f.share_gen)
         && (1..=MAX_SAFE).contains(&f.auth_version)
@@ -334,7 +339,7 @@ pub fn parse_unlock_wrap(x: &Value) -> Result<UnlockWrap, &'static str> {
     exact_keys(o, &WRAP_KEYS)?;
     let account_id = hex_n(o.get("accountId"), 16).ok_or("bad-encoding")?;
     let server_id = hex_n(o.get("serverId"), 32).ok_or("bad-encoding")?;
-    let cred_id = hex_n(o.get("credId"), 16).ok_or("bad-encoding")?;
+    let cred_id = hex_n(o.get("credId"), 32).ok_or("bad-encoding")?;
     let share_id = hex_n(o.get("shareId"), 16).ok_or("bad-encoding")?;
     let share_gen = gen_of(o.get("shareGen")).ok_or("bad-encoding")?;
     let auth_version = gen_of(o.get("authVersion")).ok_or("bad-encoding")?;

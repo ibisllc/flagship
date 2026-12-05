@@ -39,7 +39,7 @@ export async function generate({ fixtures: F, now, caseRandom }) {
     const edPub = hex(ed25519.getPublicKey(unhex(f.edSeed)));
     const mldsaPub = hex(mldsa65PublicKey(unhex(f.mldsaXi)));
     const record = { kemUnlockPub: hex(hybridSealKeygen(unhex(f.kemUnlockSeed)).publicKey) };
-    const full = { v: 1, kind, edPub, mldsaPub, kemUnlockPub: record.kemUnlockPub, custody: "hardware-wrapped", uv: "none", createdAt: now - 30 * DAY };
+    const full = { v: 1, kind, edPub, mldsaPub, kemUnlockPub: record.kemUnlockPub, custody: "hardware-wrapped", createdAt: now - 30 * DAY };
     return { id: credentialId(unhex(edPub), unhex(mldsaPub)), kind, recordHash: recordHash(full), kemUnlockSeed: f.kemUnlockSeed, kemUnlockPub: record.kemUnlockPub };
   };
   const server = (n) => {
@@ -69,11 +69,11 @@ export async function generate({ fixtures: F, now, caseRandom }) {
   const S = xorShare(unhex(home.P), unhex(home.kBoot));
   add({ name: "share-xor", kind: "share", input: { P: home.P, kBoot: home.kBoot }, expect: "ok", output: { S: hex(S), PfromS: hex(xorShare(S, unhex(home.kBoot))) } });
 
-  // §30.2 who gets a wrap for home
+  // §30.2 who gets a wrap: unlock:<sid>, unlock:* or lease:<sid> (member reaches work by lease only)
   const entry = (c, permissions, extra = {}) => ({ id: c.id, kind: c.kind, recordHash: c.recordHash, custody: "hardware-wrapped", permissions: [...permissions].sort(), ...extra });
   const credentials = [
-    entry(C.admin, ["admin", "checkpoint", "unlock:*"]),
-    entry(C.member, [`unlock:${home.serverId}`, "order:apps"]),
+    entry(C.admin, ["admin", "unlock:*"]),
+    entry(C.member, [`unlock:${home.serverId}`, `lease:${work.serverId}`, "order:apps"]),
     entry(C.watch, [`unlock:${work.serverId}`]),
     entry(C.share, [`unlock:${home.serverId}`], { servers: [work.serverId] }),
     entry(C.browser, ["unlock:*"], { expiresAt: now - 1 }),

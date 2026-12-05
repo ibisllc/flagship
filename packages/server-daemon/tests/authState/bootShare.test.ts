@@ -133,7 +133,7 @@ describe("boot share coordinator", () => {
     await s.provision(s.custody);
     await s.co.onHead(s.head());
     const k1 = await shareOnBoot(1);
-    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"])] });
+    c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"])] });
     expect(await s.co.onHead(s.head())).toBe("rotated");
     const d = s.deposits[1]!;
     expect(d.body.shareGen).toBe(2);
@@ -149,7 +149,7 @@ describe("boot share coordinator", () => {
     expect(proj.unlockers.map((u: { id: string }) => u.id)).toEqual([c.admin.id]);
     expect(s.rotated).toEqual([2]);
     // A later head with the same holders deposits again under generation 2, no rotation.
-    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"])] });
+    c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"])] });
     expect(await s.co.onHead(s.head())).toBe("deposited");
     expect(s.deposits[2]!.body.shareGen).toBe(2);
     s.co.stop();
@@ -162,7 +162,7 @@ describe("boot share coordinator", () => {
     const s = setup(c);
     await s.provision(s.custody);
     await s.co.onHead(s.head());
-    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"])] });
+    c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"])] });
     s.failAt(1);
     expect(await s.co.onHead(s.head())).toBe("deposit-failed");
     expect(await s.custody.generations()).toEqual([1, 2]);

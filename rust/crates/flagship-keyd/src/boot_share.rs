@@ -54,11 +54,11 @@ fn is_hex64(s: &str) -> bool {
 
 fn is_holder(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 97
-        && b.get(32) == Some(&b':')
+    b.len() == 129
+        && b.get(64) == Some(&b':')
         && b.iter()
             .enumerate()
-            .all(|(i, c)| i == 32 || c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+            .all(|(i, c)| i == 64 || c.is_ascii_digit() || (b'a'..=b'f').contains(c))
 }
 
 fn gen_of(v: Option<&Value>) -> Option<u64> {

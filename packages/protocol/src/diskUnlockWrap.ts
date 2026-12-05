@@ -79,8 +79,10 @@ export interface UnlockHolder {
 }
 
 /**
- * The credentials of `head` that get a wrap for `serverId`: active at `now`, holding `unlock:<serverId>` or
- * `unlock:*`, sorted by id. A `share` credential also needs `serverId` in its `servers`.
+ * The credentials of `head` that get a wrap for `serverId` (§30.2): active at `now`, holding `unlock:<serverId>`,
+ * `unlock:*` or `lease:<serverId>`, sorted by id. A `share` credential also needs `serverId` in its `servers`.
+ * `head` must be the effective head (§28.3). P02R SWITCH POINT: callers pass the chain's head until
+ * `effectiveHead` lands.
  */
 export function unlockHolders(head: AuthState, serverId: string, now: number): UnlockHolder[] {
   return unlockHoldersFrom(head.body.credentials, (h) => head.records.get(h), serverId, now);
@@ -96,7 +98,7 @@ export function unlockHoldersFrom(
   const out: UnlockHolder[] = [];
   for (const c of credentials) {
     if (c.expiresAt !== undefined && now > c.expiresAt) continue;
-    if (!c.permissions.some((p) => p === "unlock:*" || p === `unlock:${serverId}`)) continue;
+    if (!c.permissions.some((p) => p === "unlock:*" || p === `unlock:${serverId}` || p === `lease:${serverId}`)) continue;
     if (c.kind === "share" && !(c.servers ?? []).includes(serverId)) continue;
     const rec = record(c.recordHash);
     if (!rec) continue;
@@ -149,7 +151,7 @@ export interface SealUnlockWrapInput {
 
 /** §30.2. `eseed` is for the vectors only. */
 export function sealUnlockWrap(x: SealUnlockWrapInput, eseed?: Bytes): UnlockWrapWire {
-  if (!isHexN(x.accountId, 16) || !isHexN(x.serverId, 32) || !isHexN(x.holder.id, 16) || !isHexN(x.shareId, 16)) refuse("bad-encoding");
+  if (!isHexN(x.accountId, 16) || !isHexN(x.serverId, 32) || !isHexN(x.holder.id, 32) || !isHexN(x.shareId, 16)) refuse("bad-encoding");
   if (!isGen(x.shareGen) || !isGen(x.authVersion) || !isTime(x.issuedAt)) refuse("bad-encoding");
   if (x.share.length !== BOOT_SHARE_LEN) refuse("bad-encoding", "share length");
   const fields = { accountId: x.accountId, serverId: x.serverId, shareGen: x.shareGen, credId: x.holder.id, authVersion: x.authVersion };
@@ -163,7 +165,7 @@ export function parseUnlockWrap(x: unknown): UnlockWrapWire {
   if (!isObj(x)) return refuse("bad-encoding");
   if (x.v !== 1) refuse("unsupported-version", String(x.v));
   exactKeys(x, WRAP_KEYS);
-  if (!isHexN(x.accountId, 16) || !isHexN(x.serverId, 32) || !isHexN(x.credId, 16) || !isHexN(x.shareId, 16)) refuse("bad-encoding");
+  if (!isHexN(x.accountId, 16) || !isHexN(x.serverId, 32) || !isHexN(x.credId, 32) || !isHexN(x.shareId, 16)) refuse("bad-encoding");
   if (!isGen(x.shareGen) || !isGen(x.authVersion)) refuse("bad-encoding");
   if (typeof x.sealed !== "string" || x.sealed.length === 0 || x.sealed.length % 2 !== 0 || !isLowerHex(x.sealed)) refuse("bad-encoding", "sealed");
   return x as unknown as UnlockWrapWire;
