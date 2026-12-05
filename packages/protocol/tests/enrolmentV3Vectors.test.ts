@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   EnrolError,
   acceptEnrolResult,
+  acceptGrantDelivery,
   credentialFingerprint,
   enrolProve,
   enrolSecretsAllowed,
@@ -15,6 +16,7 @@ import {
   type EnrolChallengeSecret,
 } from "../src/enrolmentV3.js";
 import { hexToBytes } from "../src/webEnvelope.js";
+import { verifyHop, type AuthState } from "../src/authState.js";
 
 const ROOT = resolve(__dirname, "../../..");
 const V = JSON.parse(readFileSync(resolve(ROOT, "packages/protocol/test-vectors/enrolment-v3/vectors.json"), "utf8"));
@@ -45,6 +47,7 @@ function verifyReceipt(r: any) {
     ? { accountId: r.accountId, version: r.version, stateHash: r.stateHash, pending: r.pending, issuedAt: r.issuedAt, firstVerifiedAt: V.now, elapsedSinceVerifyMs: 0, verifiedThisBoot: true }
     : ("receipt-bad" as const);
 }
+const credIdOf = (name: string): string => CV.fixtures.credentials[name].credId;
 const hexAll = (o: Record<string, Uint8Array | undefined>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, h(v!)]));
 
 describe("enrolment-v3 vectors", () => {
@@ -99,6 +102,20 @@ describe("enrolment-v3 vectors", () => {
         const run = () => openStoredEnrolSecrets(i.stored, i.trusted, secretsOf(i.credential).kemBackupSeed!);
         expect(code(run)).toBe(c.expect);
         if (c.expect === "ok") expect({ secrets: hexAll(run()) }).toEqual(c.output);
+      } else if (c.kind === "grant") {
+        const states: AuthState[] = [];
+        for (const hop of i.hops) {
+          const r = verifyHop(states[states.length - 1] ?? null, hop, undefined, V.now);
+          if (!r.ok) throw new Error(r.code);
+          states.push(r.state);
+        }
+        const run = () =>
+          acceptGrantDelivery({ message: i.message, states, entries: i.hops, head: states[states.length - 1]!, credId: credIdOf(i.credential), kemBackupSeed: secretsOf(i.credential).kemBackupSeed!, now: V.now });
+        expect(code(run)).toBe(c.expect);
+        if (c.expect === "ok") {
+          const r = run();
+          expect({ version: r.version, secrets: hexAll(r.secrets) }).toEqual(c.output);
+        }
       } else {
         throw new Error(`unknown kind ${c.kind}`);
       }

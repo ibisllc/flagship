@@ -62,6 +62,11 @@ class RevocationVectorsTest {
                     name, strings(output, "servers"),
                     Revocation.unattendedRedeposits(input["body"]!!.jsonObject, input.s("credId")!!, input["now"]!!.jsonPrimitive.long),
                 )
+                "allowed" -> assertEquals(
+                    name, output!!["allowed"]!!.jsonPrimitive.booleanOrNull,
+                    Revocation.permissionAllowed(input.s("kind")!!, input.s("level"), input.s("permission")!!, strings(input, "servers")),
+                )
+                "widened" -> assertEquals(name, strings(output, "secrets"), Revocation.widenedSecrets(input.s("kind")!!, strings(input, "before"), strings(input, "after")))
                 else -> fail("unknown kind in $name")
             }
         }

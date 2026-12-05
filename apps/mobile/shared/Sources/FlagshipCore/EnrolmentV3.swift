@@ -415,4 +415,98 @@ extension EnrolmentV3 {
         return try openDelivered(accountId: accountId, credId: credId, version: version, stateHash: stateHash, umkEpoch: umkEpoch, channel: ch,
                                  secrets: secrets, delivery: o["delivery"], approver: approver, kemBackupSeed: kemBackupSeed)
     }
+
+    // MARK: a later delivery: widening and rotation (P28 follow-up, §33.2 step 6)
+
+    public static let tagGrantDelivery = "flagship/grant-delivery/v1"
+
+    /// `flagship/grant-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<secretsDigest>`.
+    public static func grantStatement(accountId: String, credId: String, version: Int64, stateHash: String, secretsDigest: String) -> String {
+        [tagGrantDelivery, accountId, credId, String(version), stateHash, secretsDigest].joined(separator: "|")
+    }
+
+    /// The approver, after publishing the hop that produced `state` (as enrolmentV3.ts `grantDelivery`): seals `names`
+    /// (each allowed to `credId` in that state by §34.5) to the credential's backup KEM key and signs the statement.
+    public static func grantDelivery(state: AuthState.State, approver: CredentialSigner, credId: String, record r: CredentialRecord,
+                                     names: [String], secrets: [String: [UInt8]], issuedAt: UInt64? = nil, eseeds: [String: [UInt8]]? = nil) throws -> JSONValue {
+        let head = state.body
+        guard let entry = head["credentials"]?.array?.first(where: { $0["id"]?.string == credId }), entry["recordHash"]?.string == r.recordHashHex,
+              let kb = r.kemBackupPub else { throw EnrolError("enrol-mismatch") }
+        let wanted = Array(Set(names)).sorted()
+        let allowed = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: entry["permissions"]?.array?.compactMap(\.string) ?? [])
+        if wanted.isEmpty || wanted.contains(where: { !allowed.contains($0) }) { throw EnrolError("enrol-mismatch") }
+        let approverId = PqBin.hex(Credential.credentialId(edPub: approver.edPub, mldsaPub: approver.mldsaPub))
+        let accountId = head["accountId"]?.string ?? "", epoch = head["umkEpoch"]?.safeInt ?? 0
+        let at = issuedAt ?? UInt64(Date().timeIntervalSince1970 * 1000)
+        var sealed: [(name: String, seal: String)] = []
+        for name in wanted {
+            guard let pt = secrets[name], pt.count == 32 else { throw EnrolError("enrol-mismatch") }
+            let opts = HybridSealOptions(purpose: tagSecret, senderKeyId: hexBytes(approverId), issuedAt: at)
+            let ctx = sealContext(accountId: accountId, credId: credId, umkEpoch: epoch, name: name)
+            let blob = try eseeds?[name].map { try PqHybrid.hybridSealWithRandomness(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt, eseed: $0) }
+                ?? PqHybrid.hybridSeal(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt)
+            sealed.append((name, PqBin.hex(blob)))
+        }
+        let version = head["version"]?.safeInt ?? 0
+        let statement = grantStatement(accountId: accountId, credId: credId, version: version, stateHash: state.stateHash, secretsDigest: secretsDigest(sealed))
+        let sig = try Credential.sign(approver, purpose: tagGrantDelivery, payload: PqBin.utf8(statement))
+        return .object([
+            "v": 1, "t": "grant-delivery", "accountId": .string(accountId), "credId": .string(credId), "version": .int(version),
+            "stateHash": .string(state.stateHash), "approver": .string(approverId),
+            "secrets": .array(sealed.map { ["name": .string($0.name), "seal": .string($0.seal)] }),
+            "delivery": ["cred": .string(sig.cred), "ed": .string(sig.ed), "mldsa": .string(sig.mldsa)],
+        ])
+    }
+
+    /// The credential, fetching a delivery (as enrolmentV3.ts `acceptGrantDelivery`): `states[i]` is the verified state
+    /// of `entries[i]` from genesis, `head` the effective head. Returns the named version and the opened secrets.
+    public static func acceptGrantDelivery(message: JSONValue, states: [AuthState.State], entries: [JSONValue], head: AuthState.State,
+                                           credId: String, kemBackupSeed: [UInt8], now: Int64) throws -> (version: Int64, secrets: [String: [UInt8]]) {
+        guard let m = message.object else { throw EnrolError("bad-encoding") }
+        if m["t"]?.string != "grant-delivery" || m["v"]?.safeInt != 1 { throw EnrolError(m["t"]?.isJSString == true ? "unsupported-version" : "bad-encoding") }
+        try exactKeys(m, ["v", "t", "accountId", "credId", "version", "stateHash", "approver", "secrets", "delivery"])
+        guard let acct = m["accountId"]?.string, CanonicalJson.isLowerHex(acct, bytes: 16), let cid = m["credId"]?.string, CanonicalJson.isLowerHex(cid, bytes: 32),
+              let sh = m["stateHash"]?.string, CanonicalJson.isLowerHex(sh, bytes: 32), let appr = m["approver"]?.string, CanonicalJson.isLowerHex(appr, bytes: 32),
+              let v = m["version"]?.safeInt else { throw EnrolError("bad-encoding") }
+        let secrets = try secretsShape(m["secrets"])
+        if secrets.isEmpty || states.count != entries.count { throw EnrolError("bad-encoding") }
+        if cid != credId || acct != head.body["accountId"]?.string || v < 2 || v > Int64(states.count) { throw EnrolError("enrol-mismatch") }
+        let at = states[Int(v) - 1], before = states[Int(v) - 2]
+        if at.stateHash != sh || at.body["version"]?.safeInt != v { throw EnrolError("enrol-mismatch") }
+        let hop = entries[Int(v) - 1]
+        if AuthState.isEffectEntry(hop) { throw EnrolError("enrol-mismatch") }
+        guard let signer = hop["sigs"]?.array?.first(where: { $0["role"]?.string == "credential" })?["cred"]?.string, signer == appr,
+              let ae = before.body["credentials"]?.array?.first(where: { $0["id"]?.string == signer }),
+              ae["permissions"]?.array?.contains(.string("admin")) == true,
+              let rh = ae["recordHash"]?.string, let rec = before.records[rh], let edPub = rec["edPub"]?.string, let mlPub = rec["mldsaPub"]?.string,
+              let entry = at.body["credentials"]?.array?.first(where: { $0["id"]?.string == credId }) else { throw EnrolError("enrol-mismatch") }
+        let allowed = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: entry["permissions"]?.array?.compactMap(\.string) ?? [])
+        if secrets.contains(where: { !allowed.contains($0.name) }) { throw EnrolError("enrol-mismatch") }
+        guard let live = AuthState.credentialIn(head.body, credId, now: now), live["recordHash"]?.string == entry["recordHash"]?.string else {
+            throw EnrolError("enrol-mismatch")
+        }
+        let statement = grantStatement(accountId: acct, credId: credId, version: v, stateHash: at.stateHash, secretsDigest: secretsDigest(secrets))
+        guard m["delivery"]?["cred"]?.string == signer else { throw EnrolError("enrol-mismatch") }
+        do {
+            try Credential.verifySignature(edPub: hexBytes(edPub), mldsaPub: hexBytes(mlPub), purpose: tagGrantDelivery, payload: PqBin.utf8(statement), sig: anyOf(m["delivery"]))
+        } catch { throw EnrolError("enrol-mismatch") }
+        let epoch = at.body["umkEpoch"]?.safeInt ?? 0
+        var out: [String: [UInt8]] = [:]
+        for s in secrets {
+            let r: (header: EnvelopeHeaderV2, plaintext: [UInt8])
+            do {
+                r = try PqHybrid.hybridOpen(recipientSecretKey: kemBackupSeed, expectedPurpose: tagSecret,
+                                            context: sealContext(accountId: acct, credId: credId, umkEpoch: epoch, name: s.name), sealed: hexBytes(s.seal))
+            } catch {
+                for k in out.keys { PqBin.zero(&out[k]!) }
+                throw EnrolError("decrypt-failed")
+            }
+            if PqBin.hex(r.header.senderKeyId) != signer || r.plaintext.count != 32 {
+                for k in out.keys { PqBin.zero(&out[k]!) }
+                throw EnrolError(r.plaintext.count != 32 ? "bad-encoding" : "enrol-mismatch")
+            }
+            out[s.name] = r.plaintext
+        }
+        return (v, out)
+    }
 }

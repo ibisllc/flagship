@@ -5,8 +5,11 @@
 //                         credential: a browser never holds `admin`, so it asks the recovery window or an admin phone)
 //   revocationReport      what the credential was delivered and what ends each copy; the UMK-rotation advice
 //   unattendedRedeposits  the servers whose unattended lease a credential re-deposits (O-11)
+//   permissionAllowed     the §28.4 kind limits an admin's widening stays within (P28 follow-up)
+//   widenedSecrets        the §34.5 secrets a permission change newly allows (what the approver delivers)
 
 import { parsePermission } from "./authState.js";
+import { enrolSecretsAllowed } from "./enrolmentV3.js";
 
 export class RevocationError extends Error {
   constructor(code) {
@@ -81,4 +84,24 @@ export function unattendedRedeposits(body, credId, now) {
 export function revokedCredentials(prev, next) {
   const kept = new Set(next.credentials.map((c) => c.id));
   return prev.credentials.filter((c) => !kept.has(c.id)).map((c) => c.id).sort(utf16Less);
+}
+
+/** §28.4 kind limits for one permission of an entry of `kind` whose person has `level` (`servers`: a share's). */
+export function permissionAllowed(kind, level, permission, servers = []) {
+  const q = parsePermission(permission);
+  if (!q) return false;
+  if (kind === "share") {
+    if (q.name === "unlock") return q.server !== "*" && servers.includes(q.server);
+    return q.name === "order:apps" || q.name === "order:members" || q.name === "order:lifecycle";
+  }
+  if (kind === "watch") return q.name === "unlock";
+  if (kind === "browser" && (q.name === "admin" || q.name === "restore-unlock")) return false;
+  if (q.name === "admin") return (kind === "phone" || kind === "key-surface") && level === "admin";
+  return true;
+}
+
+/** The secrets a permission change newly allows the entry (§34.5), sorted. */
+export function widenedSecrets(kind, before, after) {
+  const had = new Set(enrolSecretsAllowed(kind, before));
+  return enrolSecretsAllowed(kind, after).filter((n) => !had.has(n));
 }

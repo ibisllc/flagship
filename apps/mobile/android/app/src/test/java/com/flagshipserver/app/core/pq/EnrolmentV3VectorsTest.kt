@@ -107,6 +107,19 @@ class EnrolmentV3VectorsTest {
                     })
                     opened?.let { assertEquals(name, out, JsonObject(mapOf("secrets" to JsonObject(it.mapValues { e -> JsonPrimitive(x(e.value)) })))) }
                 }
+                "grant" -> {
+                    val f = creds[i.s("credential")]!!.jsonObject
+                    val hops = i["hops"]!!.jsonArray.toList()
+                    val states = ArrayList<AuthState.State>()
+                    for (hop in hops) states.add(AuthState.verifyHop(states.lastOrNull(), hop, now = now))
+                    var got: Pair<Long, Map<String, ByteArray>>? = null
+                    assertEquals(name, expect, code {
+                        got = EnrolmentV3.acceptGrantDelivery(i["message"]!!, states, hops, states.last(), f.s("credId"), h(f.s("kemBackupSeed")), now)
+                    })
+                    got?.let {
+                        assertEquals(name, out, JsonObject(mapOf("version" to JsonPrimitive(it.first), "secrets" to JsonObject(it.second.mapValues { e -> JsonPrimitive(x(e.value)) }))))
+                    }
+                }
                 else -> error("unknown kind ${c.s("kind")}")
             }
         }

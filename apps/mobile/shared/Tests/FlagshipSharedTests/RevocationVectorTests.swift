@@ -53,6 +53,14 @@ final class RevocationVectorTests: XCTestCase {
             case "redeposit":
                 XCTAssertEqual(Revocation.unattendedRedeposits(body: try XCTUnwrap(input["body"]), credId: input["credId"]?.string ?? "", now: input["now"]?.safeInt ?? 0),
                                c["output"]?["servers"]?.array?.compactMap(\.string), name)
+            case "allowed":
+                XCTAssertEqual(Revocation.permissionAllowed(kind: input["kind"]?.string ?? "", level: input["level"]?.string, permission: input["permission"]?.string ?? "",
+                                                            servers: input["servers"]?.array?.compactMap(\.string) ?? []),
+                               c["output"]?["allowed"] == .bool(true), name)
+            case "widened":
+                XCTAssertEqual(Revocation.widenedSecrets(kind: input["kind"]?.string ?? "", before: input["before"]?.array?.compactMap(\.string) ?? [],
+                                                         after: input["after"]?.array?.compactMap(\.string) ?? []),
+                               c["output"]?["secrets"]?.array?.compactMap(\.string), name)
             default:
                 XCTFail("unknown kind in \(name)")
             }
