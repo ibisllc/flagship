@@ -404,6 +404,8 @@ import {
   handleGetAuthStateHead,
   handleGetRecoveryPending,
   handlePostAuthState,
+  handlePostUnlockWraps,
+  handleReadUnlockWrap,
   handleRecoveryCancel,
   resolveAccountId,
   type AuthStateServiceDeps,
@@ -1180,6 +1182,9 @@ const ROUTE_RE = {
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
   AUTH_RECOVERY_CANCEL: /^\/api\/accounts\/([^/]+)\/recovery-cancel$/,
   AUTH_RECOVERY_PENDING: /^\/api\/accounts\/([^/]+)\/recovery-pending$/,
+  // Disk-unlock wraps (pq-suites.md §30.2, Q01 P17): a box deposits its set; a credential reads its own.
+  UNLOCK_WRAPS: /^\/api\/server\/([0-9a-f]{64})\/unlock-wraps$/,
+  UNLOCK_WRAP_READ: /^\/api\/accounts\/([^/]+)\/unlock-wrap$/,
   ACCOUNT_PROFILE: /^\/api\/accounts\/([^/]+)\/profile$/,
   ACCOUNT_READ_TOKEN: /^\/api\/accounts\/([^/]+)\/read-token$/,
   // The owner's server order (docs/server-order.md): POST the signed order.
@@ -3380,6 +3385,16 @@ export async function tryControlPlane(
       accountId,
       { body: await readJson(request) },
     ));
+  }
+  if ((m = path.match(ROUTE_RE.UNLOCK_WRAPS)) && method === "POST") {
+    const deps = authStateDeps(storage, env);
+    return finish(await handlePostUnlockWraps({ store: deps.store }, m[1]!, await readJson(request)));
+  }
+  if ((m = path.match(ROUTE_RE.UNLOCK_WRAP_READ)) && method === "POST") {
+    const deps = authStateDeps(storage, env);
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    return finish(await handleReadUnlockWrap(deps, id, await readJson(request)));
   }
   // The account's authorization state (pq-suites.md §28, §32): head public, chain behind the read token, writes
   // verified hop by hop; checkpoints and recovery cancels go through the same holder.

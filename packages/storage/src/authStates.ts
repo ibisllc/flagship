@@ -90,6 +90,10 @@ export interface AuthStateStorage {
   putUnlockWrap(row: UnlockWrapRow): Promise<void>;
   unlockWrap(serverId: string, credId: string): Promise<UnlockWrapRow | undefined>;
   deleteUnlockWrapsBelow(serverId: string, authVersion: number): Promise<number>;
+  /** The newest (authVersion, shareGen) held for a server, if any. */
+  unlockWrapHead(serverId: string): Promise<{ authVersion: number; shareGen: number } | undefined>;
+  /** Replaces every wrap held for `serverId` with `rows` (a deposit is the whole set, §30.2). */
+  replaceUnlockWraps(serverId: string, rows: UnlockWrapRow[]): Promise<void>;
 }
 
 export class InMemoryAuthStateStorage implements AuthStateStorage {
@@ -190,6 +194,18 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   async unlockWrap(serverId: string, credId: string): Promise<UnlockWrapRow | undefined> {
     const r = this.wraps.get(`${serverId}|${credId}`);
     return r ? { ...r } : undefined;
+  }
+  async unlockWrapHead(serverId: string): Promise<{ authVersion: number; shareGen: number } | undefined> {
+    let best: { authVersion: number; shareGen: number } | undefined;
+    for (const r of this.wraps.values()) {
+      if (r.serverId !== serverId) continue;
+      if (!best || r.authVersion > best.authVersion || (r.authVersion === best.authVersion && r.shareGen > best.shareGen)) best = { authVersion: r.authVersion, shareGen: r.shareGen };
+    }
+    return best;
+  }
+  async replaceUnlockWraps(serverId: string, rows: UnlockWrapRow[]): Promise<void> {
+    for (const [k, r] of this.wraps) if (r.serverId === serverId) this.wraps.delete(k);
+    for (const r of rows) this.wraps.set(`${r.serverId}|${r.credId}`, { ...r });
   }
   async deleteUnlockWrapsBelow(serverId: string, authVersion: number): Promise<number> {
     let n = 0;
@@ -436,6 +452,21 @@ export class D1AuthStateStorage implements AuthStateStorage {
           updatedAt: r.updated_at,
         }
       : undefined;
+  }
+  async unlockWrapHead(serverId: string): Promise<{ authVersion: number; shareGen: number } | undefined> {
+    const r = await this.db
+      .prepare("SELECT auth_version, share_gen FROM unlock_wraps WHERE server_id = ?1 ORDER BY auth_version DESC, share_gen DESC LIMIT 1")
+      .bind(serverId)
+      .first<{ auth_version: number; share_gen: number }>();
+    return r ? { authVersion: r.auth_version, shareGen: r.share_gen } : undefined;
+  }
+  async replaceUnlockWraps(serverId: string, rows: UnlockWrapRow[]): Promise<void> {
+    const ins = rows.map((row) =>
+      this.db
+        .prepare("INSERT INTO unlock_wraps (server_id, cred_id, account_id, auth_version, share_gen, wrap_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+        .bind(row.serverId, row.credId, row.accountId, row.authVersion, row.shareGen, row.wrapJson, row.updatedAt),
+    );
+    await this.db.batch([this.db.prepare("DELETE FROM unlock_wraps WHERE server_id = ?1").bind(serverId), ...ins]);
   }
   async deleteUnlockWrapsBelow(serverId: string, authVersion: number): Promise<number> {
     const r = await this.db.prepare("DELETE FROM unlock_wraps WHERE server_id = ?1 AND auth_version < ?2").bind(serverId, authVersion).run();
