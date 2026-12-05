@@ -6471,8 +6471,13 @@ async function wireOwnerHandlers(deps: {
     void commandRouterRef.current?.reconcileAtStart().catch((e: Error) => console.warn(`[command] start-up reconciliation: ${e.message}`));
     // Deposited orders (window D) and account-wide ones wait in `.com`'s lane (boxCommandLane.ts) until they expire.
     const accountId = cfg.authState.accountId;
+    // The doorbell answers a poll of an unchanged lane on the box (a real read at least hourly), so the
+    // 5-minute tick costs `.com` nothing while nothing new waits.
     const pollCommands = () =>
-      void commandRouterRef.current?.pollLane({ controlOrigin: env.controlPlaneBaseUrl, accountId }).catch((e: Error) => console.warn(`[command] lane: ${e.message}`));
+      void commandRouterRef.current
+        ?.pollLane({ controlOrigin: env.controlPlaneBaseUrl, accountId, ...(doorbellRef.current ? { fetchImpl: doorbellRef.current.fetch } : {}) })
+        .catch((e: Error) => console.warn(`[command] lane: ${e.message}`));
+    doorbellRef.current?.onRing("commands", pollCommands);
     setTimeout(pollCommands, 15_000).unref?.();
     setInterval(pollCommands, 5 * 60_000).unref?.();
     commandLanePollRef.current = pollCommands;
