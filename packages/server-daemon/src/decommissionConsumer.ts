@@ -1,146 +1,25 @@
 import { readFile } from "node:fs/promises";
 import { removeDurable, writeFileDurable } from "./durableFile.js";
 import {
-  canonicalServerDecommission,
-  verifyServerDecommission,
-  type AdminGrantView,
+  type Command,
   type DiskDisposition,
   type ServerDecommission,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
-import { hybridOrderSignature } from "./pqAuthority.js";
+import { type CommandExecution } from "./commandRoute.js";
 
 /**
- * Box-side consumer of the graceful-decommission order
- * (docs/server-replacement-graceful-decommission.md §10 + §9).
- *
- * When the owner replaces a server, `.com` stores an owner-IRK-signed
- * `ServerDecommission` order in the eviction lane (one per retired STK for a
- * `podCanonical`) and revokes the retiring instance's routing entitlement. This
- * module is the retiring box's consumer: it polls its own order on the daemon
- * heartbeat cadence, RE-VERIFIES it under the config-pinned owner IRK (`.com` is
- * never a trust anchor — invariants I1–I4), checks the order names ITS OWN STK
- * (I2 — replay-safe), and then runs the whole closeout:
- *   - optional final peer-backup flush at `backupEpoch` (§9 barrier);
- *   - release routing (drop the tunnel);
- *   - apply the signed `diskDisposition` (§6a):
- *       keep                → lock + power off (no wipe)
- *       wipe-now            → wipe content + key-scrub, then lock + power off
- *       wipe-after-handoff  → go idle; on the successor-restored confirm, wipe +
- *                             power off; on TIMEOUT, power off WITHOUT wiping (the
- *                             FAIL-SAFE: the data survives as the fallback).
- *
- * Mirrors `selfDeleteConsumer` (the proven shape) but the action is a power-off,
- * not always a wipe; the wipe is a SIGNED parameter, not the unconditional
- * account-death content-wipe.
- *
- * Safety (the part that matters):
- *   - We act ONLY when the signature verifies under OUR owner IRK AND the order
- *     names OUR STK. A forged / wrong-account / wrong-STK / junk order is ignored
- *     (best-effort — NEVER a crash, NEVER an act-on-unverified-input).
- *   - `wipe-after-handoff`'s timeout fails SAFE (power off, keep the data).
- *   - Idempotent: a local marker (`/var/flagship/decommissioned`) records that the
- *     closeout ran, so a re-poll (or a reboot mid-closeout) never re-fires.
- *   - Every side-effect (fetch, backup flush, routing release, wipe, power, the
- *     handoff-confirm poll, the marker store, the clock) is INJECTED so the whole
- *     verify + STK-gate + disposition logic is unit-testable without a real box.
+ * The graceful decommission (docs/server-replacement-graceful-decommission.md §10 + §9) as the effect of a
+ * `server.decommission` command v1 (pq-suites.md §29.5: `order:lifecycle`, F, window D, payload `{ mode: "wipe-now" |
+ * "after-migrate", successor? }`; q01-plan-v2 P29). The box command gate has verified the command on the effective
+ * head and that it targets THIS server (its serverId), and runs each operation once; `.com` records the eviction for
+ * the chain when it keeps the command in its lane. This module runs the closeout once the outcome is recorded:
+ *   - `after-migrate` → final flush (skipped when a Migrate already paused the apps), release routing, go idle; on
+ *     the successor-restored confirm wipe + power off; on TIMEOUT power off WITHOUT wiping (the FAIL-SAFE) and finish
+ *     at the next start (`resumeDecommissionAtStart`);
+ *   - `wipe-now` → release routing, wipe content + key-scrub, lock + power off.
+ * Idempotent: the marker (`/var/flagship/decommissioned`) stops a second closeout. Every side effect is injected.
  */
 
-const HEX = /^[0-9a-f]+$/;
-
-function hexToBytes(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0) throw new Error("hex must have even length");
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-}
-
-function isDiskDisposition(v: unknown): v is DiskDisposition {
-  return v === "keep" || v === "wipe-after-handoff" || v === "wipe-now";
-}
-
-/**
- * Decode the `orderJson` carrier into a VERIFIED `ServerDecommission`. Throws
- * with a specific reason on any defect — the caller maps that to "ignore, don't
- * act". Verifies, in order: the JSON has the expected fields; the signature is
- * valid hex; the signature verifies under the OWNER IRK (never anything `.com`
- * asserts). It does NOT check the STK match — that is the caller's I2 gate, which
- * needs THIS box's STK (decode just yields the trustworthy order).
- */
-export function decodeAndVerifyDecommissionOrder(args: {
-  orderJson: string;
-  orderSignatureHex: string;
-  ownerIrkPub: Uint8Array;
-  /** Slice D — pinned admin master root; present ⇒ authority gate, absent ⇒ legacy owner-IRK. */
-  adminRootPub?: Uint8Array;
-  /** Account name for the delegated-grant check (unused on the bare-root path). */
-  username?: string;
-  /** Slice D — box-local active admin grants (`[]` box-side today). */
-  activeGrants?: readonly AdminGrantView[];
-}): ServerDecommission {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(args.orderJson);
-  } catch (e) {
-    throw new Error(`decommission order is not valid JSON: ${(e as Error).message}`);
-  }
-  const p = parsed as Partial<ServerDecommission>;
-  if (
-    typeof p.podCanonical !== "string" ||
-    typeof p.retiredStkPubHex !== "string" ||
-    typeof p.finalBackup !== "boolean" ||
-    !isDiskDisposition(p.diskDisposition) ||
-    typeof p.backupEpoch !== "number" ||
-    typeof p.nonce !== "string" ||
-    typeof p.issuedAt !== "number"
-  ) {
-    throw new Error("decommission order is missing required fields");
-  }
-  const sigHex = args.orderSignatureHex.toLowerCase();
-  if (!HEX.test(sigHex) || sigHex.length % 2 !== 0) {
-    throw new Error("decommission signature is not valid hex");
-  }
-  let sig: Uint8Array;
-  try {
-    sig = hexToBytes(sigHex);
-  } catch {
-    throw new Error("decommission signature is not valid hex");
-  }
-  const order: ServerDecommission = {
-    podCanonical: p.podCanonical,
-    retiredStkPubHex: p.retiredStkPubHex,
-    finalBackup: p.finalBackup,
-    diskDisposition: p.diskDisposition,
-    backupEpoch: p.backupEpoch,
-    // v1-sec GAP 6 — `nonce` is signed but not consumed box-side; replay is
-    // already a no-op here (the `/var/flagship/decommissioned` marker fires the
-    // closeout once, the STK-match binds the order to this one instance, and
-    // `.com` consumes the deposit once). No separate nonce marker is needed.
-    nonce: p.nonce,
-    issuedAt: p.issuedAt,
-  };
-  if (
-    !authorizeSensitiveOrder({
-      order,
-      signature: sig,
-      verify: verifyServerDecommission,
-      ownerIrkPub: args.ownerIrkPub,
-      adminRootPub: args.adminRootPub,
-      username: args.username ?? "",
-      activeGrants: args.activeGrants,
-      // The owner's hybrid signature rides in the carrier (pq-suites.md §21.1): a `.com` deposit
-      // reaches the box no quantum-safe way, so a strict box needs it.
-      hybrid: hybridOrderSignature(canonicalServerDecommission(order), (parsed as { pqSignature?: unknown }).pqSignature),
-    })
-  ) {
-    throw new Error("decommission signature is not authorized (admin root / owner IRK)");
-  }
-  return order;
-}
-
-/** Records that the decommission closeout already ran, so it never re-fires. */
 export interface DecommissionMarkerStore {
   has(): Promise<boolean>;
   mark(order: ServerDecommission): Promise<void>;
@@ -155,6 +34,8 @@ export interface DecommissionMarkerStore {
   markAwaitingConfirm?(order: ServerDecommission): Promise<void>;
   /** The nonce of the order a timed-out closeout is waiting on, or null. */
   awaitingConfirmNonce?(): Promise<string | null>;
+  /** The order a timed-out closeout is waiting on (saved whole, so the next start can finish it), or null. */
+  awaitingOrder?(): Promise<ServerDecommission | null>;
   clearAwaitingConfirm?(): Promise<void>;
 }
 
@@ -163,10 +44,15 @@ export function fileMarkerStore(markerPath = "/var/flagship/decommissioned"): De
   const pendingPath = `${markerPath}.awaiting-confirm`;
   return {
     async markAwaitingConfirm(order) {
-      await writeFileDurable(
-        pendingPath,
-        JSON.stringify({ nonce: order.nonce, issuedAt: order.issuedAt, retiredStkPubHex: order.retiredStkPubHex }),
-      );
+      await writeFileDurable(pendingPath, JSON.stringify(order));
+    },
+    async awaitingOrder() {
+      try {
+        const v = JSON.parse(await readFile(pendingPath, "utf-8")) as ServerDecommission;
+        return typeof v.nonce === "string" && typeof v.diskDisposition === "string" ? v : null;
+      } catch {
+        return null;
+      }
     },
     async awaitingConfirmNonce() {
       try {
@@ -200,21 +86,11 @@ export function fileMarkerStore(markerPath = "/var/flagship/decommissioned"): De
   };
 }
 
-export interface RunDecommissionOptions {
+export interface DecommissionOptions {
   /** This box's canonical FQDN (`<server>.<user>.flagship.services`). */
   serverDomain: string;
   /** This box's STK pubkey (hex) — the order must name it (I2). */
   myStkHex: string;
-  /** The owner IRK pubkey (config-pinned) — the order is verified against THIS. */
-  ownerIrkPub: Uint8Array;
-  /** Slice D — the pinned admin master root (`ServerConfig.adminRootPub`);
-   *  present ⇒ the order is gated by `requireMasterAdmin`, absent ⇒ legacy
-   *  owner-IRK verification (a strict no-op on pre-wipe boxes). */
-  adminRootPub?: Uint8Array;
-  /** This box's owner account (cfg.userId) — for the delegated-grant check. */
-  username?: string;
-  /** Slice D — box-local active admin grants (`[]` box-side today). */
-  activeGrants?: readonly AdminGrantView[];
   /** `.com` base URL. */
   controlPlaneBaseUrl: string;
 
@@ -258,34 +134,63 @@ export interface RunDecommissionOptions {
 }
 
 export type DecommissionOutcome =
-  | {
-      decommissioned: false;
-      reason: "already-done" | "no-order" | "rejected" | "wrong-stk" | "error";
-    }
+  | { decommissioned: false; reason: "already-done" | "error" }
   | { decommissioned: true; disposition: DiskDisposition; wiped: boolean };
 
-/**
- * One poll: claim this box's decommission order, verify it (I1), gate on the STK
- * (I2), and on success run the whole closeout. Never throws — returns an outcome.
- */
-export async function runDecommissionConsumer(
-  opts: RunDecommissionOptions,
-): Promise<DecommissionOutcome> {
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const log = opts.onLog ?? (() => {});
+/** The closeout order a `server.decommission` command means for this box. */
+export function decommissionOrderOf(cmd: Command, serverDomain: string, myStkHex: string): ServerDecommission {
+  const p = cmd.payload as { mode: "wipe-now" | "after-migrate"; opId: string };
+  return {
+    podCanonical: serverDomain.toLowerCase(),
+    retiredStkPubHex: myStkHex.toLowerCase(),
+    finalBackup: p.mode === "after-migrate",
+    diskDisposition: p.mode === "wipe-now" ? "wipe-now" : "wipe-after-handoff",
+    backupEpoch: 0,
+    nonce: p.opId,
+    issuedAt: cmd.issuedAt,
+  };
+}
 
-  // 1. Idempotency: if a prior closeout already ran, never do it again.
+let closing: Promise<DecommissionOutcome> | null = null;
+
+/**
+ * The executor of `server.decommission` (registered with the box command route): the outcome (accepted, with the
+ * disposition) is recorded first, then the closeout runs; a second command while one runs, or after the marker, does
+ * nothing.
+ */
+export async function executeDecommissionCommand(opts: DecommissionOptions, cmd: Command): Promise<CommandExecution> {
   try {
-    if (await opts.markerStore.has()) {
-      return { decommissioned: false, reason: "already-done" };
-    }
+    if (await opts.markerStore.has()) return { outcome: { accepted: false, already: true } };
   } catch {
     /* a missing/unreadable marker is treated as "not yet decommissioned" */
   }
+  const order = decommissionOrderOf(cmd, opts.serverDomain, opts.myStkHex);
+  return {
+    outcome: { accepted: true, disposition: order.diskDisposition },
+    afterRecorded: () => {
+      if (!closing) closing = runDecommissionCloseout(opts, order).finally(() => (closing = null));
+    },
+  };
+}
 
-  // A previous pass may have released this box and timed out waiting for the
-  // hand-off confirmation. Which order it was waiting on decides, below,
-  // whether this pass resumes it (no second flush or release) or starts fresh.
+/** At start-up: finish a closeout that timed out waiting for the hand-off (the saved order), else do nothing. */
+export async function resumeDecommissionAtStart(opts: DecommissionOptions): Promise<DecommissionOutcome | null> {
+  const order = await opts.markerStore.awaitingOrder?.().catch(() => null);
+  if (!order || closing) return null;
+  closing = runDecommissionCloseout(opts, order).finally(() => (closing = null));
+  return closing;
+}
+
+/** Runs the closeout of `order` (§6a). Never throws — returns an outcome. */
+export async function runDecommissionCloseout(opts: DecommissionOptions, order: ServerDecommission): Promise<DecommissionOutcome> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const log = opts.onLog ?? (() => {});
+  const base = opts.controlPlaneBaseUrl.replace(/\/+$/, "");
+  try {
+    if (await opts.markerStore.has()) return { decommissioned: false, reason: "already-done" };
+  } catch {
+    /* treated as not yet decommissioned */
+  }
   let stagedNonce: string | null = null;
   try {
     stagedNonce = (await opts.markerStore.awaitingConfirmNonce?.()) ?? null;
@@ -300,63 +205,6 @@ export async function runDecommissionConsumer(
     }
   };
 
-  // 2. Fetch this box's own order (keyed by OUR STK).
-  const base = opts.controlPlaneBaseUrl.replace(/\/+$/, "");
-  const url =
-    `${base}/api/server/${encodeURIComponent(opts.serverDomain)}/decommission` +
-    `?stk=${encodeURIComponent(opts.myStkHex.toLowerCase())}`;
-
-  let orderJson: string | undefined;
-  let orderSignatureHex: string | undefined;
-  try {
-    const res = await fetchImpl(url, { method: "GET" });
-    // No order (none was ever given, or the migration was aborted): nothing
-    // to do. A staged closeout keeps its stage; it is bound to its order.
-    if (res.status === 404) return { decommissioned: false, reason: "no-order" };
-    if (!res.ok) {
-      log(`[decommission] GET ${res.status}; ignoring`);
-      return { decommissioned: false, reason: "error" };
-    }
-    const body = (await res.json()) as { orderJson?: string; orderSignatureHex?: string };
-    orderJson = body?.orderJson;
-    orderSignatureHex = body?.orderSignatureHex;
-  } catch (e) {
-    log(`[decommission] GET failed: ${(e as Error).message}`);
-    return { decommissioned: false, reason: "error" };
-  }
-
-  if (typeof orderJson !== "string" || typeof orderSignatureHex !== "string") {
-    log("[decommission] order missing carrier fields; ignoring");
-    return { decommissioned: false, reason: "rejected" };
-  }
-
-  // 3. Decode + VERIFY under our config-pinned owner IRK (I1). Bad sig / junk /
-  //    wrong-account ⇒ reject, never act.
-  let order: ServerDecommission;
-  try {
-    order = decodeAndVerifyDecommissionOrder({
-      orderJson,
-      orderSignatureHex,
-      ownerIrkPub: opts.ownerIrkPub,
-      ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-      ...(opts.username ? { username: opts.username } : {}),
-      ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}),
-    });
-  } catch (e) {
-    log(`[decommission] order rejected: ${(e as Error).message}`);
-    return { decommissioned: false, reason: "rejected" };
-  }
-
-  // 4. STK gate (I2): proceed ONLY if the order names THIS instance. A different
-  //    STK ⇒ this order is for a predecessor, not me ⇒ ignore (a replayed old
-  //    order can never retire the new box).
-  if (order.retiredStkPubHex.toLowerCase() !== opts.myStkHex.toLowerCase()) {
-    log(
-      `[decommission] order names STK ${order.retiredStkPubHex}, not this instance ${opts.myStkHex}; ignoring`,
-    );
-    return { decommissioned: false, reason: "wrong-stk" };
-  }
-
   // Resume only the order the stage names. A stage left by an older order
   // (e.g. an aborted migration) must not let a new one skip its final flush.
   const resuming = stagedNonce !== null && stagedNonce === order.nonce.toLowerCase();
@@ -364,10 +212,7 @@ export async function runDecommissionConsumer(
     await opts.markerStore.clearAwaitingConfirm?.().catch(() => {});
   }
 
-  log(
-    `[decommission] verified owner-IRK order for ${opts.serverDomain} ` +
-      `(disposition=${order.diskDisposition}, finalBackup=${order.finalBackup}, epoch=${order.backupEpoch})`,
-  );
+  log(`[decommission] closing out ${opts.serverDomain} (disposition=${order.diskDisposition}, finalBackup=${order.finalBackup})`);
 
   // 5. Final peer-backup flush (§9 barrier) BEFORE releasing routing — the
   //    deposit rides the box's STK/namespace, not routing, so this is safe even
@@ -498,7 +343,7 @@ export async function runDecommissionConsumer(
 }
 
 /** Run the injected wipe best-effort; returns whether it ran without throwing. */
-async function safeWipe(opts: RunDecommissionOptions, log: (m: string) => void): Promise<boolean> {
+async function safeWipe(opts: DecommissionOptions, log: (m: string) => void): Promise<boolean> {
   try {
     await opts.wipeContent();
     return true;
@@ -518,59 +363,6 @@ async function postBest(fetchImpl: typeof fetch, url: string, body: unknown): Pr
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-}
-
-export interface DecommissionPoller {
-  pollOnce(): Promise<DecommissionOutcome>;
-  start(): void;
-  stop(): void;
-}
-
-/**
- * Poll the decommission lane on the daemon heartbeat cadence (default 5 min).
- * Stops itself after a successful closeout (the box is powering off — nothing
- * more to do) or after an already-done result. Mirrors buildSelfDeletePoller's
- * start/stop shape; the timer is unref'd so it never keeps the process alive.
- */
-export function buildDecommissionPoller(
-  opts: RunDecommissionOptions & { intervalMs?: number },
-): DecommissionPoller {
-  const intervalMs = opts.intervalMs ?? 5 * 60_000;
-  let timer: ReturnType<typeof setInterval> | null = null;
-  // A closeout can wait hours for the hand-off; ticks that land meanwhile must
-  // not start a second closeout (a second flush, release or wipe).
-  let inFlight: Promise<DecommissionOutcome> | null = null;
-
-  async function pollOnce(): Promise<DecommissionOutcome> {
-    if (inFlight) return inFlight;
-    inFlight = runDecommissionConsumer(opts);
-    try {
-      const out = await inFlight;
-      if (out.decommissioned || (!out.decommissioned && out.reason === "already-done")) {
-        stop();
-      }
-      return out;
-    } finally {
-      inFlight = null;
-    }
-  }
-  function stop() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  }
-  return {
-    pollOnce,
-    start() {
-      if (timer) return;
-      timer = setInterval(() => {
-        void pollOnce().catch(() => {});
-      }, intervalMs);
-      if (typeof timer.unref === "function") timer.unref();
-    },
-    stop,
-  };
 }
 
 /**

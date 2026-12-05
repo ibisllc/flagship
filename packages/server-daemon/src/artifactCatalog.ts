@@ -1,5 +1,6 @@
 import { BOX_RELEASE } from "@flagship/protocol";
 import type { ReleaseCatalog, ReleaseCatalogSource, ReleaseEntry } from "./updateReleases.js";
+import { createHash } from "node:crypto";
 import { nodeArch, readInstalledRelease } from "./artifactUpdate.js";
 
 /**
@@ -39,6 +40,27 @@ export function buildArtifactCatalog(opts: ArtifactCatalogOptions = {}): Release
   const log = opts.onLog ?? (() => {});
   let cached: ReleaseCatalog | null = null;
   let inFlight: Promise<ReleaseCatalog> | null = null;
+  /** commit → SHA-256 of this arch's signed manifest (immutable once published). */
+  const digests = new Map<string, string>();
+  /**
+   * The `endorsementDigest` a `server.update` names (Q01 P29): SHA-256 of the per-arch signed release manifest this
+   * box would download. Advice here as the index is; the swapper refuses a manifest whose bytes differ.
+   */
+  async function manifestDigest(commit: string, arch: string): Promise<string> {
+    const known = digests.get(commit);
+    if (known) return known;
+    try {
+      const res = await fetchImpl(`${base}/flagship-box-${commit.slice(0, 12)}-${arch}.manifest.json`, { redirect: "follow" });
+      if (!res.ok) return "";
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes.length > 1 << 20) return "";
+      const d = createHash("sha256").update(bytes).digest("hex");
+      digests.set(commit, d);
+      return d;
+    } catch {
+      return "";
+    }
+  }
 
   async function build(): Promise<ReleaseCatalog> {
     const installed = await readInstalledRelease(opts.stateDir);
@@ -77,7 +99,9 @@ export function buildArtifactCatalog(opts: ArtifactCatalogOptions = {}): Release
         sequence: e.sequence,
       }))
       .sort((a, b) => b.sequence - a.sequence)
-      .map(({ sequence: _s, ...r }) => r);
+      .slice(0, 20)
+      .map(({ sequence: _s, ...r }) => ({ ...r, endorsementDigest: "" }));
+    await Promise.all(releases.map(async (r) => (r.endorsementDigest = await manifestDigest(r.commit, arch))));
     return {
       checkedAt: now(),
       currentCommit: installed?.commit ?? null,

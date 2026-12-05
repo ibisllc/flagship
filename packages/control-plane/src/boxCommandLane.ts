@@ -31,6 +31,8 @@ export interface BoxCommandLaneDeps {
   now: () => number;
   /** Told after a `server.order` is kept, so `/pods` and the heartbeat reply can hand it on. */
   onServerOrder?: (accountId: string, command: Command) => Promise<void>;
+  /** Told after a `server.decommission` is kept, with the target from the head: the eviction chain records it. */
+  onDecommission?: (accountId: string, command: Command, server: { serverId: string; domain: string; stkEd: string }) => Promise<void>;
 }
 
 const refuse = (status: number, code: string, got?: string): HandlerResponseWithHeaders => ({
@@ -81,6 +83,12 @@ export async function handlePostBoxCommand(deps: BoxCommandLaneDeps, accountId: 
     BOX_COMMAND_CAP,
   );
   if (cmd.op === "server.order") await deps.onServerOrder?.(a, cmd);
+  if (cmd.op === "server.decommission") {
+    // `.com`'s head is the whole authorization state; the command view types only the ids.
+    const servers = state.head.body.servers as ReadonlyArray<{ serverId: string; domain: string; stkEd: string }> | undefined;
+    const s = servers?.find((x) => x.serverId === target);
+    if (s) await deps.onDecommission?.(a, cmd, { serverId: s.serverId, domain: s.domain, stkEd: s.stkEd });
+  }
   return { status: 200, body: { ok: true, expiresAt: cmd.expiresAt }, headers: NO_STORE };
 }
 

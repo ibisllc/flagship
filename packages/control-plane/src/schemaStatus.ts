@@ -245,6 +245,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0194",
   // Staged UMK rotations and grant deliveries (pq-suites.md §33.1-§33.3, Q01 P27).
   "0195",
+  // The box command lane: deposited command v1 box orders until they expire (pq-suites.md §29.5, Q01 P29).
+  "0197",
 ];
 
 export interface SchemaStatusDeps {

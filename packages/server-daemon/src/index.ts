@@ -100,7 +100,7 @@ import {
   type BootSuspender,
   type HostPowerRunner,
 } from "./hostPower.js";
-import { buildPowerHttp } from "./powerHttp.js";
+import { executePowerCommand } from "./powerCommand.js";
 import { ServingStore } from "./servingStore.js";
 import { buildRelayMeshBox } from "./tunnel/relayMeshWiring.js";
 import { ServingLockController } from "./servingLock.js";
@@ -322,7 +322,6 @@ import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js"
 import { caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
 import { RightsCheck } from "./rightsCheck.js";
 import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
-import { buildShareUpdate } from "./shares/shareUpdate.js";
 import { ShareInviteStore, buildShareInvites, defaultShareInviteStorePath } from "./shares/shareInvites.js";
 import {
   ShareSessionStore,
@@ -356,12 +355,14 @@ import { buildClusterBackupHttp } from "./clusterBackup/http.js";
 import { buildVaultClient } from "./vault/vaultClient.js";
 import { measureAppArchiveBytes } from "./serverArchive/build.js";
 import {
-  buildSelfDeletePoller,
+  executeSelfDeleteCommand,
   fileMarkerStore,
   realWipeContent,
 } from "./selfDeleteConsumer.js";
 import {
-  buildDecommissionPoller,
+  executeDecommissionCommand,
+  resumeDecommissionAtStart,
+  type DecommissionOptions,
   fileMarkerStore as decommissionMarkerStore,
   pollReplacementRestored,
 } from "./decommissionConsumer.js";
@@ -429,7 +430,7 @@ import {
   buildCurrentCommitProvider,
   applyEndorsedUpdate,
   updateApplyInProgress,
-  buildUpdateConsumerPoller,
+  executeUpdateCommand,
   filePendingVerifyStore,
   fileUsedNonceStore,
   realUpdateCommandRunner,
@@ -5408,45 +5409,6 @@ async function wireRuntimeSurfaces(deps: {
     const activity = deps.activityLog;
     const verifyOwnerRevoke = (r: ServerShareRevoke, sig: Uint8Array) =>
       authorizeSensitiveOrder({ ...authority, order: r, signature: sig, verify: verifyServerShareRevoke });
-    // A co-manager's update order takes the owner's gates (shares/shareUpdate.ts).
-    const repoPath = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
-    const serverUpdate = readInstalledReleaseSync(dataDir) !== null
-      ? (() => {
-          const swapper = buildArtifactSwapper({ repoPath, runner: realUpdateCommandRunner, onLog: (m) => console.log(m) });
-          const pendingStore = filePendingVerifyStore(`${dataDir}/update-pending.json`);
-          return buildShareUpdate({
-            gate: {
-              serverDomain: env.serverFqdn,
-              currentCommit: buildCurrentCommitProvider(dataDir),
-              usedNonceStore: fileUsedNonceStore(`${dataDir}/update-used-nonces.json`),
-              onLog: (m) => console.log(m),
-            },
-            pendingStore,
-            verifyOwnerGrant: (g, sig) =>
-              authorizeSensitiveOrder({ ...authority, order: g, signature: sig, verify: verifyServerShareGrant }),
-            apply: (from, target, why, approval) =>
-              applyEndorsedUpdate(
-                {
-                  swapper,
-                  pendingStore,
-                  requestExit: () => {
-                    console.log("[self-update] restarting into the update a co-manager ordered");
-                    process.exit(0);
-                  },
-                  onLog: (m) => console.log(m),
-                  operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
-                  releaseAllowed: releaseAllowedByCatalog,
-                },
-                from,
-                target,
-                why,
-                approval,
-              ),
-            outcomeStore: fileUpdateOutcomeStore(`${dataDir}/update-outcome.json`),
-            activity,
-          });
-        })()
-      : null;
     // A co-manager's invites to the apps (shares/shareInvites.ts).
     const inviteStore = new ShareInviteStore(defaultShareInviteStorePath(dataDir));
     await inviteStore.load();
@@ -5473,7 +5435,6 @@ async function wireRuntimeSurfaces(deps: {
       verifyOwnerRevoke,
       verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
       isCompanion: (req) => pairedSessions.isCompanionRequest(req),
-      serverUpdate,
       invites,
       coManagers,
     });
@@ -6388,16 +6349,9 @@ async function wireOwnerHandlers(deps: {
     : null;
   deps.servingLockRef.current = servingLock;
   await servingLock?.start();
-  runtime.addHandler(
-    buildPowerHttp({
-      serverId: env.serverFqdn,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      suppressor: autoUnlockSuppressor,
-      runner: hostPowerRunner,
-      suspender,
-    }),
+  // `server.power` (Q01 P29): lock, then power off or restart, once the command's outcome is recorded.
+  commandRouterRef.current?.register("server.power", (cmd) =>
+    executePowerCommand({ suppressor: autoUnlockSuppressor, runner: hostPowerRunner, suspender, onLog: (m) => console.log(m) }, cmd),
   );
   // Owner-assignable apex: GET/POST /api/front-page + the 302 itself.
   const frontPage = deps.frontPage;
@@ -6495,7 +6449,7 @@ async function wireOwnerHandlers(deps: {
     const pollCommands = () =>
       void commandRouterRef.current?.pollLane({ controlOrigin: env.controlPlaneBaseUrl, accountId }).catch((e: Error) => console.warn(`[command] lane: ${e.message}`));
     setTimeout(pollCommands, 15_000).unref?.();
-    setInterval(pollCommands, 60_000).unref?.();
+    setInterval(pollCommands, 5 * 60_000).unref?.();
     commandLanePollRef.current = pollCommands;
   }
   const adminRootPin = await fileAdminRootPinStore(`${accessDataDir}/admin-root-pin.json`).read().catch(() => null);
@@ -7059,58 +7013,34 @@ async function wireOwnerHandlers(deps: {
     process.once("SIGTERM", () => poller.stop());
     process.once("SIGINT", () => poller.stop());
   }
-  // Account-death content-wipe (docs/account-deletion-and-name-reclaim.md §5):
-  // poll the self-delete lane on the heartbeat cadence. If the owner deleted
-  // their LAST-device account with "ask all servers to delete their content",
-  // `.com` deposited an owner-IRK-signed servers-self-delete order; we verify it
-  // under the config-pinned owner IRK and wipe the data-services content. The
-  // marker makes it idempotent across reboots. Best-effort throughout.
+  // Account-death content wipe (docs/account-deletion-and-name-reclaim.md §5): a `server.self-delete` command v1
+  // (Q01 P29) from `.com`'s box command lane, verified by the box command gate on this box's own head; an order
+  // signed before this server was created is refused. The marker makes it idempotent across reboots.
   {
     const dataDir = process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship";
-    const selfDeletePoller = buildSelfDeletePoller({
-      serverDomain: env.serverFqdn,
-      myStkHex: bytesToHexLocal(identityKeypair.publicKey),
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      // An account-wide order signed before this server was created was never meant for it.
-      ...((): { notBefore?: number } => {
-        const t = installBlobIssuedAt();
-        return t !== undefined ? { notBefore: t } : {};
-      })(),
-      controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-      ...bellFetch(),
-      markerStore: fileMarkerStore(`${dataDir}/self-delete-done.json`),
-      wipeContent: realWipeContent,
-      onLog: (m) => console.log(m),
-    });
-    selfDeletePoller.start();
-    onRing("self-delete", () => selfDeletePoller.pollOnce());
-    process.once("SIGTERM", () => selfDeletePoller.stop());
-    process.once("SIGINT", () => selfDeletePoller.stop());
-    console.log("[daemon] self-delete content-wipe poller armed");
+    const notBefore = installBlobIssuedAt();
+    commandRouterRef.current?.register("server.self-delete", (cmd) =>
+      executeSelfDeleteCommand(
+        {
+          ...(notBefore !== undefined ? { notBefore } : {}),
+          markerStore: fileMarkerStore(`${dataDir}/self-delete-done.json`),
+          wipeContent: realWipeContent,
+          onLog: (m) => console.log(m),
+        },
+        cmd,
+      ),
+    );
   }
   // Graceful-decommission (docs/server-replacement-graceful-decommission.md
-  // §10 + §9): poll this box's OWN eviction order on the heartbeat cadence. When
-  // the owner replaces this server, `.com` deposits an owner-IRK-signed
-  // ServerDecommission order naming THIS instance's STK; we verify it under the
-  // config-pinned owner IRK (I1), confirm it names our STK (I2), flush a final
-  // backup if asked (§9 — rides the STK/namespace, not routing, so it works even
-  // after routing is revoked, I3), release routing, and apply the signed disk
-  // disposition (keep → power off; wipe-now → wipe + power off; wipe-after-handoff
-  // → idle until `.com` confirms the replacement restored, else power off WITHOUT
-  // wiping). Idempotent via the `/var/flagship/decommissioned` marker. Best-effort.
+  // §10 + §9) as a `server.decommission` command v1 (Q01 P29) through the box command gate: the closeout runs once
+  // the outcome is recorded; a closeout that timed out waiting for the hand-off finishes at the next start.
   {
     const dataDir = process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship";
     const myStkHex = bytesToHexLocal(identityKeypair.publicKey);
-    const decommissionPoller = buildDecommissionPoller({
+    const decommissionOpts: DecommissionOptions = {
       serverDomain: env.serverFqdn,
       myStkHex,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
       controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-      ...bellFetch(),
       markerStore: decommissionMarkerStore(`${dataDir}/decommissioned`),
       onEvent: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
       // Final-flush (the migration/replacement FINAL DELTA): DUMP the data
@@ -7170,12 +7100,9 @@ async function wireOwnerHandlers(deps: {
           onLog: (m) => console.log(m),
         }),
       onLog: (m) => console.log(m),
-    });
-    decommissionPoller.start();
-    onRing("decommission", () => decommissionPoller.pollOnce());
-    process.once("SIGTERM", () => decommissionPoller.stop());
-    process.once("SIGINT", () => decommissionPoller.stop());
-    console.log("[daemon] graceful-decommission poller armed");
+    };
+    commandRouterRef.current?.register("server.decommission", (cmd) => executeDecommissionCommand(decommissionOpts, cmd));
+    void resumeDecommissionAtStart(decommissionOpts).catch((e: Error) => console.warn(`[decommission] resume: ${e.message}`));
   }
   // Phone-ordered, dual-signed in-place self-update
   // (docs/server-update-mechanism.md): poll the `.com` update lane on the
@@ -7192,42 +7119,23 @@ async function wireOwnerHandlers(deps: {
     const repoPath = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
     if (readInstalledReleaseSync(dataDir) !== null) {
       const artifactSwapper = buildArtifactSwapper({ repoPath, runner: realUpdateCommandRunner, onLog: (m) => console.log(m) });
-      const updatePoller = buildUpdateConsumerPoller({
-        serverDomain: env.serverFqdn,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-        username: cfg.userId,
-        controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-        // Its own read token on the update lane too (with or without the doorbell): .com gates that read next.
-        fetchImpl:
-          bellFetch().fetchImpl ??
-          ownDepositFetch(
-            new BoxReadToken({
-              comBaseUrl: env.controlPlaneBaseUrl,
-              username: cfg.userId,
-              serverFqdn: env.serverFqdn,
-              boxPublicKey: () => identityKeypair.publicKey,
-              signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
-            }),
-          ),
+      // `server.update` and a co-manager's `share.update` (Q01 P29): commands v1 through the box command gate, from an
+      // app or `.com`'s lane; the swap waits until the outcome is recorded, then the box restarts into it.
+      const updateDeps = {
         swapper: artifactSwapper,
         currentCommit: buildCurrentCommitProvider(dataDir),
-        usedNonceStore: fileUsedNonceStore(`${dataDir}/update-used-nonces.json`),
         pendingStore: filePendingVerifyStore(`${dataDir}/update-pending.json`),
         outcomeStore: fileUpdateOutcomeStore(`${dataDir}/update-outcome.json`),
         requestExit: () => {
           console.log("[self-update] restarting into the staged update");
           process.exit(0);
         },
-        onLog: (m) => console.log(m),
-        operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
+        onLog: (m: string) => console.log(m),
         releaseAllowed: releaseAllowedByCatalog,
-      });
-      updatePoller.start();
-      onRing("update", () => updatePoller.pollOnce());
-      process.once("SIGTERM", () => updatePoller.stop());
-      process.once("SIGINT", () => updatePoller.stop());
-      console.log("[daemon] self-update consumer armed");
+      };
+      commandRouterRef.current?.register("server.update", (cmd) => executeUpdateCommand(updateDeps, cmd, "owner"));
+      commandRouterRef.current?.register("share.update", (cmd) => executeUpdateCommand(updateDeps, cmd, "co-manager"));
+      console.log("[daemon] self-update executor registered");
       // A new box starts on whatever its image baked in; it moves to the
       // newest signed release once, before it holds any apps.
       const firstBootPending = filePendingVerifyStore(`${dataDir}/update-pending.json`);
@@ -8016,7 +7924,6 @@ export {
   executeLockAndPower,
 } from "./hostPower.js";
 export type { AutoUnlockSuppressor, HostPowerRunner } from "./hostPower.js";
-export { buildPowerHttp } from "./powerHttp.js";
 export { ServingStore, scopeSha256Of, type ServingView } from "./servingStore.js";
 export { ServingLockController, SERVING_LOCK_KIND } from "./servingLock.js";
 export { buildFrontPageHttp, FrontPageStore } from "./frontPage.js";

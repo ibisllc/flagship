@@ -19,10 +19,7 @@ import {
   buildBoxDoorbell,
   handleConsumeCgkDeposit,
   handleConsumePairingDeposit,
-  handleConsumeSelfDeleteDeposit,
   handleConsumeSwkDeposit,
-  handleConsumeUpdateDeposit,
-  handleGetDecommission,
   handleGetMigrationAssignment,
   handleGetTransferRehome,
   type BoxDoorbellDeps,
@@ -35,7 +32,7 @@ const OTHER = `home2.${U}.flagship.services`;
 const STK = "11".repeat(32);
 const DEV = "0102030405060708090a0b0c0d0e0f10";
 
-async function world(over: Partial<Pick<BoxDoorbellDeps, "serverMigrations" | "serverTransfers" | "serverEvictions">> = {}) {
+async function world(over: Partial<Pick<BoxDoorbellDeps, "serverMigrations" | "serverTransfers">> = {}) {
   const raw = createSqliteD1() as unknown as D1Database;
   const s = new D1Storage(raw);
   await s.usernames.put({ username: U, irkPubHex: "ab".repeat(32), claimedAt: 1 });
@@ -45,7 +42,6 @@ async function world(over: Partial<Pick<BoxDoorbellDeps, "serverMigrations" | "s
     secretMailbox: s.secretMailbox,
     serverMigrations: over.serverMigrations ?? s.serverMigrations,
     serverTransfers: over.serverTransfers ?? s.serverTransfers,
-    serverEvictions: over.serverEvictions ?? s.serverEvictions,
     userServiceAliases: s.userServiceAliases,
     grants: s.deviceCapabilityGrants,
     identities: s.deviceIdentities,
@@ -80,21 +76,16 @@ describe("lanes: the six mailbox lanes", () => {
     await s.secretMailbox.putSwkDeposit(deposit(HOST, "01".repeat(32)));
     await s.secretMailbox.putCgkDeposit(deposit(HOST, "02".repeat(32)));
     await s.secretMailbox.putPairingDeposit(deposit(HOST, "03".repeat(32)));
-    await s.secretMailbox.putUpdateDeposit(deposit(HOST, "04".repeat(32)));
-    await s.secretMailbox.putSelfDeleteDeposit(deposit(HOST, "05".repeat(32)));
     await s.secretMailbox.putEntitlementDeposit(deposit(HOST, "06".repeat(32)));
-    expect((await ring()).lanes).toEqual(["cgk", "entitlement-deposit", "pairing", "self-delete", "swk", "update"]);
+    expect((await ring()).lanes).toEqual(["cgk", "entitlement-deposit", "pairing", "swk"]);
 
     expect((await handleConsumeSwkDeposit(sm, HOST)).status).toBe(200);
     expect((await handleConsumeCgkDeposit(sm, HOST)).status).toBe(200);
     expect((await handleConsumePairingDeposit(sm, HOST)).status).toBe(200);
-    expect((await handleConsumeUpdateDeposit(sm, HOST)).status).toBe(200);
-    // The self-delete order is read without being consumed: it stays.
-    expect((await handleConsumeSelfDeleteDeposit(sm, HOST, STK)).status).toBe(200);
-    expect((await ring()).lanes).toEqual(["entitlement-deposit", "self-delete"]);
+    expect((await ring()).lanes).toEqual(["entitlement-deposit"]);
 
     // Every lane the doorbell left out answers a poll with 404.
-    for (const call of [handleConsumeSwkDeposit, handleConsumeCgkDeposit, handleConsumePairingDeposit, handleConsumeUpdateDeposit]) {
+    for (const call of [handleConsumeSwkDeposit, handleConsumeCgkDeposit, handleConsumePairingDeposit]) {
       expect((await call(sm, HOST)).status).toBe(404);
     }
     void deps;
@@ -170,15 +161,6 @@ describe("lanes: migration, rehome, decommission agree with their handlers", () 
         HOST,
       );
       expect((await ring()).lanes.includes("rehome"), name).toBe(handler.status === 200);
-    }
-  });
-
-  it("decommission: an eviction order for this box's key rings, as GET decommission answers", async () => {
-    const row = { orderJson: "{}", orderSignatureHex: "ee".repeat(64) } as ServerEvictionRecord;
-    for (const [name, found] of [["none", undefined], ["an order", row]] as const) {
-      const { ring, deps } = await world({ serverEvictions: { getEviction: async () => found } });
-      const handler = await handleGetDecommission({ serverEvictions: deps.serverEvictions } as never, HOST, STK);
-      expect((await ring()).lanes.includes("decommission"), name).toBe(handler.status === 200);
     }
   });
 });

@@ -20,13 +20,10 @@
  * ZERO active (`revokedAt === null`) device grants for the account.
  */
 
-import { grantPqSignatureJson } from "./deviceCapabilityGrants.js";
 import { releaseAccountLinks, type VoiciNamesDeps } from "./voiciNames.js";
 import {
   verifyAccountSelfDelete,
-  verifyServersSelfDelete,
   type AccountSelfDelete,
-  type ServersSelfDelete,
 } from "@flagship/protocol";
 import type {
   AuthStateStorage,
@@ -99,39 +96,24 @@ export interface AccountDeletionDeps {
   voici?: Pick<VoiciNamesDeps, "voiciLinks" | "voiciNames">;
   /** voi.ci pages and Messages (docs/voici-and-messages.md §10.3): the page, its pieces, mailbox, drafts and state go. */
   voiciPages?: { deleteAccount(username: string): Promise<unknown> };
-  /** Mailbox the §5 content-wipe order is DEPOSITED into (one row per owned
-   *  server), so an online box consumes it on its heartbeat and wipes. Absent
-   *  ⇒ the content-wipe is recorded as an audit row only (no box-side delivery).
-   */
-  secretMailbox?: SecretMailboxStorage;
   dns?: DnsDeleteClient;
   freshnessMs?: number;
-  /** TTL for a deposited self-delete order (ms). Default 10 years: the box
-   *  reads its own order without consuming it, so a box that comes back long
-   *  after the account died still finds it and wipes. */
-  selfDeleteTtlMs?: number;
+  /**
+   * Checks the bundled `server.self-delete` command on the account's head and keeps it in the box command lane
+   * (boxCommandLane.ts); absent, a bundle with a content wipe is refused.
+   */
+  depositSelfDelete?: (username: string, command: unknown) => Promise<{ ok: true } | { ok: false; code: string }>;
   now?: () => number;
 }
 
-/** Default self-delete deposit TTL: 10 years (in effect, until the box acts on it). */
-const DEFAULT_SELF_DELETE_TTL_MS = 10 * 365 * 24 * 60 * 60 * 1000;
-
-function utf8ToHex(s: string): string {
-  const bytes = new TextEncoder().encode(s);
-  let out = "";
-  for (const b of bytes) out += b.toString(16).padStart(2, "0");
-  return out;
-}
 
 interface BundleBody {
   accountSelfDelete?: {
     request?: { username?: string; issuedAt?: number };
     signature?: string;
   };
-  serversSelfDelete?: {
-    request?: { username?: string; issuedAt?: number };
-    signature?: string;
-  };
+  /** `{ command }`: a signed `server.self-delete` (Q01 P29). */
+  serversSelfDelete?: { command?: unknown };
 }
 
 /**
@@ -481,101 +463,22 @@ export async function handleAccountDeletionBundle(
   const others = await otherLiveDevices(deps, username, !!userRec.adminRootPubHex);
   if (others > 0) return otherDevicesRemain(others);
 
-  // ── §5 bundle invariant — validate the (optional) servers-self-delete BEFORE
-  //    any commit, so a bad companion rejects the WHOLE bundle (neither order
-  //    is recorded/forwarded). ──────────────────────────────────────────────
-  let serversOrder: ServersSelfDelete | null = null;
-  let serversSigHex: string | null = null;
-  let serversPq: string | undefined;
+  // ── §5 bundle invariant — the (optional) content wipe is a `server.self-delete` command v1 (Q01 P29) that
+  //    `.com` checks on the account's head and keeps in the box command lane BEFORE any commit, so a bad companion
+  //    rejects the WHOLE bundle. Every server of the account reads it there (also after the account is gone) and
+  //    verifies it again on its own head. ──────────────────────────────────────────────────────────────────
+  let serversSelfDeleteForwarded = 0;
   const sd = body?.serversSelfDelete;
   if (sd !== undefined) {
-    // The owner's hybrid signature, relayed opaque for a strict box (pq-suites.md §21.1).
-    const pq = grantPqSignatureJson((sd as { pqSignature?: unknown } | null)?.pqSignature);
-    if (pq === null) return malformed("malformed serversSelfDelete");
-    serversPq = pq;
-    if (
-      !sd.request ||
-      typeof sd.request.username !== "string" ||
-      typeof sd.request.issuedAt !== "number" ||
-      typeof sd.signature !== "string" ||
-      !HEX128.test(sd.signature)
-    ) {
+    const command = (sd as { command?: unknown } | null)?.command;
+    if (!command || typeof command !== "object" || (command as { op?: unknown }).op !== "server.self-delete") {
       return malformed("malformed serversSelfDelete");
     }
-    // The companion must name the SAME account.
-    if (sd.request.username.toLowerCase() !== username) {
-      return forbidden("serversSelfDelete username mismatch");
-    }
-    if (Math.abs(now - sd.request.issuedAt) > freshnessMs) {
-      return forbidden("stale serversSelfDelete");
-    }
-    let sdSig: Uint8Array;
-    try {
-      sdSig = hexToBytes(sd.signature);
-    } catch {
-      return malformed("invalid hex");
-    }
-    const candidate: ServersSelfDelete = {
-      username,
-      issuedAt: sd.request.issuedAt,
-    };
-    // Slice D §2 row 26 — SENSITIVE: same master-admin authority as the account
-    // order (legacy owner-IRK when no admin root is pinned).
-    const sdAuthz = await authorizeSensitiveComOp(
-      { grants: deps.deviceCapabilityGrants, now: deps.now },
-      {
-        username,
-        userRec,
-        verifyWith: (pub) => verifyServersSelfDelete(candidate, sdSig, hexToBytes(pub)),
-        now,
-      },
-    );
-    if (!sdAuthz.ok) {
-      return forbidden("invalid serversSelfDelete signature");
-    }
-    serversOrder = candidate;
-    serversSigHex = sd.signature.toLowerCase();
-  }
-
-  // ── Commit. Record/forward the servers-self-delete order FIRST (while the
-  //    server records + their boot channels still exist), then hard-delete the
-  //    account. The whole thing only reaches here when every check passed, so
-  //    the bundle is committed atomically (all-or-nothing). ──────────────────
-  let serversSelfDeleteForwarded = 0;
-  if (serversOrder && serversSigHex) {
-    // The deposited carrier is the PUBLIC owner-IRK-signed order envelope, hex
-    // of UTF-8 JSON — the same shape the daemon decodes + re-verifies. `.com`
-    // can't forge it (a relay holds no IRK), so a public consume-once read is
-    // harmless. The deposit nonce is the order signature truncated to 32 bytes;
-    // the same nonce on different domains is fine (the row key is per-domain).
-    const carrierHex = utf8ToHex(
-      JSON.stringify({
-        request: { username, issuedAt: serversOrder.issuedAt },
-        signature: serversSigHex,
-        ...(serversPq ? { pqSignature: JSON.parse(serversPq) } : {}),
-      }),
-    );
-    const nonceHex = serversSigHex.slice(0, 64);
-    const ttlMs = deps.selfDeleteTtlMs ?? DEFAULT_SELF_DELETE_TTL_MS;
-    const ownedServers = await deps.servers.listForUser(username);
-    for (const s of ownedServers) {
+    if (!deps.depositSelfDelete) return forbidden("this server can't deliver a content wipe");
+    const kept = await deps.depositSelfDelete(username, command);
+    if (!kept.ok) return forbidden(`serversSelfDelete refused: ${kept.code}`);
+    for (const s of await deps.servers.listForUser(username)) {
       if (s.revokedAt) continue;
-      // Deposit the wipe order for an online box to consume on its heartbeat.
-      if (deps.secretMailbox) {
-        try {
-          await deps.secretMailbox.putSelfDeleteDeposit({
-            serverDomain: s.serverDomain,
-            username,
-            requestNonceHex: nonceHex,
-            stkPubHex: s.identityPubKeyHex,
-            sealedHex: carrierHex,
-            issuedAt: serversOrder.issuedAt,
-            expiresAt: now + ttlMs,
-          });
-        } catch {
-          /* swallow — delivery is best-effort; the account death still lands */
-        }
-      }
       try {
         await recordAuditEvent(
           { auditEvents: deps.auditEvents },
@@ -602,7 +505,7 @@ export async function handleAccountDeletionBundle(
       {
         username,
         eventKind: "account-deleted",
-        detail: serversOrder
+        detail: sd !== undefined
           ? `Account deleted (last device); content-wipe requested for ${serversSelfDeleteForwarded} server(s)`
           : "Account deleted (last device)",
         devicePrefix: "",
@@ -619,7 +522,7 @@ export async function handleAccountDeletionBundle(
     deletedAt: now,
     serversTornDown,
     serversSelfDeleteForwarded,
-    contentWipeRequested: serversOrder !== null,
+    contentWipeRequested: sd !== undefined,
   });
 }
 

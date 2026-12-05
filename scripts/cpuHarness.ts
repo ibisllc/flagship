@@ -712,15 +712,16 @@ export const SCENARIOS: Scenario[] = [
     ["swk-deposit", "swk-deposit"],
     ["cgk-deposit", "cgk-deposit"],
     ["pairing-deposit", "pairing-deposit"],
-    ["update", "update"],
-    ["self-delete", "self-delete?stk=" + "00".repeat(32)],
-    ["decommission", "decommission"],
     ["migration-assignment", "migration-assignment"],
     ["transfer-rehome", "transfer/rehome"],
   ].map(([id, tail]) =>
     http(`lane-${id}`, `GET /api/server/<d>/${tail} (box polls an empty lane)`, "every box, every 5 min", (w) =>
-      new Request(`${ORIGIN}/api/server/${w.servers[0]!.domain}/${tail}`, /-deposit$|^update$/.test(tail!) ? { headers: { authorization: `Bearer ${w.boxReadToken}` } } : {}),
+      new Request(`${ORIGIN}/api/server/${w.servers[0]!.domain}/${tail}`, /-deposit$/.test(tail!) ? { headers: { authorization: `Bearer ${w.boxReadToken}` } } : {}),
     { expect: [200, 204, 400, 404] })),
+  // Q01 P29: box orders (update, decommission, self-delete, server order) wait in the box command lane.
+  http("lane-box-commands", "GET /api/box-commands/<accountId>/<serverId> (box polls an empty lane)", "every box, every 5 min", () =>
+    new Request(`${ORIGIN}/api/box-commands/${"ac".repeat(16)}/${"5e".repeat(32)}`),
+    { expect: [200] }),
   http("apps-aliases", "GET /api/users/<u>/apps/aliases (read token)", "boxes, every minute", (w) =>
     authed(w, `/api/users/${ACCOUNT}/apps/aliases`)),
   http("account-key-lane", "GET /api/users/<u>/account-key-rotations (read token)", "boxes, when the doorbell stamp moves", (w) =>

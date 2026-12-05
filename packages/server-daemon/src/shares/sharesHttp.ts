@@ -46,7 +46,6 @@ import { isServerArchivePath } from "../serverArchive/service.js";
 import { isRestoreMergePath } from "../serverArchive/merge/service.js";
 import { shareRefusal, shareRouteNeed } from "./shareRoutes.js";
 import { hexBytes, memberKey, type HeldShare, type ShareStore } from "./shareStore.js";
-import type { ShareUpdateOrder } from "./shareUpdate.js";
 import type { ShareInvites } from "./shareInvites.js";
 import type { ShareEnd } from "../accessJournal.js";
 
@@ -171,8 +170,6 @@ export interface SharesDeps {
   verifyRolloverAttestation?: (s: SignedRollover<ShareMemberRollover>) => { ok: true } | { ok: false; reason: string };
   /** Is this owner session a companion (read-only browser)? */
   isCompanion?: (req: HttpRequest) => boolean;
-  /** A co-manager's update order; absent where the box can't update itself. */
-  serverUpdate?: ShareUpdateOrder | null;
   /** A co-manager's invites to the apps (absent: the routes answer 503). */
   invites?: ShareInvites | null;
   /** The account's co-managers across its servers and the plan's cap (coManagerCap.ts). */
@@ -309,15 +306,6 @@ export function buildShares(deps: SharesDeps) {
       if (r) return r;
     }
 
-    if (path === "/api/shares/update" && method === "POST") {
-      const c = resolve(req);
-      if (!c) return err(401, "share session ended or expired", { code: "share-session" });
-      if (c.level !== "manage") return err(403, "manage-only", { code: "manage-only" });
-      if (!deps.serverUpdate) return err(503, "this server can't update itself", { code: "no-self-update" });
-      const r = await deps.serverUpdate(c, body(req));
-      return json(r.status, r.body);
-    }
-
     if (path === "/api/shares/me" && method === "GET") {
       const c = resolve(req);
       if (!c) return err(401, "share session required");
@@ -327,7 +315,7 @@ export function buildShares(deps: SharesDeps) {
         unlockAtBoot: c.unlockAtBoot,
         seeAppData: c.seeAppData,
         serverDomain: deps.serverDomain,
-        canUpdate: c.level === "manage" && !!deps.serverUpdate,
+        canUpdate: c.level === "manage",
       });
     }
     return err(404, "share route not found");

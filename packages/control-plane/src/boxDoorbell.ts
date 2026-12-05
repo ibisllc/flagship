@@ -32,7 +32,6 @@ import type {
   DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
   SecretMailboxStorage,
-  ServerEvictionStorage,
   ServerMigrationStorage,
   ServerRecord,
   ServerTransferStorage,
@@ -52,7 +51,7 @@ import { isRehomeReady } from "./serverTransfer.js";
 export interface BoxDoorbell {
   v: 1;
   /** Lanes with something waiting: any of `swk`, `cgk`, `pairing`, `entitlement-deposit`,
-   *  `update`, `self-delete`, `rehome`, `migration`, `decommission`. */
+   *  `rehome`, `migration` (box orders arrive by the box command lane, Q01 P29). */
   lanes: string[];
   stamps: { aliases: string; grants: string; rotations: string; keyRotations?: string };
   /**
@@ -72,7 +71,6 @@ export interface BoxDoorbellDeps {
   secretMailbox: Pick<SecretMailboxStorage, "pendingDepositPurposes">;
   serverMigrations: Pick<ServerMigrationStorage, "listForUser">;
   serverTransfers: Pick<ServerTransferStorage, "getOffer">;
-  serverEvictions: Pick<ServerEvictionStorage, "getEviction">;
   userServiceAliases: UserServiceAliasStorage;
   grants: DeviceCapabilityGrantStorage;
   identities: DeviceIdentityStorage;
@@ -101,11 +99,10 @@ export async function buildBoxDoorbell(
   const keyLaneP = deps.accountKeyRotations
     ? buildAccountKeyLane({ usernames: deps.usernames, rotations: deps.accountKeyRotations, adminRootRotations: deps.rotations }, user)
     : Promise.resolve(null);
-  const [purposes, sessions, transfer, eviction, aliases, grants, rotations, keyLane, receipt] = await Promise.all([
+  const [purposes, sessions, transfer, aliases, grants, rotations, keyLane, receipt] = await Promise.all([
     deps.secretMailbox.pendingDepositPurposes(server.serverDomain, now),
     deps.serverMigrations.listForUser(server.username),
     deps.serverTransfers.getOffer(server.serverDomain, now),
-    deps.serverEvictions.getEviction(host, server.identityPubKeyHex.toLowerCase()),
     handleListAppAliases({ userServiceAliases: deps.userServiceAliases }, user),
     handleListAccountDeviceGrants({ storage: deps.grants, identities: deps.identities, usernames: deps.usernames }, user),
     handleListAdminRootRotations({ usernames: deps.usernames, rotations: deps.rotations }, user),
@@ -115,7 +112,6 @@ export async function buildBoxDoorbell(
   const lanes = new Set<string>(purposes);
   if (findMigrationAssignment(sessions, host)) lanes.add("migration");
   if (isRehomeReady(transfer)) lanes.add("rehome");
-  if (eviction) lanes.add("decommission");
   return {
     v: 1,
     lanes: [...lanes].sort(),

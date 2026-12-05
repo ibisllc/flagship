@@ -78,11 +78,7 @@ import {
   handleConsumeCgkDeposit,
   handleConsumeRekeyDeposits,
   handlePostRekeyDeposit,
-  handlePostUpdateDeposit,
-  handleConsumeUpdateDeposit,
-  handleConsumeSelfDeleteDeposit,
-  handlePostDecommission,
-  handleGetDecommission,
+  recordDecommissionCommand,
   handleGetEvictionChain,
   handlePostEpochComplete,
   handlePostAckOld,
@@ -1004,12 +1000,6 @@ const ROUTE_RE = {
   CGK_DEPOSIT: /^\/api\/server\/([^/]+)\/cgk-deposit$/,
   // Re-keys after an account-key change: POST admin-root-signed, GET the box's own read token.
   REKEY_DEPOSIT: /^\/api\/server\/([^/]+)\/rekey-deposit$/,
-  // Admin-authorized in-place server-update order (docs/server-update-mechanism.md):
-  //   POST  phone deposits the admin-signed UpdateOrder (mailbox-auth + Slice-D
-  //         admin-authority gate — the sensitive-op check)
-  //   GET   the box fetches its own order (PUBLIC consume-once; re-verifies box-side)
-  UPDATE_DEPOSIT: /^\/api\/server\/([^/]+)\/update$/,
-  SELF_DELETE_DEPOSIT: /^\/api\/server\/([^/]+)\/self-delete$/,
   // Peer-backup (server-migration Layer 0). request-peers is the STK-signed
   // matchmaker (same-account pods, v0); stk is the exact-match directory
   // lookup a receiving peer resolves a shard-caller's STK with; the
@@ -1031,7 +1021,6 @@ const ROUTE_RE = {
   DECOMMISSION_EPOCH_COMPLETE: /^\/api\/server\/([^/]+)\/decommission\/epoch-complete$/,
   DECOMMISSION_ACK_OLD: /^\/api\/server\/([^/]+)\/decommission\/ack-old$/,
   DECOMMISSION_ACK_NEW: /^\/api\/server\/([^/]+)\/decommission\/ack-new$/,
-  DECOMMISSION: /^\/api\/server\/([^/]+)\/decommission$/,
   EVICTION_CHAIN: /^\/api\/server\/([^/]+)\/eviction-chain$/,
   // Server-migration orchestration (docs/server-migration.md). The bare
   // `migration` path is method-discriminated (POST admin-signed initiate /
@@ -2091,9 +2080,16 @@ export async function tryControlPlane(
           serverOrders: storage.serverOrders,
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
           voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database), recoveryRecordsV4: new D1RecoveryRecordV4Storage(env.DB as D1Database),
-          // §5 box-side delivery: deposit the content-wipe order for each owned
-          // server so an online box consumes it on its heartbeat and wipes.
-          secretMailbox: storage.secretMailbox,
+          // §5 box-side delivery (Q01 P29): the `server.self-delete` command goes into the box command lane, which
+          // outlives the account; every server reads and verifies it.
+          depositSelfDelete: async (username: string, command: unknown) => {
+            const lane = boxCommandLaneDeps(storage, env);
+            const accountId = await new D1AuthStateStorage(env.DB as D1Database).accountIdFor(username);
+            if (!accountId || (command as { accountId?: unknown }).accountId !== accountId) return { ok: false as const, code: "wrong-account" };
+            const r = await handlePostBoxCommand(lane, accountId, { command });
+            const code = (r.body as { code?: string }).code;
+            return r.status === 200 ? { ok: true as const } : { ok: false as const, code: code ?? `HTTP ${r.status}` };
+          },
           ...(delDns ? { dns: delDns } : {}),
         },
         await readJson(request),
@@ -2721,44 +2717,13 @@ export async function tryControlPlane(
       if (refused) return refused;
       return finishPlain(await handleConsumeRekeyDeposits(buildSecretMailboxDeps(), host));
     }
-    // Admin-authorized in-place server-update order — phone deposit (IRK mailbox-
-    // auth + the Slice-D admin-authority gate, the sensitive-op check) + box
-    // consume-once read (the box re-verifies the order under its pinned admin root).
-    if (method === "POST" && (m = path.match(ROUTE_RE.UPDATE_DEPOSIT))) {
-      return finishPlain(
-        await handlePostUpdateDeposit(
-          buildSecretMailboxDeps(),
-          decodeURIComponent(m[1]!),
-          await readJson(request),
-        ),
-      );
-    }
-    if (method === "GET" && (m = path.match(ROUTE_RE.UPDATE_DEPOSIT))) {
-      const host = decodeURIComponent(m[1]!);
-      const refused = await gateServerRead(storage, env, request, host);
-      if (refused) return refused;
-      return finishPlain(await handleConsumeUpdateDeposit(buildSecretMailboxDeps(), host));
-    }
-    // Account-death content-wipe — the box's read of the owner-IRK-signed
-    // servers-self-delete order .com deposited at the last-device deletion:
-    // non-consuming when the box names its STK (`?stk=`), consume-once for older
-    // boxes; revoke-tolerant; the box re-verifies the order under the owner IRK.
-    if (method === "GET" && (m = path.match(ROUTE_RE.SELF_DELETE_DEPOSIT))) {
-      return finishPlain(
-        await handleConsumeSelfDeleteDeposit(buildSecretMailboxDeps(), decodeURIComponent(m[1]!), url.searchParams.get("stk")),
-      );
-    }
-    // Graceful server-replacement decommission (docs/server-replacement-graceful-
-    // decommission.md). The deposit is owner mailbox-authed; the box-fetch +
-    // chain-fetch + epoch/ack reports are public (the order is owner-IRK-signed
-    // and re-verified box-side). The sub-path matchers run BEFORE the bare
-    // `decommission` matcher so a method-discriminated bare path can't swallow them.
+    // Graceful server-replacement decommission (docs/server-replacement-graceful-decommission.md): the order is a
+    // `server.decommission` command in the box command lane (Q01 P29), which records the eviction; the chain read and
+    // the epoch/ack reports here are public and non-destructive.
     const buildDecommissionDeps = () => ({
       servers: storage.servers,
       usernames: storage.usernames,
       serverEvictions: storage.serverEvictions,
-      mailbox: buildSecretMailboxDeps(),
-      grants: storage.deviceCapabilityGrants,
     });
     if (method === "POST" && (m = path.match(ROUTE_RE.DECOMMISSION_EPOCH_COMPLETE))) {
       return finishPlain(
@@ -2781,24 +2746,6 @@ export async function tryControlPlane(
     if (method === "POST" && (m = path.match(ROUTE_RE.DECOMMISSION_ACK_NEW))) {
       return finishPlain(
         await handlePostAckNew(buildDecommissionDeps(), decodeURIComponent(m[1]!)),
-      );
-    }
-    if (method === "POST" && (m = path.match(ROUTE_RE.DECOMMISSION))) {
-      return finishPlain(
-        await handlePostDecommission(
-          buildDecommissionDeps(),
-          decodeURIComponent(m[1]!),
-          await readJson(request),
-        ),
-      );
-    }
-    if (method === "GET" && (m = path.match(ROUTE_RE.DECOMMISSION))) {
-      return finishPlain(
-        await handleGetDecommission(
-          buildDecommissionDeps(),
-          decodeURIComponent(m[1]!),
-          url.searchParams.get("stk"),
-        ),
       );
     }
     if (method === "GET" && (m = path.match(ROUTE_RE.EVICTION_CHAIN))) {
@@ -2853,7 +2800,7 @@ export async function tryControlPlane(
     if (method === "POST" && (m = path.match(ROUTE_RE.MIGRATION_FREEZE))) {
       return finishPlain(
         await handlePostMigrationFreeze(
-          { ...buildMigrationDeps(), decommission: buildDecommissionDeps() },
+          { ...buildMigrationDeps(), decommission: migrationDecommission(storage, env) },
           decodeURIComponent(m[1]!),
           await readJson(request),
         ),
@@ -3820,7 +3767,6 @@ export async function tryControlPlane(
                 secretMailbox: storage.secretMailbox,
                 serverMigrations: storage.serverMigrations,
                 serverTransfers: storage.serverTransfers,
-                serverEvictions: storage.serverEvictions,
                 userServiceAliases: storage.userServiceAliases,
                 grants: storage.deviceCapabilityGrants,
                 identities: storage.deviceIdentities,
@@ -5606,6 +5552,28 @@ function boxCommandLaneDeps(storage: D1Storage, env: ControlPlaneEnv): BoxComman
     onServerOrder: async (accountId, command) => {
       const username = await deps.store.usernameFor(accountId);
       if (username) await recordServerOrderCommand(storage.serverOrders, username, command);
+    },
+    onDecommission: (_accountId, command, server) => recordDecommissionCommand(storage.serverEvictions, command, server),
+  };
+}
+
+/** A migration's freeze hands its `server.decommission` to the box command lane of the host's account. */
+function migrationDecommission(storage: D1Storage, env: ControlPlaneEnv) {
+  const authStates = new D1AuthStateStorage(env.DB as D1Database);
+  const accountOf = async (host: string) => {
+    const reg = await storage.servers.get(host.toLowerCase());
+    return reg ? ((await authStates.accountIdFor(reg.username)) ?? null) : null;
+  };
+  return {
+    serverIdOf: async (host: string) => {
+      const accountId = await accountOf(host);
+      const head = accountId ? await comAccountCommandState(authStateDeps(storage, env), accountId) : null;
+      const servers = head?.head.body.servers as ReadonlyArray<{ serverId: string; domain: string }> | undefined;
+      return servers?.find((x) => x.domain === host.toLowerCase())?.serverId ?? null;
+    },
+    deposit: async (body: unknown) => {
+      const c = (body as { command?: { accountId?: unknown } }).command;
+      return handlePostBoxCommand(boxCommandLaneDeps(storage, env), typeof c?.accountId === "string" ? c.accountId : "", body);
     },
   };
 }

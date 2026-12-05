@@ -65,7 +65,6 @@ import { HEX64, hexToBytes } from "./hex.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { recordAuditEvent } from "./auditEvents.js";
 import { authPhoneMailbox, type SecretMailboxDeps } from "./secretMailbox.js";
-import { handlePostDecommission, type ServerDecommissionDeps } from "./serverDecommission.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
 
 export interface ServerMigrationDeps {
@@ -710,15 +709,16 @@ export async function handlePostMigrationAbort(
 // ──────────────────────────────────────────────────────────────────────
 
 /**
- * Phase 5. The body IS a decommission deposit (`{auth…, order, signature}` —
- * the owner-IRK/admin-signed ServerDecommission); this handler validates it
- * against the migration session, then DELEGATES to the eviction lane
- * (`handlePostDecommission` — the admin gate lives there) and stamps the
- * freeze phase on success. Reuse, not duplication: phases 5/7 are the
- * graceful-decommission machinery verbatim.
+ * Phase 5. The body carries the owner's `server.decommission` command v1 (`{ command }`, mode `after-migrate`;
+ * Q01 P29) for the migrating instance; this handler checks it names that instance, then hands it to the box command
+ * lane (`deposit`, which checks the signer on `.com`'s head and records the eviction) and stamps the freeze phase on
+ * success. The old box verifies the command itself.
  */
 export async function handlePostMigrationFreeze(
-  deps: ServerMigrationDeps & { decommission: ServerDecommissionDeps },
+  deps: ServerMigrationDeps & {
+    /** The box command lane deposit (`handlePostBoxCommand` for the account), and the serverId the head gives `host`. */
+    decommission: { deposit: (body: unknown) => Promise<HandlerResponse>; serverIdOf: (host: string) => Promise<string | null> };
+  },
   host: string,
   body: unknown,
 ): Promise<HandlerResponse> {
@@ -729,22 +729,15 @@ export async function handlePostMigrationFreeze(
   if (session.phase !== "ready" && session.phase !== "freezing") {
     return conflict("freeze requires a ready migration");
   }
-
-  // Pre-validate the embedded decommission order against the session BEFORE
-  // the eviction lane records anything.
-  const b = body as { order?: Record<string, unknown> };
-  const o = b?.order ?? {};
-  if (typeof o.retiredStkPubHex !== "string" || o.retiredStkPubHex.toLowerCase() !== session.oldStkPubHex) {
+  const c = (body as { command?: { op?: unknown; serverId?: unknown; payload?: { mode?: unknown } } } | null)?.command;
+  if (!c || c.op !== "server.decommission" || c.payload?.mode !== "after-migrate") {
+    return conflict("migration freeze requires the after-migrate decommission command");
+  }
+  if (c.serverId !== (await deps.decommission.serverIdOf(host))) {
     return conflict("decommission order does not target the migrating instance");
   }
-  if (o.finalBackup !== true) {
-    return conflict("migration freeze requires finalBackup (the final delta)");
-  }
-  if (o.diskDisposition !== session.disposition) {
-    return conflict("decommission disposition does not match the migration order");
-  }
 
-  const res = await handlePostDecommission(deps.decommission, host, body);
+  const res = await deps.decommission.deposit({ command: c });
   if (res.status !== 200) return res;
 
   if (session.phase !== "freezing") {

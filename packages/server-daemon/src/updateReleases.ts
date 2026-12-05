@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { ReleaseEndorsement } from "@ibisllc/maintainers";
+import { createHash } from "node:crypto";
+import { canonicalReleaseEndorsement, type ReleaseEndorsement } from "@ibisllc/maintainers";
 import { MAINTAINER_PINNED_MANDATE_HASH, type ReleasePqPin } from "@flagship/protocol";
 import { verifyEndorsementChainAgainstGit, verifyMaintainersFolder, type ReleaseStatus } from "./releaseVerifier.js";
 import { maintainersStatusFromRef } from "./selfUpdateReleaseGate.js";
@@ -22,6 +23,11 @@ export interface ReleaseEntry {
   tag: string;
   /** ISO 8601 issue time of the endorsement. */
   endorsedAt: string;
+  /**
+   * SHA-256 of the endorsement's canonical bytes (signatures excluded), hex: what a `server.update` command's
+   * `endorsementDigest` names (pq-suites.md §29.5, Q01 P29), so the owner's order binds the endorsement they saw.
+   */
+  endorsementDigest: string;
   relation: ReleaseRelation;
 }
 
@@ -35,6 +41,17 @@ export interface ReleaseCatalog {
   releases: ReleaseEntry[];
   /** Set when the fetch failed; the list is then from the local clone. */
   stale?: boolean;
+}
+
+/** SHA-256 of a release endorsement's canonical bytes (signatures excluded), hex. */
+export function endorsementDigestOf(e: ReleaseEndorsement): string {
+  const { signatures: _s, ...unsigned } = e as ReleaseEndorsement & { signatures?: unknown };
+  try {
+    return createHash("sha256").update(canonicalReleaseEndorsement(unsigned as Omit<ReleaseEndorsement, "signatures">)).digest("hex");
+  } catch {
+    // Not encodable, so no order can name it: listed without a digest, and an update to it is refused.
+    return "";
+  }
 }
 
 type Git = (args: string[], timeoutMs?: number) => Promise<{ ok: boolean; stdout: string }>;
@@ -136,7 +153,7 @@ export function buildReleaseCatalog(opts: ReleaseCatalogOptions): ReleaseCatalog
         log(`[updates] skipping ${e.semverTag}: lineage walk failed`);
         continue;
       }
-      releases.push({ commit, releaseId: e.releaseId, tag: e.semverTag, endorsedAt: e.issuedAt, relation });
+      releases.push({ commit, releaseId: e.releaseId, tag: e.semverTag, endorsedAt: e.issuedAt, endorsementDigest: endorsementDigestOf(e), relation });
     }
     releases.sort((a, b) => b.endorsedAt.localeCompare(a.endorsedAt));
     return {

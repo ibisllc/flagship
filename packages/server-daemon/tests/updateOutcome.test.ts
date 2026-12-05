@@ -14,13 +14,13 @@ const B = "b".repeat(40);
 
 describe("refusalRecord", () => {
   it("keeps the refusals an owner can act on", () => {
-    for (const reason of ["rejected", "wrong-domain", "stale", "from-commit-mismatch", "unendorsed", "apply-failed"] as const) {
+    for (const reason of ["from-commit-mismatch", "unendorsed", "apply-failed"] as const) {
       expect(refusalRecord({ applied: false, reason }, 7)).toEqual({ outcome: "refused", reason, at: 7 });
     }
   });
 
   it("ignores transient states, replays and successes", () => {
-    for (const reason of ["no-order", "error", "pending-verify", "replayed-nonce"] as const) {
+    for (const reason of ["error", "pending-verify", "busy", "catalog-refused"] as const) {
       expect(refusalRecord({ applied: false, reason }, 7)).toBeNull();
     }
     expect(refusalRecord({ applied: true, previousCommit: A, targetCommit: B }, 7)).toBeNull();
