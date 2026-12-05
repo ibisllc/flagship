@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bootShareId, hybridSigKeygen, openUnlockWrap, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
+import { applyRecoveryDelta, bootShareId, hybridSigKeygen, openUnlockWrap, proposalHash, verifyChain, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
 import { KeydService } from "../src/index.js";
 import { Chain, newCred, newServer, type Cred } from "../../server-daemon/tests/authState/fixture.js";
 import { KEM_SEED, PQ_SEED, SEED } from "./helpers.js";
@@ -170,6 +170,37 @@ describe("keyd boot share and unlock wraps", () => {
       expect(r2.newShare!.shareGen).toBe(2);
       expect(r2.newShare!.kBoot).not.toBe(r1.newShare!.kBoot);
       expect(r2.deposit.body.wraps.map((w) => w.credId)).toEqual([x.chain.admin.id]);
+    } finally {
+      x.cleanup();
+    }
+  });
+
+  it("wraps only for the effective head: a pending recovery's credential gets no wrap until keyd's own 72 h pass", () => {
+    const now = { t: T0 + HOUR };
+    const x = setup(now);
+    try {
+      const s = x.svc();
+      x.ready(s);
+      const p = x.chain.recoveryProposal(now.t);
+      const shown = x.call(s, "unlock.wraps", { chain: x.chain.hops, proposal: p }) as unknown as Wraps;
+      expect(shown.deposit.body.wraps.map((w) => w.credId)).toEqual([x.chain.admin.id]);
+      const v = verifyChain(x.chain.hops, now.t);
+      if (!v.ok) throw new Error(v.code);
+      const d = applyRecoveryDelta(v.state, v.state, p);
+      if (!d.ok) throw new Error(d.code);
+      const cancelBy = p.body.issuedAt + 72 * HOUR;
+      const effect = {
+        effect: d.state.stateHash,
+        delta: p,
+        decision: { v: 1, accountId: x.chain.accountId, proposalHash: proposalHash(p), outcome: "effective", baseVersion: p.body.baseVersion, baseHash: p.body.baseHash, cancelBy, decidedAt: cancelBy + 1, cancelDigest: "none" },
+      };
+      now.t += 72 * HOUR - 1;
+      expect(() => x.call(s, "unlock.wraps", { chain: [...x.chain.hops, effect] })).toThrow(/recovery-pending/);
+      now.t += 1;
+      const after = x.call(s, "unlock.wraps", { chain: [...x.chain.hops, effect] }) as unknown as Wraps;
+      expect(after.deposit.body.wraps.map((w) => w.credId)).toEqual([x.chain.recovered.id]);
+      // The replaced admin received S, so the share rotates.
+      expect(after.rotated).toBe(true);
     } finally {
       x.cleanup();
     }

@@ -156,7 +156,7 @@ impl UnlockHolder {
 
 /// The credentials of `head` that get a wrap for `server_id` (§30.2: active at `now`, `unlock:<server>`,
 /// `unlock:*` or `lease:<server>`, a share only for a server it covers), sorted by id. `head` must be the
-/// effective head (§28.3). P02R SWITCH POINT: callers pass the chain's head until `effective_head` lands.
+/// effective head (§28.3): keyd passes the head of its `effective_head` walk.
 #[must_use]
 pub fn unlock_holders(head: &AuthState, server_id: &str, now: u64) -> Vec<UnlockHolder> {
     let creds = head
