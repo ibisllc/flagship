@@ -1327,6 +1327,13 @@ export async function tryBootHost(
   if (path === "/api/health") {
     return bootJson({ ok: true, service: "flagship-com", surface: "boot" }, 200);
   }
+  // The CA-signed time (signedTime.ts), here too: the premount only knows the boot host, and its expiry checks read
+  // bootNow = max(clock, floor, this time once its own CA chain verifies it) (pq-suites.md §30).
+  if (request.method === "POST" && ROUTE_RE.SIGNED_TIME.test(path)) {
+    const ca: CaIssuer = caKeypairFromEnv({ FLAGSHIP_CA_PRIV_HEX: env.FLAGSHIP_CA_PRIV_HEX, FLAGSHIP_CA_ISSUER: env.FLAGSHIP_CA_ISSUER });
+    const r = handleSignedTime({ ca, caHybrid: caHybridFromEnv(env, workerCaKeysPq()) }, await readJson(request));
+    return bootJson(r.body, r.status);
+  }
   if (!path.startsWith("/api/boot/")) {
     return bootJson({ error: "not found" }, 404);
   }

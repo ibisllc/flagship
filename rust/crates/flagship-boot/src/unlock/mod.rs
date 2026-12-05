@@ -549,11 +549,20 @@ pub fn main(args: &[Vec<u8>], log: &mut dyn Write) -> i32 {
         }
         other => other.clone(),
     };
+    let ca_time = flow::signed_time(
+        &transport,
+        &p.endpoint,
+        &OsRandom,
+        &p.boot.boot_dir,
+        &flow::TimePins::baked(),
+        log,
+    );
     let clock = match &console {
         Some(c) => system::SystemClock::with_console(c),
         None => system::SystemClock::new(),
     }
-    .with_floor(p.time_floor_ms);
+    .with_floor(p.time_floor_ms)
+    .with_ca_time(ca_time);
     let custody = BootCustody {
         dir: p.boot.boot_dir.clone(),
     };

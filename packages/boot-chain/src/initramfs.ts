@@ -192,9 +192,10 @@ _uuid_err="$(flagship_record_disk_uuids /etc/fstab /etc/crypttab "\${DESTDIR}" 2
 # key and the unlock projection with its floor, K_boot and the lease key (files,
 # or TPM-sealed objects plus the tpm2-tools and TCTI to open them and read the
 # projection counter). The premount reads the live /boot partition; these copies
-# serve only when it does not mount (then no lease opens).
+# serve only when it does not mount (then no lease opens). flagship-ca-trust.json is the
+# ca-track snapshot the CA-signed time is checked against (the baked pins are the root).
 for _f in flagship-boot-mldsa.key flagship-stk-hybrid.pub flagship-unlock-authority flagship-unlock-authority.floor \\
-    flagship-unlock-authority.tpm flagship-time-floor flagship-boot-share.key flagship-lease-kem.key; do
+    flagship-unlock-authority.tpm flagship-time-floor flagship-ca-trust.json flagship-boot-share.key flagship-lease-kem.key; do
   [ ! -s "/boot/$_f" ] || { cp "/boot/$_f" "\${DESTDIR}/boot/$_f"; chmod 600 "\${DESTDIR}/boot/$_f"; }
 done
 for _d in flagship-lease-kem.tpm flagship-boot-share.tpm; do

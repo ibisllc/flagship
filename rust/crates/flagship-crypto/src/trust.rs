@@ -93,6 +93,8 @@ pub enum Role {
     BoxStk,
     BootKey,
     ReleaseKey,
+    /// `.com`'s CA signing key (TS `caKeyPq.ts`).
+    CaKey,
 }
 
 impl Role {
@@ -105,6 +107,7 @@ impl Role {
             Self::BoxStk => "box-stk",
             Self::BootKey => "boot-key",
             Self::ReleaseKey => "release-key",
+            Self::CaKey => "ca-key",
         }
     }
 
@@ -118,6 +121,7 @@ impl Role {
             "box-stk" => Ok(Self::BoxStk),
             "boot-key" => Ok(Self::BootKey),
             "release-key" => Ok(Self::ReleaseKey),
+            "ca-key" => Ok(Self::CaKey),
             _ => Err(TrustError::BindingRole),
         }
     }

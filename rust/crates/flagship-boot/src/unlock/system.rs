@@ -17,6 +17,9 @@ pub struct SystemClock {
     /// The time floor the daemon last wrote to `/boot` (epoch ms): the clock never reads earlier,
     /// so a box whose clock was set back cannot take a lease that had already expired.
     floor_ms: u64,
+    /// `.com`'s CA-signed time (epoch ms) and the monotonic instant it was taken: the clock never reads earlier than
+    /// that time plus what elapsed since, so bootNow = max(clock, floor, verified CA time).
+    ca: Option<(u64, Instant)>,
 }
 
 impl SystemClock {
@@ -25,6 +28,7 @@ impl SystemClock {
         Self {
             console: None,
             floor_ms: 0,
+            ca: None,
         }
     }
 
@@ -33,6 +37,19 @@ impl SystemClock {
     pub fn with_floor(mut self, floor_ms: u64) -> Self {
         self.floor_ms = floor_ms;
         self
+    }
+
+    /// Never read earlier than a verified CA-signed time (`flow::signed_time`), advanced on the monotonic clock.
+    #[must_use]
+    pub fn with_ca_time(mut self, ca_ms: Option<u64>) -> Self {
+        self.ca = ca_ms.map(|t| (t, Instant::now()));
+        self
+    }
+
+    fn ca_now_ms(&self) -> u64 {
+        self.ca.map_or(0, |(t, at)| {
+            t.saturating_add(u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX))
+        })
     }
 
     /// Read lines from `console` (e.g. `/dev/console`) during waits.
@@ -55,6 +72,7 @@ impl SystemClock {
         Self {
             console: spawned.ok().map(|_| rx),
             floor_ms: 0,
+            ca: None,
         }
     }
 }
@@ -76,10 +94,14 @@ impl Clock for SystemClock {
         u64::try_from(since_epoch().as_millis())
             .unwrap_or(u64::MAX)
             .max(self.floor_ms)
+            .max(self.ca_now_ms())
     }
 
     fn now_secs(&self) -> u64 {
-        since_epoch().as_secs().max(self.floor_ms / 1000)
+        since_epoch()
+            .as_secs()
+            .max(self.floor_ms / 1000)
+            .max(self.ca_now_ms() / 1000)
     }
 
     fn wait(&self, secs: u64) -> Wake {

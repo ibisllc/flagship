@@ -155,6 +155,20 @@ export class TrustedClock {
   }
 }
 
+/**
+ * Writes the ca-track snapshot to `/boot` (`bootCaTrustBundle`) when it changed, for the boot clients' CA-signed time.
+ * A read-only or absent `/boot` leaves the boot clients on the clock raised to the floor.
+ */
+export async function writeBootCaTrust(bootPath: string, bundle: unknown, log?: (m: string) => void): Promise<void> {
+  const text = `${JSON.stringify(bundle)}\n`;
+  try {
+    if ((await readFile(bootPath, "utf8").catch(() => "")) === text) return;
+    await writeFileDurable(bootPath, text, 0o644);
+  } catch (e) {
+    log?.(`[time] could not write the ca-track snapshot to /boot (${(e as Error).message})`);
+  }
+}
+
 /** The clock expiry checks read; set at boot, the system clock until then (and in tests). */
 let current: TrustedClock | null = null;
 

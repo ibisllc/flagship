@@ -223,6 +223,19 @@ export function caTrustChainFromFolder(
   return makeCaTrustChain(caChain, leases);
 }
 
+/** `/boot/flagship-ca-trust.json`: the ca-track snapshot the boot clients check `.com`'s signed time against. */
+export const BOOT_CA_TRUST_FILE = "flagship-ca-trust.json";
+
+/**
+ * The ca-track snapshot for `/boot` (pq-suites.md §30, Q01 P18): the `ca` mandates, the CA leases and their PQ half,
+ * as `{v:1, mandates, endorsements, pqBindings, pqEndorsements}`. The boot clients verify it forward from the pins
+ * they bake (tools/boot-ca-time-vectors.ts), so the file carries no trust of its own.
+ */
+export function bootCaTrustBundle(gitRepoPath: string): { v: 1; mandates: unknown[]; endorsements: unknown[]; pqBindings: unknown[]; pqEndorsements: unknown[] } {
+  const store = readStoreFromDisk(path.join(gitRepoPath, ".maintainers"));
+  return { v: 1, mandates: store.mandatesByTrack.get("ca") ?? [], endorsements: store.caEndorsements, pqBindings: store.caPqBindings, pqEndorsements: store.caPqEndorsements };
+}
+
 /**
  * The ca-track holder's PQ bindings (`.maintainers/ca-pq/bindings/*.json`), which a CA artifact's hybrid key
  * statement must verify under (caKeyPq.ts). Empty when the folder is missing: then no hybrid CA artifact verifies.

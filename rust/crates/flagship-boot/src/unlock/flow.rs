@@ -569,3 +569,69 @@ impl Unlocker<'_> {
         Err(e)
     }
 }
+
+/// The pins the CA-signed time is checked under: the baked ones in production, a test's own in the flow tests.
+#[derive(Clone, Debug)]
+pub struct TimePins {
+    pub mandate: String,
+    pub ca_lease_pq: flagship_crypto::ca_time::CaLeasePqPin,
+}
+
+impl TimePins {
+    /// The maintainer pin and CA lease PQ pin this build bakes.
+    #[must_use]
+    pub fn baked() -> Self {
+        Self {
+            mandate: flagship_crypto::maintainer_ca::MAINTAINER_PINNED_MANDATE_HASH.to_owned(),
+            ca_lease_pq: flagship_crypto::ca_time::CaLeasePqPin::baked(),
+        }
+    }
+}
+
+/// `.com`'s CA-signed time (pq-suites.md §17, §30): `POST /api/time` with a fresh nonce, checked against the ca-track
+/// snapshot on `/boot` (`flagship-ca-trust.json`) under the baked pins. `None` (logged) when there is no answer or it
+/// does not verify: expiry checks then read the clock raised to the time floor, the stated weaker assumption.
+pub fn signed_time(
+    transport: &dyn Transport,
+    endpoint: &Endpoint,
+    random: &dyn Random,
+    boot_dir: &std::path::Path,
+    pins: &TimePins,
+    log: &mut dyn Write,
+) -> Option<u64> {
+    let why = (|| -> Result<u64, String> {
+        let trust = std::fs::read(boot_dir.join(flagship_crypto::ca_time::BOOT_CA_TRUST_FILE))
+            .map_err(|e| format!("no ca-track snapshot on /boot: {e}"))?;
+        let trust: serde_json::Value = serde_json::from_slice(&trust)
+            .map_err(|_| "the ca-track snapshot is not JSON".to_owned())?;
+        let nonce = gohex::encode(&random.nonce32()?);
+        let body = format!("{{\"nonce\":\"{nonce}\"}}");
+        let r = transport.send(Method::Post, &endpoint.url("/api/time"), None, Some(&body))?;
+        if r.status != 200 {
+            return Err(format!("HTTP {}", r.status));
+        }
+        let wire: serde_json::Value =
+            serde_json::from_slice(&r.body).map_err(|_| "the answer is not JSON".to_owned())?;
+        flagship_crypto::ca_time::verify_signed_time(
+            &wire,
+            &nonce,
+            &flagship_crypto::ca_time::CaTrustBundle::from_value(&trust),
+            &pins.mandate,
+            &pins.ca_lease_pq,
+        )
+        .map_err(|code| format!("refused ({code})"))
+    })();
+    match why {
+        Ok(t) => {
+            let _ = writeln!(log, "boot-unlock-v3: CA-signed time {t}");
+            Some(t)
+        }
+        Err(e) => {
+            let _ = writeln!(
+                log,
+                "boot-unlock-v3: no CA-signed time ({e}); expiry is read on the clock raised to the time floor"
+            );
+            None
+        }
+    }
+}

@@ -319,7 +319,7 @@ import { ShareStore, defaultShareStorePath, memberKey } from "./shares/shareStor
 import { journalRolloversAttested, readCaChain } from "./shares/memberRollover.js";
 import { checkShareAcceptAdmin } from "./shares/acceptAdmin.js";
 import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js";
-import { caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
+import { BOOT_CA_TRUST_FILE, bootCaTrustBundle, caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
 import { RightsCheck } from "./rightsCheck.js";
 import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
 import { buildShareUpdate } from "./shares/shareUpdate.js";
@@ -487,7 +487,7 @@ import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
 import { bootShareCustody, provisionStagedDisk, rewrapForKeyslot } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
-import { TrustedClock, setTrustedClock, trustedNow } from "./trustedClock.js";
+import { TrustedClock, setTrustedClock, trustedNow, writeBootCaTrust } from "./trustedClock.js";
 import { warnIfSharedApplianceDiskKey } from "./applianceDiskKey.js";
 import { AccessScopes, PlanCheck, signedListPlan, type ProState } from "./accessScope.js";
 import { buildListScopeHttp } from "./accessScopeHttp.js";
@@ -1715,6 +1715,10 @@ async function main(): Promise<void> {
     await clock.load();
     if (!(await clock.refresh(8_000))) console.warn(`[time] no authenticated time yet (${clock.status().lastRefusal}); expiry checks use the system clock raised to the floor`);
     setTrustedClock(clock);
+    if (hasBootKey()) {
+      const repo = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
+      void writeBootCaTrust(`/boot/${BOOT_CA_TRUST_FILE}`, bootCaTrustBundle(repo), (m) => console.log(m));
+    }
     const t = setInterval(() => void clock.refresh().then((ok) => (ok ? undefined : clock.checkpoint())), 6 * 60 * 60_000);
     if (typeof t.unref === "function") t.unref();
   }

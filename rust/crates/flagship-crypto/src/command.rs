@@ -748,7 +748,11 @@ pub const OPS: &[OpSpec] = &[
         routine_when: None,
         fields: &[
             ("change", Field::Enum(&["register", "revoke"]), false),
-            ("platform", Field::Enum(&["apns", "fcm", "webpush", "unifiedpush"]), false),
+            (
+                "platform",
+                Field::Enum(&["apns", "fcm", "webpush", "unifiedpush"]),
+                false,
+            ),
             ("tokenDigest", H32, false),
             ("pushKey", Hex32b, true),
         ],
