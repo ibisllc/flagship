@@ -1528,6 +1528,11 @@ export async function tryControlPlane(
         break;
       }
       if (name === "check") break;
+      // A joined device knows its account by accountId (a rename keeps it): resolve it to the current name first.
+      if (/^[0-9a-f]{32}$/.test(name.toLowerCase())) {
+        const named = await new D1AuthStateStorage(env.DB as D1Database).usernameFor(name.toLowerCase());
+        if (named) name = named;
+      }
       await warmAccountReads(storage, env, request, name);
       const gone = await checkAccountExists({ usernames: storage.usernames, demoUsers: storage.demoUsers }, name);
       if (gone) {
