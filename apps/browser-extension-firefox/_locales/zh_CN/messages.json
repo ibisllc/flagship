@@ -24,7 +24,7 @@
     "message": "$1 提供的证书不是你的服务器 $2 签名的。"
   },
   "blockedExplain": {
-    "message": "可能有人正在拦截你与服务器之间的连接，例如在服务器不知情的情况下为其名称签发了证书。此页面的任何内容都没有加载。"
+    "message": "有人可能正在拦截你的连接。Flagship 已在页面加载前将其拦截。"
   },
   "blockedExpected": {
     "message": "你的服务器签名的证书"
@@ -93,7 +93,7 @@
     "message": "请用 Flagship 应用扫描此码。"
   },
   "pairMatching": {
-    "message": "确认手机显示相同的代码，然后在手机上批准。"
+    "message": "如果两边的数字一致，请在手机上批准配对。"
   },
   "pairCodeHint": {
     "message": "如果代码不同，请在手机上取消。"
@@ -120,7 +120,7 @@
     "message": "手机发送了另一种类型的批准。请更新 Flagship 应用后重试。"
   },
   "pairUnreadable": {
-    "message": "手机发送了扩展无法读取的内容。"
+    "message": "扩展无法读取手机发来的响应。"
   },
   "pairBadServer": {
     "message": "手机指定了一台扩展不会连接的服务器。"

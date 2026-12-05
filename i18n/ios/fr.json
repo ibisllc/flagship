@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "L’app perd le GPU immédiatement et peut cesser de fonctionner jusqu’à son prochain démarrage. La prochaine app en attente reçoit le GPU.",
   "Local AI": "IA locale",
   "GPU %@: %@": "GPU %@ : %@",
-  "Free": "Libre",
+  "Free": "Gratuit",
   "In use": "Utilisé",
   "Set aside after a fault": "Mis de côté après une panne",
   "Drives the screen, so apps can't use it": "Gère l’écran, les apps ne peuvent donc pas l’utiliser",
@@ -4201,7 +4201,7 @@
   "Too many comments. Try again later.": "Trop de commentaires. Réessayez plus tard.",
   "Couldn't send your comment. Try again.": "Impossible d’envoyer votre commentaire. Réessayez.",
   "Author": "Auteur",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Une connexion directe montre à l'autre partie l'adresse réseau de ce serveur, et montre la sienne à ce serveur. Si c'est activé, des personnes extérieures à votre compte, comme quelqu'un qui appelle depuis votre page voi.ci ou un visiteur que vous n'avez pas approuvé, peuvent s'en voir proposer une. Laissez-le désactivé pour les garder sur le relais : aucune des deux parties ne voit alors l'adresse de l'autre.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "En connexion directe, chaque côté voit l’adresse réseau de l’autre. Activez cette option pour autoriser les connexions directes aux personnes extérieures à votre compte, y compris celles qui appellent depuis voi.ci et les visiteurs que vous n’avez pas approuvés. Si vous la laissez désactivée, leurs connexions passent par le relais et les deux adresses restent masquées.",
   "Only an admin device can change this. This device can see it.": "Seul un appareil administrateur peut modifier ceci. Cet appareil peut le consulter.",
   "Direct paths for strangers weren't changed.": "Les connexions directes pour les inconnus n'ont pas été modifiées.",
   "Offer strangers a direct path?": "Proposer une connexion directe aux inconnus ?",
@@ -4455,5 +4455,6 @@
   "An outbound proxy is not part of your plan.": "Un proxy sortant ne fait pas partie de votre forfait.",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "Cela ne fait pas partie du forfait de cette organisation."
+  "That isn't part of this org's plan.": "Cela ne fait pas partie du forfait de cette organisation.",
+  "Free disk space": "Espace disque libre"
 }

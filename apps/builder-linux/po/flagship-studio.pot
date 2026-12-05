@@ -315,7 +315,7 @@ msgid "Burn to USB"
 msgstr ""
 
 #: wizard.py:1725 (label=)
-msgid "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick."
+msgid "Boot a spare computer from the USB stick to turn it into a dedicated server."
 msgstr ""
 
 #: wizard.py:1740 (label=)

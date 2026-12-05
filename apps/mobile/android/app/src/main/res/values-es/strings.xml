@@ -4509,7 +4509,7 @@
     <string name="ov_stranger_title">Rutas directas para desconocidos</string>
     <string name="ov_stranger_on_line">Activado. A personas ajenas a tu cuenta se les puede ofrecer una ruta directa, que les muestra la dirección de red de este servidor.</string>
     <string name="ov_stranger_off_line">Desactivado. Las personas ajenas a tu cuenta llegan a este servidor solo a través del relé.</string>
-    <string name="ov_stranger_warning">Una ruta directa muestra al otro lado la dirección de red de este servidor, y a este servidor la suya. Con esto activado, a personas ajenas a tu cuenta, como alguien que llama desde tu página de voi.ci o un visitante que no has aprobado, se les puede ofrecer una. Déjalo desactivado para mantenerlas en el relé, así ninguna de las partes ve la dirección de la otra.</string>
+    <string name="ov_stranger_warning">En una conexión directa, cada parte ve la dirección de red de la otra. Activa esta opción para permitir conexiones directas a personas ajenas a tu cuenta, incluso a quienes llamen desde voi.ci y a visitantes que no hayas aprobado. Si la dejas desactivada, usarán el relé y ambas direcciones quedarán ocultas.</string>
     <string name="ov_stranger_admin_only">Solo un dispositivo de administrador puede cambiar esto. Este dispositivo puede verlo.</string>
     <string name="ov_stranger_confirm_on_title">¿Ofrecer una ruta directa a desconocidos?</string>
     <string name="ov_stranger_confirm_off_title">¿Mantener a los desconocidos en el relé?</string>

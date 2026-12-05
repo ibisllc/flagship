@@ -4509,7 +4509,7 @@
     <string name="ov_stranger_title">Caminhos diretos para desconhecidos</string>
     <string name="ov_stranger_on_line">Ativado. Pessoas de fora da sua conta podem receber um caminho direto, que mostra a elas o endereço de rede deste servidor.</string>
     <string name="ov_stranger_off_line">Desativado. Pessoas de fora da sua conta acessam este servidor só pelo relay.</string>
-    <string name="ov_stranger_warning">Um caminho direto mostra ao outro lado o endereço de rede deste servidor e mostra a este servidor o dele. Com isto ativado, pessoas de fora da sua conta, como alguém que liga pela sua página do voi.ci ou um visitante que você não aprovou, podem receber um. Deixe desativado para mantê-las no relay, assim nenhum lado vê o endereço do outro.</string>
+    <string name="ov_stranger_warning">Em uma conexão direta, cada lado vê o endereço de rede do outro. Ative esta opção para permitir conexões diretas de pessoas de fora da sua conta, inclusive quem liga pelo voi.ci e visitantes que você ainda não aprovou. Se deixar a opção desativada, essas conexões passarão pelo relay e os dois endereços ficarão ocultos.</string>
     <string name="ov_stranger_admin_only">Só um dispositivo de administrador pode alterar isto. Este dispositivo pode ver.</string>
     <string name="ov_stranger_confirm_on_title">Oferecer um caminho direto a desconhecidos?</string>
     <string name="ov_stranger_confirm_off_title">Manter desconhecidos no relay?</string>

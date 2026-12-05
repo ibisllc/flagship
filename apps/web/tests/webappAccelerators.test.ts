@@ -35,7 +35,7 @@ describe("GPU card words", () => {
     expect(L.appName("smoketest--my-notes")).toBe("My-Notes");
     expect(L.appName("flagship-local-ai")).toBe("Local AI");
     expect(L.deviceTitle({ id: "0", model: "RTX 4090" })).toBe("GPU 0: RTX 4090");
-    expect(L.stateLabel("free")).toBe("Free");
+    expect(L.stateLabel("free")).toBe("Available");
     expect(L.stateLabel("in-use")).toBe("In use");
     expect(L.stateLabel("quarantined")).toBe("Set aside after a fault");
     expect(L.stateLabel("display")).toBe("Drives the screen, so apps can't use it");

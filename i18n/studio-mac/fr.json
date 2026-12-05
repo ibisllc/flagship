@@ -154,7 +154,7 @@
   "The server operation is continuing in the background. You can follow it from Servers on this Mac.": "L’opération sur le serveur se poursuit en arrière-plan. Vous pouvez la suivre depuis « Serveurs sur ce Mac ».",
   "Returning home in %lld…": "Retour à l’accueil dans %lld…",
   "Burn to USB": "Graver sur USB",
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": "Construisez un boîtier matériel dédié — la référence. Démarrez n’importe quel boîtier de rechange depuis la clé USB.",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": "Démarrez un ordinateur disponible depuis la clé USB pour en faire un serveur dédié.",
   "Run the same encrypted, phone-gated appliance as a managed VM inside this app. Same recipe, same unlock — your phone still holds the keys.": "Exécutez le même boîtier chiffré et verrouillé par téléphone sous forme de VM gérée dans cette app. Même recette, même déverrouillage — votre téléphone garde toujours les clés.",
   "Recipe verified — choose where this server should live.": "Recette vérifiée — choisissez où ce serveur doit vivre.",
   "This Mac doesn't have enough free memory to host a server.": "Ce Mac n’a pas assez de mémoire libre pour héberger un serveur.",

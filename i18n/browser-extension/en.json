@@ -32,7 +32,7 @@
     "ctx": "Warning page: {0} site name, {1} server name"
   },
   "blockedExplain": {
-    "en": "Someone may be intercepting your connection to your server, for example with a certificate issued for its name without its knowledge. Nothing from this page was loaded.",
+    "en": "Someone may be intercepting your connection. Flagship blocked the page before it loaded.",
     "ctx": "Warning page"
   },
   "blockedExpected": {
@@ -124,7 +124,7 @@
     "ctx": "Pairing page status"
   },
   "pairMatching": {
-    "en": "Check that your phone shows the same code, then approve on the phone.",
+    "en": "If the codes match, approve on your phone.",
     "ctx": "Pairing page status"
   },
   "pairCodeHint": {
@@ -160,7 +160,7 @@
     "ctx": "Pairing page error"
   },
   "pairUnreadable": {
-    "en": "The phone sent something the extension can't read.",
+    "en": "The extension couldn’t read your phone’s response.",
     "ctx": "Pairing page error"
   },
   "pairBadServer": {

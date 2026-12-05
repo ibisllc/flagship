@@ -133,7 +133,7 @@ private struct PodStatusWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: "server.rack").foregroundStyle(.secondary)
             Text("No servers yet").font(.headline)
-            Text("Pair a server to see status here.")
+            Text("Pair a server to see its status.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

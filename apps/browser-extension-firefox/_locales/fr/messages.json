@@ -24,7 +24,7 @@
     "message": "$1 a présenté un certificat que votre serveur $2 n’a pas signé."
   },
   "blockedExplain": {
-    "message": "Quelqu’un intercepte peut-être votre connexion à votre serveur, par exemple avec un certificat émis pour son nom à son insu. Rien de cette page n’a été chargé."
+    "message": "Quelqu’un intercepte peut-être votre connexion. Flagship a bloqué la page avant son chargement."
   },
   "blockedExpected": {
     "message": "Certificat signé par votre serveur"
@@ -93,7 +93,7 @@
     "message": "Scannez ce code avec l’app Flagship."
   },
   "pairMatching": {
-    "message": "Vérifiez que votre téléphone affiche le même code, puis approuvez sur le téléphone."
+    "message": "Si les codes correspondent, confirmez sur votre téléphone."
   },
   "pairCodeHint": {
     "message": "Si les codes diffèrent, annulez sur le téléphone."
@@ -120,7 +120,7 @@
     "message": "Le téléphone a envoyé un autre type d’approbation. Mettez à jour l’app Flagship et réessayez."
   },
   "pairUnreadable": {
-    "message": "Le téléphone a envoyé quelque chose que l’extension ne sait pas lire."
+    "message": "L’extension n’a pas pu lire la réponse de votre téléphone."
   },
   "pairBadServer": {
     "message": "Le téléphone a indiqué un serveur auquel l’extension ne se connectera pas."

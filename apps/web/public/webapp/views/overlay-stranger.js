@@ -18,7 +18,7 @@ import { STRANGER_DIRECT_PATH, signOverlayStrangerOrder } from "../lib/overlaySt
 import { tr } from "../lib/i18n.js";
 
 export const STRANGER_WARNING = () =>
-  tr("A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.");
+  tr("A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.");
 export const STRANGER_ADMIN_ONLY = () => tr("Only an admin device can change this. This device can see it.");
 const NOT_CHANGED = () => tr("Direct paths for strangers weren't changed.");
 

@@ -316,8 +316,8 @@ msgid "Burn to USB"
 msgstr "Graver sur USB"
 
 #: wizard.py:1725 (label=)
-msgid "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick."
-msgstr "Construisez un boîtier matériel dédié — la référence. Démarrez n’importe quel boîtier de rechange depuis la clé USB."
+msgid "Boot a spare computer from the USB stick to turn it into a dedicated server."
+msgstr "Démarrez un ordinateur disponible depuis la clé USB pour en faire un serveur dédié."
 
 #: wizard.py:1740 (label=)
 msgid "Host on this PC"

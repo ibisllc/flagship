@@ -131,7 +131,7 @@ export function metricsDetailHtml(m) {
     disk:
       `<div class="monitor-disk">${ring(disk)}${facts([
         [tr("Used"), formatBytes(m.diskUsedBytes)],
-        [tr("Free"), formatBytes(Math.max(0, num(m.diskTotalBytes) - num(m.diskUsedBytes)))],
+        [tr("Free disk space"), formatBytes(Math.max(0, num(m.diskTotalBytes) - num(m.diskUsedBytes)))],
         [tr("Total"), formatBytes(m.diskTotalBytes)],
       ])}</div>` +
       rates([[tr("Read"), m.diskIOReadBytesPerSec, "accent"], [tr("Write"), m.diskIOWriteBytesPerSec, "warn"]]),

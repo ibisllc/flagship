@@ -29,7 +29,7 @@ struct ProvisionPhaseComplication: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName(String(localized: "Flagship servers"))
-        .description(String(localized: "Shows a server's install while one is under way, else how your servers are doing."))
+        .description(String(localized: "See installation progress or, between installs, server status."))
         .supportedFamilies([.accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -157,7 +157,7 @@ struct ProvisionPhaseComplicationView: View {
 
     private var rectangularTitle: String {
         if entry.shownInstall == nil, let s = entry.summary { return WatchProtocol.ServersProjection.line(s) }
-        guard let ctx = entry.shownInstall else { return String(localized: "No install in flight") }
+        guard let ctx = entry.shownInstall else { return String(localized: "No installation in progress") }
         if ctx.phase == "error" { return String(localized: "Install failed") }
         if ctx.phase == "live"  { return String(localized: "Server is live") }
         let title = WatchProtocol.ProvisionTimelineLadder.phases

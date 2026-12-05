@@ -73,7 +73,7 @@
   "Bring this USB to the machine you're installing on.": "この USB メモリを、インストールするマシンに持っていきます。",
   "Recipe verified — choose where this server should live.": "レシピを確認しました。このサーバーを置く場所を選んでください。",
   "Burn to USB": "USB に書き込む",
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": "専用のハードウェアアプライアンスを作ります。最も確実な方法です。余っているマシンを USB メモリから起動します。",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": "使っていないパソコンを USB メモリから起動して、専用サーバーにします。",
   "Host on this PC": "この PC でホスト",
   "Run the same encrypted, phone-gated appliance as a managed VM inside this app. Same recipe, same unlock — your phone still holds the keys.": "同じ暗号化されたスマートフォン承認式のアプライアンスを、このアプリ内の管理対象 VM として動かします。レシピもロック解除も同じで、鍵は引き続きスマートフォンが保持します。",
   "‹ Choose destination": "‹ 保存先を選ぶ",

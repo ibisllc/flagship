@@ -593,7 +593,7 @@ VM と暗号化されたディスクイメージはこの PC から削除され�
     <value>USB に書き込む</value>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>専用のハードウェアアプライアンスを作ります。最も確実な方法です。余っているマシンを USB メモリから起動します。</value>
+    <value>使っていないパソコンを USB メモリから起動して、専用サーバーにします。</value>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">
     <value>この PC でホスト</value>

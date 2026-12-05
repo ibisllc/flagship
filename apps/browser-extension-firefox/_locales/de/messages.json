@@ -24,7 +24,7 @@
     "message": "$1 hat ein Zertifikat ausgeliefert, das dein Server $2 nicht signiert hat."
   },
   "blockedExplain": {
-    "message": "Möglicherweise fängt jemand deine Verbindung zu deinem Server ab, zum Beispiel mit einem Zertifikat, das ohne sein Wissen für seinen Namen ausgestellt wurde. Von dieser Seite wurde nichts geladen."
+    "message": "Möglicherweise fängt jemand deine Verbindung ab. Flagship hat die Seite vor dem Laden blockiert."
   },
   "blockedExpected": {
     "message": "Von deinem Server signiertes Zertifikat"
@@ -93,7 +93,7 @@
     "message": "Scanne diesen Code mit der Flagship-App."
   },
   "pairMatching": {
-    "message": "Prüfe, ob dein Telefon denselben Code zeigt, und bestätige dann auf dem Telefon."
+    "message": "Stimmen die Codes überein, bestätige auf deinem Telefon."
   },
   "pairCodeHint": {
     "message": "Wenn die Codes abweichen, brich auf dem Telefon ab."
@@ -120,7 +120,7 @@
     "message": "Das Telefon hat eine andere Art von Freigabe gesendet. Aktualisiere die Flagship-App und versuche es erneut."
   },
   "pairUnreadable": {
-    "message": "Das Telefon hat etwas gesendet, das die Erweiterung nicht lesen kann."
+    "message": "Die Erweiterung konnte die Antwort deines Telefons nicht lesen."
   },
   "pairBadServer": {
     "message": "Das Telefon hat einen Server genannt, mit dem sich die Erweiterung nicht verbindet."

@@ -14,10 +14,10 @@
     })();
   </script>
   <title>Flagship：本当に自分のものになるパーソナルクラウド</title>
-  <meta name="description" content="スマートフォンからアプリを作り、自分のハードウェアで動かせます。鍵はスマートフォンが持ち、TLSはあなたのハードウェア上で終端されるので、私たちにものぞけません。">
+  <meta name="description" content="スマートフォンでアプリを作り、自分の機器で動かせます。鍵はスマートフォンにあり、TLS 通信は手元の機器で復号されます。私たちにも通信内容は読めません。">
   <meta name="theme-color" content="#FFFFFF">
   <meta property="og:title" content="Flagship：本当に自分のものになるパーソナルクラウド">
-  <meta property="og:description" content="スマートフォンからアプリを作り、自分のハードウェアで動かせます。鍵はスマートフォンが持ち、TLSはあなたのハードウェア上で終端されるので、私たちにものぞけません。">
+  <meta property="og:description" content="スマートフォンでアプリを作り、自分の機器で動かせます。鍵はスマートフォンにあり、TLS 通信は手元の機器で復号されます。私たちにも通信内容は読めません。">
   <meta property="og:image" content="/og?title=Your%20stuff,%20on%20your%20hardware&amp;subtitle=A%20personal%20cloud%20with%20a%20real%20green%20padlock,%20signed%20by%20a%20key%20only%20you%20hold.">
   
   <meta property="og:type" content="website">
@@ -819,7 +819,7 @@
 
           <h1><span class="accent-bar" aria-hidden="true"></span>あなたのものは、<span class="teal">あなたのハードウェア</span>で。本物のグリーンの鍵マーク付き。</h1>
 
-          <p class="lede">小さなボックスを自宅につなぐだけ。スマートフォンが司令塔です。鍵を持ち、起動を毎回承認し、アプリを作って共有するのもスマートフォンから。<code>yours.flagship.services</code> で、あなたのハードウェアだけが持つ鍵で署名された証明書を使います。私たちにものぞけません。</p>
+          <p class="lede">自宅に小型サーバーを設置し、起動するたびにスマートフォンで承認します。アプリもスマートフォンで作成し、<code>yours.flagship.services</code> で共有できます。アカウントの鍵はスマートフォンに、証明書の秘密鍵はサーバーだけにあります。Flagship にも通信内容は読めません。</p>
 
           <div class="hero-ctas" id="install"><span class="btn btn--app btn--solid btn--pending" data-app-store="ios" aria-disabled="true" title="Flagship on the App Store"> <span class="glyph" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.05 13.27c-.02-2.36 1.93-3.49 2.02-3.55-1.1-1.61-2.81-1.83-3.42-1.85-1.45-.15-2.85.85-3.59.85-.74 0-1.89-.83-3.11-.81-1.6.02-3.08.93-3.9 2.36-1.67 2.89-.43 7.16 1.2 9.51.8 1.15 1.74 2.45 2.97 2.4 1.2-.05 1.65-.78 3.1-.78s1.85.78 3.11.75c1.28-.02 2.09-1.17 2.87-2.33.91-1.33 1.29-2.63 1.31-2.7-.03-.01-2.52-.97-2.55-3.85zM14.66 5.66c.66-.8 1.1-1.91.98-3.02-.95.04-2.1.63-2.78 1.43-.61.7-1.14 1.83-1 2.92 1.06.08 2.14-.54 2.8-1.33z"></path></svg>
@@ -842,12 +842,12 @@
       <header>
         <span class="sec-num">§1</span>
         <div><span class="eyebrow">しくみ</span><h2 id="how-h2">4 ステップ。所要時間は約 10 分。</h2>
-          <p>用意するのはハードウェアとモバイルデバイスだけ。あとは USB メモリ、QR スキャン、静かに動くデーモンにまとまっています。</p>
+          <p>使っていないパソコン、モバイル端末、USB メモリを用意してください。</p>
         </div>
       </header>
 
       <div class="how-bento">
-        <article class="step-card"><span class="num">01 · ペアリング</span><h3>モバイルアプリが鍵束になります。</h3>
+        <article class="step-card"><span class="num">01 · ペアリング</span><h3>鍵はスマートフォンに保管されます。</h3>
           <p>唯一のコピーは、Secure Enclave（iOS）またはハードウェア保護された Keystore（Android）内の鍵で守られます。クラウドリカバリーなしでデバイスを紛失するとデータは失われます。ハードウェアウォレットと同じです。</p>
         </article>
         <article class="step-card"><span class="num">02 · 起動</span><h3>USB メモリ 1 本、再起動 1 回。</h3>
@@ -868,14 +868,14 @@
     <div class="container">
       <header>
         <span class="sec-num">§2</span>
-        <div><span class="eyebrow">信頼モデル</span><h2 id="trust-h2">構造上、私たちにはあなたのコンテンツを読めません。</h2>
+        <div><span class="eyebrow">信頼モデル</span><h2 id="trust-h2">Flagship にもコンテンツの内容は読めません。</h2>
           <p>万一私たちが侵害されても、漏れるのはメタデータ（どのサーバーが存在し、いつオンラインか）だけで、ファイル、メッセージ、プロンプトが漏れることはありません。これは約束ではなく、アーキテクチャの性質です。</p>
         </div>
       </header>
 
       <div class="trust-section">
         <div class="trust-claim">
-          <p><code>flagshipserver.com</code> が扱うのは ID だけで、ユーザー名と、読むことのできない封印された blob です。<code>flagship.services</code> は SNI で生の TCP をそのまま振り分けるだけの土管です。TLS は<em>あなたの</em>ハードウェアで終端され、あなたのデーモンだけが持つ鍵で署名された Let's Encrypt 証明書が使われます。</p>
+          <p><code>flagshipserver.com</code> はユーザー名と暗号化されたアカウントデータを保管しますが、データの中身は読めません。<code>flagship.services</code> は SNI に基づいて TCP 通信を転送します。TLS 接続の終端は<em>手元の機器</em>で、Let's Encrypt 証明書の秘密鍵もそこにあります。</p>
           <p>重要な操作はすべてモバイルデバイスが起点になります。サーバーが勝手に外へ通信することはありません。第三者の共有データベースが「誰が何を見られるか」を決めることもなく、あらゆる認可はデータ自身のサーバーが強制します。</p>
           <div class="takeaway">ブラウザーに表示されるグリーンの鍵マークは本物です。あなたのハードウェア上にある鍵で署名されていて、そのコピーは誰も持っていません。</div><a href="/ja/security" class="arrow-link read-more"> <span class="arrow" aria-hidden="true">→</span> <span>アーキテクチャを読む</span> </a></div>
 

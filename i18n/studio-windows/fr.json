@@ -193,7 +193,7 @@
   "readyToBoot": "Prêt à démarrer",
   "recipeVerifiedChooseWhereThisServer": "Recette vérifiée — choisissez où ce serveur doit vivre.",
   "burnToUsb": "Graver sur USB",
-  "buildADedicatedHardwareApplianceThe": "Construisez un boîtier matériel dédié — la référence. Démarrez n’importe quel boîtier de rechange depuis la clé USB.",
+  "buildADedicatedHardwareApplianceThe": "Démarrez un ordinateur disponible depuis la clé USB pour en faire un serveur dédié.",
   "hostOnThisPc": "Héberger sur ce PC",
   "runTheSameEncryptedPhoneGated": "Exécutez le même boîtier chiffré et verrouillé par téléphone sous forme de VM gérée dans cette app. Même recette, même déverrouillage — votre téléphone garde toujours les clés.",
   "theVmInstallsUnattendedFromThe": "La VM s’installe sans surveillance depuis la même image qu’une gravure USB, puis démarre chiffrée et attend que votre téléphone la déverrouille. Cette app ne voit jamais la clé du disque.",

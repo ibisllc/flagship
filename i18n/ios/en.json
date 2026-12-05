@@ -189,7 +189,7 @@
   },
   "Free": {
     "en": "Free",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AcceleratorsViewModel.swift:33"
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/PaymentsCenter.swift:270"
   },
   "In use": {
     "en": "In use",
@@ -17870,8 +17870,8 @@
     "en": "Author",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift"
   },
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": {
-    "en": "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": {
+    "en": "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OverlayStrangerCard.swift"
   },
   "Only an admin device can change this. This device can see it.": {
@@ -18896,5 +18896,9 @@
   "That isn't part of this org's plan.": {
     "en": "That isn't part of this org's plan.",
     "ctx": "OrgPlanScreen.swift / OrgViewModel.swift: org-plan-right"
+  },
+  "Free disk space": {
+    "en": "Free disk space",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/MonitoringPane.swift"
   }
 }

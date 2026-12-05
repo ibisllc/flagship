@@ -67,7 +67,7 @@
     "ctx": "com/flagshipserver/wear/WearMainActivity.kt:226 (arg of Text)"
   },
   "open_the_approve_page_on_this_watch": {
-    "en": "Open the Approve page on this watch to approve.",
+    "en": "Open Approve on your watch.",
     "ctx": "WatchPresence.kt"
   },
   "set_a_screen_lock_on_this_watch": {

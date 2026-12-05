@@ -32,7 +32,7 @@
     "description": "Warning page: {0} site name, {1} server name"
   },
   "blockedExplain": {
-    "message": "Someone may be intercepting your connection to your server, for example with a certificate issued for its name without its knowledge. Nothing from this page was loaded.",
+    "message": "Someone may be intercepting your connection. Flagship blocked the page before it loaded.",
     "description": "Warning page"
   },
   "blockedExpected": {
@@ -124,7 +124,7 @@
     "description": "Pairing page status"
   },
   "pairMatching": {
-    "message": "Check that your phone shows the same code, then approve on the phone.",
+    "message": "If the codes match, approve on your phone.",
     "description": "Pairing page status"
   },
   "pairCodeHint": {
@@ -160,7 +160,7 @@
     "description": "Pairing page error"
   },
   "pairUnreadable": {
-    "message": "The phone sent something the extension can't read.",
+    "message": "The extension couldn’t read your phone’s response.",
     "description": "Pairing page error"
   },
   "pairBadServer": {

@@ -1,43 +1,43 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Provisioning": {
+    "Server setup": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprovisionando"
+            "value": "Configuración del servidor"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provisionnement"
+            "value": "Configuration du serveur"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wird bereitgestellt"
+            "value": "Servereinrichtung"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provisionando"
+            "value": "Configuração do servidor"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロビジョニング中"
+            "value": "サーバー設定"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在配置"
+            "value": "服务器设置"
           }
         }
       }

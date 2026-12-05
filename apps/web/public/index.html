@@ -851,7 +851,7 @@
           </h1>
 
           <p class="lede">
-            Plug a small box in at home. Your phone is the control centre: it holds the keys, approves every start, and is where you build and share apps, at <code>yours.flagship.services</code>, with a certificate signed by a key only your hardware holds. Not even we can eavesdrop.
+            Plug in a small server at home. Use your phone to approve each start and build and share apps at <code>yours.flagship.services</code>. Your phone holds your account keys. Only your server holds the private key for its certificate, so even Flagship can’t read the traffic.
           </p>
 
           <div class="hero-ctas" id="install">
@@ -893,14 +893,14 @@
         <div>
           <span class="eyebrow">How it works</span>
           <h2 id="how-h2">Four steps. About ten minutes.</h2>
-          <p>You bring the hardware and a mobile device. Everything else compresses into a USB stick, a QR scan, and a quiet daemon.</p>
+          <p>You’ll need a spare computer, a mobile device and a USB stick.</p>
         </div>
       </header>
 
       <div class="how-bento">
         <article class="step-card">
           <span class="num">01 · Pair</span>
-          <h3>Mobile app is the keychain.</h3>
+          <h3>Your phone holds the keys.</h3>
           <p>A key in the Secure Enclave (iOS) or the hardware-backed Keystore (Android) protects the only copy. Lose your device without cloud recovery and the data's gone, like a hardware wallet.</p>
         </article>
         <article class="step-card">
@@ -929,14 +929,14 @@
         <span class="sec-num">§2</span>
         <div>
           <span class="eyebrow">Trust model</span>
-          <h2 id="trust-h2">We structurally cannot read your content.</h2>
+          <h2 id="trust-h2">Flagship can’t read your content.</h2>
           <p>If we are compromised, what leaks is metadata (which servers exist and when they are online), never your files, messages or prompts. That isn't a promise, it's a property of the architecture.</p>
         </div>
       </header>
 
       <div class="trust-section">
         <div class="trust-claim">
-          <p><code>flagshipserver.com</code> handles identity: a username and a sealed blob it can't read. <code>flagship.services</code> is a dumb pipe that routes raw TCP by SNI. TLS terminates on <em>your</em> hardware, with a Let's Encrypt certificate signed by a key only your daemon holds.</p>
+          <p><code>flagshipserver.com</code> stores your username and encrypted account data it can’t read. <code>flagship.services</code> forwards TCP traffic by SNI. The TLS connection ends on <em>your hardware</em>, which holds the private key for its Let's Encrypt certificate.</p>
           <p>Mobile devices initiate every consequential action. Servers never call out unsolicited. No shared database in a third party decides who can see what. Every authorization is enforced by the data's own server.</p>
           <div class="takeaway">
             The green padlock in your browser is real. It's signed by a key that lives on your hardware. Nobody else holds a copy.

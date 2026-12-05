@@ -719,8 +719,8 @@
     "en": "Burn to USB",
     "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardView.swift:166"
   },
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": {
-    "en": "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": {
+    "en": "Boot a spare computer from the USB stick to turn it into a dedicated server.",
     "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardView.swift:167"
   },
   "Run the same encrypted, phone-gated appliance as a managed VM inside this app. Same recipe, same unlock — your phone still holds the keys.": {

@@ -24,7 +24,7 @@ export const PRO_URL = `${controlApex()}/pro`;
 /** Marketing labels for each backend tier name. The paid tiers sit under the
  *  "Pro" umbrella. */
 export const TIER_LABELS = {
-  free: "Free",
+  free: tr("Free"),
   hobby: "Pro",
   maker: tr("Pro Max"),
 };

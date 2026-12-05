@@ -1993,7 +1993,7 @@
   "step {0} of {1}": "Schritt {0} von {1}",
   "Your device key never leaves this browser. We use it to sign every message your server trusts.": "Dein Gerätschlüssel verlässt diesen Browser nie. Wir signieren damit jede Nachricht, der dein Server vertraut.",
   "Generate": "Erzeugen",
-  "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).": "Dein Konto ist eine Identität, kein Server. Mit dem Reservieren eines Handles sicherst du dir deinen Namen und bindest ihn an den Schlüssel dieses Geräts – das <em>ist</em> dein Konto. Ein Server kommt später (und du kannst keinen, einen oder mehrere betreiben). Das Handle ist ein Routing-Label, kein Profil – sei so pseudonym, wie du willst; der Server speichert nie ein Identitätsmerkmal aus der realen Welt (<a href=\"https://flagshipserver.com/security#no-kyc\">warum</a>).",
+  "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>": "Wähle einen Benutzernamen, um mit dem Schlüssel dieses Geräts ein Konto zu eröffnen. Server kannst du später hinzufügen. <a href=\"https://flagshipserver.com/security#no-kyc\">Du kannst ein Pseudonym verwenden.</a>",
   "3–30 lowercase letters and digits; single dashes inside are OK": "3–30 Kleinbuchstaben und Ziffern; einzelne Bindestriche im Inneren sind erlaubt",
   "Open my account": "Mein Konto eröffnen",
   "Set up recovery and you can get back into your account from a fresh browser if you lose this device. Skip it and getting back in needs your backed-up account key file — without either, the account can't be recovered. We recommend setting it up now (one minute); if you skip, a banner reminds you on the home screen.": "Richte die Wiederherstellung ein, und du kommst von einem neuen Browser wieder in dein Konto, falls du dieses Gerät verlierst. Überspringst du sie, brauchst du zum Zurückkehren deine gesicherte Kontoschlüssel-Datei – ohne beides lässt sich das Konto nicht wiederherstellen. Wir empfehlen, sie jetzt einzurichten (eine Minute); wenn du überspringst, erinnert dich ein Banner auf dem Startbildschirm.",
@@ -2428,7 +2428,7 @@
   "The server software restarted {0}× since it started (last exit code {1}).": "Die Server-Software wurde seit dem Start {0}× neu gestartet (letzter Exit-Code {1}).",
   "Disk is {0}% full.": "Der Datenträger ist zu {0} % voll.",
   "Used": "Belegt",
-  "Free": "Frei",
+  "Free": "Kostenlos",
   "Total": "Gesamt",
   "Write": "Schreiben",
   "Provisioning": "Wird bereitgestellt",
@@ -3602,7 +3602,7 @@
   "Another device holds the admin key's quantum-safe half, so this browser signs classically. Servers that need quantum-safe signatures refuse its orders.": "Ein anderes Gerät hält die quantensichere Hälfte des Admin-Schlüssels, daher signiert dieser Browser klassisch. Server, die quantensichere Signaturen verlangen, lehnen seine Aufträge ab.",
   "This browser's admin key": "Admin-Schlüssel dieses Browsers",
   "Each admin action asks for your passkey, and the key is locked again right after.": "Jede Admin-Aktion fragt nach deinem Passkey, und der Schlüssel wird direkt danach wieder gesperrt.",
-  "This browser's admin key is protected by its passphrase only. Protect it with a passkey (Touch ID, Windows Hello or a security key) before it signs anything.": "Der Admin-Schlüssel dieses Browsers ist nur durch sein Passwort geschützt. Schütze ihn mit einem Passkey (Touch ID, Windows Hello oder ein Sicherheitsschlüssel), bevor er etwas signiert.",
+  "This browser's admin key is protected by its passphrase only. Protect it with a passkey (Touch ID, Windows Hello or a security key) before it signs anything.": "Der Admin-Schlüssel dieses Browsers ist nur durch seine Passphrase geschützt. Sichere ihn mit einem Passkey (Touch ID, Windows Hello oder Sicherheitsschlüssel), bevor du damit etwas signierst.",
   "Protect with a passkey": "Mit einem Passkey schützen",
   "Browser: software key, unlocked with a passkey": "Browser: Software-Schlüssel, mit einem Passkey entsperrt",
   "This browser's admin key is now protected by a passkey.": "Der Admin-Schlüssel dieses Browsers ist jetzt durch einen Passkey geschützt.",
@@ -4153,7 +4153,7 @@
   "Couldn't send your comment. Try again.": "Dein Kommentar konnte nicht gesendet werden. Versuche es erneut.",
   "Too many comments. Try again later.": "Zu viele Kommentare. Versuche es später erneut.",
   "Author": "Autor",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Ein direkter Weg zeigt der Gegenseite die Netzwerkadresse dieses Servers und diesem Server ihre. Ist das an, kann Personen außerhalb deines Kontos, etwa jemandem, der von deiner voi.ci-Seite anruft, oder einem Besucher, den du nicht genehmigt hast, einer angeboten werden. Lass es aus, damit sie beim Relay bleiben; dann sieht keine Seite die Adresse der anderen.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "Bei einer Direktverbindung sehen beide Seiten die Netzwerkadresse der Gegenseite. Aktiviere diese Option, um Direktverbindungen für Personen außerhalb deines Kontos zu erlauben, auch für Anrufer über voi.ci und Besucher ohne deine Freigabe. Bleibt sie aus, laufen ihre Verbindungen über das Relay und beide Adressen bleiben verborgen.",
   "Only an admin device can change this. This device can see it.": "Nur ein Administrator-Gerät kann das ändern. Dieses Gerät kann es sehen.",
   "Direct paths for strangers weren't changed.": "Direkte Wege für Fremde wurden nicht geändert.",
   "Offer strangers a direct path?": "Fremden einen direkten Weg anbieten?",
@@ -4397,5 +4397,6 @@
   "{0}. Settings → Plan says what changes.": "{0}. Unter Einstellungen → Tarif steht, was sich ändert.",
   "Plan kept until {0}": "Tarif bleibt bis {0}",
   "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "Die quantenresistente Hälfte deines Kontoschlüssels wurde auf einem anderen Gerät eingerichtet. Genehmige diesen Server in der Flagship-App auf diesem Gerät.",
-  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "Dieser Server hat seinen quantenresistenten Entsperrschlüssel nicht veröffentlicht und kann daher nicht sicher entsperrt werden. Aktualisiere den Server und genehmige ihn dann erneut."
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "Dieser Server hat seinen quantenresistenten Entsperrschlüssel nicht veröffentlicht und kann daher nicht sicher entsperrt werden. Aktualisiere den Server und genehmige ihn dann erneut.",
+  "Free disk space": "Freier Speicherplatz"
 }

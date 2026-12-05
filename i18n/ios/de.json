@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "Die App verliert die GPU sofort und funktioniert eventuell nicht mehr, bis sie neu gestartet wird. Die nächste wartende App bekommt die GPU.",
   "Local AI": "Lokale KI",
   "GPU %@: %@": "GPU %@: %@",
-  "Free": "Frei",
+  "Free": "Kostenlos",
   "In use": "In Benutzung",
   "Set aside after a fault": "Nach einem Fehler zurückgestellt",
   "Drives the screen, so apps can't use it": "Steuert den Bildschirm, daher können Apps sie nicht nutzen",
@@ -4201,7 +4201,7 @@
   "Too many comments. Try again later.": "Zu viele Kommentare. Versuche es später erneut.",
   "Couldn't send your comment. Try again.": "Dein Kommentar konnte nicht gesendet werden. Versuche es erneut.",
   "Author": "Autor",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Ein direkter Weg zeigt der Gegenseite die Netzwerkadresse dieses Servers und diesem Server ihre. Ist das an, kann Personen außerhalb deines Kontos, etwa jemandem, der von deiner voi.ci-Seite anruft, oder einem Besucher, den du nicht genehmigt hast, einer angeboten werden. Lass es aus, damit sie beim Relay bleiben; dann sieht keine Seite die Adresse der anderen.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "Bei einer Direktverbindung sehen beide Seiten die Netzwerkadresse der Gegenseite. Aktiviere diese Option, um Direktverbindungen für Personen außerhalb deines Kontos zu erlauben, auch für Anrufer über voi.ci und Besucher ohne deine Freigabe. Bleibt sie aus, laufen ihre Verbindungen über das Relay und beide Adressen bleiben verborgen.",
   "Only an admin device can change this. This device can see it.": "Nur ein Administrator-Gerät kann das ändern. Dieses Gerät kann es sehen.",
   "Direct paths for strangers weren't changed.": "Direkte Wege für Fremde wurden nicht geändert.",
   "Offer strangers a direct path?": "Fremden einen direkten Weg anbieten?",
@@ -4455,5 +4455,6 @@
   "An outbound proxy is not part of your plan.": "Ein ausgehender Proxy ist nicht Teil deines Tarifs.",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "Das ist nicht Teil des Tarifs dieser Organisation."
+  "That isn't part of this org's plan.": "Das ist nicht Teil des Tarifs dieser Organisation.",
+  "Free disk space": "Freier Speicherplatz"
 }

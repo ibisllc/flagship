@@ -787,7 +787,7 @@ The VM and its encrypted disk image are removed from this PC. </value>
     <comment>MainWindow.xaml Text</comment>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.</value>
+    <value>Boot a spare computer from the USB stick to turn it into a dedicated server.</value>
     <comment>MainWindow.xaml Text</comment>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">

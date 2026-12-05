@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "La app pierde la GPU al instante y puede dejar de funcionar hasta que se vuelva a iniciar. La siguiente app en espera recibe la GPU.",
   "Local AI": "IA local",
   "GPU %@: %@": "GPU %@: %@",
-  "Free": "Libre",
+  "Free": "Gratis",
   "In use": "En uso",
   "Set aside after a fault": "Apartada tras un fallo",
   "Drives the screen, so apps can't use it": "Controla la pantalla, así que las apps no pueden usarla",
@@ -4201,7 +4201,7 @@
   "Too many comments. Try again later.": "Demasiados comentarios. Vuelve a intentarlo más tarde.",
   "Couldn't send your comment. Try again.": "No se pudo enviar tu comentario. Inténtalo de nuevo.",
   "Author": "Autor",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Una ruta directa muestra al otro lado la dirección de red de este servidor, y a este servidor la suya. Con esto activado, a personas ajenas a tu cuenta, como alguien que llama desde tu página de voi.ci o un visitante que no has aprobado, se les puede ofrecer una. Déjalo desactivado para mantenerlas en el relé, así ninguna de las partes ve la dirección de la otra.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "En una conexión directa, cada parte ve la dirección de red de la otra. Activa esta opción para permitir conexiones directas a personas ajenas a tu cuenta, incluso a quienes llamen desde voi.ci y a visitantes que no hayas aprobado. Si la dejas desactivada, usarán el relé y ambas direcciones quedarán ocultas.",
   "Only an admin device can change this. This device can see it.": "Solo un dispositivo de administrador puede cambiar esto. Este dispositivo puede verlo.",
   "Direct paths for strangers weren't changed.": "Las rutas directas para desconocidos no se cambiaron.",
   "Offer strangers a direct path?": "¿Ofrecer una ruta directa a desconocidos?",
@@ -4455,5 +4455,6 @@
   "An outbound proxy is not part of your plan.": "Un proxy saliente no forma parte de tu plan.",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "Eso no forma parte del plan de esta organización."
+  "That isn't part of this org's plan.": "Eso no forma parte del plan de esta organización.",
+  "Free disk space": "Espacio libre en disco"
 }

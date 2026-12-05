@@ -4508,7 +4508,7 @@
     <string name="ov_stranger_title">陌生人的直接路径</string>
     <string name="ov_stranger_on_line">已开启。你账户以外的人可能会获得直接路径，这会让他们看到此服务器的网络地址。</string>
     <string name="ov_stranger_off_line">已关闭。你账户以外的人只能通过中继访问此服务器。</string>
-    <string name="ov_stranger_warning">直接路径会让对方看到此服务器的网络地址，也会让此服务器看到对方的地址。开启后，你账户以外的人（例如从你的 voi.ci 页面打来电话的人，或你未批准的访问者）可能会获得直接路径。保持关闭，他们就会一直通过中继连接，双方都看不到对方的地址。</string>
+    <string name="ov_stranger_warning">直接连接会让双方看到彼此的网络地址。开启后，你账户以外的人也可以直接连接，包括从 voi.ci 来电的人和尚未获你批准的访客。保持关闭时，这些连接会通过中继，双方都看不到对方的地址。</string>
     <string name="ov_stranger_admin_only">只有管理员设备可以更改此项。此设备只能查看。</string>
     <string name="ov_stranger_confirm_on_title">要向陌生人提供直接路径吗？</string>
     <string name="ov_stranger_confirm_off_title">要让陌生人继续通过中继连接吗？</string>

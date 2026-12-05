@@ -73,7 +73,7 @@
   "Bring this USB to the machine you're installing on.": "Apportez cette clé USB à la machine sur laquelle vous installez.",
   "Recipe verified — choose where this server should live.": "Recette vérifiée — choisissez où ce serveur doit vivre.",
   "Burn to USB": "Graver sur USB",
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": "Construisez un boîtier matériel dédié — la référence. Démarrez n’importe quel boîtier de rechange depuis la clé USB.",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": "Démarrez un ordinateur disponible depuis la clé USB pour en faire un serveur dédié.",
   "Host on this PC": "Héberger sur ce PC",
   "Run the same encrypted, phone-gated appliance as a managed VM inside this app. Same recipe, same unlock — your phone still holds the keys.": "Exécutez le même boîtier chiffré et verrouillé par téléphone sous forme de VM gérée dans cette app. Même recette, même déverrouillage — votre téléphone garde toujours les clés.",
   "‹ Choose destination": "‹ Choisir la destination",

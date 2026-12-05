@@ -31,7 +31,7 @@ export function deviceTitle(d) {
 export function stateLabel(state) {
   switch (state) {
     case "free":
-      return tr("Free");
+      return tr("Available");
     case "in-use":
       return tr("In use");
     case "quarantined":

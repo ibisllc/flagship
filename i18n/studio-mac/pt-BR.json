@@ -154,7 +154,7 @@
   "The server operation is continuing in the background. You can follow it from Servers on this Mac.": "A operação do servidor continua em segundo plano. Você pode acompanhá-la em «Servidores neste Mac».",
   "Returning home in %lld…": "Voltando ao início em %lld…",
   "Burn to USB": "Gravar em USB",
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": "Monte um appliance de hardware dedicado — o padrão ouro. Inicie qualquer caixa sobrando a partir do pen drive.",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": "Inicie um computador disponível pelo pendrive para transformá-lo em um servidor dedicado.",
   "Run the same encrypted, phone-gated appliance as a managed VM inside this app. Same recipe, same unlock — your phone still holds the keys.": "Execute o mesmo appliance criptografado e protegido pelo celular como uma VM gerenciada dentro deste app. Mesma receita, mesmo desbloqueio — o seu celular continua com as chaves.",
   "Recipe verified — choose where this server should live.": "Receita verificada — escolha onde este servidor deve ficar.",
   "This Mac doesn't have enough free memory to host a server.": "Este Mac não tem memória livre suficiente para hospedar um servidor.",

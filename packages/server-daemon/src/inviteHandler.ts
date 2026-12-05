@@ -768,11 +768,11 @@ const inviteHtml = (lang: string): string => `<!doctype html>
 <h1>${t(lang, "You've been invited.")}</h1>
 <p id="lede">${t(lang, "Loading invite details…")}</p>
 <div id="context" class="note" hidden>
-  <div>${t(lang, "Issuer's note to you:")}</div>
+  <div>${t(lang, "Message from the sender")}</div>
   <div id="context-note"></div>
 </div>
 <div class="caution">
-  ${t(lang, "<strong>Before you accept</strong>: only consume this invite if you got it from the person you trust. Anyone holding this link can claim access — the daemon enforces single-use, but bearer share-links are stronger than email in one direction (no provider in the middle) and weaker in another (no recovery if you accidentally consume the wrong one).")}
+  ${t(lang, "<strong>Only accept if you trust the sender.</strong> Anyone with the link can claim the invitation. It works only once.")}
 </div>
 <div class="row">
   <button id="accept" disabled>${t(lang, "Accept and continue")}</button>

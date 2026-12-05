@@ -30,7 +30,7 @@ public enum AcceleratorsCopy {
 
     public static func state(_ s: String) -> String {
         switch s {
-        case "free": return String(localized: "Free")
+        case "free": return String(localized: "Available")
         case "in-use": return String(localized: "In use")
         case "quarantined": return String(localized: "Set aside after a fault")
         case "display": return String(localized: "Drives the screen, so apps can't use it")

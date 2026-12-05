@@ -316,8 +316,8 @@ msgid "Burn to USB"
 msgstr "刻录到 U 盘"
 
 #: wizard.py:1725 (label=)
-msgid "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick."
-msgstr "构建专用硬件主机，这是最理想的方式。用 U 盘启动任意闲置的机器。"
+msgid "Boot a spare computer from the USB stick to turn it into a dedicated server."
+msgstr "用 U 盘启动一台闲置电脑，将它设为专用服务器。"
 
 #: wizard.py:1740 (label=)
 msgid "Host on this PC"

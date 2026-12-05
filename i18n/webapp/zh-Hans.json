@@ -1993,7 +1993,7 @@
   "step {0} of {1}": "第 {0} 步，共 {1} 步",
   "Your device key never leaves this browser. We use it to sign every message your server trusts.": "你的设备密钥永远不会离开此浏览器。我们用它为你的服务器信任的每条消息签名。",
   "Generate": "生成",
-  "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).": "你的账户是一个身份，而不是一台服务器。认领用户名会保留你的名称，并将其绑定到此设备的密钥 — 这<em>就是</em>你的账户。服务器稍后再加（你可以运行零台、一台或多台）。用户名只是路由标签，不是个人资料 — 想多匿名都可以；服务器绝不会存储任何真实身份信息（<a href=\"https://flagshipserver.com/security#no-kyc\">为什么</a>）。",
+  "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>": "选择用户名，即可使用此设备的密钥创建账户。你可以稍后添加服务器。<a href=\"https://flagshipserver.com/security#no-kyc\">你可以使用化名。</a>",
   "3–30 lowercase letters and digits; single dashes inside are OK": "3–30 个小写字母和数字；中间可以包含单个连字符",
   "Open my account": "开通我的账户",
   "Set up recovery and you can get back into your account from a fresh browser if you lose this device. Skip it and getting back in needs your backed-up account key file — without either, the account can't be recovered. We recommend setting it up now (one minute); if you skip, a banner reminds you on the home screen.": "设置恢复后，即使丢失此设备，你也可以从全新的浏览器重新进入账户。跳过的话，重新进入就需要你备份的账户密钥文件 — 两者都没有，账户就无法恢复。我们建议现在就设置（只需一分钟）；跳过的话，主屏幕上会有横幅提醒你。",
@@ -2428,7 +2428,7 @@
   "The server software restarted {0}× since it started (last exit code {1}).": "服务器软件自启动以来已重启 {0} 次（上次退出码 {1}）。",
   "Disk is {0}% full.": "磁盘已使用 {0}%。",
   "Used": "已用",
-  "Free": "可用",
+  "Free": "免费",
   "Total": "总计",
   "Write": "写入",
   "Provisioning": "正在配置",
@@ -4153,7 +4153,7 @@
   "Couldn't send your comment. Try again.": "无法发送你的评论。请重试。",
   "Too many comments. Try again later.": "评论太多了。请稍后重试。",
   "Author": "作者",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "直接路径会让对方看到此服务器的网络地址，也会让此服务器看到对方的地址。开启后，你账户以外的人（例如从你的 voi.ci 页面打来电话的人，或你未批准的访问者）可能会获得直接路径。保持关闭，他们就会一直通过中继连接，双方都看不到对方的地址。",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "直接连接会让双方看到彼此的网络地址。开启后，你账户以外的人也可以直接连接，包括从 voi.ci 来电的人和尚未获你批准的访客。保持关闭时，这些连接会通过中继，双方都看不到对方的地址。",
   "Only an admin device can change this. This device can see it.": "只有管理员设备可以更改此项。此设备只能查看。",
   "Direct paths for strangers weren't changed.": "陌生人的直接路径未更改。",
   "Offer strangers a direct path?": "要向陌生人提供直接路径吗？",
@@ -4397,5 +4397,6 @@
   "{0}. Settings → Plan says what changes.": "{0}。在 设置 → 套餐 中查看变更内容。",
   "Plan kept until {0}": "套餐保留至 {0}",
   "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "你的账户密钥的抗量子部分是在另一台设备上设置的。请在那台设备上的 Flagship 应用中批准此服务器。",
-  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "此服务器尚未发布其抗量子解锁密钥，因此无法安全解锁。请更新服务器，然后再次批准。"
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "此服务器尚未发布其抗量子解锁密钥，因此无法安全解锁。请更新服务器，然后再次批准。",
+  "Free disk space": "磁盘可用空间"
 }

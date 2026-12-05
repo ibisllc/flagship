@@ -1993,7 +1993,7 @@
   "step {0} of {1}": "ステップ {0}/{1}",
   "Your device key never leaves this browser. We use it to sign every message your server trusts.": "デバイスキーがこのブラウザーの外に出ることはありません。サーバーが信頼するすべてのメッセージへの署名に使います。",
   "Generate": "生成",
-  "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).": "アカウントはサーバーではなく ID です。ハンドルを取得すると名前が予約され、このデバイスのキーに結び付けられます。それが<em>アカウントそのもの</em>です。サーバーは後から追加します（0 台でも 1 台でも複数台でも構いません）。ハンドルはルーティング用のラベルでありプロフィールではないので、好きなだけ匿名にできます。サーバーが実世界の ID 情報を保存することはありません（<a href=\"https://flagshipserver.com/security#no-kyc\">理由</a>）。",
+  "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>": "ユーザー名を選ぶと、このデバイスの鍵でアカウントを作成できます。サーバーは後から追加できます。<a href=\"https://flagshipserver.com/security#no-kyc\">本名以外の名前も使えます。</a>",
   "3–30 lowercase letters and digits; single dashes inside are OK": "小文字と数字で 3～30 文字。途中の単一のハイフンは使えます",
   "Open my account": "アカウントを開設",
   "Set up recovery and you can get back into your account from a fresh browser if you lose this device. Skip it and getting back in needs your backed-up account key file — without either, the account can't be recovered. We recommend setting it up now (one minute); if you skip, a banner reminds you on the home screen.": "リカバリーを設定しておけば、このデバイスを紛失しても新しいブラウザーからアカウントに戻れます。スキップした場合、戻るにはバックアップ済みのアカウントキーファイルが必要で、どちらもなければアカウントは復旧できません。今すぐ設定することをおすすめします（1 分ほどです）。スキップすると、ホーム画面のバナーでお知らせします。",
@@ -2428,7 +2428,7 @@
   "The server software restarted {0}× since it started (last exit code {1}).": "サーバーソフトウェアは起動以来 {0} 回再起動しました（最後の終了コード {1}）。",
   "Disk is {0}% full.": "ディスクの {0}% が使用中です。",
   "Used": "使用済み",
-  "Free": "空き",
+  "Free": "無料",
   "Total": "合計",
   "Write": "書き込み",
   "Provisioning": "プロビジョニング中",
@@ -4153,7 +4153,7 @@
   "Couldn't send your comment. Try again.": "コメントを送信できませんでした。もう一度お試しください。",
   "Too many comments. Try again later.": "コメントが多すぎます。しばらくしてからもう一度お試しください。",
   "Author": "投稿者",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "直接経路では、相手にこのサーバーのネットワークアドレスが見え、このサーバーにも相手のアドレスが見えます。これをオンにすると、アカウント外の人（voi.ci ページから電話をかけてきた人や、承認していない訪問者など）に直接経路が提示されることがあります。オフのままにすると、相手はリレー経由のままになり、どちらにも相手のアドレスは見えません。",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "直接接続では、お互いのネットワークアドレスが相手に伝わります。オンにすると、voi.ci からの発信者や未承認の訪問者など、アカウント外の人にも直接接続を許可します。オフのままなら、これらの接続はリレーを経由し、双方のアドレスは相手に伝わりません。",
   "Only an admin device can change this. This device can see it.": "これを変更できるのは管理者デバイスだけです。このデバイスでは表示のみできます。",
   "Direct paths for strangers weren't changed.": "知らない人への直接経路は変更されませんでした。",
   "Offer strangers a direct path?": "知らない人に直接経路を提示しますか？",
@@ -4397,5 +4397,6 @@
   "{0}. Settings → Plan says what changes.": "{0}。変更内容は 設定 → プラン で確認できます。",
   "Plan kept until {0}": "{0} までプランを維持",
   "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "アカウントキーの耐量子部分は別のデバイスで設定されました。そのデバイスの Flagship アプリでこのサーバーを承認してください。",
-  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "このサーバーは耐量子のロック解除キーを公開していないため、安全にロックを解除できません。サーバーを更新してから、もう一度承認してください。"
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "このサーバーは耐量子のロック解除キーを公開していないため、安全にロックを解除できません。サーバーを更新してから、もう一度承認してください。",
+  "Free disk space": "ディスクの空き容量"
 }

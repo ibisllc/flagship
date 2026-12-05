@@ -193,7 +193,7 @@
   "readyToBoot": "起動の準備ができました",
   "recipeVerifiedChooseWhereThisServer": "レシピを確認しました。このサーバーを置く場所を選んでください。",
   "burnToUsb": "USB に書き込む",
-  "buildADedicatedHardwareApplianceThe": "専用のハードウェアアプライアンスを作ります。最も確実な方法です。余っているマシンを USB メモリから起動します。",
+  "buildADedicatedHardwareApplianceThe": "使っていないパソコンを USB メモリから起動して、専用サーバーにします。",
   "hostOnThisPc": "この PC でホスト",
   "runTheSameEncryptedPhoneGated": "同じ暗号化されたスマートフォン承認式のアプライアンスを、このアプリ内の管理対象 VM として動かします。レシピもロック解除も同じで、鍵は引き続きスマートフォンが保持します。",
   "theVmInstallsUnattendedFromThe": "VM は USB への書き込みと同じイメージから無人でインストールされ、暗号化された状態で起動して、スマートフォンによるロック解除を待ちます。このアプリがディスクの鍵を目にすることはありません。",

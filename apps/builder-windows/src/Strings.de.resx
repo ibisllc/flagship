@@ -593,7 +593,7 @@ Die VM und ihr verschlüsseltes Datenträger-Image werden von diesem PC entfernt
     <value>Auf USB brennen</value>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>Baue ein dediziertes Hardware-Gerät – der Goldstandard. Starte jede übrige Box vom USB-Stick.</value>
+    <value>Starte einen freien Computer vom USB-Stick, um ihn als eigenen Server einzurichten.</value>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">
     <value>Auf diesem PC hosten</value>

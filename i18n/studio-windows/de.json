@@ -193,7 +193,7 @@
   "readyToBoot": "Bereit zum Starten",
   "recipeVerifiedChooseWhereThisServer": "Rezept geprüft – wähle, wo dieser Server laufen soll.",
   "burnToUsb": "Auf USB brennen",
-  "buildADedicatedHardwareApplianceThe": "Baue ein dediziertes Hardware-Gerät – der Goldstandard. Starte jede übrige Box vom USB-Stick.",
+  "buildADedicatedHardwareApplianceThe": "Starte einen freien Computer vom USB-Stick, um ihn als eigenen Server einzurichten.",
   "hostOnThisPc": "Auf diesem PC hosten",
   "runTheSameEncryptedPhoneGated": "Betreibe dasselbe verschlüsselte, vom Telefon gesteuerte Gerät als verwaltete VM in dieser App. Gleiches Rezept, gleiche Entsperrung – dein Telefon hält weiterhin die Schlüssel.",
   "theVmInstallsUnattendedFromThe": "Die VM wird unbeaufsichtigt aus demselben Image installiert, das auch ein USB-Brennvorgang nutzt, startet dann verschlüsselt und wartet darauf, dass dein Telefon sie entsperrt. Diese App sieht den Datenträgerschlüssel nie.",

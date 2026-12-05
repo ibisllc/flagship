@@ -4516,7 +4516,7 @@
     <string name="ov_stranger_title">Direct paths for strangers</string>
     <string name="ov_stranger_on_line">On. People outside your account may be offered a direct path, which shows them this server\'s network address.</string>
     <string name="ov_stranger_off_line">Off. People outside your account reach this server only through the relay.</string>
-    <string name="ov_stranger_warning">A direct path shows the other side this server\'s network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven\'t approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other\'s address.</string>
+    <string name="ov_stranger_warning">A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.</string>
     <string name="ov_stranger_admin_only">Only an admin device can change this. This device can see it.</string>
     <string name="ov_stranger_confirm_on_title">Offer strangers a direct path?</string>
     <string name="ov_stranger_confirm_off_title">Keep strangers on the relay?</string>

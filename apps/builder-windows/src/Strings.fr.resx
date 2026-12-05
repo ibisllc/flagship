@@ -593,7 +593,7 @@ La VM et son image disque chiffrée sont supprimées de ce PC. </value>
     <value>Graver sur USB</value>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>Construisez un boîtier matériel dédié — la référence. Démarrez n’importe quel boîtier de rechange depuis la clé USB.</value>
+    <value>Démarrez un ordinateur disponible depuis la clé USB pour en faire un serveur dédié.</value>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">
     <value>Héberger sur ce PC</value>

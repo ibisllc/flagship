@@ -401,7 +401,7 @@ async function renderStepBody(state, step) {
       `;
     case "username":
       return `
-        <p class="note">${tr("Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).")}</p>
+        <p class="note">${tr("Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>")}</p>
         <label class="field-label" for="wizard-username-input">${tr("Username")}</label>
         <input id="wizard-username-input" type="text" inputmode="text" autocapitalize="none"
                autocomplete="username" spellcheck="false" placeholder="alice"

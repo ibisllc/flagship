@@ -45,7 +45,7 @@ struct ProvisionTimelineWatchView: View {
             }
             .padding(.horizontal, 4)
         }
-        .navigationTitle("Provisioning")
+        .navigationTitle("Server setup")
         .navigationBarTitleDisplayMode(.inline)
     }
 

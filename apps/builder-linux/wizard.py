@@ -1907,8 +1907,7 @@ def build_window(application, model: Optional[WizardModel] = None):
     usb_badge.add_css_class("dim-label")
     usb_inner.append(usb_badge)
     usb_hint = Gtk.Label(
-        label=tr("Build a dedicated hardware appliance — the gold standard. "
-        "Boot any spare box from the USB stick."),
+        label=tr("Boot a spare computer from the USB stick to turn it into a dedicated server."),
         xalign=0.0,
     )
     usb_hint.set_wrap(True)

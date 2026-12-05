@@ -781,7 +781,7 @@
     "ctx": "MainWindow.xaml Text"
   },
   "buildADedicatedHardwareApplianceThe": {
-    "en": "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.",
+    "en": "Boot a spare computer from the USB stick to turn it into a dedicated server.",
     "ctx": "MainWindow.xaml Text"
   },
   "hostOnThisPc": {

@@ -8135,8 +8135,8 @@
     "en": "Generate",
     "ctx": "webapp/views/wizard.js:322"
   },
-  "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).": {
-    "en": "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).",
+  "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>": {
+    "en": "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>",
     "ctx": "webapp/views/wizard.js:330"
   },
   "3–30 lowercase letters and digits; single dashes inside are OK": {
@@ -10007,7 +10007,7 @@
   },
   "Free": {
     "en": "Free",
-    "ctx": "webapp/lib/serverMonitoring.js:134"
+    "ctx": "webapp/views/plan.js:49"
   },
   "Total": {
     "en": "Total",
@@ -16901,8 +16901,8 @@
     "en": "Author",
     "ctx": "webapp/views/page-editor.js"
   },
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": {
-    "en": "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": {
+    "en": "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.",
     "ctx": "webapp/views/overlay-stranger.js:21"
   },
   "Only an admin device can change this. This device can see it.": {
@@ -17884,5 +17884,9 @@
   "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": {
     "en": "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.",
     "ctx": "webapp/lib/bootApproval.js"
+  },
+  "Free disk space": {
+    "en": "Free disk space",
+    "ctx": "apps/web/public/webapp/lib/serverMonitoring.js"
   }
 }

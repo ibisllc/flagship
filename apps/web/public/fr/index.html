@@ -14,10 +14,10 @@
     })();
   </script>
   <title>Flagship : un cloud personnel qui vous appartient vraiment</title>
-  <meta name="description" content="Créez des apps depuis votre téléphone et exécutez-les sur du matériel qui vous appartient. Votre téléphone détient les clés ; le TLS se termine sur votre matériel. Même nous ne pouvons pas écouter.">
+  <meta name="description" content="Créez vos apps sur votre téléphone et faites-les tourner sur votre matériel. Votre téléphone garde les clés et votre matériel déchiffre la connexion TLS. Même nous ne pouvons pas en lire le contenu.">
   <meta name="theme-color" content="#FFFFFF">
   <meta property="og:title" content="Flagship : un cloud personnel qui vous appartient vraiment">
-  <meta property="og:description" content="Créez des apps depuis votre téléphone et exécutez-les sur du matériel qui vous appartient. Votre téléphone détient les clés ; le TLS se termine sur votre matériel. Même nous ne pouvons pas écouter.">
+  <meta property="og:description" content="Créez vos apps sur votre téléphone et faites-les tourner sur votre matériel. Votre téléphone garde les clés et votre matériel déchiffre la connexion TLS. Même nous ne pouvons pas en lire le contenu.">
   <meta property="og:image" content="/og?title=Your%20stuff,%20on%20your%20hardware&amp;subtitle=A%20personal%20cloud%20with%20a%20real%20green%20padlock,%20signed%20by%20a%20key%20only%20you%20hold.">
   
   <meta property="og:type" content="website">
@@ -819,7 +819,7 @@
 
           <h1><span class="accent-bar" aria-hidden="true"></span>Vos données, sur <span class="teal">votre matériel</span>, avec un vrai cadenas vert.</h1>
 
-          <p class="lede">Branchez un petit boîtier chez vous. Votre téléphone est le centre de contrôle : il détient les clés, approuve chaque démarrage, et c’est depuis lui que vous créez et partagez des apps, sur <code>yours.flagship.services</code>, avec un certificat signé par une clé que seul votre matériel détient. Même nous ne pouvons pas écouter.</p>
+          <p class="lede">Branchez un petit serveur chez vous. Depuis votre téléphone, approuvez chaque démarrage, créez vos apps et partagez-les sur <code>yours.flagship.services</code>. Les clés de votre compte restent sur le téléphone. Seul le serveur détient la clé privée de son certificat. Même Flagship ne peut pas lire les échanges.</p>
 
           <div class="hero-ctas" id="install"><span class="btn btn--app btn--solid btn--pending" data-app-store="ios" aria-disabled="true" title="Flagship on the App Store"> <span class="glyph" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.05 13.27c-.02-2.36 1.93-3.49 2.02-3.55-1.1-1.61-2.81-1.83-3.42-1.85-1.45-.15-2.85.85-3.59.85-.74 0-1.89-.83-3.11-.81-1.6.02-3.08.93-3.9 2.36-1.67 2.89-.43 7.16 1.2 9.51.8 1.15 1.74 2.45 2.97 2.4 1.2-.05 1.65-.78 3.1-.78s1.85.78 3.11.75c1.28-.02 2.09-1.17 2.87-2.33.91-1.33 1.29-2.63 1.31-2.7-.03-.01-2.52-.97-2.55-3.85zM14.66 5.66c.66-.8 1.1-1.91.98-3.02-.95.04-2.1.63-2.78 1.43-.61.7-1.14 1.83-1 2.92 1.06.08 2.14-.54 2.8-1.33z"></path></svg>
@@ -842,12 +842,12 @@
       <header>
         <span class="sec-num">§1</span>
         <div><span class="eyebrow">Comment ça marche</span><h2 id="how-h2">Quatre étapes. Environ dix minutes.</h2>
-          <p>Vous apportez le matériel et un appareil mobile. Tout le reste tient dans une clé USB, un scan de QR code et un démon discret.</p>
+          <p>Prévoyez un ordinateur disponible, un appareil mobile et une clé USB.</p>
         </div>
       </header>
 
       <div class="how-bento">
-        <article class="step-card"><span class="num">01 · Associer</span><h3>L’app mobile est le trousseau.</h3>
+        <article class="step-card"><span class="num">01 · Associer</span><h3>Votre téléphone garde les clés.</h3>
           <p>Une clé dans le Secure Enclave (iOS) ou dans le Keystore adossé au matériel (Android) protège l’unique copie. Si vous perdez l’appareil sans récupération dans le cloud, les données sont perdues, comme avec un portefeuille matériel.</p>
         </article>
         <article class="step-card"><span class="num">02 · Démarrer</span><h3>Une clé USB, un redémarrage.</h3>
@@ -868,14 +868,14 @@
     <div class="container">
       <header>
         <span class="sec-num">§2</span>
-        <div><span class="eyebrow">Modèle de confiance</span><h2 id="trust-h2">Structurellement, nous ne pouvons pas lire votre contenu.</h2>
+        <div><span class="eyebrow">Modèle de confiance</span><h2 id="trust-h2">Flagship ne peut pas lire vos contenus.</h2>
           <p>Si nous sommes compromis, ce qui fuit, ce sont des métadonnées (quels serveurs existent et quand ils sont en ligne), jamais vos fichiers, messages ou prompts. Ce n’est pas une promesse, c’est une propriété de l’architecture.</p>
         </div>
       </header>
 
       <div class="trust-section">
         <div class="trust-claim">
-          <p><code>flagshipserver.com</code> gère l’identité : un nom d’utilisateur et un blob scellé qu’il ne peut pas lire. <code>flagship.services</code> est un simple tuyau qui route du TCP brut selon le SNI. Le TLS se termine sur <em>votre</em> matériel, avec un certificat Let's Encrypt signé par une clé que seul votre démon détient.</p>
+          <p><code>flagshipserver.com</code> conserve votre nom d’utilisateur et les données chiffrées de votre compte, qu’il ne peut pas lire. <code>flagship.services</code> achemine le trafic TCP selon le nom indiqué par SNI. La connexion TLS aboutit sur <em>votre matériel</em>, qui détient la clé privée de son certificat Let's Encrypt.</p>
           <p>Les appareils mobiles initient chaque action importante. Les serveurs n’appellent jamais de leur propre initiative. Aucune base de données partagée chez un tiers ne décide qui voit quoi. Chaque autorisation est appliquée par le serveur même des données.</p>
           <div class="takeaway">Le cadenas vert de votre navigateur est réel. Il est signé par une clé qui vit sur votre matériel. Personne d’autre n’en détient de copie.</div><a href="/fr/security" class="arrow-link read-more"> <span class="arrow" aria-hidden="true">→</span> <span>Lire l’architecture</span> </a></div>
 

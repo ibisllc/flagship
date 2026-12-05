@@ -15,7 +15,7 @@ public final class OverlayStrangerViewModel {
     public typealias Signer = @MainActor (_ reason: String) async throws -> Curve25519.Signing.PrivateKey
 
     public static var warning: String {
-        String(localized: "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.")
+        String(localized: "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.")
     }
     public static var adminOnly: String { String(localized: "Only an admin device can change this. This device can see it.") }
 

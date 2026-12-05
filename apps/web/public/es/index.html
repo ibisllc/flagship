@@ -14,10 +14,10 @@
     })();
   </script>
   <title>Flagship: una nube personal que de verdad es tuya</title>
-  <meta name="description" content="Crea apps desde tu teléfono y ejecútalas en hardware que es tuyo. Tu teléfono guarda las claves; el TLS termina en tu propio hardware. Ni siquiera nosotros podemos espiar.">
+  <meta name="description" content="Crea apps desde tu teléfono y ejecútalas en tu propio equipo. El teléfono guarda las claves y la conexión TLS llega hasta tu equipo. Ni siquiera nosotros podemos leer el tráfico.">
   <meta name="theme-color" content="#FFFFFF">
   <meta property="og:title" content="Flagship: una nube personal que de verdad es tuya">
-  <meta property="og:description" content="Crea apps desde tu teléfono y ejecútalas en hardware que es tuyo. Tu teléfono guarda las claves; el TLS termina en tu propio hardware. Ni siquiera nosotros podemos espiar.">
+  <meta property="og:description" content="Crea apps desde tu teléfono y ejecútalas en tu propio equipo. El teléfono guarda las claves y la conexión TLS llega hasta tu equipo. Ni siquiera nosotros podemos leer el tráfico.">
   <meta property="og:image" content="/og?title=Your%20stuff,%20on%20your%20hardware&amp;subtitle=A%20personal%20cloud%20with%20a%20real%20green%20padlock,%20signed%20by%20a%20key%20only%20you%20hold.">
   
   <meta property="og:type" content="website">
@@ -819,7 +819,7 @@
 
           <h1><span class="accent-bar" aria-hidden="true"></span>Tus cosas, en <span class="teal">tu hardware</span>, con un candado verde de verdad.</h1>
 
-          <p class="lede">Conecta en casa un pequeño equipo. Tu teléfono es el centro de control: guarda las claves, aprueba cada arranque y es donde creas y compartes apps, en <code>yours.flagship.services</code>, con un certificado firmado por una clave que solo tiene tu hardware. Ni siquiera nosotros podemos espiar.</p>
+          <p class="lede">Conecta un pequeño servidor en casa. Desde el teléfono puedes aprobar cada arranque y crear y compartir apps en <code>yours.flagship.services</code>. El teléfono guarda las claves de tu cuenta. Solo tu servidor tiene la clave privada del certificado, así que ni siquiera Flagship puede leer el tráfico.</p>
 
           <div class="hero-ctas" id="install"><span class="btn btn--app btn--solid btn--pending" data-app-store="ios" aria-disabled="true" title="Flagship on the App Store"> <span class="glyph" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.05 13.27c-.02-2.36 1.93-3.49 2.02-3.55-1.1-1.61-2.81-1.83-3.42-1.85-1.45-.15-2.85.85-3.59.85-.74 0-1.89-.83-3.11-.81-1.6.02-3.08.93-3.9 2.36-1.67 2.89-.43 7.16 1.2 9.51.8 1.15 1.74 2.45 2.97 2.4 1.2-.05 1.65-.78 3.1-.78s1.85.78 3.11.75c1.28-.02 2.09-1.17 2.87-2.33.91-1.33 1.29-2.63 1.31-2.7-.03-.01-2.52-.97-2.55-3.85zM14.66 5.66c.66-.8 1.1-1.91.98-3.02-.95.04-2.1.63-2.78 1.43-.61.7-1.14 1.83-1 2.92 1.06.08 2.14-.54 2.8-1.33z"></path></svg>
@@ -842,12 +842,12 @@
       <header>
         <span class="sec-num">§1</span>
         <div><span class="eyebrow">Cómo funciona</span><h2 id="how-h2">Cuatro pasos. Unos diez minutos.</h2>
-          <p>Tú pones el hardware y un dispositivo móvil. Todo lo demás cabe en una memoria USB, un escaneo de QR y un demonio discreto.</p>
+          <p>Necesitas un ordenador disponible, un dispositivo móvil y una memoria USB.</p>
         </div>
       </header>
 
       <div class="how-bento">
-        <article class="step-card"><span class="num">01 · Vincular</span><h3>La app móvil es el llavero.</h3>
+        <article class="step-card"><span class="num">01 · Vincular</span><h3>Tu teléfono guarda las claves.</h3>
           <p>Una clave en el Secure Enclave (iOS) o en el Keystore respaldado por hardware (Android) protege la única copia. Si pierdes el dispositivo sin recuperación en la nube, los datos se pierden, como con una cartera de hardware.</p>
         </article>
         <article class="step-card"><span class="num">02 · Arrancar</span><h3>Una memoria USB, un reinicio.</h3>
@@ -868,14 +868,14 @@
     <div class="container">
       <header>
         <span class="sec-num">§2</span>
-        <div><span class="eyebrow">Modelo de confianza</span><h2 id="trust-h2">Estructuralmente, no podemos leer tu contenido.</h2>
+        <div><span class="eyebrow">Modelo de confianza</span><h2 id="trust-h2">Flagship no puede leer tu contenido.</h2>
           <p>Si nos vulneran, lo que se filtra son metadatos (qué servidores existen y cuándo están en línea), nunca tus archivos, mensajes ni prompts. No es una promesa, es una propiedad de la arquitectura.</p>
         </div>
       </header>
 
       <div class="trust-section">
         <div class="trust-claim">
-          <p><code>flagshipserver.com</code> gestiona la identidad: un nombre de usuario y un blob sellado que no puede leer. <code>flagship.services</code> es una tubería tonta que enruta TCP en bruto por SNI. El TLS termina en <em>tu</em> hardware, con un certificado de Let's Encrypt firmado por una clave que solo tiene tu daemon.</p>
+          <p><code>flagshipserver.com</code> guarda tu nombre de usuario y los datos cifrados de tu cuenta, que no puede leer. <code>flagship.services</code> reenvía el tráfico TCP según el SNI. La conexión TLS termina en <em>tu equipo</em>, que guarda la clave privada de su certificado de Let's Encrypt.</p>
           <p>Los dispositivos móviles inician cada acción importante. Los servidores nunca llaman por su cuenta. Ninguna base de datos compartida en manos de terceros decide quién ve qué. Cada autorización la aplica el propio servidor de los datos.</p>
           <div class="takeaway">El candado verde de tu navegador es real. Está firmado por una clave que vive en tu hardware. Nadie más tiene una copia.</div><a href="/es/security" class="arrow-link read-more"> <span class="arrow" aria-hidden="true">→</span> <span>Leer la arquitectura</span> </a></div>
 

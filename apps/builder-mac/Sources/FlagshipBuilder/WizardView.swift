@@ -165,7 +165,7 @@ struct WizardView: View {
             destinationCard(
                 icon: "externaldrive.fill",
                 title: String(localized: "Burn to USB"),
-                subtitle: String(localized: "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick."),
+                subtitle: String(localized: "Boot a spare computer from the USB stick to turn it into a dedicated server."),
                 badge: ServerTier.hardware.badgeLabel,
                 disabledReason: nil
             ) { model.destination = .burnToUSB }

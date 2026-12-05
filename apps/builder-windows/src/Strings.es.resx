@@ -227,7 +227,7 @@ La VM y su imagen de disco cifrada se eliminan de este PC. </value>
     <value>QEMU no está instalado. Instálalo con: winget install {0} (o define {1} con tu carpeta de QEMU).</value>
   </data>
   <data name="applianceHardware" xml:space="preserve">
-    <value>Appliance (hardware)</value>
+    <value>Servidor físico</value>
   </data>
   <data name="applianceHostedVm" xml:space="preserve">
     <value>Appliance (VM alojada)</value>
@@ -593,7 +593,7 @@ La VM y su imagen de disco cifrada se eliminan de este PC. </value>
     <value>Grabar en USB</value>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>Crea un appliance de hardware dedicado: la referencia. Arranca cualquier equipo sobrante desde la memoria USB.</value>
+    <value>Arranca un ordenador que tengas libre desde la memoria USB para convertirlo en un servidor dedicado.</value>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">
     <value>Alojar en este PC</value>

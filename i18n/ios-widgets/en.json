@@ -55,8 +55,8 @@
     "en": "No servers yet",
     "ctx": "apps/mobile/ios/App/WidgetExtension/PodStatusWidget.swift:135"
   },
-  "Pair a server to see status here.": {
-    "en": "Pair a server to see status here.",
+  "Pair a server to see its status.": {
+    "en": "Pair a server to see its status.",
     "ctx": "apps/mobile/ios/App/WidgetExtension/PodStatusWidget.swift:136"
   }
 }

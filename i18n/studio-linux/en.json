@@ -305,8 +305,8 @@
     "en": "Burn to USB",
     "ctx": "wizard.py:1718 (label=)"
   },
-  "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.": {
-    "en": "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick.",
+  "Boot a spare computer from the USB stick to turn it into a dedicated server.": {
+    "en": "Boot a spare computer from the USB stick to turn it into a dedicated server.",
     "ctx": "wizard.py:1725 (label=)"
   },
   "Host on this PC": {

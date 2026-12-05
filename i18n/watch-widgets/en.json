@@ -8,10 +8,6 @@
     "en": "Flagship servers",
     "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:31"
   },
-  "Shows a server's install while one is under way, else how your servers are doing.": {
-    "en": "Shows a server's install while one is under way, else how your servers are doing.",
-    "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:32"
-  },
   "Flagship": {
     "en": "Flagship",
     "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:125",
@@ -25,12 +21,16 @@
     "en": "Server is live",
     "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:162"
   },
-  "No install in flight": {
-    "en": "No install in flight",
-    "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:160"
-  },
   "%lld servers": {
     "en": "%lld servers",
     "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:171"
+  },
+  "See installation progress or, between installs, server status.": {
+    "en": "See installation progress or, between installs, server status.",
+    "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:32"
+  },
+  "No installation in progress": {
+    "en": "No installation in progress",
+    "ctx": "apps/mobile/ios/App/WatchWidgets/ProvisionPhaseComplication.swift:160"
   }
 }

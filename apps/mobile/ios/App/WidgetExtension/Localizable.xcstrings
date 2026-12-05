@@ -7,37 +7,37 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprovisionando %@…"
+            "value": "Configurando %@…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provisionnement de %@…"
+            "value": "Configuration de %@…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ wird bereitgestellt …"
+            "value": "%@ wird eingerichtet …"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provisionando %@…"
+            "value": "Configurando %@…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ をプロビジョニング中…"
+            "value": "%@ を設定中…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在配置 %@…"
+            "value": "正在设置 %@…"
           }
         }
       }
@@ -300,7 +300,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "LEADER"
+            "value": "PRINCIPAL"
           }
         },
         "de": {
@@ -324,7 +324,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "领导者"
+            "value": "主服务器"
           }
         }
       }
@@ -370,43 +370,43 @@
         }
       }
     },
-    "Pair a server to see status here.": {
+    "Pair a server to see its status.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vincula un servidor para ver aquí su estado."
+            "value": "Vincula un servidor para ver su estado."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Associez un serveur pour voir son état ici."
+            "value": "Associez un serveur pour voir son état."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koppel einen Server, um hier seinen Status zu sehen."
+            "value": "Kopple einen Server, um seinen Status zu sehen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pareie um servidor para ver o status dele aqui."
+            "value": "Pareie um servidor para ver o status dele."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "サーバーをペアリングすると、ここに状態が表示されます。"
+            "value": "サーバーをペアリングすると、状態を確認できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "配对一台服务器，即可在此查看其状态。"
+            "value": "配对服务器即可查看其状态。"
           }
         }
       }

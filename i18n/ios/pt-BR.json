@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "O app perde a GPU na hora e pode parar de funcionar até ser iniciado de novo. O próximo app na fila recebe a GPU.",
   "Local AI": "IA local",
   "GPU %@: %@": "GPU %@: %@",
-  "Free": "Livre",
+  "Free": "Grátis",
   "In use": "Em uso",
   "Set aside after a fault": "Separada após uma falha",
   "Drives the screen, so apps can't use it": "Controla a tela, então os apps não podem usá-la",
@@ -4201,7 +4201,7 @@
   "Too many comments. Try again later.": "Comentários demais. Tente de novo mais tarde.",
   "Couldn't send your comment. Try again.": "Não foi possível enviar seu comentário. Tente de novo.",
   "Author": "Autor",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Um caminho direto mostra ao outro lado o endereço de rede deste servidor e mostra a este servidor o dele. Com isto ativado, pessoas de fora da sua conta, como alguém que liga pela sua página do voi.ci ou um visitante que você não aprovou, podem receber um. Deixe desativado para mantê-las no relay, assim nenhum lado vê o endereço do outro.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "Em uma conexão direta, cada lado vê o endereço de rede do outro. Ative esta opção para permitir conexões diretas de pessoas de fora da sua conta, inclusive quem liga pelo voi.ci e visitantes que você ainda não aprovou. Se deixar a opção desativada, essas conexões passarão pelo relay e os dois endereços ficarão ocultos.",
   "Only an admin device can change this. This device can see it.": "Só um dispositivo de administrador pode alterar isto. Este dispositivo pode ver.",
   "Direct paths for strangers weren't changed.": "Os caminhos diretos para desconhecidos não foram alterados.",
   "Offer strangers a direct path?": "Oferecer um caminho direto a desconhecidos?",
@@ -4455,5 +4455,6 @@
   "An outbound proxy is not part of your plan.": "Um proxy de saída não faz parte do seu plano.",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "Isso não faz parte do plano desta organização."
+  "That isn't part of this org's plan.": "Isso não faz parte do plano desta organização.",
+  "Free disk space": "Espaço livre em disco"
 }

@@ -227,7 +227,7 @@ A VM e a imagem de disco criptografada dela são removidas deste PC. </value>
     <value>O QEMU não está instalado. Instale-o com: winget install {0} (ou defina {1} com a sua pasta do QEMU).</value>
   </data>
   <data name="applianceHardware" xml:space="preserve">
-    <value>Appliance (hardware)</value>
+    <value>Servidor físico</value>
   </data>
   <data name="applianceHostedVm" xml:space="preserve">
     <value>Appliance (VM hospedada)</value>
@@ -593,7 +593,7 @@ A VM e a imagem de disco criptografada dela são removidas deste PC. </value>
     <value>Gravar em USB</value>
   </data>
   <data name="buildADedicatedHardwareApplianceThe" xml:space="preserve">
-    <value>Monte um appliance de hardware dedicado — o padrão ouro. Inicie qualquer caixa sobrando a partir do pen drive.</value>
+    <value>Inicie um computador disponível pelo pendrive para transformá-lo em um servidor dedicado.</value>
   </data>
   <data name="hostOnThisPc" xml:space="preserve">
     <value>Hospedar neste PC</value>

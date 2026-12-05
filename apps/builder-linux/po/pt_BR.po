@@ -316,8 +316,8 @@ msgid "Burn to USB"
 msgstr "Gravar em USB"
 
 #: wizard.py:1725 (label=)
-msgid "Build a dedicated hardware appliance — the gold standard. Boot any spare box from the USB stick."
-msgstr "Monte um appliance de hardware dedicado — o padrão ouro. Inicie qualquer caixa sobrando a partir do pen drive."
+msgid "Boot a spare computer from the USB stick to turn it into a dedicated server."
+msgstr "Inicie um computador disponível pelo pendrive para transformá-lo em um servidor dedicado."
 
 #: wizard.py:1740 (label=)
 msgid "Host on this PC"
@@ -695,7 +695,7 @@ msgstr "O appliance parou após apenas {0} s — rápido demais para ter se espe
 
 #: vm/server_tier.py:23 (prose)
 msgid "Appliance (hardware)"
-msgstr "Appliance (hardware)"
+msgstr "Servidor físico"
 
 #: vm/server_tier.py:24 (prose)
 msgid "Appliance (hosted VM)"

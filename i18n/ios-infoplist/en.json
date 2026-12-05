@@ -4,7 +4,7 @@
     "ctx": "App/project.yml INFOPLIST_KEY_NSCameraUsageDescription"
   },
   "NSBluetoothAlwaysUsageDescription": {
-    "en": "Flagship uses Bluetooth to find a Flagship box you bought and set it up. It looks only while you set up a box.",
+    "en": "Flagship searches for your box over Bluetooth only during setup.",
     "ctx": "App/project.yml INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription"
   },
   "NSFaceIDUsageDescription": {

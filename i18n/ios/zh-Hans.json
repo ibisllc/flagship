@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "该应用会立即失去 GPU，在重新启动之前可能无法正常工作。下一个等待的应用将获得 GPU。",
   "Local AI": "本地 AI",
   "GPU %@: %@": "GPU %@：%@",
-  "Free": "可用",
+  "Free": "免费",
   "In use": "使用中",
   "Set aside after a fault": "因故障已隔离",
   "Drives the screen, so apps can't use it": "用于驱动屏幕，应用无法使用",
@@ -4199,7 +4199,7 @@
   "Too many comments. Try again later.": "评论太多了。请稍后重试。",
   "Couldn't send your comment. Try again.": "无法发送你的评论。请重试。",
   "Author": "作者",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "直接路径会让对方看到此服务器的网络地址，也会让此服务器看到对方的地址。开启后，你账户以外的人（例如从你的 voi.ci 页面打来电话的人，或你未批准的访问者）可能会获得直接路径。保持关闭，他们就会一直通过中继连接，双方都看不到对方的地址。",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "直接连接会让双方看到彼此的网络地址。开启后，你账户以外的人也可以直接连接，包括从 voi.ci 来电的人和尚未获你批准的访客。保持关闭时，这些连接会通过中继，双方都看不到对方的地址。",
   "Only an admin device can change this. This device can see it.": "只有管理员设备可以更改此项。此设备只能查看。",
   "Direct paths for strangers weren't changed.": "陌生人的直接路径未更改。",
   "Offer strangers a direct path?": "要向陌生人提供直接路径吗？",
@@ -4453,5 +4453,6 @@
   "An outbound proxy is not part of your plan.": "出站代理不在你的套餐中。",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "这不在该组织的套餐中。"
+  "That isn't part of this org's plan.": "这不在该组织的套餐中。",
+  "Free disk space": "磁盘可用空间"
 }

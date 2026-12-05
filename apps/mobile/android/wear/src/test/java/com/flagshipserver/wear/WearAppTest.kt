@@ -90,7 +90,7 @@ class WearAppTest {
 
     @Test
     fun presenceRulesInOrder() {
-        assertEquals("Open the Approve page on this watch to approve.", WatchPresence.refusal(false, true, false, true))
+        assertEquals("Open Approve on your watch.", WatchPresence.refusal(false, true, false, true))
         assertEquals("Set a screen lock on this watch to approve from it.", WatchPresence.refusal(true, false, false, true))
         assertEquals("Unlock this watch to approve.", WatchPresence.refusal(true, true, true, true))
         assertEquals("Put this watch on your wrist to approve.", WatchPresence.refusal(true, true, false, false))

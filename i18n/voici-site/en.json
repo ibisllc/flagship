@@ -39,8 +39,8 @@
     "en": "This page couldn't be checked.",
     "ctx": "voici-site/app.js:77"
   },
-  "What arrived doesn't match what its owner signed, so nothing of it is shown.": {
-    "en": "What arrived doesn't match what its owner signed, so nothing of it is shown.",
+  "The page doesn’t match the version its owner signed. We’ve hidden it for your safety.": {
+    "en": "The page doesn’t match the version its owner signed. We’ve hidden it for your safety.",
     "ctx": "voici-site/app.js:77"
   },
   "About voi.ci": {
@@ -75,8 +75,8 @@
     "en": "This link was removed.",
     "ctx": "voici-site/app.js:243"
   },
-  "It doesn't lead anywhere any more. Ask whoever shared it for a new one.": {
-    "en": "It doesn't lead anywhere any more. Ask whoever shared it for a new one.",
+  "Ask the person who shared this link for a new one.": {
+    "en": "Ask the person who shared this link for a new one.",
     "ctx": "voici-site/app.js:243"
   },
   "They aren't taking calls right now.": {

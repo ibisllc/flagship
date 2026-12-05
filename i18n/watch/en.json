@@ -1,6 +1,6 @@
 {
-  "Provisioning": {
-    "en": "Provisioning",
+  "Server setup": {
+    "en": "Server setup",
     "ctx": "apps/mobile/ios/App/WatchApp/ProvisionTimelineWatchView.swift:48"
   },
   "Install complete": {

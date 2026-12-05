@@ -1729,37 +1729,37 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Libre"
+            "value": "Gratis"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Libre"
+            "value": "Gratuit"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frei"
+            "value": "Kostenlos"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Livre"
+            "value": "Grátis"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "空き"
+            "value": "無料"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可用"
+            "value": "免费"
           }
         }
       }
@@ -172188,43 +172188,43 @@
         }
       }
     },
-    "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": {
+    "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Una ruta directa muestra al otro lado la dirección de red de este servidor, y a este servidor la suya. Con esto activado, a personas ajenas a tu cuenta, como alguien que llama desde tu página de voi.ci o un visitante que no has aprobado, se les puede ofrecer una. Déjalo desactivado para mantenerlas en el relé, así ninguna de las partes ve la dirección de la otra."
+            "value": "En una conexión directa, cada parte ve la dirección de red de la otra. Activa esta opción para permitir conexiones directas a personas ajenas a tu cuenta, incluso a quienes llamen desde voi.ci y a visitantes que no hayas aprobado. Si la dejas desactivada, usarán el relé y ambas direcciones quedarán ocultas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une connexion directe montre à l'autre partie l'adresse réseau de ce serveur, et montre la sienne à ce serveur. Si c'est activé, des personnes extérieures à votre compte, comme quelqu'un qui appelle depuis votre page voi.ci ou un visiteur que vous n'avez pas approuvé, peuvent s'en voir proposer une. Laissez-le désactivé pour les garder sur le relais : aucune des deux parties ne voit alors l'adresse de l'autre."
+            "value": "En connexion directe, chaque côté voit l’adresse réseau de l’autre. Activez cette option pour autoriser les connexions directes aux personnes extérieures à votre compte, y compris celles qui appellent depuis voi.ci et les visiteurs que vous n’avez pas approuvés. Si vous la laissez désactivée, leurs connexions passent par le relais et les deux adresses restent masquées."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein direkter Weg zeigt der Gegenseite die Netzwerkadresse dieses Servers und diesem Server ihre. Ist das an, kann Personen außerhalb deines Kontos, etwa jemandem, der von deiner voi.ci-Seite anruft, oder einem Besucher, den du nicht genehmigt hast, einer angeboten werden. Lass es aus, damit sie beim Relay bleiben; dann sieht keine Seite die Adresse der anderen."
+            "value": "Bei einer Direktverbindung sehen beide Seiten die Netzwerkadresse der Gegenseite. Aktiviere diese Option, um Direktverbindungen für Personen außerhalb deines Kontos zu erlauben, auch für Anrufer über voi.ci und Besucher ohne deine Freigabe. Bleibt sie aus, laufen ihre Verbindungen über das Relay und beide Adressen bleiben verborgen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um caminho direto mostra ao outro lado o endereço de rede deste servidor e mostra a este servidor o dele. Com isto ativado, pessoas de fora da sua conta, como alguém que liga pela sua página do voi.ci ou um visitante que você não aprovou, podem receber um. Deixe desativado para mantê-las no relay, assim nenhum lado vê o endereço do outro."
+            "value": "Em uma conexão direta, cada lado vê o endereço de rede do outro. Ative esta opção para permitir conexões diretas de pessoas de fora da sua conta, inclusive quem liga pelo voi.ci e visitantes que você ainda não aprovou. Se deixar a opção desativada, essas conexões passarão pelo relay e os dois endereços ficarão ocultos."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "直接経路では、相手にこのサーバーのネットワークアドレスが見え、このサーバーにも相手のアドレスが見えます。これをオンにすると、アカウント外の人（voi.ci ページから電話をかけてきた人や、承認していない訪問者など）に直接経路が提示されることがあります。オフのままにすると、相手はリレー経由のままになり、どちらにも相手のアドレスは見えません。"
+            "value": "直接接続では、お互いのネットワークアドレスが相手に伝わります。オンにすると、voi.ci からの発信者や未承認の訪問者など、アカウント外の人にも直接接続を許可します。オフのままなら、これらの接続はリレーを経由し、双方のアドレスは相手に伝わりません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "直接路径会让对方看到此服务器的网络地址，也会让此服务器看到对方的地址。开启后，你账户以外的人（例如从你的 voi.ci 页面打来电话的人，或你未批准的访问者）可能会获得直接路径。保持关闭，他们就会一直通过中继连接，双方都看不到对方的地址。"
+            "value": "直接连接会让双方看到彼此的网络地址。开启后，你账户以外的人也可以直接连接，包括从 voi.ci 来电的人和尚未获你批准的访客。保持关闭时，这些连接会通过中继，双方都看不到对方的地址。"
           }
         }
       }
@@ -182639,6 +182639,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "这不在该组织的套餐中。"
+          }
+        }
+      }
+    },
+    "Free disk space": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio libre en disco"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace disque libre"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freier Speicherplatz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço livre em disco"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクの空き容量"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘可用空间"
           }
         }
       }

@@ -302,7 +302,7 @@ struct MonitoringPane: View {
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         pair(String(localized: "Used"), formatBytes(m.diskUsedBytes), c: c)
-                        pair(String(localized: "Free"), formatBytes(m.diskTotalBytes - m.diskUsedBytes), c: c)
+                        pair(String(localized: "Free disk space"), formatBytes(m.diskTotalBytes - m.diskUsedBytes), c: c)
                         pair(String(localized: "Total"), formatBytes(m.diskTotalBytes), c: c)
                     }
                 }

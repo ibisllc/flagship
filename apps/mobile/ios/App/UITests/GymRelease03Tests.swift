@@ -448,7 +448,7 @@ final class GymRelease03Tests: GymSweepCase {
         XCTAssertEqual(any(app, "accelerator-name-0").label, "GPU 0: NVIDIA GeForce RTX 4090")
         XCTAssertEqual(holder.label, "Used by Plants")
         XCTAssertTrue(any(app, "accelerator-state-0").label.hasSuffix("In use"), any(app, "accelerator-state-0").label)
-        XCTAssertTrue(any(app, "accelerator-state-1").label.hasSuffix("Free"))
+        XCTAssertTrue(any(app, "accelerator-state-1").label.hasSuffix("Available"))
         XCTAssertTrue(any(app, "accelerator-state-2").label.hasSuffix("Set aside after a fault"))
         XCTAssertTrue(app.buttons["accelerator-stop-app-bright-maple--plants-k1"].exists, "The holder can be stopped.")
         XCTAssertFalse(any(app, "accelerator-holder-1").exists, "A free GPU has no holder.")

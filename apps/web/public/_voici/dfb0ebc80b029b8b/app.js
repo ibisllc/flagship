@@ -74,7 +74,7 @@ function failure(cfg, code, username) {
   rerender = () =>
     showState(
       cfg,
-      FAILURES[code]?.(username) ?? { title: t("This page couldn't be checked."), body: t("What arrived doesn't match what its owner signed, so nothing of it is shown."), action: reloadAction() },
+      FAILURES[code]?.(username) ?? { title: t("This page couldn't be checked."), body: t("The page doesn’t match the version its owner signed. We’ve hidden it for your safety."), action: reloadAction() },
     );
   rerender();
 }
@@ -240,7 +240,7 @@ function main() {
     return rerender();
   }
   if (route.view === "gone") {
-    rerender = () => showState(cfg, { icon: "globe", title: t("This link was removed."), body: t("It doesn't lead anywhere any more. Ask whoever shared it for a new one.") });
+    rerender = () => showState(cfg, { icon: "globe", title: t("This link was removed."), body: t("Ask the person who shared this link for a new one.") });
     return rerender();
   }
   showPage(cfg, route.username, handoff).catch(() => failure(cfg, "bad-piece", route.username));

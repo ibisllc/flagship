@@ -169,8 +169,8 @@
       "index.html"
     ]
   },
-  "s6089980cf5": {
-    "en": "Plug a small box in at home. Your phone is the control centre: it holds the keys, approves every start, and is where you build and share apps, at <1>yours.flagship.services</1>, with a certificate signed by a key only your hardware holds. Not even we can eavesdrop.",
+  "s451cdb73ec": {
+    "en": "Plug in a small server at home. Use your phone to approve each start and build and share apps at <1>yours.flagship.services</1>. Your phone holds your account keys. Only your server holds the private key for its certificate, so even Flagship can’t read the traffic.",
     "kind": "text",
     "ctx": "p",
     "verbatim": [
@@ -264,8 +264,8 @@
       "index.html"
     ]
   },
-  "sa98c06ba9c": {
-    "en": "You bring the hardware and a mobile device. Everything else compresses into a USB stick, a QR scan, and a quiet daemon.",
+  "s76b61ab430": {
+    "en": "You’ll need a spare computer, a mobile device and a USB stick.",
     "kind": "text",
     "ctx": "p",
     "pages": [
@@ -280,8 +280,8 @@
       "index.html"
     ]
   },
-  "s998666d65a": {
-    "en": "Mobile app is the keychain.",
+  "s7cc7132f80": {
+    "en": "Your phone holds the keys.",
     "kind": "text",
     "ctx": "h3",
     "pages": [
@@ -379,8 +379,8 @@
       "index.html"
     ]
   },
-  "s4120fd8958": {
-    "en": "We structurally cannot read your content.",
+  "se3c86ee136": {
+    "en": "Flagship can’t read your content.",
     "kind": "text",
     "ctx": "h2",
     "pages": [
@@ -403,8 +403,8 @@
       "index.html"
     ]
   },
-  "s2a6ae3ff00": {
-    "en": "<1>flagshipserver.com</1> handles identity: a username and a sealed blob it can't read. <2>flagship.services</2> is a dumb pipe that routes raw TCP by SNI. TLS terminates on <3>your</3> hardware, with a Let's Encrypt certificate signed by a key only your daemon holds.",
+  "s1df45d0cb4": {
+    "en": "<1>flagshipserver.com</1> stores your username and encrypted account data it can’t read. <2>flagship.services</2> forwards TCP traffic by SNI. The TLS connection ends on <3>your hardware</3>, which holds the private key for its Let's Encrypt certificate.",
     "kind": "text",
     "ctx": "p",
     "verbatim": [

@@ -1993,7 +1993,7 @@
   "step {0} of {1}": "étape {0} sur {1}",
   "Your device key never leaves this browser. We use it to sign every message your server trusts.": "La clé de votre appareil ne quitte jamais ce navigateur. Nous l’utilisons pour signer chaque message auquel votre serveur fait confiance.",
   "Generate": "Générer",
-  "Your account is an identity, not a server. Claiming a handle reserves your name and binds it to this device's key — that <em>is</em> your account. A server comes later (and you can run zero, one, or many). The handle is a routing label, not a profile — be as pseudonymous as you want; the server never stores any real-world identity attribute (<a href=\"https://flagshipserver.com/security#no-kyc\">why</a>).": "Votre compte est une identité, pas un serveur. Réclamer un identifiant réserve votre nom et le lie à la clé de cet appareil — c’est <em>cela</em>, votre compte. Le serveur vient plus tard (et vous pouvez en avoir zéro, un ou plusieurs). L’identifiant est une étiquette de routage, pas un profil — soyez aussi pseudonyme que vous le souhaitez ; le serveur ne stocke jamais aucun attribut d’identité réelle (<a href=\"https://flagshipserver.com/security#no-kyc\">pourquoi</a>).",
+  "Choose a username to open an account with this device’s key. You can add servers later. <a href=\"https://flagshipserver.com/security#no-kyc\">You can use a pseudonym.</a>": "Choisissez un nom d’utilisateur pour créer un compte avec la clé de cet appareil. Vous pourrez ajouter des serveurs plus tard. <a href=\"https://flagshipserver.com/security#no-kyc\">Vous pouvez utiliser un pseudonyme.</a>",
   "3–30 lowercase letters and digits; single dashes inside are OK": "3 à 30 lettres minuscules et chiffres ; les tirets simples à l’intérieur sont acceptés",
   "Open my account": "Ouvrir mon compte",
   "Set up recovery and you can get back into your account from a fresh browser if you lose this device. Skip it and getting back in needs your backed-up account key file — without either, the account can't be recovered. We recommend setting it up now (one minute); if you skip, a banner reminds you on the home screen.": "Configurez la récupération pour retrouver votre compte depuis un nouveau navigateur si vous perdez cet appareil. Si vous passez, il faudra votre fichier de sauvegarde de la clé de compte pour revenir ; sans l’un ni l’autre, le compte est irrécupérable. Nous recommandons de le faire maintenant (une minute) ; si vous passez, une bannière vous le rappellera sur l’écran d’accueil.",
@@ -2428,7 +2428,7 @@
   "The server software restarted {0}× since it started (last exit code {1}).": "Le logiciel du serveur a redémarré {0} fois depuis son démarrage (dernier code de sortie {1}).",
   "Disk is {0}% full.": "Le disque est plein à {0} %.",
   "Used": "Utilisé",
-  "Free": "Libre",
+  "Free": "Gratuit",
   "Total": "Total",
   "Write": "Écriture",
   "Provisioning": "Provisionnement",
@@ -4153,7 +4153,7 @@
   "Couldn't send your comment. Try again.": "Impossible d’envoyer votre commentaire. Réessayez.",
   "Too many comments. Try again later.": "Trop de commentaires. Réessayez plus tard.",
   "Author": "Auteur",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "Une connexion directe montre à l'autre partie l'adresse réseau de ce serveur, et montre la sienne à ce serveur. Si c'est activé, des personnes extérieures à votre compte, comme quelqu'un qui appelle depuis votre page voi.ci ou un visiteur que vous n'avez pas approuvé, peuvent s'en voir proposer une. Laissez-le désactivé pour les garder sur le relais : aucune des deux parties ne voit alors l'adresse de l'autre.",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "En connexion directe, chaque côté voit l’adresse réseau de l’autre. Activez cette option pour autoriser les connexions directes aux personnes extérieures à votre compte, y compris celles qui appellent depuis voi.ci et les visiteurs que vous n’avez pas approuvés. Si vous la laissez désactivée, leurs connexions passent par le relais et les deux adresses restent masquées.",
   "Only an admin device can change this. This device can see it.": "Seul un appareil administrateur peut modifier ceci. Cet appareil peut le consulter.",
   "Direct paths for strangers weren't changed.": "Les connexions directes pour les inconnus n'ont pas été modifiées.",
   "Offer strangers a direct path?": "Proposer une connexion directe aux inconnus ?",
@@ -4397,5 +4397,6 @@
   "{0}. Settings → Plan says what changes.": "{0}. Réglages → Forfait indique ce qui change.",
   "Plan kept until {0}": "Forfait conservé jusqu’au {0}",
   "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "La moitié résistante au quantique de la clé de votre compte a été configurée sur un autre appareil. Approuvez ce serveur dans l'app Flagship de cet appareil.",
-  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "Ce serveur n'a pas publié sa clé de déverrouillage résistante au quantique, il ne peut donc pas être déverrouillé en toute sécurité. Mettez le serveur à jour, puis approuvez-le à nouveau."
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "Ce serveur n'a pas publié sa clé de déverrouillage résistante au quantique, il ne peut donc pas être déverrouillé en toute sécurité. Mettez le serveur à jour, puis approuvez-le à nouveau.",
+  "Free disk space": "Espace disque libre"
 }

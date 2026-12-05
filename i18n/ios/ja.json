@@ -41,7 +41,7 @@
   "The app loses the GPU at once and may stop working until it is started again. The next app waiting gets the GPU.": "アプリはすぐにGPUを使えなくなり、再起動するまで動作しなくなる場合があります。待っている次のアプリがGPUを使えるようになります。",
   "Local AI": "ローカルAI",
   "GPU %@: %@": "GPU %@: %@",
-  "Free": "空き",
+  "Free": "無料",
   "In use": "使用中",
   "Set aside after a fault": "障害のため隔離中",
   "Drives the screen, so apps can't use it": "画面表示に使われているため、アプリは使えません",
@@ -4199,7 +4199,7 @@
   "Too many comments. Try again later.": "コメントが多すぎます。しばらくしてからもう一度お試しください。",
   "Couldn't send your comment. Try again.": "コメントを送信できませんでした。もう一度お試しください。",
   "Author": "投稿者",
-  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "直接経路では、相手にこのサーバーのネットワークアドレスが見え、このサーバーにも相手のアドレスが見えます。これをオンにすると、アカウント外の人（voi.ci ページから電話をかけてきた人や、承認していない訪問者など）に直接経路が提示されることがあります。オフのままにすると、相手はリレー経由のままになり、どちらにも相手のアドレスは見えません。",
+  "A direct connection reveals each side’s network address to the other. Turn this on to allow direct connections for people outside your account, including voi.ci callers and visitors you haven’t approved. Leave it off to keep them on the relay and hide both addresses.": "直接接続では、お互いのネットワークアドレスが相手に伝わります。オンにすると、voi.ci からの発信者や未承認の訪問者など、アカウント外の人にも直接接続を許可します。オフのままなら、これらの接続はリレーを経由し、双方のアドレスは相手に伝わりません。",
   "Only an admin device can change this. This device can see it.": "これを変更できるのは管理者デバイスだけです。このデバイスでは表示のみできます。",
   "Direct paths for strangers weren't changed.": "知らない人への直接経路は変更されませんでした。",
   "Offer strangers a direct path?": "知らない人に直接経路を提示しますか？",
@@ -4453,5 +4453,6 @@
   "An outbound proxy is not part of your plan.": "送信プロキシはプランに含まれていません。",
   "%@: %@ → %@": "%@: %@ → %@",
   "Business": "Business",
-  "That isn't part of this org's plan.": "それはこの組織のプランに含まれていません。"
+  "That isn't part of this org's plan.": "それはこの組織のプランに含まれていません。",
+  "Free disk space": "ディスクの空き容量"
 }
