@@ -33,6 +33,7 @@ import {
   type ServerShareRevoke,
   strictInForce,
   type PqSessionIdentity,
+  parseDiskRekeyKeyPlain,
 } from "@flagship/protocol";
 import { InMemoryAlertInbox } from "./alertInbox.js";
 import {
@@ -463,7 +464,7 @@ import {
 } from "./accountKeyRotationConsumer.js";
 import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
 import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, diskBackupTarget, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
-import { UmkMigrationDriver, defaultUmkMigrationJournalPath } from "./umkMigration.js";
+import { UmkMigrationDriver, defaultUmkMigrationJournalPath, executeUmkMigrationOp } from "./umkMigration.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -486,7 +487,7 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
-import { BoxCommandRouter, serverIdForDomain } from "./commandRoute.js";
+import { BoxCommandRouter, CommandEffectError, serverIdForDomain } from "./commandRoute.js";
 import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
@@ -5475,6 +5476,15 @@ async function wireRuntimeSurfaces(deps: {
       })
     : null;
   void debugAccess?.start();
+  // Q01 P29: `debug.grant` / `debug.revoke` commands; a refusal is recorded as the operation's outcome with its sentence.
+  if (debugAccess) {
+    const debugOutcome = (r: Awaited<ReturnType<DebugAccessController["grantCommand"]>>) => {
+      if (!r.ok) throw new CommandEffectError(r.status === 409 ? "debug-stale" : "debug-refused", r.error);
+      return { outcome: { change: r.change, debugAccess: r.view } };
+    };
+    commandRouterRef.current?.register("debug.grant", async (cmd) => debugOutcome(await debugAccess.grantCommand(cmd)));
+    commandRouterRef.current?.register("debug.revoke", async (cmd) => debugOutcome(await debugAccess.revokeCommand(cmd)));
+  }
 
   // A claimed retail box (docs/retail-box-setup.md §7.5, §8.2): 5 presses open the reset window (the
   // owner hears of it), and the admin root's "Release this box" wipes it back to unclaimed.
@@ -6251,6 +6261,21 @@ async function wireRuntimeSurfaces(deps: {
           log: (m) => console.log(m),
         });
         umkMigrationRef.current = umkMigration;
+        // Q01 P29: the rotation's box ops arrive as commands through the box command gate (`server.umk-migrate` carries
+        // the current disk passphrase sealed to keyd's disk-rekey purpose beside it, bound by `keyDigest`).
+        const migrationCtx = {
+          serverFqdn: env.serverFqdn!,
+          openSealedKey: (blob: Uint8Array) => {
+            if (!custodian.unsealDiskRekeyKey) throw new Error("this key holder cannot open a disk passphrase");
+            return custodian.unsealDiskRekeyKey(blob);
+          },
+          parseKey: (plain: Uint8Array, fqdn: string, toEpoch: number) => parseDiskRekeyKeyPlain(plain, fqdn, toEpoch),
+        };
+        for (const op of ["server.umk-migrate", "server.disk-backup-verified", "server.reencrypt"]) {
+          commandRouterRef.current?.register(op, async (cmd, beside) => ({
+            outcome: await executeUmkMigrationOp(umkMigration, cmd, { ...migrationCtx, ...(beside.attachment !== undefined ? { attachment: beside.attachment } : {}) }),
+          }));
+        }
         const tick = () => void umkMigration.step().catch((e: Error) => console.warn(`[umk-migration] ${e.message}`));
         void umkMigration.view().then(tick);
         const timer = setInterval(tick, 5 * 60_000);

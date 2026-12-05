@@ -44,7 +44,7 @@ import { isAppApiKeysPath, type AppApiKeysHttp } from "../appApiKeys.js";
 import { ACCESS_ALERTS_PATH, buildAccessAlertSettingHttp, type AccessAlertSetting } from "../egress/accessAlertSetting.js";
 import { SERVING_PATH, buildServingHttp } from "../servingHttp.js";
 import type { ServingStore } from "../servingStore.js";
-import { DEBUG_PATH, DEBUG_REVOKE_PATH, buildDebugAccessHttp, type DebugAccessController } from "../debugAccessGate.js";
+import { DEBUG_PATH, buildDebugAccessHttp, type DebugAccessController } from "../debugAccessGate.js";
 import { BOX_RELEASE_PATH, buildBoxReleaseHttp, type BoxReleaseConsumer } from "../retailClaim/releaseOrder.js";
 import { DIRECT_ACCESS_PATH, DIRECT_ADDRESS_PATH, LAN_HINT_V2_PATH, buildDirectAccessHttp, type buildSignedLanHintV2, type DirectAccessController } from "../directAccess.js";
 import { STRANGER_DIRECT_PATH, buildStrangerDirectHttp, type StrangerDirectController } from "../transport/strangerDirect.js";
@@ -255,7 +255,7 @@ export interface ScreensHttpDeps {
    * Owner debug access (`/api/screens/debug-access`, debugAccessGate.ts): an
    * admin-signed SSH key let in until it ends. Its state rides server-detail.
    */
-  debugAccess?: Pick<DebugAccessController, "view" | "grant" | "revoke"> | null;
+  debugAccess?: Pick<DebugAccessController, "view"> | null;
   /** "Release this box" on a claimed retail box (`/api/screens/box-release`, retailClaim/releaseOrder.ts). */
   boxRelease?: Pick<BoxReleaseConsumer, "take" | "view"> | null;
   /**
@@ -710,11 +710,8 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
       if (r) return r;
     }
 
-    if (deps.debugAccess && (path === DEBUG_PATH || path === DEBUG_REVOKE_PATH)) {
-      const r = await buildDebugAccessHttp({
-        controller: deps.debugAccess,
-        denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
-      })(path, method, req);
+    if (deps.debugAccess && path === DEBUG_PATH) {
+      const r = await buildDebugAccessHttp({ controller: deps.debugAccess })(path, method, req);
       if (r) return r;
     }
 
