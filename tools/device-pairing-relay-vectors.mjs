@@ -1,27 +1,25 @@
 #!/usr/bin/env node
 /**
  * Golden vectors for device pairing v2 over `/qr-pipe` (pq-suites.md §22;
- * packages/protocol/src/devicePairingPq.ts, apps/web/public/webapp/lib/pairingRelay.js).
+ * packages/protocol/src/devicePairingPq.ts). Only Android reads them now (P08 deletes them with the protocol module).
  *
  * Fixed X25519 keys for both ends and a fixed X-Wing seed for the incoming device give the hello
  * key, the X-Wing key id, the leg key and the 6-digit code; a fixed encapsulation seed and fixed
  * AES-GCM nonces freeze the leg-1 frame and the bundle (hybrid seal inside the leg key). The leg
- * key and code are derived three ways (node:crypto, the protocol package, the web) and the web
- * opens the protocol's sealed bundle before anything is written, so the file holds only values
- * every TS consumer agrees with. Swift (LivePairingRelayTests) and Kotlin
- * (LiveDevicePairingRelayTest) derive the same code, open the same bytes and refuse the
+ * key and code are derived two ways (node:crypto and the protocol package) and node:crypto opens
+ * the frames before anything is written. The webapp (P14 part 2) and iOS (P07) no longer speak v2;
+ * Kotlin (LiveDevicePairingRelayTest) derives the same code, opens the same bytes and refuses the
  * `refusals` cases.
  *
  * Run:          node tools/device-pairing-relay-vectors.mjs   (after `npx tsc -b`)
  * CI freshness: node tools/device-pairing-relay-vectors.mjs --check
  */
-import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
-const relay = await import(pathToFileURL(resolve(root, "apps/web/public/webapp/lib/pairingRelay.js")).href);
 const proto = await import(pathToFileURL(resolve(root, "packages/protocol/dist/index.js")).href);
 
 const hex = (b) => Buffer.from(b).toString("hex");
@@ -52,16 +50,17 @@ const sas = String(sasBytes.readUInt32BE(0) % 1_000_000).padStart(6, "0");
 
 const pm = proto.pairingMaterialV2(Uint8Array.from(shared), kemPub);
 if (hex(pm.kEnc) !== hex(kEnc) || pm.sas !== sas) throw new Error("protocol disagrees with the independent derivation");
-const split = relay.splitPairingHelloKey(helloKey);
-const webKey = (raw) =>
-  crypto.subtle.importKey("pkcs8", Buffer.concat([PKCS8_X25519, raw]), { name: "X25519" }, false, ["deriveBits"]);
-const webAdmin = await relay.deriveMaterialV2(await webKey(adminPriv), split.x25519, split.kem);
-const webIncoming = await relay.deriveMaterialV2(await webKey(incomingPriv), adminPub, kemPub);
-if (webAdmin.sas !== sas || webIncoming.sas !== sas) throw new Error("web code disagrees with the independent derivation");
+const split = proto.splitPairingHelloKey(helloKey);
+if (hex(split.x25519) !== hex(incomingPub) || hex(split.kem) !== hex(kemPub)) throw new Error("hello key does not split back");
 
 const aead = (plaintext, nonce) => {
   const c = createCipheriv("aes-256-gcm", kEnc, nonce);
   return Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);
+};
+const aeadOpen = (ct, nonce) => {
+  const d = createDecipheriv("aes-256-gcm", kEnc, nonce);
+  d.setAuthTag(ct.subarray(ct.length - 16));
+  return Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
 };
 
 const leg1Plaintext = JSON.stringify({
@@ -72,18 +71,16 @@ const leg1Plaintext = JSON.stringify({
 });
 const leg1Nonce = Buffer.from("000102030405060708090a0b", "hex");
 const leg1Ct = aead(Buffer.from(leg1Plaintext), leg1Nonce);
-if (Buffer.from(await relay.aeadOpen(webIncoming.kEncDecrypt, b64u(leg1Ct), b64u(leg1Nonce))).toString() !== leg1Plaintext) {
-  throw new Error("web could not open the leg-1 frame");
-}
+if (aeadOpen(leg1Ct, leg1Nonce).toString() !== leg1Plaintext) throw new Error("could not open the leg-1 frame");
 
 const bundlePlaintext = JSON.stringify({ umkSeedHex: "cd".repeat(32), admitSig: "ef".repeat(64) });
 const sealArgs = { adminX25519Pub: adminPub, incomingX25519Pub: incomingPub, deviceIdHex };
 const inner = proto.sealPairingBundle({ ...sealArgs, kemPub, bundle: new TextEncoder().encode(bundlePlaintext), issuedAt, eseed });
 const bundleNonce = Buffer.from("0b0a09080706050403020100", "hex");
 const bundleCt = aead(Buffer.from(inner), bundleNonce);
-const webInner = await relay.aeadOpen(webIncoming.kEncDecrypt, b64u(bundleCt), b64u(bundleNonce));
-const webPlain = relay.openPairingBundle({ ...sealArgs, kemSeed, sealed: webInner });
-if (new TextDecoder().decode(webPlain) !== bundlePlaintext) throw new Error("web could not open the bundle");
+const openedInner = aeadOpen(bundleCt, bundleNonce);
+const opened = proto.openPairingBundle({ ...sealArgs, kemSeed, sealed: Uint8Array.from(openedInner) });
+if (new TextDecoder().decode(opened) !== bundlePlaintext) throw new Error("could not open the bundle");
 
 // Refusals every port must reproduce; `code` is what the protocol package throws.
 const code = (f) => {
@@ -109,7 +106,7 @@ const refusals = [
 for (const r of refusals) if (r.code === "accepted") throw new Error(`refusal accepted: ${r.name}`);
 
 const out = {
-  note: "Device pairing v2 (pq-suites.md §22), generated by tools/device-pairing-relay-vectors.mjs; the protocol package, the web and node:crypto agree on every value. Swift and Kotlin derive the same code, open the same bytes and refuse the refusals.",
+  note: "Device pairing v2 (pq-suites.md §22), generated by tools/device-pairing-relay-vectors.mjs; the protocol package and node:crypto agree on every value. Kotlin derives the same code, opens the same bytes and refuses the refusals (iOS and the webapp moved to QR pipe v3).",
   adminPrivHex: hex(adminPriv),
   adminPubB64u: b64u(adminPub),
   incomingPrivHex: hex(incomingPriv),
