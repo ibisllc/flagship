@@ -3403,6 +3403,24 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   script upload to `flagship-recovery`, a route for `recovery.<apex>`, a DNS edit; every attempt must be refused, and
   the result is recorded in RESUME §10 before release. If Cloudflare cannot express the boundary inside one account,
   the recovery Worker moves to its own account (O-5 option (a)); that is an owner decision (packet §8).
+- **[R2] Same zone, residual risk accepted and monitored (owner decision 2026-12-05; supersedes the move to a
+  separate account or domain above).** The surface stays on `recovery.flagshipserver.com` in the same account and zone.
+  - Residual risk: any identity with **Workers Routes write or DNS edit on the `flagshipserver.com` zone** (or an
+    account-wide Workers Scripts edit) could repoint the recovery host or replace the script, and a page served there
+    would receive passphrases, PRF outputs and UMKs of everyone who uses it while repointed. The release signature does
+    not stop that: browsers do not check it.
+  - Mitigations: (1) per-Worker roles: the recovery deploy token is Editor on `flagship-recovery` only, and every other
+    token is narrowed to its own Workers, with no account-wide Workers Scripts edit, Workers Routes write only on the
+    zones it routes and no DNS edit on `flagshipserver.com` (`docs/runbooks/recovery-subdomain.md` "Narrow every
+    Cloudflare token"); (2) hardware-key 2FA on every Cloudflare login, token and member notifications to security@;
+    (3) **monitoring**: `npm run url-watch` (`scripts/url-watch.ts`, expectations `release/url-expectations.json`,
+    hourly GitHub workflow `url-watch.yml`) checks that the recovery host's custom domain belongs to
+    `flagship-recovery`, that no route or DNS record shadows it, that its live files hash to the latest
+    YubiKey-signed manifest committed in `release/recovery/` and the served signature verifies under
+    `RECOVERY_RELEASE_PIN`, that its CSP is intact, and that the audit log shows no route, custom-domain, guarded DNS
+    or recovery-Worker change; any deviation emails security@ a content-free notice (`docs/runbooks/url-watch.md`).
+  - Detection is hourly, not prevention: a repoint inside one window exposes whoever uses the page in it; the
+    incident steps (restore, rotate tokens, UMK-rotation notice to exposed owners) are in the url-watch runbook.
 - **[R2] RP and origins.** The recovery RP ID is exactly `recovery.<apex>`; `.com` validates every assertion's
   `rpIdHash`, the client data `origin` (`https://recovery.<apex>` or the listed Android app origins) and `type`; the UP
   flag is required. The UV flag is requested but **nothing is promised on it** (owner decision on finding 8).
