@@ -2,12 +2,9 @@
   "name": "@flagship/unseal-crosscheck",
   "version": "0.0.0",
   "private": true,
-  "description": "TS->Go wire-compat gate for the flagship-unseal static boot helper (installer/unseal-helper). Seals known secrets with @flagship/protocol and asserts the built Go binary recovers them byte-for-byte.",
+  "description": "TS->Go and TS->Rust gate for the boot helpers: unlock v3 replies, leases and requests made with @flagship/protocol from fresh keys, opened by the built Go flagship-unseal (installer/unseal-helper).",
   "type": "module",
   "license": "BUSL-1.1",
-  "scripts": {
-    "gen-vector": "tsx scripts/gen-vector.ts"
-  },
   "dependencies": {
     "@flagship/protocol": "*"
   }
