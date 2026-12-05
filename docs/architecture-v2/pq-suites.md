@@ -3697,6 +3697,13 @@ otherwise; `t` unknown: `unsupported-version`).
    was `ok` (`enrol-mismatch`), refuses a second result for it (`replayed`), and refuses unless D's own receipt made its
    head fresh (`auth-state-stale`, §26.7.5). The result frame is sealed with the channel's `afterSas` rule.
 
+**[P07, as built (2026-12-05)]** iOS: the phone joins as S (`EnrolJoinV3`) with its own credential
+(`PhoneCredentialStore`, §27.3 label = the weaker half) and asks every `use:*` plus `admin`, `order:*`,
+`restore-unlock`, `unlock:*` and `wallet`; an admin phone approves as D (`EnrolApproveV3`): the review shows the request
+beside the code, the change is signed on a fresh receipt and, on `409 auth-state-conflict`, re-signed on the head that
+won (at most three tries). The recovery window's "Add a device" also takes a `phone` request from the sealed channel
+(orchestrator decision; the browser ceiling stays on app-origin messages) and seals UMK ‖ SRK to an admin phone.
+
 ### 34.5 Secret-by-permission matrix **[R2, finding 5]**
 
 A credential receives a secret **only** if its entry in the effective head holds the permission in this table, and
