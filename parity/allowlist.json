@@ -940,6 +940,21 @@
       "check": "test-vectors",
       "key": "web:recovery-record",
       "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:disk-unlock-wrap",
+      "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P19 (iOS SecretRequestCoordinator); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:disk-unlock-wrap",
+      "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P20 (Android); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:disk-unlock-wrap",
+      "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P21 (webapp); that change removes this entry."
     }
   ]
 }

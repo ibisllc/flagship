@@ -22,9 +22,9 @@ function refuse(code: string, got?: string): HandlerResponseWithHeaders {
   const status =
     code === "auth-state-unknown" || code === "not-found"
       ? 404
-      : code === "auth-state-rollback" || code === "auth-state-stale-deposit"
+      : code === "auth-state-rollback" || code === "auth-state-stale"
         ? 409
-        : code === "bad-signature" || code === "permission-denied" || code === "signer-unknown" || code === "wrong-server" || code === "auth-state-stale"
+        : code === "bad-signature" || code === "permission-denied" || code === "signer-unknown" || code === "wrong-server"
           ? 403
           : 400;
   return { status, body: got === undefined ? { error: code, code } : { error: code, code, got }, headers: { ...NO_STORE } };
@@ -54,7 +54,7 @@ export async function handlePostUnlockWraps(deps: UnlockWrapsDeps, serverId: str
   // The box deposits for the head it fetched from here: a higher version is one .com never accepted, a lower one is
   // a box behind (it deposits again after its next sync).
   if (body.authVersion > head.body.version) return refuse("auth-state-unknown");
-  if (body.authVersion < head.body.version) return refuse("auth-state-stale-deposit");
+  if (body.authVersion < head.body.version) return refuse("auth-state-stale");
   const holders = unlockHolders(head, serverId, now).map(holderKey).sort();
   const got = body.wraps
     .map((w) => {
