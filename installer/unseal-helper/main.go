@@ -69,8 +69,8 @@ func (c *common) boot(name string) string { return filepath.Join(c.bootDir, name
 func runUnlock(cmd string, args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("flagship-unseal "+cmd, flag.ContinueOnError)
 	c := &common{}
-	fs.StringVar(&c.bootDir, "boot-dir", "/boot", "where the /boot files are")
-	fs.StringVar(&c.runDir, "run-dir", "/run/flagship-boot", "the live request's directory (tmpfs)")
+	fs.StringVar(&c.bootDir, "boot-dir", "", "where the /boot files are (/boot when unset)")
+	fs.StringVar(&c.runDir, "run-dir", "", "the live request's directory, on tmpfs (/run/flagship-boot when unset)")
 	fs.StringVar(&c.nonce, "nonce-hex", "", "the live request's nonce (32 bytes hex)")
 	fs.StringVar(&c.nowMs, "now-ms", "", "the clock, epoch ms (default: the system clock)")
 	fs.StringVar(&c.caTimeMs, "ca-time-ms", "", "a CA-signed time the caller verified, epoch ms")
@@ -83,6 +83,12 @@ func runUnlock(cmd string, args []string, stdin io.Reader, stdout io.Writer) err
 	leaseKemKey := fs.String("lease-kem-key", "", "the lease key seed, hex ('-' for stdin); default /boot/flagship-lease-kem.key")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if c.bootDir == "" {
+		c.bootDir = "/boot"
+	}
+	if c.runDir == "" {
+		c.runDir = "/run/flagship-boot"
 	}
 	stdinUsers := 0
 	for _, s := range []string{c.kBootFile, *responseJSON, *leaseJSON, *leaseKemKey} {

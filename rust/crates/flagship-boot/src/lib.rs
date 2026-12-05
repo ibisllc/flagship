@@ -17,6 +17,7 @@
 
 pub mod canonical;
 pub mod compat;
+pub mod goerr;
 pub mod goflag;
 pub mod gohex;
 pub mod gojson;
@@ -27,3 +28,4 @@ pub mod seal;
 pub mod tpm;
 pub mod unlock;
 pub mod v2;
+pub mod v3;

@@ -1,220 +1,424 @@
-//! The v1 `flagship-unseal` command line, reproduced exactly: same flags,
-//! stdin/stdout, exit codes (0 or 1) and stderr text as
-//! `installer/unseal-helper/main.go`, so this binary can be swapped in at
-//! `/boot/flagship-unseal` without touching the shell that calls it.
+//! The `flagship-unseal` command line of `installer/unseal-helper/main.go`, reproduced exactly (commands, flags,
+//! stdin/stdout, exit codes 0 or 1, stderr text), so this binary can stand in at `/boot/flagship-unseal`: unlock v3
+//! (`projection`, `request`, `expire`, `reply`, `lease`) over [`crate::v3`]. The Go helper's `ohttp-seal` and
+//! `ohttp-open` are not built in.
 
+use crate::goerr::{errno_text, path_error};
 use crate::goflag::{self, FlagError, Kind, Spec};
 use crate::gohex;
-use crate::gojson;
 use crate::identity;
-use crate::lease;
-use crate::seal;
-use crate::v2::{self, UnlockPolicy};
+use crate::v3::{self, FileUseStore, ReplyCheck, V3Error};
 use std::io::{Read, Write};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
-/// The Go FlagSet's name; it prefixes every error line.
+/// The program name; it prefixes every error line.
 pub const PROGRAM: &str = "flagship-unseal";
 
-/// The Go helper's flags, with its usage strings.
+/// The Go helper's unlock flags, with its usage strings.
 pub const SPECS: &[Spec] = &[
     Spec {
-        name: "identity-priv-hex",
+        name: "boot-dir",
         kind: Kind::Str,
-        usage: "box Ed25519 key seed, 32 bytes hex (tests only: it shows in the process list)",
+        usage: "where the /boot files are (/boot when unset)",
     },
     Spec {
-        name: "identity-pem",
+        name: "run-dir",
         kind: Kind::Str,
-        usage: "path to the box's Ed25519 PKCS#8 PEM key",
-    },
-    Spec {
-        name: "identity-stdin",
-        kind: Kind::Bool,
-        usage: "read the box's Ed25519 key seed (64 hex chars) from stdin",
-    },
-    Spec {
-        name: "sealed-hex",
-        kind: Kind::Str,
-        usage: "the sealed blob, hex",
-    },
-    Spec {
-        name: "response",
-        kind: Kind::Bool,
-        usage: "treat --sealed-hex as a SealedSecretResponse and verify the bound (nonce, purpose)",
+        usage: "the live request's directory, on tmpfs (/run/flagship-boot when unset)",
     },
     Spec {
         name: "nonce-hex",
         kind: Kind::Str,
-        usage: "the request nonce (hex) the box sent; required with --response",
-    },
-    Spec {
-        name: "purpose",
-        kind: Kind::Str,
-        usage: "the request purpose the box sent (e.g. unlock-key); required with --response",
-    },
-    Spec {
-        name: "response-json",
-        kind: Kind::Str,
-        usage: "path to a SealedSecretResponse JSON ('-' for stdin); implies --response",
-    },
-    Spec {
-        name: "lease-json",
-        kind: Kind::Str,
-        usage: "path to an auto-unlock lease JSON ('-' for stdin); checked before it is opened",
-    },
-    Spec {
-        name: "server-domain",
-        kind: Kind::Str,
-        usage: "this box's FQDN; required with --lease-json",
-    },
-    Spec {
-        name: "owner-pub-hex",
-        kind: Kind::Str,
-        usage: "the owner key the lease must be signed by, 32 bytes hex; required with --lease-json",
+        usage: "the live request's nonce (32 bytes hex)",
     },
     Spec {
         name: "now-ms",
         kind: Kind::Str,
-        usage: "the time to check lease expiry against, epoch ms (default: the clock)",
+        usage: "the clock, epoch ms (default: the system clock)",
+    },
+    Spec {
+        name: "ca-time-ms",
+        kind: Kind::Str,
+        usage: "a CA-signed time the caller verified, epoch ms",
+    },
+    Spec {
+        name: "tpm-floor",
+        kind: Kind::Str,
+        usage: "the projection floor the TPM counter holds (counter minus base)",
+    },
+    Spec {
+        name: "k-boot-file",
+        kind: Kind::Str,
+        usage: "K_boot of the projection's generation, hex ('-' for stdin); default the software custody file",
     },
     Spec {
         name: "raw",
         kind: Kind::Bool,
-        usage: "write the raw secret bytes to stdout instead of hex",
+        usage: "write P as raw bytes instead of hex",
     },
     Spec {
-        name: "time-floor-file",
+        name: "server-domain",
         kind: Kind::Str,
-        usage: "the daemon's last authenticated time (epoch ms); the clock is never read earlier than it",
+        usage: "this box's name (request)",
     },
     Spec {
-        name: "unlock-policy-file",
+        name: "response-json",
         kind: Kind::Str,
-        usage: "the box's unlock policy file (strict refuses a classical v1 reply or lease)",
+        usage: "the reply as .com returned it ('-' for stdin)",
     },
     Spec {
-        name: "owner-pq-pub-file",
+        name: "lease-json",
         kind: Kind::Str,
-        usage: "the owner's hybrid key (Ed25519 || ML-DSA-65, hex) v2 replies and v3 leases must be signed by",
-    },
-    Spec {
-        name: "reply-kem-key",
-        kind: Kind::Str,
-        usage: "the per-boot reply key seed (hex) a v2 reply is sealed to",
+        usage: "the lease as .com returned it ('-' for stdin)",
     },
     Spec {
         name: "lease-kem-key",
         kind: Kind::Str,
-        usage: "the lease key seed (hex) a v3 lease is sealed to ('-' for stdin)",
-    },
-    Spec {
-        name: "boot-pq-key",
-        kind: Kind::Str,
-        usage: "the boot key's ML-DSA-65 seed (hex); required with --v2-request",
-    },
-    Spec {
-        name: "v2-request",
-        kind: Kind::Bool,
-        usage: "print a hybrid-signed v2 unlock request body and write a fresh reply key to --reply-kem-out",
-    },
-    Spec {
-        name: "reply-kem-out",
-        kind: Kind::Str,
-        usage: "where --v2-request writes the per-boot reply key seed (created, mode 0600)",
+        usage: "the lease key seed, hex ('-' for stdin); default /boot/flagship-lease-kem.key",
     },
 ];
 
-fn decode_hex(name: &str, s: &[u8]) -> Result<Vec<u8>, String> {
-    gohex::decode(gohex::trim_space(s)).map_err(|e| format!("--{name} is not valid hex: {e}"))
+const COMMANDS: [&str; 5] = ["projection", "request", "expire", "reply", "lease"];
+
+fn path_of(b: &[u8]) -> PathBuf {
+    PathBuf::from(std::ffi::OsStr::from_bytes(b))
 }
 
-/// Go's text for an OS error (`syscall.Errno.Error()`), for the common cases.
-fn go_errno_text(e: &std::io::Error) -> String {
-    let go = match e.raw_os_error() {
-        Some(1) => Some("operation not permitted"),
-        Some(2) => Some("no such file or directory"),
-        Some(5) => Some("input/output error"),
-        Some(6) => Some("no such device or address"),
-        Some(12) => Some("cannot allocate memory"),
-        Some(13) => Some("permission denied"),
-        Some(20) => Some("not a directory"),
-        Some(21) => Some("is a directory"),
-        Some(17) => Some("file exists"),
-        Some(24) => Some("too many open files"),
-        _ => None,
-    };
-    if let Some(t) = go {
-        return t.to_owned();
-    }
-    let s = e.to_string();
-    let s = s.split(" (os error").next().unwrap_or_default();
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_lowercase().chain(c).collect(),
-        None => String::new(),
-    }
+fn stdout_err(e: &std::io::Error) -> String {
+    format!("write /dev/stdout: {}", errno_text(e))
 }
 
-fn clock_ms() -> i64 {
+fn read_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
+    std::fs::read(path)
+        .map(Zeroizing::new)
+        .map_err(|e| path_error("open", path, &e))
+}
+
+/// Go's `readInput`: the file, or at most 1 MiB of stdin for `-`.
+fn read_input(path: &[u8], stdin: &mut dyn Read) -> Result<Zeroizing<Vec<u8>>, String> {
+    if path == b"-" {
+        let mut buf = Zeroizing::new(Vec::new());
+        stdin
+            .take(1 << 20)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("read /dev/stdin: {}", errno_text(&e)))?;
+        return Ok(buf);
+    }
+    read_file(&path_of(path))
+}
+
+fn hex_bytes(b: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    gohex::decode(b).ok().map(Zeroizing::new)
+}
+
+/// Go's `readHexFile`: exactly `n` bytes as hex, one optional trailing newline.
+fn read_hex_file(path: &Path, n: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+    let b = read_file(path)?;
+    hex_bytes(b.strip_suffix(b"\n").unwrap_or(&b))
+        .filter(|k| k.len() == n)
+        .ok_or_else(|| format!("{} must hold {n} bytes as hex", path.display()))
+}
+
+fn seed32(b: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
+    <[u8; 32]>::try_from(b).ok().map(Zeroizing::new)
+}
+
+/// Go's `readDecimal`: decimal, at most 16 digits, one optional newline.
+fn read_decimal(path: &Path) -> Result<u64, std::io::Error> {
+    let b = std::fs::read(path)?;
+    let t = b.strip_suffix(b"\n").unwrap_or(&b);
+    let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "not a decimal");
+    if t.is_empty() || t.len() > 16 || !t.iter().all(u8::is_ascii_digit) {
+        return Err(bad());
+    }
+    core::str::from_utf8(t)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(bad)
+}
+
+/// Go's `strconv.ParseUint(s, 10, 64)`.
+fn parse_u64(s: &[u8]) -> Option<u64> {
+    if s.is_empty() || !s.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    core::str::from_utf8(s).ok()?.parse().ok()
+}
+
+fn clock_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(i64::MAX)
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or(u64::MAX)
 }
 
-fn read_all(r: &mut dyn Read, display: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    let mut buf = Zeroizing::new(Vec::new());
-    r.read_to_end(&mut buf)
-        .map_err(|e| format!("read {display}: {}", go_errno_text(&e)))?;
-    Ok(buf)
+#[allow(clippy::needless_pass_by_value)]
+fn refusal(e: V3Error) -> String {
+    e.to_string()
 }
 
-fn read_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
-    let os = std::ffi::OsStr::from_bytes(path);
-    let display = String::from_utf8_lossy(path).into_owned();
-    let mut f =
-        std::fs::File::open(os).map_err(|e| format!("open {display}: {}", go_errno_text(&e)))?;
-    read_all(&mut f, &display)
+struct Common<'a> {
+    v: &'a goflag::Values,
+    boot_dir: PathBuf,
+    run_dir: PathBuf,
 }
 
-fn read_file_raw(path: &[u8]) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    std::fs::read(std::ffi::OsStr::from_bytes(path)).map(Zeroizing::new)
-}
-
-/// The Go helper's `readSeedFile`: a 32-byte seed as hex (one trailing newline), or stdin for `-`.
-fn read_seed_file(
-    name: &str,
-    path: &[u8],
-    stdin: &mut dyn Read,
-) -> Result<Zeroizing<[u8; 32]>, String> {
-    let b = if path == b"-" {
-        read_all(&mut (&mut *stdin).take(256), "/dev/stdin")
-    } else {
-        read_file(path)
+impl Common<'_> {
+    fn boot(&self, name: &str) -> PathBuf {
+        self.boot_dir.join(name)
     }
-    .map_err(|e| format!("reading --{name}: {e}"))?;
-    let s = Zeroizing::new(decode_hex(name, &b)?);
-    <[u8; 32]>::try_from(s.as_slice())
-        .map(Zeroizing::new)
-        .map_err(|_| format!("--{name} must hold a 32-byte seed as hex"))
+
+    fn boot_now(&self) -> Result<u64, String> {
+        let rtc = match self.v.str("now-ms") {
+            b"" => clock_ms(),
+            n => parse_u64(n).ok_or("--now-ms is not a number")?,
+        };
+        let ca = match self.v.str("ca-time-ms") {
+            b"" => 0,
+            n => parse_u64(n).ok_or("--ca-time-ms is not a number")?,
+        };
+        let floor = read_decimal(&self.boot("flagship-time-floor")).unwrap_or(0);
+        Ok(v3::boot_now(rtc, floor, ca))
+    }
+
+    fn floor(&self) -> Result<u64, String> {
+        let mut f = match read_decimal(&self.boot("flagship-unlock-authority.floor")) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(_) => return Err("the projection floor is unreadable".into()),
+        };
+        if !self.v.str("tpm-floor").is_empty() {
+            let t = parse_u64(self.v.str("tpm-floor")).ok_or("--tpm-floor is not a number")?;
+            f = f.max(t);
+        }
+        Ok(f)
+    }
+
+    fn k_boot(&self, gen_: u64, stdin: &mut dyn Read) -> Result<Zeroizing<Vec<u8>>, String> {
+        match self.v.str("k-boot-file") {
+            b"" => {
+                v3::read_boot_share(&self.boot("flagship-boot-share.key"), gen_).map_err(refusal)
+            }
+            path => {
+                let b = read_input(path, stdin)?;
+                hex_bytes(gohex::trim_space(&b))
+                    .filter(|k| k.len() == v3::BOOT_SECRET_LEN)
+                    .ok_or_else(|| {
+                        format!(
+                            "--k-boot-file must hold {} bytes as hex",
+                            v3::BOOT_SECRET_LEN
+                        )
+                    })
+            }
+        }
+    }
+
+    fn nonce(&self) -> String {
+        String::from_utf8_lossy(self.v.str("nonce-hex")).into_owned()
+    }
+
+    fn emit(&self, stdout: &mut dyn Write, p: &[u8]) -> Result<(), String> {
+        let written = if self.v.bool("raw") {
+            stdout.write_all(p)
+        } else {
+            let mut line = Zeroizing::new(gohex::encode(p));
+            line.push('\n');
+            stdout.write_all(line.as_bytes())
+        };
+        written
+            .and_then(|()| stdout.flush())
+            .map_err(|e| stdout_err(&e))
+    }
 }
 
-fn write_new_0600(path: &[u8], seed: &[u8; 32]) -> Result<(), String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let display = String::from_utf8_lossy(path).into_owned();
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(std::ffi::OsStr::from_bytes(path))
-        .map_err(|e| format!("open {display}: {}", go_errno_text(&e)))?;
-    let mut line = Zeroizing::new(crate::gohex::encode(seed));
-    line.push('\n');
-    f.write_all(line.as_bytes())
-        .map_err(|e| format!("write {display}: {}", go_errno_text(&e)))
+fn request(
+    c: &Common<'_>,
+    p: &v3::Projection,
+    now: u64,
+    stdout: &mut dyn Write,
+) -> Result<(), String> {
+    let v = c.v;
+    if v.str("server-domain").is_empty() || v.str("nonce-hex").is_empty() {
+        return Err("--server-domain and --nonce-hex are required".into());
+    }
+    let pem =
+        read_file(&c.boot("flagship-boot-key.pem")).map_err(|e| format!("the boot key: {e}"))?;
+    let ed = identity::seed_from_pkcs8_pem_go(&pem).map_err(|e| e.to_string())?;
+    let ml = read_hex_file(&c.boot("flagship-boot-mldsa.key"), 32)
+        .map_err(|e| format!("the boot key's ML-DSA seed: {e}"))?;
+    let ml = seed32(&ml).ok_or("the boot key's ML-DSA seed is not 32 bytes")?;
+    let mut reply = Zeroizing::new([0u8; 32]);
+    getrandom::fill(reply.as_mut()).map_err(|e| format!("no randomness for the reply key: {e}"))?;
+    let key = flagship_crypto::HybridSigningKey::from_seeds(&ed, &ml)
+        .map_err(|_| "the boot key is not valid".to_owned())?;
+    let pk = key.verifying_key().as_bytes();
+    let reply_pub = flagship_crypto::seal::HybridSealSecretKey::from_seed(&reply)
+        .map_err(|_| "the reply key is not valid".to_owned())?
+        .public_key()
+        .as_bytes()
+        .to_vec();
+    let r = v3::Request {
+        server_domain: String::from_utf8_lossy(v.str("server-domain")).to_lowercase(),
+        boot_pub_hex: gohex::encode(pk.get(..32).unwrap_or_default()),
+        boot_key_id: v3::sig_key_id(pk),
+        nonce: c.nonce().to_lowercase(),
+        reply_kem_pub: gohex::encode(&reply_pub),
+        issued_at: now,
+        expires_at: now.saturating_add(v3::REQUEST_LIFETIME_MS),
+        proj_version: p.version,
+        proj_hash: p.state_hash.clone(),
+        share_gen: p.share_gen,
+    };
+    let wire = v3::sign_request(&r, &ed, &ml, false).map_err(refusal)?;
+    v3::write_live(&c.run_dir, &wire, &r.nonce, &reply).map_err(refusal)?;
+    stdout
+        .write_all(format!("{wire}\n").as_bytes())
+        .map_err(|e| stdout_err(&e))
+}
+
+fn reply(
+    c: &Common<'_>,
+    p: &v3::Projection,
+    files: (&[u8], &[u8], u64, u64),
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+) -> Result<(), String> {
+    let (proj, stk, floor, now) = files;
+    let v = c.v;
+    if v.str("nonce-hex").is_empty() || v.str("response-json").is_empty() {
+        return Err("--nonce-hex and --response-json are required".into());
+    }
+    let live = v3::read_live_request(&c.run_dir, &c.nonce().to_lowercase())
+        .map_err(|e| format!("the live request: {e}"))?;
+    let body = read_input(v.str("response-json"), stdin)?;
+    let reply_pub = gohex::decode(live.reply_kem_pub.as_bytes()).unwrap_or_default();
+    let checked = v3::check_reply(&ReplyCheck {
+        reply: &body,
+        projection: proj,
+        stk_pub: stk,
+        floor,
+        boot_now: now,
+        nonce: &live.nonce,
+        boot_key_id: &live.boot_key_id,
+        reply_kem_pub: &reply_pub,
+    })
+    .map_err(refusal)?;
+    let k_boot = if checked.reply.kind == "unlock" {
+        Some(c.k_boot(p.share_gen, stdin)?)
+    } else {
+        None
+    };
+    let seed = v3::claim(&c.run_dir, &live.nonce).map_err(refusal)?;
+    let out = checked
+        .open(&seed, k_boot.as_deref().map(Vec::as_slice))
+        .map_err(refusal)?;
+    c.emit(stdout, &out)
+}
+
+fn lease(
+    c: &Common<'_>,
+    p: &v3::Projection,
+    files: (&[u8], &[u8], u64, u64),
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+) -> Result<(), String> {
+    let (proj, stk, floor, now) = files;
+    let v = c.v;
+    if v.str("lease-json").is_empty() {
+        return Err("--lease-json is required".into());
+    }
+    let body = read_input(v.str("lease-json"), stdin)?;
+    let lk = match v.str("lease-kem-key") {
+        b"" => c.boot("flagship-lease-kem.key").into_os_string().into_vec(),
+        path => path.to_vec(),
+    };
+    let raw = read_input(&lk, stdin).map_err(|e| format!("the lease key: {e}"))?;
+    let seed = hex_bytes(gohex::trim_space(&raw))
+        .and_then(|k| seed32(&k))
+        .ok_or("the lease key: must hold a 32-byte seed as hex")?;
+    let k_boot = c.k_boot(p.share_gen, stdin)?;
+    let mut store = FileUseStore {
+        dir: c.boot("flagship-lease-uses"),
+    };
+    let x = v3::LeaseInput {
+        lease: &body,
+        projection: proj,
+        stk_pub: stk,
+        floor,
+        boot_now: now,
+        lease_kem_seed: &seed,
+        k_boot: &k_boot,
+    };
+    let (out, _) = v3::open_lease(&x, &mut store).map_err(refusal)?;
+    c.emit(stdout, &out)
+}
+
+fn run_unlock(
+    cmd: &str,
+    args: &[Vec<u8>],
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+    diag: &mut String,
+) -> Result<(), String> {
+    let v = goflag::parse(&format!("{PROGRAM} {cmd}"), SPECS, args, diag).map_err(|e| match e {
+        FlagError::Help => "flag: help requested".to_owned(),
+        FlagError::Failed(m) => m,
+    })?;
+    let dir = |name: &str, default: &str| match v.str(name) {
+        b"" => PathBuf::from(default),
+        path => path_of(path),
+    };
+    let c = Common {
+        v: &v,
+        boot_dir: dir("boot-dir", "/boot"),
+        run_dir: dir("run-dir", "/run/flagship-boot"),
+    };
+    let stdin_users = [
+        "k-boot-file",
+        "response-json",
+        "lease-json",
+        "lease-kem-key",
+    ]
+    .iter()
+    .filter(|f| v.str(f) == b"-")
+    .count();
+    if stdin_users > 1 {
+        return Err("only one input may come from stdin".into());
+    }
+    let now = c.boot_now()?;
+    if cmd == "expire" {
+        let dead = v3::expire(&c.run_dir, &c.nonce(), now).map_err(refusal)?;
+        let line = if dead { "expired\n" } else { "live\n" };
+        return stdout
+            .write_all(line.as_bytes())
+            .map_err(|e| stdout_err(&e));
+    }
+    let stk = read_hex_file(&c.boot("flagship-stk-hybrid.pub"), 1984)
+        .map_err(|e| format!("the STK hybrid key: {e}"))?;
+    let proj = read_file(&c.boot("flagship-unlock-authority"))
+        .map_err(|e| format!("the unlock projection: {e}"))?;
+    let floor = c.floor()?;
+    let p = v3::verify_projection(&proj, &stk, floor).map_err(refusal)?;
+    let files = (proj.as_slice(), stk.as_slice(), floor, now);
+    match cmd {
+        "projection" => {
+            let out = serde_json::json!({
+                "shareGen": p.share_gen,
+                "stateHash": p.state_hash,
+                "unlockMode": p.unlock_mode,
+                "version": p.version,
+            });
+            stdout
+                .write_all(format!("{out}\n").as_bytes())
+                .map_err(|e| stdout_err(&e))
+        }
+        "request" => request(&c, &p, now, stdout),
+        "reply" => reply(&c, &p, files, stdin, stdout),
+        _ => lease(&c, &p, files, stdin, stdout),
+    }
 }
 
 fn run_inner(
@@ -223,258 +427,23 @@ fn run_inner(
     stdout: &mut dyn Write,
     diag: &mut String,
 ) -> Result<(), String> {
-    let v = goflag::parse(PROGRAM, SPECS, args, diag).map_err(|e| match e {
-        FlagError::Help => "flag: help requested".to_owned(),
-        FlagError::Failed(m) => m,
-    })?;
-
-    let sources = [
-        !v.str("identity-priv-hex").is_empty(),
-        !v.str("identity-pem").is_empty(),
-        v.bool("identity-stdin"),
-    ]
-    .iter()
-    .filter(|&&set| set)
-    .count();
-    if sources != 1 {
+    let Some((first, rest)) = args.split_first() else {
         return Err(
-            "give exactly one of --identity-pem, --identity-stdin or --identity-priv-hex".into(),
+            "give a command: projection, request, expire, reply, lease, ohttp-seal or ohttp-open"
+                .into(),
         );
+    };
+    let cmd = String::from_utf8_lossy(first);
+    if COMMANDS.contains(&cmd.as_ref()) {
+        return run_unlock(&cmd, rest, stdin, stdout, diag);
     }
-    let response_json = v.str("response-json");
-    let lease_json = v.str("lease-json");
-    let lease_kem = v.str("lease-kem-key");
-    if v.bool("identity-stdin")
-        && (response_json == b"-" || lease_json == b"-" || lease_kem == b"-")
-    {
-        return Err("--identity-stdin cannot share stdin with a JSON input".into());
+    if cmd == "ohttp-seal" || cmd == "ohttp-open" {
+        return Err(format!("{cmd} is in the Go helper only"));
     }
-    if lease_kem == b"-" && (response_json == b"-" || lease_json == b"-") {
-        return Err("--lease-kem-key - cannot share stdin with a JSON input".into());
-    }
-    let mut now = match v.str("now-ms") {
-        b"" => clock_ms(),
-        n => core::str::from_utf8(n)
-            .ok()
-            .and_then(|t| t.parse::<i64>().ok())
-            .ok_or("--now-ms is not a number")?,
-    };
-    if !v.str("time-floor-file").is_empty() {
-        let p = std::path::Path::new(std::ffi::OsStr::from_bytes(v.str("time-floor-file")));
-        if let Some(f) = crate::unlock::read_time_floor(p).and_then(|f| i64::try_from(f).ok()) {
-            now = now.max(f);
-        }
-    }
-    let owner_pq: Option<Vec<u8>> = match v.str("owner-pq-pub-file") {
-        b"" => None,
-        path => match read_file_raw(path) {
-            Ok(b) => {
-                let pq = decode_hex("owner-pq-pub-file", &b)
-                    .ok()
-                    .filter(|k| k.len() == v2::HYBRID_PK_LEN);
-                Some(pq.ok_or_else(|| {
-                    format!(
-                        "--owner-pq-pub-file must hold the owner's {}-byte hybrid key as hex",
-                        v2::HYBRID_PK_LEN
-                    )
-                })?)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                return Err(format!(
-                    "reading owner hybrid key: open {}: {}",
-                    String::from_utf8_lossy(path),
-                    go_errno_text(&e)
-                ));
-            }
-        },
-    };
-    let policy = match v.str("unlock-policy-file") {
-        b"" => UnlockPolicy::Compat,
-        path => v2::parse_unlock_policy(
-            read_file_raw(path).ok().as_ref().map(|b| b.as_slice()),
-            owner_pq.is_some(),
-        ),
-    };
-    let seed: Zeroizing<Vec<u8>> = if !v.str("identity-pem").is_empty() {
-        let path = v.str("identity-pem");
-        let pem = read_file(path)
-            .map_err(|e| format!("reading identity key {}: {e}", goflag::go_quote(path)))?;
-        let seed = identity::seed_from_pkcs8_pem_go(&pem).map_err(|e| e.to_string())?;
-        Zeroizing::new(seed.to_vec())
-    } else if v.bool("identity-stdin") {
-        let b = read_all(&mut (&mut *stdin).take(256), "/dev/stdin")
-            .map_err(|e| format!("reading identity seed from stdin: {e}"))?;
-        Zeroizing::new(decode_hex("identity-stdin", &b)?)
-    } else {
-        Zeroizing::new(decode_hex("identity-priv-hex", v.str("identity-priv-hex"))?)
-    };
-    let seed: Zeroizing<[u8; 32]> = match <[u8; 32]>::try_from(seed.as_slice()) {
-        Ok(s) => Zeroizing::new(s),
-        Err(_) => {
-            return Err(format!(
-                "the identity seed must be 32 bytes (64 hex chars), got {} bytes",
-                seed.len()
-            ));
-        }
-    };
-
-    let secret = if v.bool("v2-request") {
-        if v.str("server-domain").is_empty()
-            || v.str("nonce-hex").is_empty()
-            || v.str("boot-pq-key").is_empty()
-            || v.str("reply-kem-out").is_empty()
-        {
-            return Err("--server-domain, --nonce-hex, --boot-pq-key and --reply-kem-out are required with --v2-request".into());
-        }
-        let ml = read_seed_file("boot-pq-key", v.str("boot-pq-key"), stdin)?;
-        let mut reply = Zeroizing::new([0u8; 32]);
-        getrandom::fill(reply.as_mut())
-            .map_err(|e| format!("no randomness for the reply key: {e}"))?;
-        let body = v2::sign_request_v2(
-            &seed,
-            &ml,
-            &String::from_utf8_lossy(v.str("server-domain")),
-            &String::from_utf8_lossy(v.str("nonce-hex")),
-            now,
-            &reply,
-            false,
-        )
-        .map_err(|e| e.to_string())?;
-        write_new_0600(v.str("reply-kem-out"), &reply)
-            .map_err(|e| format!("writing the reply key: {e}"))?;
-        return writeln!(stdout, "{body}")
-            .and_then(|()| stdout.flush())
-            .map_err(|e| format!("write /dev/stdout: {}", go_errno_text(&e)));
-    } else if !lease_json.is_empty() {
-        if v.str("server-domain").is_empty() || v.str("owner-pub-hex").is_empty() {
-            return Err(
-                "--server-domain and --owner-pub-hex are required with --lease-json".into(),
-            );
-        }
-        let owner = decode_hex("owner-pub-hex", v.str("owner-pub-hex"))?;
-        if owner.len() != 32 {
-            return Err(format!(
-                "--owner-pub-hex must be 32 bytes (64 hex chars), got {} bytes",
-                owner.len()
-            ));
-        }
-        let body = if lease_json == b"-" {
-            read_all(&mut (&mut *stdin).take(1 << 20), "/dev/stdin")
-        } else {
-            read_file(lease_json)
-        }
-        .map_err(|e| format!("reading lease JSON: {e}"))?;
-        let lease_seed = match lease_kem {
-            b"" => None,
-            p => Some(read_seed_file("lease-kem-key", p, stdin)?),
-        };
-        let _ = lease::TAG_AUTO_UNLOCK_LEASE_V2;
-        v2::open_auto_unlock_lease_any(
-            &body,
-            &seed,
-            v.str("server-domain"),
-            &owner,
-            owner_pq.as_deref(),
-            lease_seed.as_deref(),
-            policy,
-            now,
-        )
-        .map_err(|e| e.to_string())?
-    } else if !response_json.is_empty() {
-        let blob = if response_json == b"-" {
-            read_all(stdin, "/dev/stdin")
-                .map_err(|e| format!("reading response JSON from stdin: {e}"))?
-        } else {
-            read_file(response_json).map_err(|e| {
-                format!(
-                    "reading response JSON {}: {e}",
-                    goflag::go_quote(response_json)
-                )
-            })?
-        };
-        let r = gojson::unmarshal_response(&blob)
-            .map_err(|e| format!("parsing SealedSecretResponse JSON: {e}"))?;
-        let sealed = decode_hex("sealedHex", &r.sealed_hex)?;
-        v2::box_accepts(policy, &sealed).map_err(|e| e.to_string())?;
-        if v2::is_v2_sealed(&sealed) {
-            let (Some(pq), false, false, true) = (
-                owner_pq.as_deref(),
-                v.str("reply-kem-key").is_empty(),
-                v.str("server-domain").is_empty(),
-                r.purpose.as_slice() == b"unlock-key",
-            ) else {
-                return Err("a v2 reply needs --reply-kem-key, --owner-pq-pub-file and --server-domain, for unlock-key only".into());
-            };
-            let k = read_seed_file("reply-kem-key", v.str("reply-kem-key"), stdin)?;
-            let boot = crate::gohex::encode(
-                ed25519_dalek::SigningKey::from_bytes(&seed)
-                    .verifying_key()
-                    .as_bytes(),
-            );
-            let key = v2::open_boot_reply_v2(
-                &sealed,
-                &String::from_utf8_lossy(v.str("server-domain")),
-                &boot,
-                &String::from_utf8_lossy(&r.request_nonce_hex),
-                &k,
-                pq,
-            )
-            .map_err(|e| e.to_string())?;
-            let p = std::ffi::OsStr::from_bytes(v.str("reply-kem-key"));
-            let _ = std::fs::write(p, [0u8; 65]);
-            let _ = std::fs::remove_file(p);
-            key
-        } else {
-            seal::open_sealed_secret_response_bytes(
-                &sealed,
-                seed.as_slice(),
-                &r.request_nonce_hex,
-                &r.purpose,
-            )
-            .map_err(|e| e.to_string())?
-        }
-    } else if v.bool("response") {
-        let sealed_hex = v.str("sealed-hex");
-        if sealed_hex.is_empty() {
-            return Err("--sealed-hex is required with --response".into());
-        }
-        if v.str("nonce-hex").is_empty() || v.str("purpose").is_empty() {
-            return Err("--nonce-hex and --purpose are required with --response".into());
-        }
-        let sealed = decode_hex("sealed-hex", sealed_hex)?;
-        v2::box_accepts(policy, &sealed).map_err(|e| e.to_string())?;
-        seal::open_sealed_secret_response_bytes(
-            &sealed,
-            seed.as_slice(),
-            v.str("nonce-hex"),
-            v.str("purpose"),
-        )
-        .map_err(|e| e.to_string())?
-    } else {
-        let sealed_hex = v.str("sealed-hex");
-        if sealed_hex.is_empty() {
-            return Err("--sealed-hex is required (or use --response-json)".into());
-        }
-        let sealed = decode_hex("sealed-hex", sealed_hex)?;
-        v2::box_accepts(policy, &sealed).map_err(|e| e.to_string())?;
-        seal::open_sealed_from_ed25519_seed(&sealed, seed.as_slice()).map_err(|e| e.to_string())?
-    };
-
-    let written = if v.bool("raw") {
-        stdout.write_all(&secret)
-    } else {
-        let mut line = Zeroizing::new(gohex::encode(&secret));
-        line.push('\n');
-        stdout.write_all(line.as_bytes())
-    };
-    written
-        .and_then(|()| stdout.flush())
-        .map_err(|e| format!("write /dev/stdout: {}", go_errno_text(&e)))
+    Err(format!("unknown command {}", goflag::go_quote(first)))
 }
 
-/// Run the Go helper's `main`: returns the exit code; stderr gets exactly
-/// what the Go binary would print.
+/// Runs the Go helper's `main`: returns the exit code; stderr gets exactly what the Go binary would print.
 pub fn run(
     args: &[Vec<u8>],
     stdin: &mut dyn Read,
