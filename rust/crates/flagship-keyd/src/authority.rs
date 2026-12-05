@@ -145,30 +145,23 @@ fn delta_hash(delta: &Value, what: &str) -> Result<String, AuthorityError> {
     auth_state::proposal_hash(delta).map_err(|r| refusal(&r, what))
 }
 
-/// `authority.project` without the signature (TS `projectForKeyd`): the projection body and the
-/// pin to save.
+/// The check `authority.project` and `unlock.wraps` share (TS `verifyChainForKeyd`): every hop from the pinned
+/// genesis, keyd's own recovery delay, and the rollback/fork rule against the head keyd last accepted. Returns the
+/// verified head and the pin to save.
 ///
 /// # Errors
-/// As the TS function: `malformed`, an entry's §26.5 code, `auth-state-chain`, `recovery-pending`,
-/// `authority-pending`, `auth-state-rollback`, `auth-state-fork`, `wrong-server`.
-pub fn project_for_keyd(
+/// `malformed`, an entry's §26.5 code, `auth-state-chain`, `recovery-pending`, `authority-pending`,
+/// `auth-state-rollback`, `auth-state-fork`.
+pub fn verify_chain_for_keyd(
     pin: &AuthorityPin,
-    server_id: &str,
     args: &Map<String, Value>,
     now: u64,
-) -> Result<(Value, AuthorityPin), AuthorityError> {
+) -> Result<(auth_state::AuthState, AuthorityPin), AuthorityError> {
     let chain = args
         .get("chain")
         .and_then(Value::as_array)
         .filter(|c| !c.is_empty() && c.len() <= 4096)
         .ok_or_else(|| err("malformed", "the chain must be a non-empty list of hops"))?;
-    let share_gen =
-        pos_int(args.get("shareGen")).ok_or_else(|| err("malformed", "bad shareGen or shareId"))?;
-    let share_id = args
-        .get("shareId")
-        .and_then(Value::as_str)
-        .filter(|s| is_hex(s, 16))
-        .ok_or_else(|| err("malformed", "bad shareGen or shareId"))?;
     let mut next = pin.clone();
     // An effect entry keyd has not seen as a proposal starts keyd's own wait now (§32.3 "Boxes").
     // Entry i yields version i + 1; an effect at or below the head keyd already projected passed its
@@ -258,13 +251,13 @@ pub fn project_for_keyd(
         if head_version < *v {
             return Err(err(
                 "auth-state-rollback",
-                "the chain ends below the head keyd projected",
+                "the chain ends below the head keyd accepted",
             ));
         }
         if seen.get(v) != Some(h) {
             return Err(err(
                 "auth-state-fork",
-                "the chain forks from the head keyd projected",
+                "the chain forks from the head keyd accepted",
             ));
         }
     }
@@ -285,8 +278,24 @@ pub fn project_for_keyd(
             next.proposal = Some((h, now));
         }
     }
-    let body = auth_state::unlock_projection(&head, server_id, share_gen, share_id, now)
-        .map_err(|code| err(code, "this box is not in the account's server set"))?;
     next.head = Some((head_version, head.state_hash.clone()));
+    Ok((head, next))
+}
+
+/// `authority.project` without the signature (TS `projectForKeyd`): the projection body for the share keyd holds
+/// now, and the pin to save.
+///
+/// # Errors
+/// As [`verify_chain_for_keyd`], and `wrong-server`.
+pub fn project_for_keyd(
+    pin: &AuthorityPin,
+    server_id: &str,
+    args: &Map<String, Value>,
+    share: (u64, &str),
+    now: u64,
+) -> Result<(Value, AuthorityPin), AuthorityError> {
+    let (head, next) = verify_chain_for_keyd(pin, args, now)?;
+    let body = auth_state::unlock_projection(&head, server_id, share.0, share.1, now)
+        .map_err(|code| err(code, "this box is not in the account's server set"))?;
     Ok((body, next))
 }

@@ -46,6 +46,8 @@ export function newSigner(): Signer {
 export interface Cred extends Signer {
   record: CredentialRecord;
   recordHash: string;
+  /** The unlock KEM seed (opens this credential's unlock wraps, §30.2). */
+  kemUnlockSeed: Uint8Array;
 }
 
 export function newCred(
@@ -54,17 +56,18 @@ export function newCred(
   now: number,
 ): Cred {
   const s = newSigner();
+  const kemUnlockSeed = randomBytes(32);
   const record: CredentialRecord = {
     v: 1,
     kind,
     edPub: s.edPub,
     mldsaPub: s.mldsaPub,
-    kemUnlockPub: hex(hybridSealKeygen(randomBytes(32)).publicKey),
+    kemUnlockPub: hex(hybridSealKeygen(kemUnlockSeed).publicKey),
     ...(kind === "watch" ? {} : { kemBackupPub: hex(hybridSealKeygen(randomBytes(32)).publicKey) }),
     custody,
     createdAt: now - 86_400_000,
   };
-  return { ...s, record, recordHash: recordHash(record) };
+  return { ...s, record, recordHash: recordHash(record), kemUnlockSeed: new Uint8Array(kemUnlockSeed) };
 }
 
 export interface FixtureServer {

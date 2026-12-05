@@ -84,6 +84,10 @@ pub struct KeydService {
     /// TS `authorityPinPath`: the account whose chain decides the `/boot` projection (`authority.json`).
     authority_pin_path: Option<PathBuf>,
     authority_pin: Option<crate::authority::AuthorityPin>,
+    /// TS `bootSharePath`: the disk passphrase and boot share (`boot-share.json`).
+    boot_share_path: Option<PathBuf>,
+    /// `Err(())`: the file exists but does not parse; every boot-share operation is refused.
+    boot_share: Result<Option<crate::boot_share::BootShareState>, ()>,
 }
 
 impl std::fmt::Debug for KeydService {
@@ -170,6 +174,8 @@ impl KeydService {
             org_pin: None,
             authority_pin_path: None,
             authority_pin: None,
+            boot_share_path: None,
+            boot_share: Ok(None),
         }
     }
 
@@ -242,6 +248,55 @@ impl KeydService {
             .and_then(|v| crate::authority::check_pin(&v).ok());
         self.authority_pin_path = Some(path);
         self
+    }
+
+    /// Where `boot-share.json` lives (TS `bootSharePath`); a damaged one refuses every boot-share operation.
+    #[must_use]
+    pub fn with_boot_share(mut self, path: PathBuf) -> Self {
+        self.boot_share = match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(()),
+            Ok(t) => serde_json::from_str::<Value>(&t)
+                .ok()
+                .and_then(|v| crate::boot_share::check_state(&v).ok())
+                .map(Some)
+                .ok_or(()),
+        };
+        self.boot_share_path = Some(path);
+        self
+    }
+
+    fn save_boot_share(&mut self, st: crate::boot_share::BootShareState) -> KeydResult<()> {
+        if let Some(path) = &self.boot_share_path {
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, crate::boot_share::state_json(&st))
+                .and_then(|()| std::fs::rename(&tmp, path))
+                .map_err(|_| KeydError::failed("internal error"))?;
+        }
+        self.boot_share = Ok(Some(st));
+        Ok(())
+    }
+
+    fn boot_share_or_err(&self) -> KeydResult<crate::boot_share::BootShareState> {
+        match &self.boot_share {
+            Err(()) => Err(KeydError::forbidden("the boot share file is unreadable")),
+            Ok(None) => Err(KeydError::forbidden("no-boot-share")),
+            Ok(Some(s)) => Ok(s.clone()),
+        }
+    }
+
+    fn authority_failure(&mut self, e: crate::authority::AuthorityError) -> KeydError {
+        let malformed = e.code == "malformed";
+        if let Some(p) = e.pin
+            && let Err(x) = self.save_authority_pin(*p)
+        {
+            return x;
+        }
+        if malformed {
+            KeydError::bad_request(e.message)
+        } else {
+            KeydError::forbidden(e.code)
+        }
     }
 
     fn save_authority_pin(&mut self, pin: crate::authority::AuthorityPin) -> KeydResult<()> {
@@ -1523,11 +1578,14 @@ impl KeydService {
                 done(obj! { "stored" => true })
             }
             "authority.project" => {
-                // TS `authority.project`: the /boot unlock projection, from a chain keyd verifies itself.
-                no_extra_args(a, &["chain", "proposal", "shareGen", "shareId"])?;
+                // TS `authority.project`: the /boot unlock projection, from a chain keyd verifies itself, for the
+                // boot share keyd holds now.
+                no_extra_args(a, &["chain", "proposal"])?;
                 let Some(pin) = self.authority_pin.clone() else {
                     return Err(KeydError::forbidden("no account is pinned for this box"));
                 };
+                let share = self.boot_share_or_err()?;
+                let (share_gen, share_id) = crate::boot_share::share_ref(&share.current);
                 let _ = self.mldsa_pub_hex()?;
                 let key = self
                     .hybrid
@@ -1535,21 +1593,16 @@ impl KeydService {
                     .ok_or_else(|| KeydError::failed("internal error"))?;
                 let server_id = to_hex(&key.verifying_key().key_id());
                 let now = u64::try_from((self.clock)()).unwrap_or(0);
-                let (body, next) =
-                    match crate::authority::project_for_keyd(&pin, &server_id, a, now) {
-                        Ok(x) => x,
-                        Err(e) => {
-                            let malformed = e.code == "malformed";
-                            if let Some(p) = e.pin {
-                                self.save_authority_pin(*p)?;
-                            }
-                            return Err(if malformed {
-                                KeydError::bad_request(e.message)
-                            } else {
-                                KeydError::forbidden(e.code)
-                            });
-                        }
-                    };
+                let (body, next) = match crate::authority::project_for_keyd(
+                    &pin,
+                    &server_id,
+                    a,
+                    (share_gen, &share_id),
+                    now,
+                ) {
+                    Ok(x) => x,
+                    Err(e) => return Err(self.authority_failure(e)),
+                };
                 let canonical = flagship_crypto::auth_state::canonical_json(&body)
                     .map_err(|_| KeydError::failed("internal error"))?;
                 let key = self
@@ -1568,6 +1621,159 @@ impl KeydService {
                 projection.insert("body".into(), body);
                 projection.insert("sig".into(), Value::from(to_hex(&sig)));
                 done(obj! { "projection" => Value::Object(projection), "version" => version })
+            }
+            "disk.provision" => {
+                // TS `disk.provision`: P and the first boot share, once, with the boot ceremony's token. The share
+                // goes back for /boot; P never leaves keyd.
+                no_extra_args(a, &["passphrase", "ceremony"])?;
+                let token = hex_arg(a, "ceremony", HexBounds::exact(32))?;
+                let now = (self.clock)();
+                let let_in = self.ceremony.as_ref().is_some_and(|(t, not_after)| {
+                    now <= *not_after && crate::crypto::ct_eq(t.as_ref(), &token)
+                });
+                if !let_in {
+                    return Err(KeydError::forbidden(
+                        "the disk passphrase is set only during the boot ceremony",
+                    ));
+                }
+                let passphrase =
+                    zeroize::Zeroizing::new(hex_arg(a, "passphrase", HexBounds::exact(64))?);
+                if self.boot_share_path.is_none() {
+                    return Err(KeydError::not_provisioned("this keyd keeps no boot share"));
+                }
+                match &self.boot_share {
+                    Err(()) => {
+                        return Err(KeydError::forbidden("the boot share file is unreadable"));
+                    }
+                    Ok(Some(cur)) => {
+                        if crate::crypto::ct_eq(cur.p.as_bytes(), to_hex(&passphrase).as_bytes()) {
+                            let (g, id) = crate::boot_share::share_ref(&cur.current);
+                            let k = cur.current.key.clone();
+                            return done(
+                                obj! { "stored" => false, "already" => true, "shareGen" => g, "shareId" => id, "kBoot" => k },
+                            );
+                        }
+                        return Err(KeydError::forbidden(
+                            "this box already holds a disk passphrase",
+                        ));
+                    }
+                    Ok(None) => {}
+                }
+                let key = crate::crypto::random::<64>().map_err(|_| KeydError::failed("random"))?;
+                let st = crate::boot_share::provision(&passphrase, &key)
+                    .map_err(|e| KeydError::bad_request(e.message))?;
+                let (g, id) = crate::boot_share::share_ref(&st.current);
+                let k = st.current.key.clone();
+                self.save_boot_share(st)?;
+                done(obj! { "stored" => true, "shareGen" => g, "shareId" => id, "kBoot" => k })
+            }
+            "boot.share.status" => {
+                no_extra_args(a, &[])?;
+                match &self.boot_share {
+                    Err(()) => Err(KeydError::forbidden("the boot share file is unreadable")),
+                    Ok(None) => done(obj! { "provisioned" => false }),
+                    Ok(Some(st)) => {
+                        let (g, id) = crate::boot_share::share_ref(&st.current);
+                        let mut m = Map::new();
+                        m.insert("provisioned".into(), Value::from(true));
+                        m.insert("shareGen".into(), Value::from(g));
+                        m.insert("shareId".into(), Value::from(id));
+                        if let Some((p, _)) = &st.pending {
+                            let (pg, pid) = crate::boot_share::share_ref(p);
+                            let mut pm = Map::new();
+                            pm.insert("shareGen".into(), Value::from(pg));
+                            pm.insert("shareId".into(), Value::from(pid));
+                            m.insert("pending".into(), Value::Object(pm));
+                        }
+                        done(m)
+                    }
+                }
+            }
+            "unlock.wraps" => {
+                // TS `unlock.wraps`: every unlock holder's wrap of S, from a chain keyd verifies itself, signed for
+                // .com; a new boot share when a credential that received S is no longer a holder.
+                no_extra_args(a, &["chain", "proposal"])?;
+                let Some(pin) = self.authority_pin.clone() else {
+                    return Err(KeydError::forbidden("no account is pinned for this box"));
+                };
+                let share = self.boot_share_or_err()?;
+                let _ = self.mldsa_pub_hex()?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let server_id = to_hex(&key.verifying_key().key_id());
+                let now = u64::try_from((self.clock)()).unwrap_or(0);
+                let (head, next) = match crate::authority::verify_chain_for_keyd(&pin, a, now) {
+                    Ok(x) => x,
+                    Err(e) => return Err(self.authority_failure(e)),
+                };
+                let in_set = head
+                    .body
+                    .get("servers")
+                    .and_then(Value::as_array)
+                    .is_some_and(|ss| {
+                        ss.iter().any(|x| {
+                            x.get("serverId").and_then(Value::as_str) == Some(server_id.as_str())
+                        })
+                    });
+                if !in_set {
+                    return Err(KeydError::forbidden("wrong-server"));
+                }
+                let w = crate::boot_share::wraps_for_keyd(&share, &head, &server_id, now, || {
+                    crate::crypto::random::<64>()
+                        .map(zeroize::Zeroizing::new)
+                        .map_err(|_| crate::boot_share::BootShareError {
+                            code: "malformed",
+                            message: "random".into(),
+                        })
+                })
+                .map_err(|e| KeydError::failed(e.message))?;
+                let canonical = flagship_crypto::auth_state::canonical_json(&w.body)
+                    .map_err(|_| KeydError::failed("internal error"))?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let sig = key
+                    .sign(
+                        flagship_crypto::disk_unlock_wrap::TAG_UNLOCK_WRAPS_DEPOSIT,
+                        canonical.as_bytes(),
+                    )
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                let share_id = w.body.get("shareId").cloned().unwrap_or(Value::Null);
+                self.save_boot_share(w.state)?;
+                self.save_authority_pin(next)?;
+                let mut deposit = Map::new();
+                deposit.insert("body".into(), w.body);
+                deposit.insert("sig".into(), Value::from(to_hex(&sig)));
+                let mut out = Map::new();
+                out.insert("deposit".into(), Value::Object(deposit));
+                out.insert("rotated".into(), Value::from(w.rotated));
+                if let Some(g) = w.new_share {
+                    let mut ns = Map::new();
+                    ns.insert("shareGen".into(), Value::from(g.generation));
+                    ns.insert("shareId".into(), share_id);
+                    ns.insert("kBoot".into(), Value::from(g.key));
+                    out.insert("newShare".into(), Value::Object(ns));
+                }
+                done(out)
+            }
+            "boot.share.commit" => {
+                // TS `boot.share.commit`: the open rotation's share is on /boot and its wraps are at .com.
+                no_extra_args(a, &["shareGen"])?;
+                let share = self.boot_share_or_err()?;
+                let (st, retired) =
+                    crate::boot_share::commit(&share, a.get("shareGen")).map_err(|e| {
+                        if e.code == "malformed" {
+                            KeydError::bad_request(e.message)
+                        } else {
+                            KeydError::forbidden(e.code)
+                        }
+                    })?;
+                let (g, id) = crate::boot_share::share_ref(&st.current);
+                self.save_boot_share(st)?;
+                done(obj! { "shareGen" => g, "shareId" => id, "retired" => retired })
             }
             "org.head" => {
                 // TS `org.head`: the org chain the daemon pinned; keyd replays it and moves its head
