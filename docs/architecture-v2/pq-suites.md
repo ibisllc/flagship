@@ -2758,6 +2758,18 @@ Signers (TS, webapp, Swift, Kotlin, recovery surface) add an `opId` (`commandOpI
 none; a retry passes the intent's own. Rust verifies steps 1-9 and exposes `op_binding`, `op_id_intent_at`,
 `op_id_expired`.
 
+**[P29, as built (2026-12-05)]** The box builds one gate per process (`server-daemon/src/commandRoute.ts`) from the
+holder's hooks; its serverId is the head's `servers` entry for the box's domain. Commands arrive by `POST /api/commands`
+`{ command, receipt?, attachment? }` and from `.com`'s box command lane (D1 0197: `POST /api/accounts/:accountId/box-commands`
+checks the deposit on `.com`'s head, steps 1-7 and 9; public `GET /api/box-commands/:accountId/:serverId`; rows live until
+`expiresAt`, past the account's deletion). An op without an executor on the box is refused before it is reserved
+(`unsupported-version`, naming it); an executor's refusal is the operation's failed outcome; effects that restart, power
+off or close out run after "done" is recorded (so `server.power` and `server.update` record "the step started").
+`server.update.endorsementDigest` / `share.update.endorsementDigest` = SHA-256 of the per-architecture signed release
+manifest the box lists for `release` (the swapper refuses another). `server.decommission` maps `wipe-now` → wipe and power
+off, `after-migrate` → the hand-off closeout; `.com` records the eviction when it keeps the command. `debug.revoke` ends
+the open grant (its `grantId` is audit only). A box trusts a sibling's PQ key only as the head's `servers` entry lists it.
+
 Org seat operations that today accept the IRK (`orgAuthority.ts`) are **not** in this table; owner decision O-10
 moves org seats to per-device credentials (plan P45), which adds their ops here. P29-P33 add ops only by amending this table,
 and **[R2]** every op they add states its F class and its reason.
