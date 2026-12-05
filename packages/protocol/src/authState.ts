@@ -314,9 +314,10 @@ export function parsePermission(p: unknown): { name: (typeof PERMISSIONS)[number
 }
 
 /**
- * §28.4 "Sensitive". An op name (`server.update`, …) takes its truth from the §29.5 table (`commandOps.ts`, the one
- * source; `members.invite` is sensitive above Member, so pass `{ op, payload }` for it); a permission string is
- * sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
+ * §28.4 "Sensitive" (R2). An op name (`server.update`, …) takes its truth from the §29.5 table (`commandOps.ts`, the
+ * one source): column F, with its payload-conditional rows (chat and GPU approvals, so pass `{ op, payload }`), and
+ * the `com` ops judged as sensitive on `.com`'s head (`members.invite` above Member, `com.account-rename`, …). A
+ * permission string is sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
  */
 export function isSensitive(x: string | { op: string; payload?: Record<string, unknown> }): boolean {
   if (typeof x !== "string") {

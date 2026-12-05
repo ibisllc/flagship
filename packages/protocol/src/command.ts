@@ -1,8 +1,8 @@
 /**
  * `flagship/command/v1` (docs/architecture-v2/pq-suites.md §29): the one signed form of every owner order in 0.5.
  * One credential signs it hybrid (§27.2); the box (`server-daemon/src/commandGate.ts`) and `.com`
- * (`control-plane/src/commandGate.ts`) verify it in the §29.3 order and run it at most once (§29.4,
- * `commandReplay.ts`). Clean cutover (§26.1): there is no other version and no legacy order form here.
+ * (`control-plane/src/commandGate.ts`) verify it in the §29.3 order and execute each operation (`opId`) at most once
+ * (§29.4 R2, `commandReplay.ts`). Clean cutover (§26.1): there is no other version and no legacy order form here.
  * Vectors: `test-vectors/command-v1/` (generator `scripts/q01-vectors/command-v1.mjs`).
  */
 import { sha256 } from "@noble/hashes/sha256";
@@ -11,10 +11,10 @@ import { hybridSign } from "./pqHybrid.js";
 import { verifyCredentialSignature } from "./credential.js";
 
 export {
-  TAG_COMMAND_V1, COMMAND_SKEW_MS, COMMAND_WINDOW_R, COMMAND_WINDOW_D, OPS, canCancelRecovery, commandIsSensitive, commandFamily,
-  type CommandTarget, type CommandField, type CommandOpSpec,
+  TAG_COMMAND_V1, COMMAND_SKEW_MS, COMMAND_WINDOW_R, COMMAND_WINDOW_D, OPS, commandIsSensitive, commandFreshClass, commandFamily,
+  type CommandTarget, type CommandField, type CommandOpSpec, type CommandFreshClass,
 } from "./commandOps.js";
-import { TAG_COMMAND_V1, COMMAND_SKEW_MS, OPS, canCancelRecovery, commandIsSensitive, commandFamily, type CommandField, type CommandOpSpec } from "./commandOps.js";
+import { TAG_COMMAND_V1, COMMAND_SKEW_MS, OPS, commandIsSensitive, commandFreshClass, commandFamily, type CommandField, type CommandFreshClass, type CommandOpSpec } from "./commandOps.js";
 
 const SEVEN_DAYS = 604_800_000;
 const MAX_TIME = Number.MAX_SAFE_INTEGER;
@@ -47,7 +47,44 @@ export type CommandUnsigned = Omit<Command, "sig">;
 export type CommandRefusal =
   | "unsupported-version" | "bad-encoding" | "wrong-server" | "signer-stale-state" | "auth-state-unknown"
   | "auth-state-fork" | "signature-missing" | "signer-unknown" | "bad-signature" | "mixed-credential"
-  | "bad-public-key" | "permission-denied" | "auth-state-stale" | "not-yet-valid" | "bad-window" | "expired";
+  | "bad-public-key" | "permission-denied" | "auth-state-stale" | "equivocation" | "not-yet-valid" | "bad-window" | "expired";
+
+const TAG_OP_BINDING = "flagship/op-binding/v1";
+
+/** A fresh `opId` (§26.2): `u64be(intentAt) ‖ 8 random bytes`, chosen once per intent and reused by its retries. */
+export function commandOpId(intentAt: number, random8?: Uint8Array): string {
+  if (!Number.isSafeInteger(intentAt) || intentAt < 0) throw new Error("command: bad intent time");
+  const r = random8 ?? crypto.getRandomValues(new Uint8Array(8));
+  if (r.length !== 8) throw new Error("command: opId randomness is 8 bytes");
+  const b = new Uint8Array(16);
+  new DataView(b.buffer).setBigUint64(0, BigInt(intentAt));
+  b.set(r, 8);
+  return hex(b);
+}
+
+/** The intent time an `opId` carries (its first 8 bytes); above 2^53 − 1 it reads as `Infinity` (always expired). */
+export function opIdIntentAt(opId: string): number {
+  const b = hexToBytes(opId);
+  const t = new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(0);
+  return t > BigInt(Number.MAX_SAFE_INTEGER) ? Number.POSITIVE_INFINITY : Number(t);
+}
+
+/**
+ * `opBinding = SHA-256(lp8("flagship/op-binding/v1") ‖ accountId(16) ‖ utf8(serverId or "*") ‖ utf8(op) ‖
+ * payloadHash(32))` (§29.4): the operation an `opId` names. The payload (the `opId` in it) is covered whole, so a retry
+ * repeats it exactly.
+ */
+export function opBinding(cmd: Pick<Command, "accountId" | "serverId" | "op" | "payload">): string {
+  const tag = enc.encode(TAG_OP_BINDING);
+  const parts = [Uint8Array.of(tag.length), tag, hexToBytes(cmd.accountId), enc.encode(cmd.serverId), enc.encode(cmd.op), hexToBytes(payloadHash(cmd.payload))];
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    all.set(p, o);
+    o += p.length;
+  }
+  return hex(sha256(all));
+}
 
 /** `SHA-256(canonicalJson(payload))`, lowercase hex (§29.1). */
 export function payloadHash(payload: Record<string, unknown>): string {
@@ -168,6 +205,7 @@ function payloadOk(opName: string, spec: CommandOpSpec, p: unknown, issuedAt: nu
   if (opName === "app.env" && (p.change === "set") !== ("valueHash" in p)) return false;
   if (opName === "com.recovery-totp" && (p.enabled === true) !== ("secretDigest" in p)) return false;
   if (opName === "debug.grant" && (p.endsAt as number) > issuedAt + SEVEN_DAYS) return false;
+  if (opName === "com.lease-deposit" && ((p.maxUses as number) < 1 || (p.maxUses as number) > 16)) return false;
   try {
     canonicalJson(p);
   } catch {
@@ -220,7 +258,7 @@ export interface CommandCredentialEntry {
   kind: string;
   recordHash: string;
   permissions: readonly string[];
-  /** §27.1 custody label (read by signer rules). */
+  /** §27.1 custody label (disclosure only, R2: no rule reads it). */
   custody?: string;
   /** Kind `share`: the servers the share covers (§28.1). */
   servers?: readonly string[];
@@ -233,7 +271,8 @@ export interface CommandHead {
   stateHash: string;
 }
 
-export type CommandFreshness = "fresh" | "needs-fetch" | "auth-state-stale";
+/** §26.7.3 over the holder's verified receipts; `equivocation` while it holds an equivocation proof (§26.7.2). */
+export type CommandFreshness = "fresh" | "needs-fetch" | "auth-state-stale" | "equivocation";
 
 export interface CommandContext {
   head: CommandHead;
@@ -242,12 +281,15 @@ export interface CommandContext {
   /** This box's serverId; `null` when the verifier is `.com`. */
   serverId: string | null;
   now: number;
-  /** §28.7 bound to the holder's checkpoints; called only for sensitive ops. */
+  /**
+   * §26.7.3 over the holder's verified head receipts for its effective head (P46 verifies them; `receiptFreshness`
+   * is the rule); called only for ops whose column F is `F` (§29.3 step 8), never at `.com`.
+   */
   freshness: (cmd: Command) => CommandFreshness;
 }
 
 export type CommandVerdict =
-  | { ok: true; cmd: Command; spec: CommandOpSpec; family: string; sensitive: boolean }
+  | { ok: true; cmd: Command; spec: CommandOpSpec; family: string; sensitive: boolean; fresh: CommandFreshClass }
   | { ok: false; code: CommandRefusal; got?: string };
 
 function permissionMatches(granted: readonly string[], needed: string): boolean {
@@ -275,13 +317,15 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
     case "com.lease-deposit":
       return [`lease:${p.server as string}`];
     case "com.unlock-wraps-read":
-      return [`unlock:${p.server as string}`];
+      return [`unlock:${p.server as string}`, `lease:${p.server as string}`];
+    case "server.disk-backup-verified":
+      return ["admin", "restore-unlock"];
     default:
       return [spec.permission];
   }
 }
 
-function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry, record: unknown): boolean {
+function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry): boolean {
   if (opName === "share.update" && entry.kind !== "share") return false;
   if (entry.kind === "share") {
     // §29.3 step 6: the op must be open to shares and name a server in the entry's `servers` (§28.4).
@@ -293,8 +337,9 @@ function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: 
     } else if (!covered.has(server)) {
       return false;
     }
+    // §29.3 step 6 R2: a copy also needs the share's coverage of the source server.
+    if (opName === "app.copy" && !covered.has(cmd.payload.source as string)) return false;
   }
-  if (spec.signerRule === "can-cancel-recovery" && !canCancelRecovery(entry, record)) return false;
   const need = requiredPermissions(opName, spec, cmd);
   return need === null || need.some((n) => permissionMatches(entry.permissions, n));
 }
@@ -320,23 +365,25 @@ export function commandVerdict(input: unknown, ctx: CommandContext): CommandVerd
   const s = verifyCredentialSignature(keys, TAG_COMMAND_V1, enc.encode(commandCanonical(cmd)), sig);
   if (s !== "ok") return { ok: false, code: s === "pop-bad-signature" || s === "kem-confirm-failed" || s === "unsupported-version" ? "bad-encoding" : s };
   const opName = cmd.op;
-  if (!permissionOk(opName, spec, cmd, entry, keys)) return { ok: false, code: "permission-denied" };
+  if (!permissionOk(opName, spec, cmd, entry)) return { ok: false, code: "permission-denied" };
   if (spec.target === "server") {
     if (isCom || cmd.serverId !== ctx.serverId) return { ok: false, code: "wrong-server" };
   } else {
     if (cmd.serverId !== "*") return { ok: false, code: "bad-encoding" };
     if ((spec.target === "com") !== isCom) return { ok: false, code: "wrong-server" };
   }
-  const sensitive = commandIsSensitive(opName, cmd.payload);
-  if (sensitive) {
+  const fresh = commandFreshClass(opName, cmd.payload);
+  if (fresh === "F") {
+    // §29.3 step 8: a valid receipt naming a newer version makes the holder fetch (`auth-state-unknown` → refresh).
     const f = ctx.freshness(cmd);
     if (f === "needs-fetch") return { ok: false, code: "auth-state-unknown" };
+    if (f === "equivocation") return { ok: false, code: "equivocation" };
     if (f !== "fresh") return { ok: false, code: "auth-state-stale" };
   }
   if (cmd.issuedAt > ctx.now + COMMAND_SKEW_MS) return { ok: false, code: "not-yet-valid" };
   if (cmd.expiresAt <= cmd.issuedAt || cmd.expiresAt - cmd.issuedAt > spec.window) return { ok: false, code: "bad-window" };
   if (ctx.now > cmd.expiresAt) return { ok: false, code: "expired" };
-  return { ok: true, cmd, spec, family: commandFamily(opName), sensitive };
+  return { ok: true, cmd, spec, family: commandFamily(opName), sensitive: commandIsSensitive(opName, cmd.payload), fresh };
 }
 
 /** §26.6.3: `"ok"` or the refusal code. */
