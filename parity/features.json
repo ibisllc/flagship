@@ -4668,7 +4668,7 @@
     },
     {
       "id": "recovery-passkey",
-      "title": "Recovery passkey check (SEC-REPAIR-001): enrolment sends passkeyAttestationObject beside the signed record; recovery asks the passphrase, then POST /challenge, then ONE passkey sheet (PRF + assertion over the challenge), then /fetch carrying `passkey`; passkey-required/-challenge/-invalid/-unavailable shown as sentences; passphrase min 8 with 'Longer is stronger and there is no upper limit'",
+      "title": "Recovery passkey check (SEC-REPAIR-001; 0.5: the passkey alone gates the download, nothing passphrase-derived leaves the device): enrolment sends passkeyAttestationObject beside the signed v3 record; recovery asks the passphrase, then POST /challenge, then ONE passkey sheet (PRF + assertion over the challenge), then /fetch carrying `passkey`; passkey-required/-challenge/-invalid/-unavailable and recovery-set-up-again shown as sentences; passphrase min 8 with 'Longer is stronger and there is no upper limit'",
       "ref": "ios",
       "surfaces": {
         "web": {
@@ -4706,7 +4706,7 @@
           "anchors": [
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/CloudRecoveryEnrollment.kt",
-              "server\\.fetchWrappedUmkWithPasskey"
+              "server\\.fetchRecovery\\("
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/CloudRecoveryEnrollment.kt",
@@ -4722,7 +4722,7 @@
     },
     {
       "id": "recovery-update-prompt",
-      "title": "A recovery record from before the passkey check (passkeyLegacy / passkeyRequired:false) asks ONCE per account and device 'Update your account recovery' (Update / Not now, one passkey sheet, re-enrolment with the attestation); declining keeps everything working and leaves a quiet 'Update account recovery' row in Settings",
+      "title": "A recovery record from before the passkey check (passkeyMissing: since 0.5 never released) asks ONCE per account and device to set cloud recovery up again (Update / Not now, re-enrolment with the attestation); declining leaves a quiet 'Set up account recovery again' row in Settings",
       "ref": "ios",
       "surfaces": {
         "web": {
@@ -4731,10 +4731,6 @@
             [
               "apps/web/public/webapp/lib/recoveryUpdate.js",
               "export async function maybeAskRecoveryUpdate"
-            ],
-            [
-              "apps/web/public/recovery/recovery.js",
-              "function askRecoveryUpdate"
             ]
           ]
         },
@@ -4757,6 +4753,52 @@
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/RecoveryPasskeyFlow.kt",
               "class RecoveryUpdatePromptStore"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "recovery-totp",
+      "title": "The admin's optional code check on the cloud-recovery download: 'Ask for a code when recovering' next to cloud recovery (begin shows the QR and key once, one code, admin-signed flagship/recovery-totp/v1 with the hybrid half when bound; off needs only the admin); the recovery asks for the 6-digit code before the passkey sheet when the record says totpRequired; Activity recovery-totp-on/off",
+      "ref": "ios",
+      "surfaces": {
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/recoveryTotp.js",
+              "export async function setRecoveryTotp"
+            ],
+            [
+              "apps/web/public/recovery/recovery.js",
+              "meta\\.totpRequired === true"
+            ]
+          ]
+        },
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/RecoveryCodeCheckViewModel.swift",
+              "public final class RecoveryCodeCheckViewModel"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipAPI/Client/FlagshipServerClient.swift",
+              "func setRecoveryTotp\\(username: String, body: RecoveryTotpChangeRequest\\)"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/RecoveryTotpCard.kt",
+              "fun RecoveryTotpCard\\("
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/api/FlagshipServerClient.kt",
+              "suspend fun setRecoveryTotp\\("
             ]
           ]
         }
@@ -5113,40 +5155,6 @@
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/UpstreamSyncViewModel.kt",
               "data object UpToDate : Phase"
-            ]
-          ]
-        }
-      }
-    },
-    {
-      "id": "recovery-update-after-recovery",
-      "title": "When the passphrase was just used to recover, 'Update your account recovery' asks only for the passkey: 'Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.'",
-      "ref": "android",
-      "surfaces": {
-        "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/recovery/index.html",
-              "download your recovery copy\\. Confirm with your passkey once\\."
-            ]
-          ]
-        },
-        "ios": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/ios/Sources/FlagshipUI/Screens/RecoveryUpdatePrompt.swift",
-              "public static let bodyAfterRecovery"
-            ]
-          ]
-        },
-        "android": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/RecoveryUpdate.kt",
-              "R\\.string\\.recovery_update_body_after_recovery"
             ]
           ]
         }

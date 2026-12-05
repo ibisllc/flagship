@@ -10,7 +10,7 @@ import { InMemoryStorage } from "@flagship/storage";
 import {
   handleDeleteWebauthnRecovery,
   handleFetchWebauthnRecovery,
-  handleFetchWrappedUmkWithToken,
+  handleGatedRecoveryFetch,
   handleUploadWebauthnRecovery,
 } from "@flagship/control-plane";
 import {
@@ -22,23 +22,17 @@ import {
 } from "../../../apps/com/src/rateLimit.js";
 import { memoryRateLimits } from "../../../apps/com/test/rateLimitFakes.js";
 
+import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
+
 /**
- * Task #74 — Argon2id-gated wrappedUmk fetch.
- *
- * These tests cover the server-side gate logic in isolation from the
- * client-side Argon2id derivation. The gate's contract is:
- *
- *   "if SHA-256(fetchToken) === stored fetchTokenHash, release wrappedUmk"
- *
- * which doesn't depend on HOW the fetchToken was derived. The
- * recovery sub-origin uses Argon2id(passphrase, ...) → HKDF → fetchToken,
- * but for these tests we just use random bytes.
- *
- * Rate-limit coverage uses the real rateLimit.ts module against an
- * in-process binding stub.
+ * The cloud-recovery gate keeps nothing derived from the recovery passphrase (0.5, owner decision 2026-12-04):
+ * the record v3 claim has no fetch-token or PRF-salt hash, the row stores none, the metadata says nothing about
+ * one, and the fetch is gated by the recovery passkey alone. Rate-limit coverage uses the real rateLimit.ts module
+ * against an in-process binding stub.
  */
 
 const USERNAME = "alice";
+const PK = softPasskey("recovery.flagshipserver.com");
 
 function makeKey(): Keypair {
   const priv = new Uint8Array(32);
@@ -61,56 +55,20 @@ function sha256Hex(b: Uint8Array): string {
 
 async function setup(irk: Keypair): Promise<InMemoryStorage> {
   const s = new InMemoryStorage();
-  await s.usernames.put({
-    username: USERNAME,
-    irkPubHex: bytesToHex(irk.publicKey),
-    claimedAt: 1,
-  });
+  await s.usernames.put({ username: USERNAME, irkPubHex: bytesToHex(irk.publicKey), claimedAt: 1 });
   return s;
 }
 
-/**
- * Upload a record using the IRK-signed envelope, optionally including
- * the new Argon2-derived hashes. Returns the {fetchToken, prfSalt}
- * raw bytes (NOT the hashes) so tests can present them in the gated
- * fetch and verify the gate accepts.
- */
-async function enrol(opts: {
-  storage: InMemoryStorage;
-  irk: Keypair;
-  withPassphraseGate?: boolean;
-  wrappedUmk?: Uint8Array;
-}): Promise<{ fetchToken: Uint8Array; prfSalt: Uint8Array }> {
-  const credentialId = "deadbeef".repeat(4);
-  const wrappedUmk = opts.wrappedUmk ?? new Uint8Array([0x10, 0x20, 0x30, 0x40]);
-  const fetchToken = new Uint8Array(32);
-  crypto.getRandomValues(fetchToken);
-  const prfSalt = new Uint8Array(32);
-  crypto.getRandomValues(prfSalt);
-
-  if (opts.withPassphraseGate === false) {
-    // A v1 row from before the passphrase gate: no hashes, no signed envelope.
-    await opts.storage.webauthnRecovery.upsert({
-      username: USERNAME,
-      credentialIdHex: credentialId,
-      wrappedUmkB64: bytesToB64(wrappedUmk),
-      irkPubHex: bytesToHex(opts.irk.publicKey),
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    return { fetchToken, prfSalt };
-  }
-  const claim: RecoveryRecordV2 = {
+function claimFor(irk: Keypair, over: Partial<RecoveryRecordV2>): RecoveryRecordV2 {
+  return {
     op: "put",
     username: USERNAME,
-    irkPubHex: bytesToHex(opts.irk.publicKey),
+    irkPubHex: bytesToHex(irk.publicKey),
     adminRootPubHex: "none",
-    credentialIdHex: credentialId,
-    wrappedUmkDigestHex: sha256Hex(wrappedUmk),
+    credentialIdHex: PK.credentialIdHex,
+    wrappedUmkDigestHex: "00".repeat(32),
     adminRoot: { change: "none" },
     acmeKey: { change: "none" },
-    fetchTokenHashHex: sha256Hex(fetchToken),
-    prfSaltHashHex: sha256Hex(prfSalt),
     kdfVersion: 1,
     algVersion: 1,
     policy: "passkey-and-passphrase",
@@ -118,174 +76,51 @@ async function enrol(opts: {
     nonceHex: bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
     priorDigestHex: "genesis",
     issuedAt: Date.now(),
+    ...over,
   };
-  const res = await handleUploadWebauthnRecovery(
-    {
-      usernames: opts.storage.usernames,
-      webauthnRecovery: opts.storage.webauthnRecovery,
-    },
-    { claim, signature: bytesToHex(signRecoveryRecord(claim, opts.irk)), wrappedUmk: bytesToB64(wrappedUmk) },
-  );
-  if (res.status !== 200) {
-    throw new Error(`upload failed in test fixture: ${res.status} ${JSON.stringify(res.body)}`);
-  }
-  return { fetchToken, prfSalt };
 }
 
-describe("Task #74 — passphrase-gated wrappedUmk fetch", () => {
-  it("enrollment stores both fetchTokenHash + prfSaltHash on the row", async () => {
+describe("cloud recovery keeps nothing passphrase-derived", () => {
+  it("the row, the metadata and the fetch name no fetch token or PRF salt; the fetch needs the passkey", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const { fetchToken, prfSalt } = await enrol({ storage, irk });
+    const wrappedUmk = new Uint8Array([1, 2, 3, 4]);
+    const claim = claimFor(irk, { wrappedUmkDigestHex: sha256Hex(wrappedUmk) });
+    expect(Object.keys(claim)).not.toContain("fetchTokenHashHex");
+    const up = await handleUploadWebauthnRecovery(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
+      { claim, signature: bytesToHex(signRecoveryRecord(claim, irk)), wrappedUmk: bytesToB64(wrappedUmk), passkeyAttestationObject: PK.attestationObject },
+    );
+    expect(up.status).toBe(200);
     const row = await storage.webauthnRecovery.get(USERNAME);
-    expect(row).toBeDefined();
-    expect(row!.fetchTokenHashHex).toBe(sha256Hex(fetchToken));
-    expect(row!.prfSaltHashHex).toBe(sha256Hex(prfSalt));
-  });
-
-  it("metadata GET no longer surfaces the ciphertext (regression guard)", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await enrol({ storage, irk });
-    const res = await handleFetchWebauthnRecovery(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
+    expect(JSON.stringify(row)).not.toMatch(/fetchToken|prfSalt/);
+    const meta = await handleFetchWebauthnRecovery({ webauthnRecovery: storage.webauthnRecovery }, USERNAME);
+    expect(JSON.stringify(meta.body)).not.toMatch(/fetchToken|prfSalt|wrappedUmk"/);
+    const noPasskey = await handleGatedRecoveryFetch(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: "s" },
       USERNAME,
+      { fetchToken: "ab".repeat(32), issuedAt: Date.now() },
     );
-    expect(res.status).toBe(200);
-    const body = res.body as { wrappedUmk?: unknown; hasFetchTokenGate: boolean };
-    expect(body.wrappedUmk).toBeUndefined();
-    expect(body.hasFetchTokenGate).toBe(true);
+    expect(noPasskey.status).toBe(403);
+    expect(JSON.stringify(noPasskey.body)).not.toContain("wrappedUmk\":");
   });
 
-  it("fetch with correct fetchToken returns the ciphertext + prfSaltHash", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    const wrappedUmk = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]);
-    const { fetchToken, prfSalt } = await enrol({ storage, irk, wrappedUmk });
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(200);
-    const body = res.body as {
-      wrappedUmk: string;
-      credentialId: string;
-      prfSaltHash: string;
-    };
-    expect(body.wrappedUmk).toBe(bytesToB64(wrappedUmk));
-    // The prfSaltHash returned must match what we'd compute locally
-    // from our prfSalt — the sub-origin uses this for defense-in-depth
-    // checking against a tampered .com.
-    expect(body.prfSaltHash).toBe(sha256Hex(prfSalt));
-  });
-
-  it("fetch without a fetchToken at all → 400", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await enrol({ storage, irk });
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(400);
-  });
-
-  it("fetch with the WRONG fetchToken → 403 (passphrase brute-force defense)", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await enrol({ storage, irk });
-    const wrongToken = new Uint8Array(32).fill(0xff);
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(wrongToken), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(403);
-    expect((res.body as { error: string }).error).toBe("invalid fetch token");
-  });
-
-  it("legacy rows (uploaded before #74) cannot be fetched via the gate — 409 'must re-enrol'", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await enrol({ storage, irk, withPassphraseGate: false });
-    // Even with a syntactically valid token, no stored hash → refuse.
-    const tok = new Uint8Array(32).fill(1);
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(tok), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(409);
-    expect((res.body as { error: string }).error).toMatch(/re-enrol/i);
-  });
-
-  it("hasFetchTokenGate is false for legacy rows (UX signal to the client)", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await enrol({ storage, irk, withPassphraseGate: false });
-    const res = await handleFetchWebauthnRecovery(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-    );
-    expect((res.body as { hasFetchTokenGate: boolean }).hasFetchTokenGate).toBe(false);
-  });
-
-  it("correct fetchToken + matching prfSalt round-trips bit-for-bit through the gate", async () => {
-    // End-to-end: enrol → fetch → verify the bytes we get back unwrap
-    // to the same wrappedUmk we uploaded. The PRF step is mocked here
-    // (we don't have a real authenticator); the assertion is on the
-    // gate's input/output contract.
-    const irk = makeKey();
-    const storage = await setup(irk);
-    const wrappedUmk = new Uint8Array(64);
-    crypto.getRandomValues(wrappedUmk);
-    const { fetchToken } = await enrol({ storage, irk, wrappedUmk });
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(200);
-    const body = res.body as { wrappedUmk: string };
-    expect(body.wrappedUmk).toBe(bytesToB64(wrappedUmk));
-  });
-});
-
-describe("Task #74 — delete still works after gate is in place", () => {
   it("delete reads wrappedUmkHash from the metadata GET (no ciphertext round-trip)", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
     const wrappedUmk = new Uint8Array([1, 2, 3, 4]);
-    await enrol({ storage, irk, wrappedUmk });
-    const metaRes = await handleFetchWebauthnRecovery(
+    const put = claimFor(irk, { wrappedUmkDigestHex: sha256Hex(wrappedUmk) });
+    await handleUploadWebauthnRecovery(
       { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
+      { claim: put, signature: bytesToHex(signRecoveryRecord(put, irk)), wrappedUmk: bytesToB64(wrappedUmk), passkeyAttestationObject: PK.attestationObject },
     );
-    const meta = metaRes.body as { credentialId: string; wrappedUmkHash: string };
+    const metaRes = await handleFetchWebauthnRecovery({ webauthnRecovery: storage.webauthnRecovery }, USERNAME);
+    const meta = metaRes.body as { credentialId: string; wrappedUmkHash: string; digestHex: string; generation: number };
     expect(meta.wrappedUmkHash).toBe(sha256Hex(wrappedUmk));
-
-    const meta2 = metaRes.body as { digestHex: string; generation: number };
-    const claim: RecoveryRecordV2 = {
-      op: "delete",
-      username: USERNAME,
-      irkPubHex: bytesToHex(irk.publicKey),
-      adminRootPubHex: "none",
-      credentialIdHex: meta.credentialId,
-      wrappedUmkDigestHex: meta.wrappedUmkHash,
-      adminRoot: { change: "none" },
-      acmeKey: { change: "none" },
-      fetchTokenHashHex: "00".repeat(32),
-      prfSaltHashHex: "00".repeat(32),
-      kdfVersion: 1,
-      algVersion: 1,
-      policy: "passkey-and-passphrase",
-      generation: meta2.generation + 1,
-      nonceHex: bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
-      priorDigestHex: meta2.digestHex,
-      issuedAt: Date.now(),
-    };
+    const claim = claimFor(irk, {
+      op: "delete", credentialIdHex: meta.credentialId, wrappedUmkDigestHex: meta.wrappedUmkHash,
+      generation: meta.generation + 1, priorDigestHex: meta.digestHex,
+    });
     const del = await handleDeleteWebauthnRecovery(
       { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
       USERNAME,
@@ -296,7 +131,7 @@ describe("Task #74 — delete still works after gate is in place", () => {
   });
 });
 
-describe("Task #74 — rate-limit on the gated fetch", () => {
+describe("rate-limit on the gated fetch", () => {
   /** Real rate-limit counters, held in memory. */
   function counters() {
     return memoryRateLimits().ns;
@@ -311,6 +146,13 @@ describe("Task #74 — rate-limit on the gated fetch", () => {
     expect(endpointFor("DELETE", "/api/recovery/by-username/abc")).toBe("recovery-by-username");
     // The bare /api/recovery upload POST is NOT under this endpoint.
     expect(endpointFor("POST", "/api/recovery")).toBeNull();
+  });
+
+  it("the admin's code check spends the code budget (5 per 15 min per account); a begin rides the challenge budget", () => {
+    expect(endpointFor("POST", "/api/users/Alice/recovery-totp")).toBe("totp-verify");
+    expect(endpointFor("POST", "/api/users/Alice/recovery-totp/begin")).toBe("recovery-challenge");
+    expect(extractUsernameHash("/api/users/Alice/recovery-totp")).toBe("alice");
+    expect(LIMITS["totp-verify"].find((l) => l.axis === "usernameHash")).toMatchObject({ limit: 5, windowSec: 900 });
   });
 
   it("extractUsernameHash works for both `/fetch` and the bare path", () => {

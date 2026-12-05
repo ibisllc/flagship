@@ -31,6 +31,7 @@
  */
 
 import { test, expect, request as playwrightRequest } from "@playwright/test";
+import { softPasskey } from "../../../../tools/live-e2e/lib/softPasskey.js";
 import {
   ed,
   deriveIRK,
@@ -156,7 +157,9 @@ async function seedAccount(apiRequest: ReturnType<typeof playwrightRequest.newCo
   // record makes the side-effect assertions clearer).
   const initialWrappedUmk = randomBytes(64); // arbitrary; protocol just hashes it
   const initialWrappedHashHex = await sha256Hex(initialWrappedUmk);
-  const initialCredentialId = bytesToHex(randomBytes(16));
+  // Every record names its recovery passkey (0.5): a software one registered for the apex under test.
+  const passkey = softPasskey(new URL(APEX).hostname);
+  const initialCredentialId = passkey.credentialIdHex;
   const issuedAtUpload = Date.now();
   const claim: RecoveryRecordV2 = {
     op: "put",
@@ -167,8 +170,6 @@ async function seedAccount(apiRequest: ReturnType<typeof playwrightRequest.newCo
     wrappedUmkDigestHex: initialWrappedHashHex,
     adminRoot: { change: "none" },
     acmeKey: { change: "none" },
-    fetchTokenHashHex: bytesToHex(randomBytes(32)),
-    prfSaltHashHex: bytesToHex(randomBytes(32)),
     kdfVersion: 1,
     algVersion: 1,
     policy: "passkey-and-passphrase",
@@ -182,6 +183,7 @@ async function seedAccount(apiRequest: ReturnType<typeof playwrightRequest.newCo
       claim,
       signature: bytesToHex(signRecoveryRecord(claim, oldIrk)),
       wrappedUmk: bytesToB64(initialWrappedUmk),
+      passkeyAttestationObject: passkey.attestationObject,
     },
     failOnStatusCode: false,
   });

@@ -42,15 +42,12 @@
         <input id="recover-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" />
         <label for="recover-passphrase">Passphrase</label>
         <input id="recover-passphrase" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <div id="recover-totp-row" class="hidden">
+          <label for="recover-totp">Code from your authenticator app</label>
+          <input id="recover-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        </div>
         <button id="recover-go" type="button">Fetch + unlock</button>
         <p id="recover-status" class="status" aria-live="polite"></p>
-      </section>
-
-      <section id="view-recover-update" class="card hidden" aria-labelledby="recover-update-title">
-        <h2 id="recover-update-title">Update your account recovery</h2>
-        <p class="note">Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.</p>
-        <button id="recover-update-go" type="button">Update</button>
-        <button id="recover-update-later" class="secondary" type="button">Not now</button>
       </section>
 
       <p class="footnote">You're on <code>recovery.flagshipserver.com</code> — a separate address used only for recovery, so your passkey is kept apart from the main app. (Technical: rpId <code>recovery.flagshipserver.com</code>, passkey isolated by sub-origin.)</p>

@@ -1,7 +1,7 @@
-// SEC-REPAIR-001: a cloud-recovery record made before `.com` checked the passkey is released on the
-// passphrase alone. Each device asks its owner once to update it (a new recovery passkey, whose
-// public key `.com` keeps); "Not now" is remembered per account and Settings keeps an Update row.
-// Everything keeps working either way.
+// SEC-REPAIR-001: a cloud-recovery record made before `.com` checked the passkey holds no passkey key,
+// and since 0.5 `.com` never releases it (the passkey alone gates the download). Each device asks its
+// owner once to set it up again (a new recovery passkey, whose public key `.com` keeps); "Not now" is
+// remembered per account and Settings keeps the row.
 
 import { recoveryPasskeyStatus, setupCloudRecovery } from "./recovery.js";
 import { recoveryUpdateAsked, markRecoveryUpdateAsked } from "./recoveryUpdateFlag.js";
@@ -13,11 +13,11 @@ import { getPodBaseUrl } from "./api.js";
 import { tr } from "./i18n.js";
 
 export const RECOVERY_UPDATE_COPY = Object.freeze({
-  title: tr("Update your account recovery"),
-  body: tr("Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once."),
+  title: tr("Set up account recovery again"),
+  body: tr("Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once."),
   update: tr("Update"),
   notNow: tr("Not now"),
-  row: tr("Update account recovery"),
+  row: tr("Set up account recovery again"),
   done: tr("Account recovery updated."),
 });
 

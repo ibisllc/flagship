@@ -31,19 +31,19 @@ describe("the webapp's recovery record v2", () => {
     const authority = { irkPubHex: Buffer.from(pub).toString("hex"), adminRootPubHex: "none" };
     const first = await buildRecoveryEnvelope({
       op: "put", username: "Alice", authority, current: null, credentialIdHex: "c0ffee00c0ffee00", wrappedUmkB64: b64([1, 2, 3]),
-      fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), sign,
+      sign,
     });
     expect(first.claim).toMatchObject({ generation: 1, priorDigestHex: "genesis", adminRoot: { change: "none" }, acmeKey: { change: "none" } });
     const stored = { digestHex: await recoveryRecordDigest(first.claim), generation: 1, adminRootDigestHex: "ee".repeat(32) };
     const second = await buildRecoveryEnvelope({
       op: "put", username: "Alice", authority, current: stored, credentialIdHex: "c0ffee00c0ffee00", wrappedUmkB64: b64([1, 2, 3]),
-      fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), sign,
+      sign,
     });
     expect(second.claim).toMatchObject({ generation: 2, priorDigestHex: stored.digestHex, adminRoot: { change: "keep", digestHex: "ee".repeat(32) } });
     expect(second).not.toHaveProperty("wrappedAdminRoot");
     const upgrade = await buildRecoveryEnvelope({
       op: "put", username: "Alice", authority, current: { legacy: true }, credentialIdHex: "c0ffee00c0ffee00", wrappedUmkB64: b64([1]),
-      wrappedAdminRootB64: b64([9]), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), sign,
+      wrappedAdminRootB64: b64([9]), sign,
     });
     expect(upgrade.claim).toMatchObject({ generation: 1, priorDigestHex: "legacy", adminRoot: { change: "replace" } });
   });
@@ -52,7 +52,7 @@ describe("the webapp's recovery record v2", () => {
     const authority = { irkPubHex: Buffer.from(pub).toString("hex"), adminRootPubHex: "none" };
     const env = await buildRecoveryEnvelope({
       op: "put", username: "a", authority, current: null, credentialIdHex: "c0ffee00c0ffee00", wrappedUmkB64: b64([1, 2, 3]),
-      wrappedAdminRootB64: b64([4, 5]), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), sign,
+      wrappedAdminRootB64: b64([4, 5]), sign,
     });
     const good = { wrappedUmkB64: b64([1, 2, 3]), wrappedAdminRootB64: b64([4, 5]) };
     for (const check of [ciphertextMismatch, subOriginMismatch]) {

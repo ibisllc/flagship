@@ -694,7 +694,8 @@
 //  v309: v309: the disk key's copy on .com is hybrid-sealed to the account receive key; a pre-0.5 copy is moved once (pq-suites §24)
 //  v310: strict from genesis (0.5 PQ gate B-1): every server reads strict before any change; no "Turn on" is offered.
 //  v312: B-1: the browser answers start-up unlocks v2 and deposits v3 leases with the account key's derived ML-DSA half; binds the account key at create; the founding grant carries its hybrid companion.
-const SHELL_VERSION = "v312";
+//  v313: cloud recovery keeps nothing passphrase-derived: the recovery passkey alone gates the download (record v3, no fetch token); the admin's optional code check on it (lib/recoveryTotp.js).
+const SHELL_VERSION = "v313";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -817,6 +818,7 @@ const OPTIONAL_SHELL = [
   "/lib/browserGrantAlerts.js",
   "/lib/upstreamSync.js",
   "/lib/recoveryUpdate.js",
+  "/lib/recoveryTotp.js",
   "/lib/recoveryUpdateFlag.js",
   "/lib/recoveryRecordCache.js",
   "/lib/updateReports.js",

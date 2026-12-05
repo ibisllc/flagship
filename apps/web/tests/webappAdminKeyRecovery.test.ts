@@ -17,7 +17,7 @@ import {
   handleStartAdminRootRecovery,
   handleVetoAdminRootRecovery,
 } from "@flagship/control-plane";
-import { mintRecoveryProof } from "../../../packages/control-plane/src/recoveryProof.js";
+import { mintRecoveryProof, recoveryRecordBinding } from "../../../packages/control-plane/src/recoveryProof.js";
 import * as akr from "../public/webapp/lib/adminKeyRecovery.js";
 import { ciphertextMismatch } from "../public/recovery/recoveryRecordCheck.js";
 import { wrapKeyBytes, HKDF_ADMIN_ROOT_SALT } from "../public/recovery/recoveryWrap.js";
@@ -26,7 +26,7 @@ import { planRotation } from "../public/webapp/lib/accountKeyChange.js";
 const V = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../packages/protocol/test-vectors/admin-root-recovery/vectors.json"), "utf8"));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const SECRET = "w".repeat(64);
-const FETCH_HASH = "fa".repeat(32);
+const FETCH_HASH = await recoveryRecordBinding("dW1r");
 const ROOT_SEED = Buffer.from(V.escrow.adminRootSeedHex, "hex");
 const ROOT_PUB = V.escrow.adminRootPubHex;
 const UMK = new Uint8Array(32).fill(7);
@@ -60,8 +60,8 @@ async function world() {
   await storage.usernames.put({ username: "alice", irkPubHex: "11".repeat(32), claimedAt: 1, adminRootPubHex: ROOT_PUB });
   await storage.webauthnRecovery.upsert({
     username: "alice", credentialIdHex: "cc".repeat(16), wrappedUmkB64: "dW1r", wrappedAdminRootB64: V.escrow.wrappedAdminRoot,
-    irkPubHex: "11".repeat(32), fetchTokenHashHex: FETCH_HASH, createdAt: 1, updatedAt: 1,
-  } as never);
+    irkPubHex: "11".repeat(32), passkey: { coseHex: "aa".repeat(32), alg: -8 }, createdAt: 1, updatedAt: 1,
+  });
   const deps = {
     usernames: storage.usernames, recoveries: storage.adminRootRecoveries, webauthnRecovery: storage.webauthnRecovery,
     recoveryProofSecret: SECRET, grants: storage.deviceCapabilityGrants, now: () => clock,
@@ -82,7 +82,7 @@ async function world() {
     fetch: fetchImpl as typeof fetch, baseUrl: "https://flagshipserver.com", storage: memoryStorage(), now: () => clock,
     persistAdminRootSeed: async (_u: Uint8Array, seed: Uint8Array) => void persisted.push(seed),
   };
-  const proof = async () => (await mintRecoveryProof({ username: "alice", fetchTokenHashHex: FETCH_HASH }, SECRET, { now: clock })).token;
+  const proof = async () => (await mintRecoveryProof({ username: "alice", recordBindingHex: FETCH_HASH }, SECRET, { now: clock })).token;
   return { d, persisted, proof, tick: (ms: number) => (clock += ms) };
 }
 

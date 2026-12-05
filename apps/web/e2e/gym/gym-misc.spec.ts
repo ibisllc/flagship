@@ -373,9 +373,9 @@ test.describe("gym webapp misc", () => {
     const claim = del.body.claim;
     expect(claim).toMatchObject({ op: "delete", username: "smoketest", generation: 2, priorDigestHex: "cd".repeat(32) });
     const canon = (c: Record<string, unknown>) => [
-      "flagship/recovery-record/v2", c.op, String(c.username).toLowerCase(), c.irkPubHex, c.adminRootPubHex, c.credentialIdHex,
+      "flagship/recovery-record/v3", c.op, String(c.username).toLowerCase(), c.irkPubHex, c.adminRootPubHex, c.credentialIdHex,
       c.wrappedUmkDigestHex, (c.adminRoot as { change: string }).change, (c.acmeKey as { change: string }).change,
-      c.fetchTokenHashHex, c.prfSaltHashHex, c.kdfVersion, c.algVersion, c.policy, c.generation, c.nonceHex, c.priorDigestHex, c.issuedAt,
+      c.kdfVersion, c.algVersion, c.policy, c.generation, c.nonceHex, c.priorDigestHex, c.issuedAt,
     ].join("|");
     expect(await verifies(page, canon, claim, del.body.signature, keys.irkPubHex)).toBe(true);
     await expect(page.locator("#recovery-cloud-pill")).toHaveText("off", { timeout: 10_000 });

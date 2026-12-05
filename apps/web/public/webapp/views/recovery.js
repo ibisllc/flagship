@@ -20,6 +20,7 @@ import {
   setupCloudRecovery,
 } from "../lib/recovery.js";
 import { RECOVERY_UPDATE_COPY, runRecoveryUpdate } from "../lib/recoveryUpdate.js";
+import { RECOVERY_TOTP_COPY, askRecoveryTotpCode, beginRecoveryTotp, setRecoveryTotp } from "../lib/recoveryTotp.js";
 import { ensureUsername, getSession, unlockSession } from "../lib/state.js";
 import { toast } from "../lib/toast.js";
 import { failureText } from "../lib/rateLimited.js";
@@ -155,6 +156,45 @@ async function refreshCloudStatus() {
   updateBtn?.classList.toggle("hidden", !(exists && st.legacy));
   setupBtn.textContent = exists ? tr("Re-register passkey") : tr("Set up cloud recovery");
   removeBtn.style.display = exists ? "" : "none";
+  // The admin's code check on the download sits with the record it guards.
+  const totpCard = $("recovery-totp-card");
+  totpCard?.classList.toggle("hidden", !exists);
+  const totpPill = $("recovery-totp-pill");
+  if (totpPill) totpPill.textContent = st?.totpRequired ? tr("on") : tr("off");
+  const totpBtn = $("recovery-totp-toggle");
+  if (totpBtn) {
+    totpBtn.textContent = st?.totpRequired ? RECOVERY_TOTP_COPY.turnOff : RECOVERY_TOTP_COPY.turnOn;
+    totpBtn.dataset.on = st?.totpRequired ? "1" : "0";
+  }
+}
+
+async function runToggleRecoveryTotp() {
+  const btn = $("recovery-totp-toggle");
+  const username = getSession().username;
+  if (!btn || !username) return;
+  const turnOff = btn.dataset.on === "1";
+  btn.disabled = true;
+  try {
+    if (turnOff) {
+      const { inlineConfirm } = await import("../lib/modal.js");
+      if (!(await inlineConfirm({ title: RECOVERY_TOTP_COPY.confirmOff, message: RECOVERY_TOTP_COPY.explainer, okLabel: RECOVERY_TOTP_COPY.turnOff }))) return;
+      await setRecoveryTotp({ username, enabled: false });
+      toast(RECOVERY_TOTP_COPY.off, "ok");
+    } else {
+      const begin = await beginRecoveryTotp(username);
+      const code = await askRecoveryTotpCode(begin);
+      if (!code) return;
+      await setRecoveryTotp({ username, enabled: true, begin, code });
+      toast(RECOVERY_TOTP_COPY.on, "ok");
+    }
+  } catch (e) {
+    toast(failureText(e, ""), "err");
+  } finally {
+    btn.disabled = false;
+    const { forgetRecoveryRecordState } = await import("../lib/recoveryRecordCache.js");
+    forgetRecoveryRecordState(username);
+    void refreshCloudStatus();
+  }
 }
 
 async function refreshReattachVisibility() {
@@ -722,6 +762,7 @@ export function initRecoveryView() {
   $("recovery-cloud-setup")?.addEventListener("click", runSetupCloud);
   $("recovery-cloud-update")?.addEventListener("click", runUpdateCloud);
   $("recovery-cloud-remove")?.addEventListener("click", runRemoveCloud);
+  $("recovery-totp-toggle")?.addEventListener("click", runToggleRecoveryTotp);
   // J.4 integration: after a recovery binds, the user lands here. The
   // "reattach progress" button opens the per-app re-issuance summary.
   $("recovery-open-reattach")?.addEventListener("click", async () => {

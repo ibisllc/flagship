@@ -1202,9 +1202,15 @@
             Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.
           </p>
           <div class="row"><span class="label">Status</span><span class="pill" id="recovery-cloud-pill">checking…</span></div>
-          <button id="recovery-cloud-update" class="secondary full-width mt-2 hidden">Update account recovery</button>
+          <button id="recovery-cloud-update" class="secondary full-width mt-2 hidden">Set up account recovery again</button>
           <button id="recovery-cloud-setup" class="full-width mt-2">Set up cloud recovery</button>
           <button class="secondary full-width mt-2" id="recovery-cloud-remove" style="display:none;">Remove cloud recovery</button>
+        </div>
+        <div class="card mt-2 hidden" id="recovery-totp-card">
+          <p><strong>Ask for a code when recovering</strong></p>
+          <p class="note">When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.</p>
+          <div class="row"><span class="label">Status</span><span class="pill" id="recovery-totp-pill">off</span></div>
+          <button class="secondary full-width mt-2" id="recovery-totp-toggle">Turn on</button>
         </div>
 
         <!-- Import a `.flagshipkey` backup file. On web there is no

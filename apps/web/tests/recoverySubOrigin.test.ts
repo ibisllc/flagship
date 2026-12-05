@@ -140,7 +140,7 @@ describe("webapp lib/recovery.js — drives the sub-origin", () => {
   });
 });
 
-describe("Task #74 — Argon2id-gated wrappedUmk fetch (sub-origin code)", () => {
+describe("the passphrase stays on the recovery origin (sub-origin code)", () => {
   it("/recovery/recovery.js imports argon2id from the vendored noble module", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
@@ -170,24 +170,26 @@ describe("Task #74 — Argon2id-gated wrappedUmk fetch (sub-origin code)", () =>
     expect(r.body).toContain("OWASP");
   });
 
-  it("recovery.js splits Argon2 output into fetchToken + prfSalt via HKDF (domain-separated)", async () => {
+  it("recovery.js derives only the PRF salt from the passphrase (no fetch token, nothing sent)", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("flagship.recovery.fetch.v1");
     expect(r.body).toContain("flagship.recovery.salt.v1");
     expect(r.body).toContain("HKDF");
+    expect(r.body).not.toContain("flagship.recovery.fetch.v1");
+    expect(r.body).not.toMatch(/fetchToken|prfSaltHash/);
   });
 
-  it("recovery.js POSTs to the gated fetch endpoint (not the legacy GET ciphertext path)", async () => {
+  it("recovery.js POSTs the passkey's answer (and the code when asked) to the gated fetch", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain("/api/recovery/by-username/");
     expect(r.body).toContain("/fetch");
-    // Sub-origin verifies server's prfSaltHash against its locally-
-    // derived prfSalt — defense against a tampered .com swapping salts.
-    expect(r.body).toContain("prfSaltHash");
+    expect(r.body).toContain("totpCode");
+    expect(r.body).toContain("meta.totpRequired === true");
+    // A wrong passphrase shows as the AES-GCM unwrap failing on this page.
+    expect(r.body).toContain("WRONG_PASSPHRASE");
   });
 
   it("recovery.js wipes the Argon2 master key from memory after splitting", async () => {
@@ -200,21 +202,18 @@ describe("Task #74 — Argon2id-gated wrappedUmk fetch (sub-origin code)", () =>
   });
 });
 
-describe("Task #74 — webapp delegates passphrase hashes through postMessage", () => {
-  it("lib/recovery.js forwards fetchTokenHashHex + prfSaltHashHex to the upload envelope", async () => {
+describe("the webapp receives nothing passphrase-derived from the recovery window", () => {
+  it("lib/recovery.js uploads only the wrapped key, the credential and the attestation", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("fetchTokenHashHex");
-    expect(r.body).toContain("prfSaltHashHex");
-    expect(r.body).toContain("fetchTokenHash");
-    expect(r.body).toContain("prfSaltHash");
+    expect(r.body).not.toMatch(/fetchTokenHash|prfSaltHash/);
   });
 
-  it("lib/recovery.js refuses to upload when the sub-origin omitted the hashes", async () => {
+  it("the recovery window posts no passphrase-derived value back", async () => {
     const app = buildServer();
-    const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
-    expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("sub-origin omitted the passphrase hashes");
+    const r = await app.inject({ method: "GET", url: "/recovery/recovery.js" });
+    expect(r.body).not.toContain("fetchTokenHashHex");
+    expect(r.body).not.toContain("prfSaltHashHex");
   });
 });

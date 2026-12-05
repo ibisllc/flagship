@@ -48,10 +48,9 @@ import { adminKeyFor } from "./adminRoot.js";
 import { buildRecoveryEnvelope, ciphertextMismatch, verifySignedRecord } from "./recoveryRecord.js";
 import { controlApex, recoveryOrigin } from "./apex.js";
 import { throwIfRateLimited } from "./rateLimited.js";
-import { toast } from "./toast.js";
 
 import { tr, currentLanguage } from "./i18n.js";
-import { recoveryUpdateAsked, markRecoveryUpdateAsked } from "./recoveryUpdateFlag.js";
+import { markRecoveryUpdateAsked } from "./recoveryUpdateFlag.js";
 const APEX = controlApex();
 
 /** SEC-REPAIR-001: `.com`'s refusal codes on the recovery fetch, as the apps say them. */
@@ -60,6 +59,10 @@ export const RECOVERY_PASSKEY_ERRORS = Object.freeze({
   "passkey-challenge": tr("The passkey check expired. Try again."),
   "passkey-invalid": tr("That passkey isn't the one your account recovery uses."),
   "passkey-unavailable": tr("Passkey recovery isn't available right now. Try again later."),
+  "recovery-set-up-again": tr("This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in."),
+  "recovery-totp-required": tr("Enter the 6-digit code from your authenticator app."),
+  "recovery-totp-invalid": tr("That code isn't right. Check the time on your phone and try again."),
+  "recovery-totp-unavailable": tr("The code check isn't available right now. Try again later."),
 });
 
 /** The sub-origin flow; tests replace it (the popup needs a real recovery origin). */
@@ -114,21 +117,14 @@ export async function setupCloudRecovery(username) {
   if (result.type !== "flagship-recovery-enroll-result") {
     throw new Error(`enroll: ${result.reason ?? tr("no result")}`);
   }
-  const { credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, fetchTokenHashHex, prfSaltHashHex, passkeyAttestationObject } = result;
+  const { credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, passkeyAttestationObject } = result;
   if (typeof credentialIdHex !== "string" || typeof wrappedUmkB64 !== "string") {
     throw new Error("enroll: bad payload from sub-origin");
   }
-  // Task #74 — the sub-origin computed Argon2id over the user's
-  // passphrase and split the result into a fetchToken (gates the
-  // wrappedUmk fetch on .com) and a prfSalt (binds WebAuthn's PRF
-  // input to the passphrase). The hashes ride the IRK-signed upload
-  // envelope; .com persists them next to the ciphertext.
-  if (typeof fetchTokenHashHex !== "string" || typeof prfSaltHashHex !== "string") {
-    throw new Error("enroll: sub-origin omitted the passphrase hashes");
-  }
+  // The passphrase stayed on the recovery origin: it only chose the PRF salt there, and nothing
+  // derived from it reaches this origin or `.com` (0.5, owner decision 2026-12-04).
   const out = await uploadRecord({
-    session, username, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64,
-    fetchTokenHashHex, prfSaltHashHex, passkeyAttestationObject,
+    session, username, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, passkeyAttestationObject,
   });
   // A fresh record with the passkey's key is the update a legacy record was asked for.
   markRecoveryUpdateAsked(username);
@@ -137,7 +133,7 @@ export async function setupCloudRecovery(username) {
 
 /**
  * `.com`'s attestation that the last `recoverFromCloud` call cleared the
- * recovery passphrase gate, parked here for the ceremony that follows.
+ * recovery passkey gate, parked here for the ceremony that follows.
  *
  * Why a module-level handoff instead of a return value: `recoverFromCloud`
  * returns the raw seed to a dozen call sites, and only the takeover needs
@@ -150,13 +146,6 @@ let lastRecoveryProof = null;
 /** True when the last cloud unwrap came from a v1 record whose escrow extras carry no signature. */
 let lastRecordLegacy = false;
 
-/** "updated" / "failed" when the last recovery also ran the one-time passkey update, else null. */
-let lastRecoveryUpdate = null;
-export function takeRecoveryUpdateOutcome() {
-  const v = lastRecoveryUpdate;
-  lastRecoveryUpdate = null;
-  return v;
-}
 export function recoveredRecordWasLegacy() {
   return lastRecordLegacy;
 }
@@ -195,7 +184,7 @@ export async function recoverFromCloud(username) {
   if (!username) throw new Error("username required");
   let result;
   try {
-    result = await subOriginFlow("recover", { hintUsername: username, askUpdate: !recoveryUpdateAsked(username) });
+    result = await subOriginFlow("recover", { hintUsername: username });
   } catch (e) {
     if (e?.code && RECOVERY_PASSKEY_ERRORS[e.code]) {
       const out = new Error(RECOVERY_PASSKEY_ERRORS[e.code]);
@@ -221,15 +210,6 @@ export async function recoverFromCloud(username) {
   }
   lastRecordLegacy = !result.signedRecord;
   const who = typeof result.username === "string" && result.username ? result.username : username;
-  lastRecoveryUpdate = null;
-  if (result.updateDeclined === true || result.update) markRecoveryUpdateAsked(who);
-  if (result.update && typeof result.update === "object") {
-    // The owner said Update in the recovery window: the new record is written with the recovered
-    // key. Best effort: a key rotated since the record was written cannot sign it, and the Settings
-    // row still offers the update.
-    lastRecoveryUpdate = await applyRecoveryUpdate(seed, who, result.update).then(() => "updated", () => "failed");
-    if (lastRecoveryUpdate === "updated") toast(tr("Account recovery updated."), "ok");
-  }
   lastRecoveryProof =
     result.recoveryProof && typeof result.recoveryProof.token === "string"
       ? result.recoveryProof
@@ -374,11 +354,9 @@ export async function deleteCloudRecovery(username) {
     authority: await accountAuthority(session, username),
     current,
     credentialIdHex: current.credentialId,
-    // A delete carries no ciphertext; the server checks only the chain and the signer. The fields
-    // the claim must still name are the stored record's UMK digest and fixed zero hashes.
+    // A delete carries no ciphertext; the server checks only the chain and the signer. The claim
+    // still names the stored record's UMK digest.
     wrappedUmkDigestHex: current.wrappedUmkHash,
-    fetchTokenHashHex: "00".repeat(32),
-    prfSaltHashHex: "00".repeat(32),
     sign: (bytes) => signWithIrk(session.umk, bytes),
     adminSign: await recoveryAdminSigner(session),
   });
@@ -438,15 +416,15 @@ export async function enrollNewRecoveryPasskey(umk, username) {
 }
 
 /**
- * Where the account's recovery stands for the update prompt: `exists` when `.com` holds a record,
- * `legacy` when that record predates the passkey check (`passkeyRequired: false`). Null when `.com`
- * cannot be asked.
+ * Where the account's recovery stands for the set-up-again prompt: `exists` when `.com` holds a
+ * record, `legacy` when that record predates the passkey check (`passkeyMissing`: it can no longer
+ * be used), `totpRequired` while the admin's code check is on. Null when `.com` cannot be asked.
  */
 export async function recoveryPasskeyStatus(username, { fetchImpl } = {}) {
   if (!username) return null;
   try {
     const b = await recoveryRecordState(username, { fetchImpl });
-    return b ? { exists: true, legacy: b?.passkeyRequired === false } : { exists: false, legacy: false };
+    return b ? { exists: true, legacy: b?.passkeyMissing === true, totpRequired: b?.totpRequired === true } : { exists: false, legacy: false, totpRequired: false };
   } catch {
     return null;
   }
@@ -562,7 +540,7 @@ async function runSubOriginFlow(mode, payload) {
     const tryHello = () => {
       if (popup.closed) return fail(new Error("recovery popup closed"));
       try {
-        popup.postMessage({ type: "flagship-recovery-hello", mode, ...(payload?.askUpdate === false ? { askUpdate: false } : {}) }, RECOVERY_ORIGIN);
+        popup.postMessage({ type: "flagship-recovery-hello", mode }, RECOVERY_ORIGIN);
       } catch {
         // The popup may still be loading; ignore.
       }
@@ -587,37 +565,6 @@ async function accountAuthority(session, username) {
   return { irkPubHex, adminRootPubHex: admin };
 }
 
-/**
- * Write the record the recovery window re-made (a new passkey over the same passphrase), signed by
- * whichever rotation of the recovered key the account holds now.
- */
-export async function applyRecoveryUpdate(seed, username, update) {
-  const { credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, fetchTokenHashHex, prfSaltHashHex, passkeyAttestationObject } = update ?? {};
-  if (typeof credentialIdHex !== "string" || typeof wrappedUmkB64 !== "string" || typeof fetchTokenHashHex !== "string" || typeof prfSaltHashHex !== "string") {
-    throw new Error("update: bad payload from sub-origin");
-  }
-  const r = await fetch(`${APEX}/api/username/${encodeURIComponent(username)}`);
-  if (!r.ok) throw new Error(`account lookup failed: ${r.status}`);
-  const acct = await r.json();
-  const registered = String(acct.irkPub ?? acct.irkPubHex ?? "").toLowerCase();
-  // Whichever client's derivation and version the account holds (lib/irkLineage.js).
-  const { findRegisteredIrk } = await import("./irkLineage.js");
-  const irk = await findRegisteredIrk(seed, registered);
-  if (!irk) throw new Error("the account key moved since this recovery was written");
-  return uploadRecord({
-    session: { umk: seed },
-    username,
-    credentialIdHex,
-    wrappedUmkB64,
-    wrappedAdminRootB64: typeof wrappedAdminRootB64 === "string" ? wrappedAdminRootB64 : undefined,
-    fetchTokenHashHex,
-    prfSaltHashHex,
-    passkeyAttestationObject,
-    authority: { irkPubHex: registered, adminRootPubHex: typeof acct.adminRootPub === "string" ? acct.adminRootPub.toLowerCase() : "none" },
-    sign: (bytes) => irk.sign(bytes),
-  });
-}
-
 /** The admin's signer for a recovery record (the admin root, or an admin by grant's device key), or null. */
 async function recoveryAdminSigner(session) {
   const admin = await adminKeyFor(session);
@@ -625,8 +572,7 @@ async function recoveryAdminSigner(session) {
 }
 
 async function uploadRecord({
-  session, username, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64,
-  fetchTokenHashHex, prfSaltHashHex, passkeyAttestationObject, authority, sign,
+  session, username, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, passkeyAttestationObject, authority, sign,
 }) {
   // N03: the signature covers every value that changes what recovery does, and chains onto the
   // record it replaces. A stored v1 record is replaced once ("legacy"); any other stored record
@@ -642,8 +588,6 @@ async function uploadRecord({
     credentialIdHex,
     wrappedUmkB64,
     wrappedAdminRootB64,
-    fetchTokenHashHex,
-    prfSaltHashHex,
     sign: sign ?? ((bytes) => signWithIrk(session.umk, bytes)),
     adminSign: await recoveryAdminSigner(session),
   });

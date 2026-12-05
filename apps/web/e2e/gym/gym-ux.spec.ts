@@ -1131,9 +1131,11 @@ async function enrolInWindow(page: Page, umk: number[]): Promise<Posted> {
   return posted(page, "flagship-recovery-enroll-result");
 }
 
-/** `.com`'s side of a recovery over the record `held` (credential, ciphertext, salt hash). */
-function recoveryCom(m: Mock, held: { credentialIdHex: string; wrappedUmkB64: string; prfSaltHashHex: string }, opts: { passkeyRequired: boolean; challenge: string | null; passkeyLegacy: boolean }) {
-  m.first("GET", (u: URL) => u.pathname === `/api/recovery/by-username/${RECOVERY_USER}`, () => corsJson(200, { credentialId: held.credentialIdHex, hasFetchTokenGate: true, passkeyRequired: opts.passkeyRequired, legacy: true }));
+/** `.com`'s side of a recovery over the record `held` (credential, ciphertext). Since 0.5 the passkey alone gates it. */
+function recoveryCom(m: Mock, held: { credentialIdHex: string; wrappedUmkB64: string }, opts: { challenge: string | null; passkeyMissing?: boolean; totpRequired?: boolean }) {
+  m.first("GET", (u: URL) => u.pathname === `/api/recovery/by-username/${RECOVERY_USER}`, () =>
+    corsJson(200, { credentialId: held.credentialIdHex, passkeyRequired: true, legacy: true, ...(opts.passkeyMissing ? { passkeyMissing: true } : {}), ...(opts.totpRequired ? { totpRequired: true } : {}) }),
+  );
   m.first("POST", (u: URL) => u.pathname === `/api/recovery/by-username/${RECOVERY_USER}/challenge`, () =>
     opts.challenge ? corsJson(200, { challenge: opts.challenge, expiresAt: Date.now() + 300_000 }) : corsJson(503, { error: "passkey recovery is not configured", code: "passkey-unavailable" }),
   );
@@ -1142,9 +1144,9 @@ function recoveryCom(m: Mock, held: { credentialIdHex: string; wrappedUmkB64: st
       username: RECOVERY_USER,
       credentialId: held.credentialIdHex,
       wrappedUmk: held.wrappedUmkB64,
-      prfSaltHash: held.prfSaltHashHex,
       legacy: true,
-      ...(opts.passkeyLegacy ? { passkeyLegacy: true } : { passkeyChecked: true }),
+      passkeyChecked: true,
+      ...(opts.totpRequired ? { totpChecked: true } : {}),
     }),
   );
 }
@@ -1169,11 +1171,11 @@ test.describe("gym ux passkey recovery", () => {
     expect(enrolled.credentialIdHex).toMatch(/^[0-9a-f]{16,}$/);
 
     const challenge = b64url(Uint8Array.from({ length: 48 }, (_, i) => (i * 29 + 3) & 0xff));
-    recoveryCom(m, enrolled as never, { passkeyRequired: true, challenge, passkeyLegacy: false });
+    recoveryCom(m, enrolled as never, { challenge });
     await recoverInWindow(page);
     const result = await posted(page, "flagship-recovery-recover-result");
     expect(result.umk).toEqual(UMK);
-    expect(result.passkeyLegacy).toBeUndefined();
+    expect(result.umk).toHaveLength(32);
     await shot(page, testInfo, "recovery-window-done");
 
     const order = ["GET", "POST", "POST"].map((method, i) => m.calls.findIndex((c) => c.method === method && c.url.pathname === [`/api/recovery/by-username/${RECOVERY_USER}`, `/api/recovery/by-username/${RECOVERY_USER}/challenge`, `/api/recovery/by-username/${RECOVERY_USER}/fetch`][i]));
@@ -1184,44 +1186,42 @@ test.describe("gym ux passkey recovery", () => {
     expect(Buffer.from(fetch.body.passkey.assertion.credentialId, "base64url").toString("hex")).toBe(enrolled.credentialIdHex);
     const client = JSON.parse(Buffer.from(fetch.body.passkey.assertion.clientDataJSON, "base64url").toString("utf8"));
     expect(client).toMatchObject({ type: "webauthn.get", challenge, origin: `https://${RECOVERY_HOST}` });
-    expect(fetch.body.fetchToken).toMatch(/^[0-9a-f]{64}$/);
+    // Nothing passphrase-derived leaves the recovery window.
+    expect(fetch.body.fetchToken).toBeUndefined();
+    expect(JSON.stringify(enrolled)).not.toMatch(/fetchToken|prfSalt/);
   });
 
-  test("gym ux passkey recovery a record from before offers Update once; Update sends a new passkey, Not now is remembered", async ({ page }, testInfo) => {
+  test("gym ux passkey recovery a record from before the passkey check is refused with set up again", async ({ page }, testInfo) => {
     const m = await mock(page);
     await recoveryPage(page, m);
     const enrolled = await enrolInWindow(page, UMK);
-
-    // A record from before: `.com` issues no challenge it can check, the fetch carries no passkey.
-    recoveryCom(m, enrolled as never, { passkeyRequired: false, challenge: null, passkeyLegacy: true });
+    recoveryCom(m, enrolled as never, { challenge: null, passkeyMissing: true });
     await recoverInWindow(page);
-    const panel = page.locator("#view-recover-update");
-    await expect(panel.locator("#recover-update-title")).toHaveText("Update your account recovery", { timeout: 60_000 });
-    await expect(panel).toContainText("Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy.");
-    await shot(page, testInfo, "recovery-window-update");
-    expect(m.last(`/api/recovery/by-username/${RECOVERY_USER}/fetch`)!.body.passkey).toBeUndefined();
-    await page.click("#recover-update-go");
-    const updated = await posted(page, "flagship-recovery-recover-result");
-    expect(updated.umk).toEqual(UMK);
-    expect(updated.passkeyLegacy).toBe(true);
-    expect(updated.update.passkeyAttestationObject).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    expect(updated.update.prfSaltHashHex).toBe(enrolled.prfSaltHashHex);
-    expect(updated.update.fetchTokenHashHex).toBe(enrolled.fetchTokenHashHex);
+    await expect(page.locator("#recover-status")).toHaveText(
+      "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+      { timeout: 60_000 },
+    );
+    await shot(page, testInfo, "recovery-window-set-up-again");
+    expect(m.last(`/api/recovery/by-username/${RECOVERY_USER}/fetch`)).toBeUndefined();
+  });
 
-    // The new passkey unwraps the re-wrapped key; Not now is remembered on this device.
-    recoveryCom(m, updated.update, { passkeyRequired: false, challenge: null, passkeyLegacy: true });
+  test("gym ux passkey recovery the admin's code check asks for a code before the passkey and sends it with the fetch", async ({ page }, testInfo) => {
+    const m = await mock(page);
+    await recoveryPage(page, m);
+    const enrolled = await enrolInWindow(page, UMK);
+    const challenge = b64url(Uint8Array.from({ length: 48 }, (_, i) => (i * 31 + 5) & 0xff));
+    recoveryCom(m, enrolled as never, { challenge, totpRequired: true });
     await recoverInWindow(page);
-    await expect(panel).toBeVisible({ timeout: 60_000 });
-    await page.click("#recover-update-later");
-    const declined = await posted(page, "flagship-recovery-recover-result");
-    expect(declined).toMatchObject({ updateDeclined: true, passkeyLegacy: true });
-    expect(declined.update).toBeUndefined();
-
-    await recoverInWindow(page);
-    const quiet = await posted(page, "flagship-recovery-recover-result");
-    expect(quiet.updateDeclined).toBeUndefined();
-    expect(quiet.update).toBeUndefined();
-    expect(quiet.umk).toEqual(UMK);
+    await expect(page.locator("#recover-totp-row")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("#recover-status")).toHaveText("Enter the 6-digit code from your authenticator app.");
+    expect(m.last(`/api/recovery/by-username/${RECOVERY_USER}/fetch`)).toBeUndefined();
+    await shot(page, testInfo, "recovery-window-code");
+    recoveryCom(m, enrolled as never, { challenge, totpRequired: true });
+    await page.fill("#recover-totp", "123 456");
+    await page.click("#recover-go");
+    const result = await posted(page, "flagship-recovery-recover-result");
+    expect(result.umk).toEqual(UMK);
+    expect(m.last(`/api/recovery/by-username/${RECOVERY_USER}/fetch`)!.body.totpCode).toBe("123456");
   });
 });
 
@@ -1262,8 +1262,6 @@ const enrollAnswer = (cred = "c0ffee00".repeat(4)) => ({
   type: "flagship-recovery-enroll-result",
   credentialIdHex: cred,
   wrappedUmkB64: Buffer.from(Uint8Array.from({ length: 60 }, (_, i) => i)).toString("base64"),
-  fetchTokenHashHex: "ab".repeat(32),
-  prfSaltHashHex: "cd".repeat(32),
   passkeyAttestationObject: ATT_STANDIN,
 });
 
@@ -1272,13 +1270,13 @@ test.describe("gym ux recovery update", () => {
     await reachHome(page, { kind: "admin" });
     const m = await mock(page);
     world(m, [livePod(HOME)]);
-    m.get("/api/recovery/by-username/smoketest", { credentialId: "aa".repeat(16), hasFetchTokenGate: true, passkeyRequired: false, legacy: true });
+    m.get("/api/recovery/by-username/smoketest", { credentialId: "aa".repeat(16), passkeyRequired: true, passkeyMissing: true, legacy: true });
     // The first Home of the session with a server asks.
     await page.click('[data-tab-target="settings"]');
     await page.click('[data-tab-target="home"]');
-    const prompt = page.locator(".modal-overlay", { hasText: "Update your account recovery" });
+    const prompt = page.locator(".modal-overlay", { hasText: "Set up account recovery again" });
     await expect(prompt.locator(".modal-message")).toHaveText(
-      "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.",
+      "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once.",
       { timeout: 20_000 },
     );
     await shot(page, testInfo, "recovery-update-prompt");
@@ -1295,7 +1293,7 @@ test.describe("gym ux recovery update", () => {
     await page.click('[data-tab-target="settings"]');
     await page.click("#settings-tab-recovery");
     await expect(page.locator("#recovery-cloud-update")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator("#recovery-cloud-update")).toHaveText("Update account recovery");
+    await expect(page.locator("#recovery-cloud-update")).toHaveText("Set up account recovery again");
     await shot(page, testInfo, "recovery-update-row");
   });
 
@@ -1304,7 +1302,7 @@ test.describe("gym ux recovery update", () => {
     const m = await mock(page);
     world(m, [livePod(HOME)]);
     let legacy = true;
-    m.get("/api/recovery/by-username/smoketest", () => ({ json: { credentialId: "aa".repeat(16), hasFetchTokenGate: true, passkeyRequired: !legacy, legacy } }));
+    m.get("/api/recovery/by-username/smoketest", () => ({ json: { credentialId: "aa".repeat(16), passkeyRequired: true, ...(legacy ? { passkeyMissing: true } : {}), legacy } }));
     m.get("/api/username/smoketest", { username: USER, irkPub: keys.irkPubHex, adminRootPub: keys.adminPubHex });
     m.post((u: URL) => u.pathname === "/api/recovery", () => {
       legacy = false;

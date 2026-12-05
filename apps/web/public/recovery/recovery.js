@@ -13,31 +13,29 @@
 //   enroll mode (#enroll):
 //     1. Receive {umk, username} from the parent via postMessage.
 //     2. User picks a recovery passphrase. We derive
-//        passphraseKey = Argon2id(passphrase, salt=username, m, t, p)
-//        then split into:
-//          fetchToken = HKDF(passphraseKey, "flagship.recovery.fetch.v1")
-//          prfSalt    = HKDF(passphraseKey, "flagship.recovery.salt.v1")
+//        prfSalt = HKDF(Argon2id(passphrase, salt=username, m, t, p), "flagship.recovery.salt.v1")
 //     3. Create a passkey + PRF-derived AES-GCM key (PRF input = prfSalt).
 //     4. Wrap the UMK seed → ciphertext.
-//     5. postMessage {credentialIdHex, wrappedUmkB64, fetchTokenHashHex,
-//        prfSaltHashHex, passkeyAttestationObject} back to the parent so the parent signs + uploads
-//        via /api/recovery on the apex. (Task #74)
+//     5. postMessage {credentialIdHex, wrappedUmkB64, passkeyAttestationObject} back to the parent
+//        so the parent signs + uploads via /api/recovery on the apex. Nothing derived from the
+//        passphrase leaves this page (0.5, owner decision 2026-12-04).
 //
 //   recover mode (#recover):
-//     1. Collect username + passphrase.
-//     2. Re-derive Argon2id → fetchToken + prfSalt.
+//     1. Collect username + passphrase (and, when the admin turned the code check on, a code
+//        from the authenticator app).
+//     2. Re-derive Argon2id → prfSalt.
 //     3. POST /api/recovery/by-username/<u>/challenge (SEC-REPAIR-001).
 //     4. ONE WebAuthn get(): PRF (input = prfSalt) and a signature over that challenge.
-//     5. POST /api/recovery/by-username/<u>/fetch with fetchToken + the passkey's answer. .com
-//        checks both; returns wrappedUmk + prfSaltHash + a short-lived recoveryProof on match.
-//     6. Unwrap → UMK seed; a record from before the passkey check offers the update once.
+//     5. POST /api/recovery/by-username/<u>/fetch with the passkey's answer (and the code). .com
+//        checks those alone; returns wrappedUmk + a short-lived recoveryProof.
+//     6. Unwrap → UMK seed. A wrong passphrase selects another PRF salt, so the AES-GCM unwrap fails
+//        here: that is how a wrong passphrase shows.
 //     7. postMessage the seed + the recoveryProof back to the parent.
 //
 //   The recoveryProof is .com's attestation that THIS caller passed the
-//   passphrase gate. The parent needs it because a re-pair initiate (an
+//   passkey gate. The parent needs it because a re-pair initiate (an
 //   account-key rotation) is otherwise authorized by nothing a stranger
-//   couldn't supply. The fetchToken itself stays on this origin — the
-//   proof is an opaque, username-bound, 15-minute bearer, which is
+//   couldn't supply. It is an opaque, username-bound, 5-minute bearer,
 //   strictly less sensitive than the seed we already hand over.
 //
 // Argon2id parameters (see derivePassphraseKey below). Tuned for ~1.5s
@@ -87,12 +85,11 @@ const ARGON2_KEY_BYTES = 32;
 // cased username — we don't have a server-side per-user random salt
 // because the user must be able to regenerate the key from passphrase
 // alone on a fresh browser (no .com round trip until AFTER the
-// fetchToken is derived). Username is at least globally unique within
+// PRF salt is derived). Username is at least globally unique within
 // Flagship's namespace, which is enough to prevent cross-user rainbow
 // tables while keeping the flow stateless.
 const ARGON2_SALT_TAG = "flagship.recovery.argon2.v1";
 
-const FETCH_TOKEN_INFO = new TextEncoder().encode("flagship.recovery.fetch.v1");
 const PRF_SALT_INFO = new TextEncoder().encode("flagship.recovery.salt.v1");
 
 // The owner webapp (webapp.flagshipserver.com) is the only postMessage
@@ -112,7 +109,6 @@ const state = {
   enrollAdminRootSeed: null, // Slice D (D-3): admin root, escrowed with the UMK
   enrollUsername: null,
   parentOrigin: null, // pinned to event.origin of the first valid HELLO
-  askUpdate: true, // the webapp says false when the owner already declined the recovery update here
 };
 
 // SEC-REPAIR-001: the sentences the apps share (iOS is the reference), in the webapp's language
@@ -122,29 +118,18 @@ const PASSKEY_ERRORS = {
   "passkey-challenge": tr("The passkey check expired. Try again."),
   "passkey-invalid": tr("That passkey isn't the one your account recovery uses."),
   "passkey-unavailable": tr("Passkey recovery isn't available right now. Try again later."),
+  "recovery-set-up-again": tr("This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in."),
+  "recovery-totp-required": tr("Enter the 6-digit code from your authenticator app."),
+  "recovery-totp-invalid": tr("That code isn't right. Check the time on your phone and try again."),
+  "recovery-totp-unavailable": tr("The code check isn't available right now. Try again later."),
 };
+const WRONG_PASSPHRASE = tr("Wrong passphrase");
 const MIN_PASSPHRASE = tr("Use at least 8 characters.");
 
 function coded(message, code) {
   const e = new Error(message);
   if (code) e.code = code;
   return e;
-}
-
-const DECLINED_PREFIX = "flagship.recovery.updateDeclined.";
-function updateDeclined(username) {
-  try {
-    return localStorage.getItem(DECLINED_PREFIX + username.toLowerCase()) === "1";
-  } catch {
-    return false;
-  }
-}
-function markUpdateDeclined(username) {
-  try {
-    localStorage.setItem(DECLINED_PREFIX + username.toLowerCase(), "1");
-  } catch {
-    /* private window: the webapp keeps its own flag */
-  }
 }
 
 function $(id) { return document.getElementById(id); }
@@ -200,7 +185,6 @@ window.addEventListener("message", (ev) => {
   if (!m || typeof m !== "object") return;
   if (m.type === "flagship-recovery-hello") {
     state.parentOrigin = ev.origin;
-    if (m.askUpdate === false) state.askUpdate = false;
     postToParent({ type: "flagship-recovery-ready", mode: state.mode });
     return;
   }
@@ -256,7 +240,7 @@ $("enroll-go")?.addEventListener("click", async () => {
 
     const username = state.enrollUsername;
     setStatus("enroll-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
-    const { fetchToken, prfSalt } = await derivePassphraseSecrets(pp1, username);
+    const prfSalt = await derivePrfSalt(pp1, username);
 
     setStatus("enroll-status", tr("Creating passkey on this device…"), null);
     const { credentialIdHex, prfBytes, passkeyAttestationObject } = await createPasskey(username, prfSalt);
@@ -272,16 +256,11 @@ $("enroll-go")?.addEventListener("click", async () => {
       ? await wrapWithPrf(state.enrollAdminRootSeed, prfBytes, HKDF_ADMIN_ROOT_SALT)
       : null;
 
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    const prfSaltHashHex = await sha256Hex(prfSalt);
-
     postToParent({
       type: "flagship-recovery-enroll-result",
       credentialIdHex,
       wrappedUmkB64: wrappedB64,
       ...(wrappedAdminRootB64 ? { wrappedAdminRootB64 } : {}),
-      fetchTokenHashHex,
-      prfSaltHashHex,
       passkeyAttestationObject,
     });
     setStatus("enroll-status", tr("Done — return to the webapp to finish."), "ok");
@@ -308,23 +287,33 @@ $("recover-go")?.addEventListener("click", async () => {
     if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(username)) throw new Error(tr("That isn't a valid username."));
     if (pp.length < 8) throw new Error(MIN_PASSPHRASE);
 
-    // SEC-REPAIR-001 order: the passphrase first (it feeds the PRF), then ONE passkey sheet that both
-    // unwraps (PRF) and signs .com's challenge, then the fetch carrying that signature.
-    setStatus("recover-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
-    const { fetchToken, prfSalt } = await derivePassphraseSecrets(pp, username);
-
+    // The record first: whether it can be used at all, and whether the admin asks for a code.
     setStatus("recover-status", tr("Asking {0} for your recovery…", APEX_HOST), null);
     const meta = await recoveryMeta(username);
     if (!meta) throw new Error(tr("There is no cloud recovery for that username."));
-    const challenge = await recoveryChallenge(username, meta.passkeyRequired === true);
+    let totpCode = null;
+    if (meta.totpRequired === true) {
+      show("recover-totp-row");
+      totpCode = ($("recover-totp")?.value || "").replace(/\s+/g, "");
+      if (!/^[0-9]{6}$/.test(totpCode)) {
+        $("recover-totp")?.focus();
+        throw coded(PASSKEY_ERRORS["recovery-totp-required"], "recovery-totp-required");
+      }
+    }
+
+    // SEC-REPAIR-001 order: the passphrase first (it feeds the PRF), then ONE passkey sheet that both
+    // unwraps (PRF) and signs .com's challenge, then the fetch carrying that signature.
+    setStatus("recover-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
+    const prfSalt = await derivePrfSalt(pp, username);
+    const challenge = await recoveryChallenge(username);
 
     setStatus("recover-status", tr("Confirm with your passkey…"), null);
-    const cred = await passkeySheet(hexToBytes(meta.credentialId), prfSalt, challenge ? challengeBytes(challenge) : randBytes(32));
+    const cred = await passkeySheet(hexToBytes(meta.credentialId), prfSalt, challengeBytes(challenge));
     const prfBytes = readPrfFirst(cred);
     if (!prfBytes) throw new Error(tr("WebAuthn PRF is not supported by this authenticator."));
 
-    const fetched = await fetchWrappedUmk(username, fetchToken, challenge ? fetchPasskeyField(challenge, cred) : null, meta.credentialId);
-    const { credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, prfSaltHash, recoveryProof, signed } =
+    const fetched = await fetchWrappedUmk(username, fetchPasskeyField(challenge, cred), totpCode, meta.credentialId);
+    const { credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, recoveryProof, signed } =
       fetched;
     if (credentialIdHex.toLowerCase() !== String(meta.credentialId).toLowerCase()) {
       throw new Error(tr("The recovery record changed while you were signing in. Try again."));
@@ -341,36 +330,20 @@ $("recover-go")?.addEventListener("click", async () => {
       if (bad) throw new Error(tr("The stored recovery record does not match its signed digest ({0}). Refusing to unwrap it.", bad));
     }
 
-    // A tampered .com could feed a different salt to coerce the wrong PRF output; say so plainly
-    // instead of a bare AES-GCM tag failure.
-    if (prfSaltHash) {
-      const localPrfSaltHash = await sha256Hex(prfSalt);
-      if (localPrfSaltHash !== prfSaltHash.toLowerCase()) {
-        throw new Error(tr("The server returned a stale prfSaltHash. Refusing to proceed."));
-      }
-    }
-
     // Cross-platform unwrap: the UMK is its OWN blob (HKDF under the UMK salt);
     // the admin master root (Slice D D-3) is a SEPARATE `wrappedAdminRoot` blob
     // under its own salt. Both are mobile-produced-or-webapp-produced
     // interchangeably. A legacy/UMK-only escrow simply has no admin-root blob.
-    const umk = await unwrapWithPrf(wrappedUmkB64, prfBytes, HKDF_UMK_SALT);
+    // The passphrase only picked the PRF salt: with the wrong one the AES-GCM tag fails here.
+    let umk;
+    try {
+      umk = await unwrapWithPrf(wrappedUmkB64, prfBytes, HKDF_UMK_SALT);
+    } catch {
+      throw new Error(WRONG_PASSPHRASE);
+    }
     const adminRootSeed = wrappedAdminRootB64
       ? await unwrapWithPrf(wrappedAdminRootB64, prfBytes, HKDF_ADMIN_ROOT_SALT)
       : null;
-
-    // A record from before the passkey check: offer the update once, here, while the passphrase is
-    // still in memory, so the owner is not asked for it again.
-    let update = null;
-    let updateDeclinedNow = false;
-    if (fetched.passkeyLegacy && state.askUpdate && !updateDeclined(username)) {
-      if ((await askRecoveryUpdate()) === "update") {
-        update = await reenrolForUpdate(username, prfSalt, fetchToken, umk, adminRootSeed);
-      } else {
-        markUpdateDeclined(username);
-        updateDeclinedNow = true;
-      }
-    }
 
     // The escrowed admin root `.com` holds back: the webapp asks for it and waits (docs/account-key-rotation.md
     // "Lost the device that held the admin key"); it needs this passkey's wrap key for it at the release.
@@ -385,9 +358,6 @@ $("recover-go")?.addEventListener("click", async () => {
         : {}),
       ...(recoveryProof ? { recoveryProof } : {}),
       ...(signed ? { signedRecord: { claim: signed.claim, signatureHex: signed.signatureHex } } : { recordLegacy: true }),
-      ...(fetched.passkeyLegacy ? { passkeyLegacy: true } : {}),
-      ...(update ? { update } : {}),
-      ...(updateDeclinedNow ? { updateDeclined: true } : {}),
     });
     setStatus("recover-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
@@ -396,39 +366,8 @@ $("recover-go")?.addEventListener("click", async () => {
     postToParent({ type: "flagship-recovery-error", reason: msg, ...(e?.code ? { code: e.code } : {}) });
   } finally {
     if (btn) btn.disabled = false;
-    hide("view-recover-update");
   }
 });
-
-/** "Update your account recovery" with Update / Not now; resolves to the choice. */
-function askRecoveryUpdate() {
-  show("view-recover-update");
-  return new Promise((resolve) => {
-    const done = (v) => {
-      $("recover-update-go")?.removeEventListener("click", onUpdate);
-      $("recover-update-later")?.removeEventListener("click", onLater);
-      resolve(v);
-    };
-    const onUpdate = () => done("update");
-    const onLater = () => done("later");
-    $("recover-update-go")?.addEventListener("click", onUpdate);
-    $("recover-update-later")?.addEventListener("click", onLater);
-  });
-}
-
-/** A new recovery passkey (one sheet) over the same passphrase, its attestation for .com, and the re-wrapped escrows. */
-async function reenrolForUpdate(username, prfSalt, fetchToken, umk, adminRootSeed) {
-  setStatus("recover-status", tr("Creating your new recovery passkey…"), null);
-  const made = await createPasskey(username, prfSalt);
-  return {
-    credentialIdHex: made.credentialIdHex,
-    wrappedUmkB64: await wrapWithPrf(umk, made.prfBytes, HKDF_UMK_SALT),
-    ...(adminRootSeed ? { wrappedAdminRootB64: await wrapWithPrf(adminRootSeed, made.prfBytes, HKDF_ADMIN_ROOT_SALT) } : {}),
-    fetchTokenHashHex: await sha256Hex(fetchToken),
-    prfSaltHashHex: await sha256Hex(prfSalt),
-    passkeyAttestationObject: made.passkeyAttestationObject,
-  };
-}
 
 // ──────────────────────────────────────────────────────────────────────
 // WebAuthn helpers
@@ -507,37 +446,25 @@ async function recoveryMeta(username) {
   if (meta.status === 429) throw new Error(await tooManyTries(meta));
   if (!meta.ok) throw new Error(tr("Couldn't read your recovery record (error {0}). Try again later.", meta.status));
   const body = await meta.json();
-  if (!body.hasFetchTokenGate) {
-    throw new Error(tr("This recovery record predates the passphrase check. Set up cloud recovery again first."));
-  }
+  if (body.passkeyMissing === true) throw coded(PASSKEY_ERRORS["recovery-set-up-again"], "recovery-set-up-again");
   if (typeof body.credentialId !== "string" || !/^[0-9a-fA-F]+$/.test(body.credentialId)) throw new Error(tr("The recovery record names no passkey."));
   return body;
 }
 
-/**
- * `.com`'s challenge for this account, or null for a record from before the passkey check when
- * `.com` cannot issue one (the fetch then needs only the passphrase, as before).
- */
-async function recoveryChallenge(username, required) {
-  let r;
-  try {
-    r = await fetch(`${APEX}/api/recovery/by-username/${encodeURIComponent(username)}/challenge`, { method: "POST" });
-  } catch (e) {
-    if (!required) return null;
-    throw e;
-  }
+/** `.com`'s challenge for this account: every fetch needs the passkey's signature over one. */
+async function recoveryChallenge(username) {
+  const r = await fetch(`${APEX}/api/recovery/by-username/${encodeURIComponent(username)}/challenge`, { method: "POST" });
   if (r.status === 429) throw new Error(await tooManyTries(r));
   if (r.ok) {
     const b = await r.json().catch(() => ({}));
     if (typeof b.challenge === "string" && b.challenge) return b.challenge;
   }
-  if (!required) return null;
   throw coded(PASSKEY_ERRORS["passkey-unavailable"], "passkey-unavailable");
 }
 
-async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
-  // Task #74 — the gate: .com releases the ciphertext only when SHA-256(fetchToken) matches the
-  // stored hash and, for a record that holds the passkey's key, the passkey signed the challenge.
+async function fetchWrappedUmk(username, passkey, totpCode, credentialIdHex) {
+  // The gate: .com releases the ciphertext only for the passkey's signature over its challenge (and
+  // the authenticator code while the admin's code check is on). Nothing passphrase-derived is sent.
   // The rate-limiter caps attempts at 3-per-15min per usernameHash.
   const gated = await fetch(
     `${APEX}/api/recovery/by-username/${encodeURIComponent(username)}/fetch`,
@@ -545,16 +472,18 @@ async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        fetchToken: bytesToHex(fetchToken),
         issuedAt: Date.now(),
-        ...(passkey ? { passkey } : {}),
+        passkey,
+        ...(totpCode ? { totpCode } : {}),
       }),
     },
   );
-  if (gated.status === 403 || gated.status === 503) {
+  if (gated.status === 403 || gated.status === 409 || gated.status === 503) {
     const body = await gated.json().catch(() => ({}));
-    if (body && PASSKEY_ERRORS[body.code]) throw coded(PASSKEY_ERRORS[body.code], body.code);
-    if (gated.status === 403) throw new Error(tr("Wrong passphrase"));
+    if (body && PASSKEY_ERRORS[body.code]) {
+      if (body.code === "recovery-totp-invalid" || body.code === "recovery-totp-required") show("recover-totp-row");
+      throw coded(PASSKEY_ERRORS[body.code], body.code);
+    }
   }
   if (gated.status === 429) {
     throw new Error(await tooManyTries(gated));
@@ -566,7 +495,7 @@ async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
   return {
     credentialIdHex: b.credentialId ?? credentialIdHex,
     wrappedUmkB64: b.wrappedUmk,
-    // Opaque attestation that the passphrase gate was just cleared.
+    // Opaque attestation that the passkey gate was just cleared.
     // Absent on a deployment without FLAGSHIP_RECOVERY_PROOF_SECRET, in
     // which case the follow-on re-pair fails closed (by design).
     recoveryProof:
@@ -579,8 +508,6 @@ async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
     adminRootHeldBack: b.adminRootHeldBack === true,
     wrappedAcmeAccountKeyB64: typeof b.wrappedAcmeAccountKey === "string" ? b.wrappedAcmeAccountKey : null,
     signed: b.signed && typeof b.signed === "object" && b.signed.claim && typeof b.signed.signatureHex === "string" ? b.signed : null,
-    prfSaltHash: b.prfSaltHash,
-    passkeyLegacy: b.passkeyLegacy === true,
   };
 }
 
@@ -589,61 +516,39 @@ async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
 // ──────────────────────────────────────────────────────────────────────
 
 /**
- * Argon2id over the passphrase → 32-byte master key → HKDF-split into
- * (fetchToken, prfSalt). Both are surfaced as Uint8Arrays.
+ * Argon2id over the passphrase → 32-byte master key → HKDF → the PRF salt WebAuthn's
+ * prf.eval.first takes. It never leaves this page: `.com` keeps nothing derived from the
+ * passphrase, so a guess can only be tried by asking the passkey for its PRF output again.
  *
  * The Argon2id salt is the lowercased username. Argon2's salt only
  * needs to be unique-per-passphrase to defeat rainbow tables; a
  * username is unique within Flagship and persistable without a
  * round-trip to .com, which is exactly what we need for stateless
  * client recovery.
- *
- * Why split:
- *   - fetchToken is the .com gate: revealing it (or its SHA-256) to
- *     the server doesn't compromise the prfSalt.
- *   - prfSalt feeds WebAuthn's prf.eval.first — it stays client-side
- *     forever.
- * Domain-separating them with HKDF means even if the .com gate is
- * ever weakened, the PRF salt still depends on the full passphrase
- * via Argon2id.
  */
-async function derivePassphraseSecrets(passphrase, username) {
+async function derivePrfSalt(passphrase, username) {
   const pwd = new TextEncoder().encode(passphrase);
   const salt = new TextEncoder().encode(
     `${ARGON2_SALT_TAG}|${username.toLowerCase()}`,
   );
-  // argon2id signature: argon2id(password, salt, opts) → Uint8Array(dkLen)
-  // Defer the actual work to noble; it's pure-JS but uses Uint32Array
-  // for the internal blocks. m=46MB, t=3, p=1 → ~1.5s on a Pixel 6.
+  // m=46MB, t=3, p=1 → ~1.5s on a Pixel 6 (noble, pure JS).
   const masterKey = argon2id(pwd, salt, {
     t: ARGON2_T,
     m: ARGON2_M_KB,
     p: ARGON2_P,
     dkLen: ARGON2_KEY_BYTES,
   });
-
-  // HKDF-Extract+Expand using WebCrypto so the split itself is fast +
-  // doesn't depend on noble.
   const ikm = await crypto.subtle.importKey(
     "raw", masterKey, "HKDF", false, ["deriveBits"],
   );
-  const hkdfSalt = new Uint8Array(); // zero-length per RFC 5869 default
-  const fetchToken = new Uint8Array(
-    await crypto.subtle.deriveBits(
-      { name: "HKDF", hash: "SHA-256", salt: hkdfSalt, info: FETCH_TOKEN_INFO },
-      ikm, 256,
-    ),
-  );
   const prfSalt = new Uint8Array(
     await crypto.subtle.deriveBits(
-      { name: "HKDF", hash: "SHA-256", salt: hkdfSalt, info: PRF_SALT_INFO },
+      { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: PRF_SALT_INFO },
       ikm, 256,
     ),
   );
-  // Wipe the master key from memory; noble's `clean` would be nicer
-  // but it's not exported here, and we can't help GC otherwise.
   masterKey.fill(0);
-  return { fetchToken, prfSalt };
+  return prfSalt;
 }
 
 // The limiter's sentence, worded here from its `limit` + `retryAfterSec` like webapp/lib/rateLimited.js (same
@@ -694,8 +599,4 @@ function hexToBytes(hex) {
     out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
-}
-async function sha256Hex(b) {
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", b));
-  return bytesToHex(h);
 }

@@ -1,7 +1,7 @@
 // SEC-REPAIR-001 on the webapp: the recovery record carries the passkey's attestation, a recovery
 // maps `.com`'s passkey refusals to the shared sentences, a record made before the passkey check is
-// updated in the recovery window (or asked about once), and wipe & restart sends the new passkey's
-// attestation. Pinned against packages/protocol/test-vectors/recovery-passkey.
+// asked about once (set it up again: since 0.5 `.com` never releases it), and wipe & restart sends
+// the new passkey's attestation. Pinned against packages/protocol/test-vectors/recovery-passkey.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -84,7 +84,7 @@ describe("enrolment sends the passkey's attestation beside the signed record", (
   it("setupCloudRecovery posts passkeyAttestationObject from the recovery window", async () => {
     rec.setRecoveryFlowForTests(async (mode: string) => {
       expect(mode).toBe("enroll");
-      return { type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), passkeyAttestationObject: ATT };
+      return { type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), passkeyAttestationObject: ATT };
     });
     await rec.setupCloudRecovery("alice");
     const [body] = uploads();
@@ -117,7 +117,7 @@ describe("enrolment sends the passkey's attestation beside the signed record", (
 
 describe("recovery", () => {
   it("maps .com's passkey refusals to the shared sentences", async () => {
-    for (const code of ["passkey-required", "passkey-challenge", "passkey-invalid", "passkey-unavailable"]) {
+    for (const code of ["passkey-required", "passkey-challenge", "passkey-invalid", "passkey-unavailable", "recovery-set-up-again", "recovery-totp-required", "recovery-totp-invalid", "recovery-totp-unavailable"]) {
       rec.setRecoveryFlowForTests(async () => {
         const e = new Error("raw") as Error & { code?: string };
         e.code = code;
@@ -128,56 +128,33 @@ describe("recovery", () => {
     expect(rec.RECOVERY_PASSKEY_ERRORS["passkey-invalid"]).toBe("That passkey isn't the one your account recovery uses.");
   });
 
-  it("tells the window not to ask again once this device asked", async () => {
+  it("hands the recovery window nothing but the mode and the name", async () => {
     const seen: unknown[] = [];
     rec.setRecoveryFlowForTests(async (_m: string, payload: unknown) => {
       seen.push(payload);
-      return { type: "flagship-recovery-recover-result", umk: Array.from(SEED), recordLegacy: true, passkeyLegacy: true, updateDeclined: true, username: "alice" };
+      return { type: "flagship-recovery-recover-result", umk: Array.from(SEED), recordLegacy: true, username: "alice" };
     });
     await rec.recoverFromCloud("alice");
-    expect(seen[0]).toMatchObject({ askUpdate: true });
-    expect(recoveryUpdateAsked("alice")).toBe(true);
-    await rec.recoverFromCloud("alice");
-    expect(seen[1]).toMatchObject({ askUpdate: false });
+    expect(seen[0]).toEqual({ hintUsername: "alice" });
     expect(uploads()).toHaveLength(0);
   });
 
-  it("an Update chosen in the recovery window writes the new record with the attestation, signed by the account's key", async () => {
-    stored = { credentialId: "aa".repeat(16), wrappedUmkHash: "00".repeat(32), hasFetchTokenGate: true, passkeyRequired: false, legacy: true };
-    rec.setRecoveryFlowForTests(async () => ({
-      type: "flagship-recovery-recover-result",
-      username: "alice",
-      umk: Array.from(SEED),
-      recordLegacy: true,
-      passkeyLegacy: true,
-      update: { credentialIdHex: CRED, wrappedUmkB64: b64(40), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), passkeyAttestationObject: ATT },
-    }));
-    session.umk = null;
-    await rec.recoverFromCloud("alice");
-    const [body] = uploads();
-    expect(body.passkeyAttestationObject).toBe(ATT);
-    expect(body.claim).toMatchObject({ credentialIdHex: CRED, irkPubHex, priorDigestHex: "legacy", generation: 1 });
-    const pub = Buffer.from(irkPubHex, "hex");
-    expect(ed.verify(Buffer.from(body.signature, "hex"), canonicalRecoveryRecordBytes(body.claim), pub)).toBe(true);
-    expect(rec.takeRecoveryUpdateOutcome()).toBe("updated");
-  });
-
   it("reads a record from before the passkey check as legacy", async () => {
-    stored = { credentialId: "aa".repeat(16), passkeyRequired: false };
-    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: true });
+    stored = { credentialId: "aa".repeat(16), passkeyRequired: true, passkeyMissing: true };
+    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: true, totpRequired: false });
     rec.forgetRecoveryRecordState("alice");
-    stored = { credentialId: "aa".repeat(16), passkeyRequired: true };
-    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: false });
+    stored = { credentialId: "aa".repeat(16), passkeyRequired: true, totpRequired: true };
+    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: false, totpRequired: true });
     rec.forgetRecoveryRecordState("alice");
     stored = null;
-    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: false, legacy: false });
+    expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: false, legacy: false, totpRequired: false });
   });
 
   it("reads the record once per session: Home, Settings and the update prompt share it (2026-12-01)", async () => {
     stored = { credentialId: "aa".repeat(16), passkeyRequired: true };
     const reads = () => sent.filter((x) => x.url.endsWith("/api/recovery/by-username/alice")).length;
     const all = await Promise.all([rec.hasCloudRecovery("alice"), rec.hasCloudRecovery("Alice"), rec.recoveryPasskeyStatus("alice")]);
-    expect(all).toEqual([true, true, { exists: true, legacy: false }]);
+    expect(all).toEqual([true, true, { exists: true, legacy: false, totpRequired: false }]);
     expect(await rec.hasCloudRecovery("alice")).toBe(true);
     expect(reads()).toBe(1);
     // Forgotten (as lib/state.js lockSession does), it is read again.
@@ -195,7 +172,7 @@ describe("recovery", () => {
     });
     expect(await rec.hasCloudRecovery("bob")).toBe(false);
     fail = false;
-    expect(await rec.recoveryPasskeyStatus("bob")).toEqual({ exists: false, legacy: false });
+    expect(await rec.recoveryPasskeyStatus("bob")).toEqual({ exists: false, legacy: false, totpRequired: false });
     expect(await rec.hasCloudRecovery("bob")).toBe(false);
     expect(sent.filter((x) => x.url.endsWith("/api/recovery/by-username/bob")).length).toBe(2);
   });
@@ -203,7 +180,7 @@ describe("recovery", () => {
   it("writing a record forgets the read", async () => {
     stored = null;
     expect(await rec.hasCloudRecovery("alice")).toBe(false);
-    rec.setRecoveryFlowForTests(async () => ({ type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), passkeyAttestationObject: ATT }));
+    rec.setRecoveryFlowForTests(async () => ({ type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), passkeyAttestationObject: ATT }));
     await rec.setupCloudRecovery("alice");
     stored = { credentialId: CRED, passkeyRequired: true };
     expect(await rec.hasCloudRecovery("alice")).toBe(true);
@@ -232,9 +209,9 @@ describe("the one-time update prompt", () => {
   });
 
   it("uses the shared wording", () => {
-    expect(RECOVERY_UPDATE_COPY.title).toBe("Update your account recovery");
+    expect(RECOVERY_UPDATE_COPY.title).toBe("Set up account recovery again");
     expect(RECOVERY_UPDATE_COPY.body).toBe(
-      "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.",
+      "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once.",
     );
     expect([RECOVERY_UPDATE_COPY.update, RECOVERY_UPDATE_COPY.notNow, RECOVERY_UPDATE_COPY.done]).toEqual(["Update", "Not now", "Account recovery updated."]);
   });
@@ -246,20 +223,21 @@ describe("the recovery window (recovery.<apex>)", () => {
   it("asks .com for a challenge, signs it in the one passkey sheet and sends the answer with the fetch", () => {
     expect(page).toContain('import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";');
     expect(page).toContain("/challenge`, { method: \"POST\" }");
-    expect(page).toContain("challenge ? challengeBytes(challenge) : randBytes(32)");
-    expect(page).toContain("...(passkey ? { passkey } : {})");
+    expect(page).toContain("challengeBytes(challenge)");
+    expect(page).toContain("...(totpCode ? { totpCode } : {})");
     expect(page).toContain("passkeyAttestationObject: attestationField(cred.response.attestationObject)");
     // Passphrase first, then the challenge, then the sheet, then the fetch.
-    const order = ["derivePassphraseSecrets(pp, username)", "recoveryChallenge(username", "passkeySheet(hexToBytes(meta.credentialId)", "fetchWrappedUmk(username, fetchToken"].map((s) => page.indexOf(s));
+    const order = ["derivePrfSalt(pp, username)", "recoveryChallenge(username", "passkeySheet(hexToBytes(meta.credentialId)", "fetchWrappedUmk(username, fetchPasskeyField"].map((s) => page.indexOf(s));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-  it("says the shared sentences and offers the update once", () => {
+  it("says the shared sentences, asks for a code only when the record says so, and offers no in-window update", () => {
     for (const s of ["This recovery needs your passkey. Try again and choose your Flagship passkey.", "The passkey check expired. Try again.", "That passkey isn't the one your account recovery uses.", "Passkey recovery isn't available right now. Try again later.", "Use at least 8 characters."]) {
       expect(page).toContain(s);
     }
     expect(html).toContain("Longer is stronger and there is no upper limit: a whole sentence you will remember works well");
-    expect(html).toContain("Update your account recovery");
-    expect(html).toContain('id="recover-update-later"');
+    expect(html).not.toContain('id="recover-update-later"');
+    expect(html).toContain('id="recover-totp"');
+    expect(page).not.toContain("passkeyLegacy");
   });
 });

@@ -91,8 +91,8 @@ describe("the recovery page's own catalogs", () => {
   it("hold the recovery page's sentences, translated, and only keys of i18n/webapp", () => {
     const mustHave = [
       "Use at least 8 characters.",
-      "Update your account recovery",
-      "Not now",
+      "Enter the 6-digit code from your authenticator app.",
+      "Code from your authenticator app",
       "This recovery needs your passkey. Try again and choose your Flagship passkey.",
       "Too many tries for this account name. Try again {0}.",
       "Hardening your passphrase (Argon2id, ~1.5s)…",

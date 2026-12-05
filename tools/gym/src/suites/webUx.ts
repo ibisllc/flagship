@@ -386,26 +386,37 @@ export const WEB_UX: readonly Scenario[] = [
     },
   ),
   webTotal(
-    "web-ux-recovery-passkey-legacy-update",
-    "A recovery record from before the passkey check (passkeyLegacy) offers Update your account recovery once in the recovery window: Update makes a new passkey over the same passphrase and hands back its attestation; Not now is remembered and the next recovery asks nothing.",
-    "gym ux passkey recovery a record from before offers Update once; Update sends a new passkey, Not now is remembered",
+    "web-ux-recovery-passkey-set-up-again",
+    "A recovery record from before the passkey check (passkeyMissing) is refused in the recovery window with the set-up-again sentence; no fetch is made (0.5: the passkey alone gates the download).",
+    "gym ux passkey recovery a record from before the passkey check is refused with set up again",
+    {
+      steps: [{ kind: "tap", describe: "Recover a record from before.", handle: "#recover-go" }],
+      assertions: [{ describe: "Set up again", handle: "#recover-status", expect: "text", text: "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in." }],
+      screenshots: [shot("recovery-window-set-up-again", "The recovery window refusing a record without the passkey key.")],
+      dimension: "D4",
+    },
+  ),
+  webTotal(
+    "web-ux-recovery-totp-code",
+    "While the admin's code check is on (totpRequired), the recovery window asks for the authenticator code before the passkey sheet and sends it with the fetch.",
+    "gym ux passkey recovery the admin's code check asks for a code before the passkey and sends it with the fetch",
     {
       steps: [
-        { kind: "tap", describe: "Recover a record from before; Update.", handle: "#recover-update-go" },
-        { kind: "tap", describe: "Recover again; Not now. Recover a third time.", handle: "#recover-update-later" },
+        { kind: "tap", describe: "Recover: the code row appears.", handle: "#recover-go" },
+        { kind: "tap", describe: "Type a code and recover again.", handle: "#recover-go" },
       ],
-      assertions: [{ describe: "Update panel title", handle: "#recover-update-title", expect: "text", text: "Update your account recovery" }],
-      screenshots: [shot("recovery-window-update", "The one-time update in the recovery window.")],
+      assertions: [{ describe: "Code row", handle: "#recover-totp-row", expect: "present" }],
+      screenshots: [shot("recovery-window-code", "The recovery window asking for the authenticator code.")],
       dimension: "D4",
     },
   ),
   webTotal(
     "web-ux-recovery-update-prompt",
-    "On the first Home of a session the webapp asks once to update a recovery record from before (Update / Not now); Not now is remembered per account and Settings keeps a quiet Update account recovery row.",
+    "On the first Home of a session the webapp asks once to set up again a recovery record from before the passkey check (Update / Not now); Not now is remembered per account and Settings keeps a quiet Set up account recovery again row.",
     "gym ux recovery update a record from before is asked about once; Not now is remembered and Settings keeps Update",
     {
       steps: [
-        { kind: "launch", describe: "Reach Home on an admin device; .com says the record has passkeyRequired false." },
+        { kind: "launch", describe: "Reach Home on an admin device; .com says the record has passkeyMissing true." },
         { kind: "tap", describe: "Not now, then Home again, then Settings, Cloud recovery.", handle: "[data-modal-choice=later]" },
       ],
       assertions: [{ describe: "Settings row", handle: "#recovery-cloud-update", expect: "text", text: "Update account recovery" }],

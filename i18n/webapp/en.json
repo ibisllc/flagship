@@ -11493,10 +11493,6 @@
     "en": "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.",
     "ctx": "webapp/lib/recoveryUpdate.js:16"
   },
-  "Update account recovery": {
-    "en": "Update account recovery",
-    "ctx": "webapp/index.html"
-  },
   "Branch, tag or commit (optional)": {
     "en": "Branch, tag or commit (optional)",
     "ctx": "webapp/lib/upstreamSync.js:18"
@@ -11739,10 +11735,6 @@
   },
   "Fetch + unlock": {
     "en": "Fetch + unlock",
-    "ctx": "recovery/index.html"
-  },
-  "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.": {
-    "en": "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.",
     "ctx": "recovery/index.html"
   },
   "You're on <code>recovery.flagshipserver.com</code> — a separate address used only for recovery, so your passkey is kept apart from the main app. (Technical: rpId <code>recovery.flagshipserver.com</code>, passkey isolated by sub-origin.)": {
@@ -17888,5 +17880,73 @@
   "Free disk space": {
     "en": "Free disk space",
     "ctx": "apps/web/public/webapp/lib/serverMonitoring.js"
+  },
+  "Turned on the code check for cloud recovery": {
+    "en": "Turned on the code check for cloud recovery",
+    "ctx": "webapp/lib/auditLog.js:59"
+  },
+  "Turned off the code check for cloud recovery": {
+    "en": "Turned off the code check for cloud recovery",
+    "ctx": "webapp/lib/auditLog.js:60"
+  },
+  "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.": {
+    "en": "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+    "ctx": "webapp/lib/recovery.js:62"
+  },
+  "That code isn't right. Check the time on your phone and try again.": {
+    "en": "That code isn't right. Check the time on your phone and try again.",
+    "ctx": "webapp/lib/recovery.js:64"
+  },
+  "The code check isn't available right now. Try again later.": {
+    "en": "The code check isn't available right now. Try again later.",
+    "ctx": "webapp/lib/recovery.js:65"
+  },
+  "Only an admin device of this account can change the code check on cloud recovery.": {
+    "en": "Only an admin device of this account can change the code check on cloud recovery.",
+    "ctx": "webapp/lib/recoveryTotp.js:24"
+  },
+  "Set-up expired. Start again.": {
+    "en": "Set-up expired. Start again.",
+    "ctx": "webapp/lib/recoveryTotp.js:26"
+  },
+  "Ask for a code when recovering": {
+    "en": "Ask for a code when recovering",
+    "ctx": "webapp/lib/recoveryTotp.js:33"
+  },
+  "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.": {
+    "en": "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.",
+    "ctx": "webapp/index.html"
+  },
+  "Scan this with your authenticator app, or type the key into it. It is shown only now.": {
+    "en": "Scan this with your authenticator app, or type the key into it. It is shown only now.",
+    "ctx": "webapp/lib/recoveryTotp.js:37"
+  },
+  "Code from your authenticator app": {
+    "en": "Code from your authenticator app",
+    "ctx": "recovery/index.html"
+  },
+  "Cloud recovery now asks for a code.": {
+    "en": "Cloud recovery now asks for a code.",
+    "ctx": "webapp/lib/recoveryTotp.js:39"
+  },
+  "Cloud recovery no longer asks for a code.": {
+    "en": "Cloud recovery no longer asks for a code.",
+    "ctx": "webapp/lib/recoveryTotp.js:40"
+  },
+  "Stop asking for a code when recovering?": {
+    "en": "Stop asking for a code when recovering?",
+    "ctx": "webapp/lib/recoveryTotp.js:41"
+  },
+  "Set up account recovery again": {
+    "en": "Set up account recovery again",
+    "ctx": "webapp/index.html"
+  },
+  "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once.": {
+    "en": "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once.",
+    "ctx": "webapp/lib/recoveryUpdate.js:17"
+  },
+  "<strong>Ask for a code when recovering</strong>": {
+    "en": "<strong>Ask for a code when recovering</strong>",
+    "ctx": "webapp/index.html"
   }
 }

@@ -29,8 +29,6 @@ function hexToBytes(h: string): Uint8Array {
 
 const CREDENTIAL_ID_HEX = "c0ffee".repeat(8);
 const WRAPPED_UMK_B64 = Buffer.from("wrapped-umk-ciphertext-from-the-sub-origin").toString("base64");
-const FETCH_TOKEN_HASH_HEX = "aa".repeat(32);
-const PRF_SALT_HASH_HEX = "bb".repeat(32);
 
 // Stand-in for recovery.<apex>/#enroll: answer the webapp's HELLO with ready,
 // then answer its enroll payload with a fixed enroll result.
@@ -45,8 +43,7 @@ const STUB_SUB_ORIGIN = `<!doctype html><meta charset="utf-8"><title>recovery st
         type: "flagship-recovery-enroll-result",
         credentialIdHex: ${JSON.stringify(CREDENTIAL_ID_HEX)},
         wrappedUmkB64: ${JSON.stringify(WRAPPED_UMK_B64)},
-        fetchTokenHashHex: ${JSON.stringify(FETCH_TOKEN_HASH_HEX)},
-        prfSaltHashHex: ${JSON.stringify(PRF_SALT_HASH_HEX)},
+        passkeyAttestationObject: "o2NmbXRkbm9uZQ",
       }, ev.origin);
     }
   });
@@ -114,8 +111,8 @@ test("S8 — set up cloud recovery + assert the IRK-signed /api/recovery upload"
   expect(parsed.claim.username).toBe(identity.username);
   expect(parsed.claim.credentialIdHex).toBe(CREDENTIAL_ID_HEX);
   expect(parsed.wrappedUmk).toBe(WRAPPED_UMK_B64);
-  expect(parsed.claim.fetchTokenHashHex).toBe(FETCH_TOKEN_HASH_HEX);
-  expect(parsed.claim.prfSaltHashHex).toBe(PRF_SALT_HASH_HEX);
+  // Nothing derived from the passphrase reaches the webapp or .com (0.5).
+  expect(JSON.stringify(parsed)).not.toMatch(/fetchToken|prfSalt/);
   expect(parsed.claim.wrappedUmkDigestHex).toBe(createHash("sha256").update(Buffer.from(WRAPPED_UMK_B64, "base64")).digest("hex"));
   // A first record: generation 1, chained onto nothing, with no escrow it did not send.
   expect(parsed.claim).toMatchObject({ op: "put", generation: 1, priorDigestHex: "genesis", acmeKey: { change: "none" } });

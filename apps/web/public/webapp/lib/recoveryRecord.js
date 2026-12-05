@@ -2,12 +2,12 @@
 // Mirrors packages/protocol/src/recoveryRecord.ts; shared vectors are
 // packages/protocol/test-vectors/recovery-record/vectors.json.
 //
-// Every behaviour-changing value is signed: the ciphertext digests, the fetch-token and PRF-salt
-// hashes, the versions and policy, the record's generation and the digest of the record it
+// Every behaviour-changing value is signed: the ciphertext digests, the versions and policy, the record's generation and the digest of the record it
 // replaces. Optional escrows are never omitted: each is keep:<digest>, replace:<digest>, remove
-// or none, so inheriting security state is a signed act.
+// or none, so inheriting security state is a signed act. v3 holds nothing derived from the
+// recovery passphrase (owner decision 2026-12-04): the passkey alone gates the download.
 
-export const TAG_RECOVERY_RECORD = "flagship/recovery-record/v2";
+export const TAG_RECOVERY_RECORD = "flagship/recovery-record/v3";
 export const KDF_VERSION = 1;
 export const ALG_VERSION = 1;
 export const RECOVERY_POLICY = "passkey-and-passphrase";
@@ -42,9 +42,7 @@ export function canonicalRecoveryRecordBytes(r) {
   if (!HEX64.test(r.irkPubHex)) throw new Error("irkPubHex must be 64 lowercase hex characters");
   if (r.adminRootPubHex !== "none" && !HEX64.test(r.adminRootPubHex)) throw new Error("invalid adminRootPubHex");
   if (!/^[0-9a-f]{16,512}$/.test(r.credentialIdHex)) throw new Error("invalid credentialIdHex");
-  for (const k of ["wrappedUmkDigestHex", "fetchTokenHashHex", "prfSaltHashHex"]) {
-    if (!HEX64.test(r[k])) throw new Error(`${k} must be 64 lowercase hex characters`);
-  }
+  if (!HEX64.test(r.wrappedUmkDigestHex)) throw new Error("wrappedUmkDigestHex must be 64 lowercase hex characters");
   if (r.kdfVersion !== KDF_VERSION) throw new Error("unknown kdfVersion");
   if (r.algVersion !== ALG_VERSION) throw new Error("unknown algVersion");
   if (r.policy !== RECOVERY_POLICY) throw new Error("unknown policy");
@@ -56,7 +54,7 @@ export function canonicalRecoveryRecordBytes(r) {
   return new TextEncoder().encode([
     TAG_RECOVERY_RECORD, r.op, r.username.toLowerCase(), r.irkPubHex, r.adminRootPubHex, r.credentialIdHex,
     r.wrappedUmkDigestHex, escrowField("adminRoot", r.adminRoot), escrowField("acmeKey", r.acmeKey),
-    r.fetchTokenHashHex, r.prfSaltHashHex, r.kdfVersion, r.algVersion, r.policy, r.generation, r.nonceHex,
+    r.kdfVersion, r.algVersion, r.policy, r.generation, r.nonceHex,
     r.priorDigestHex, r.issuedAt,
   ].join("|"));
 }
@@ -81,7 +79,7 @@ export async function escrowChange(newB64, heldDigestHex) {
  */
 export async function buildRecoveryEnvelope({
   op, username, authority, current, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, wrappedAcmeAccountKeyB64,
-  fetchTokenHashHex, prfSaltHashHex, wrappedUmkDigestHex, sign, adminSign = null, now = Date.now,
+  wrappedUmkDigestHex, sign, adminSign = null, now = Date.now,
 }) {
   const priorDigestHex = current ? (current.legacy ? "legacy" : current.digestHex) : "genesis";
   const generation = current && !current.legacy ? current.generation + 1 : 1;
@@ -94,8 +92,6 @@ export async function buildRecoveryEnvelope({
     wrappedUmkDigestHex: wrappedUmkDigestHex ?? (await sha256Hex(base64ToBytes(wrappedUmkB64))),
     adminRoot: await escrowChange(wrappedAdminRootB64, current?.adminRootDigestHex),
     acmeKey: await escrowChange(wrappedAcmeAccountKeyB64, current?.acmeKeyDigestHex),
-    fetchTokenHashHex,
-    prfSaltHashHex,
     kdfVersion: KDF_VERSION,
     algVersion: ALG_VERSION,
     policy: RECOVERY_POLICY,
