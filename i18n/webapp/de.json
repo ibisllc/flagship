@@ -4561,5 +4561,7 @@
   "The server refused this ({0}).": "Der Server hat das abgelehnt ({0}).",
   "A server in this order isn't in the account yet. Try again in a minute.": "Ein Server in dieser Reihenfolge gehört noch nicht zum Konto. Versuche es in einer Minute erneut.",
   "This server didn't list that release. Update the release list and try again.": "Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut.",
-  "This server isn't in the account yet. Try again in a minute.": "Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut."
+  "This server isn't in the account yet. Try again in a minute.": "Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut.",
+  "This browser is still on your account": "Dieser Browser ist noch in deinem Konto",
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "Seine Schlüssel sind gelöscht, aber Flagship war nicht erreichbar, um ihn zu entfernen. Entferne ihn auf einem Admin-Gerät: Einstellungen, Vertrauenswürdige Geräte."
 }

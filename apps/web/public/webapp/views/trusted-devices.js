@@ -6,7 +6,7 @@ import { adminGrantKey } from "../lib/adminByGrant.js";
 import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
-import { forgetCredential, holds, maySign, removeOwnCredential } from "../lib/browserSession.js";
+import { forgetCredential, holds, maySign, removeOwnCredential, removeSelfIfReachable, stillListedNotice } from "../lib/browserSession.js";
 import { permissionAllowed } from "../lib/revocation.js";
 import { isAdminDevice } from "../lib/memberRoles.js";
 import { ADD_DEVICE_ADMIN_ONLY } from "./add-device.js";
@@ -402,17 +402,21 @@ export async function credentialEditFlow(device, op, deps = {}) {
     request = { op: "label", device, name: value };
   }
   let out;
+  let listed = false;
   try {
     // §28.3 self-removal: this browser signs its own removal; only a key surface needs its recovery window for it.
-    out = op === "revoke" && device.isCurrent && device.kind === "browser"
-      ? await (deps.removeOwn ?? removeOwnCredential)(session)
-      : await edit({ account: session.accountId, edit: request });
+    if (op === "revoke" && device.isCurrent && device.kind === "browser") {
+      listed = !(await removeSelfIfReachable(session, { remove: deps.removeOwn ?? removeOwnCredential }));
+    } else {
+      out = await edit({ account: session.accountId, edit: request });
+    }
   } catch (e) {
     await modal.inlineAlert({ title: REMOVE_DEVICE_COPY.failedTitle, message: editErrorText(e) });
     return false;
   }
   if (op === "revoke" && device.isCurrent) {
-    await forgetCredential(session.accountId);
+    await (deps.forget ?? forgetCredential)(session.accountId);
+    if (listed) await modal.inlineAlert(stillListedNotice());
     location.reload();
     return true;
   }

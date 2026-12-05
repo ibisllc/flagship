@@ -2,7 +2,7 @@ import { unlockUmk, hasWrappedUmk, resetDevice } from "../keystore.js";
 import { $, registerView, show, setSubtitle } from "../lib/router.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { unlockDemoSession, lockSession, getSession, setCredentialSession } from "../lib/state.js";
-import { forgetCredential, hasCredential, openCredentialSession } from "../lib/browserSession.js";
+import { forgetCredential, hasCredential, openCredentialSession, removeSelfIfReachable, stillListedNotice } from "../lib/browserSession.js";
 import { humanError } from "../lib/humanError.js";
 import { toast } from "../lib/toast.js";
 import { stopRenewals } from "./home.js";
@@ -102,6 +102,20 @@ export async function handleReset() {
   });
   if (!ok) return;
   const cp = await credentialProfile();
+  // The self-removal goes first, while the keys can still sign it (pq-suites §28.3).
+  let listed = false;
+  const session = getSession();
+  if (cp && session?.credential) {
+    try {
+      listed = !(await removeSelfIfReachable(session));
+    } catch (e) {
+      console.warn("self-removal refused", e?.code ?? e);
+      listed = true;
+    }
+  } else {
+    // Locked: nothing can sign, so the account still lists this browser.
+    listed = !!cp;
+  }
   if (cp) await forgetCredential(cp.accountId);
   await resetDevice();
   profileRemove("sessionId");
@@ -114,6 +128,10 @@ export async function handleReset() {
   stopRenewals();
   setSubtitle(tr("device reset"));
   show("view-bootstrap");
+  if (listed) {
+    const { inlineAlert } = await import("../lib/modal.js");
+    await inlineAlert(stillListedNotice());
+  }
 }
 
 export function initUnlockView() {

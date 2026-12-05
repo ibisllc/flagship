@@ -110,5 +110,7 @@
   "The server refused this ({0}).": "2e4160a74455",
   "A server in this order isn't in the account yet. Try again in a minute.": "316678522e3e",
   "This server didn't list that release. Update the release list and try again.": "96a51ad5976b",
-  "This server isn't in the account yet. Try again in a minute.": "8e1e3410f600"
+  "This server isn't in the account yet. Try again in a minute.": "8e1e3410f600",
+  "This browser is still on your account": "f641f672786c",
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "376fc8d811bb"
 }
