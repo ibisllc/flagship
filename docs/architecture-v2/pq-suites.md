@@ -2671,6 +2671,9 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `com.lease-deposit` | com | `lease:<server>` | com | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int (1..16), opId }` (R2: only under effective unattended consent, §30.9) |
 | `com.unlock-wraps-read` | com | `unlock:<server>` or `lease:<server>` **[R2]** | com | R | `{ server: sid, opId }` (R2: shares on covered servers too, §30.2) |
 | `com.account-rename` | com | `order:lifecycle` | com (sensitive: judged on `.com`'s current head) | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
+| `com.profile-write` **[P15]** | com | `order:lifecycle` | com (sensitive) | R | `{ revision: uint, keyVersion: uint, profileDigest: h32, opId }`; the body carries `{ nonceHex, ciphertextHex }`, the account display name sealed as `encryptAccountProfile` under `directoryProfileKey(directory key)` (`subRoots.ts`), `profileDigest = SHA-256(nonce ‖ ciphertext)`; `.com` keeps the newest revision per accountId and serves it behind the read token (`GET /api/accounts/:id/profile`) |
+| `com.device-label` **[P15]** | com | `use:directory` | com | R | `{ labelDigest: h32, opId }`; the body carries the signer's own sealed label (§28.1.1, `labelDigest = SHA-256(label)`); `.com` keeps one label per credential and serves the set behind the read token (`GET /api/accounts/:id/device-labels`); an entry's own `label` (written by an admin in a `change`) wins over it |
+| `com.push-token` **[P15]** | com | any unexpired credential (not a share) | com | R | `{ change: register \| revoke, platform: apns \| fcm \| webpush \| unifiedpush, tokenDigest: h32, pushKey?: hex 32 B, opId }`; the body carries `providerToken` (`tokenDigest = SHA-256(utf8(providerToken))`); a register needs `pushKey` (the X25519 push key); `.com` keeps it for the signer's own credential only (device id = credId); dropping a revoked credential's tokens is P28 |
 | `wallet.reissue` **[R2]** | com | `wallet` | com | R | `{ nullifierSetDigest: h32, blindedDigest: h32, opId }` (§34.5: spend-and-reissue after a wallet holder is removed) |
 | `com.op-ack` **[R2, P06R]** | com | `admin` | com (sensitive) | R | `{ family: "com" \| "members" \| "wallet", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 
@@ -2692,7 +2695,7 @@ signed decision (§32.3).
 payload rows of chat and GPU approvals and of `members.invite`); `commandFreshClass(op, payload)` decides step 8 and
 `commandIsSensitive(op, payload)` (read by `authState.ts` `isSensitive`) is `F`, or a `com` row marked sensitive
 (`members.invite` above Member, `com.server-create`, `com.rck-register`, `com.lock-clear`, `com.recovery-totp`,
-`com.assurance-connector`, `com.account-rename`). Step 8 is never run at `.com`; `needs-fetch` answers
+`com.assurance-connector`, `com.account-rename`, `com.profile-write`). Step 8 is never run at `.com`; `needs-fetch` answers
 `auth-state-unknown` so the holder fetches once, and the freshness hook may answer `equivocation`. `recovery.cancel`,
 `canCancelRecovery` and the R1 freshness stand-in are deleted in every port. Execute-once (`commandReplay.ts`): the
 store interface is `reserve` (§29.4 rules 2-5 in one write), `markRunning` (refuses, and nothing runs, when the

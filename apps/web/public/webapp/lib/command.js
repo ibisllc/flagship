@@ -42,7 +42,8 @@ export const COMMAND_OP_RULES = Object.freeze({
   "com.recovery-totp": ["com", "admin", R, "com"], "com.assurance-connector": ["com", "admin", R, "com"],
   "com.lease-deposit": ["com", "lease:<server>", R, "com"], "com.unlock-wraps-read": ["com", "unlock:<server> or lease:<server>", R, "com"],
   "com.account-rename": ["com", "order:lifecycle", R, "com"], "wallet.reissue": ["com", "wallet", R, "com"],
-  "com.op-ack": ["com", "admin", R, "com"],
+  "com.op-ack": ["com", "admin", R, "com"], "com.profile-write": ["com", "order:lifecycle", R, "com"],
+  "com.device-label": ["com", "use:directory", R, "com"], "com.push-token": ["com", "any unexpired credential", R, "com"],
 });
 
 /** The op names of the §29.5 table (the box and .com check each op's payload, permission and window). */
@@ -76,6 +77,7 @@ export function requiredPermissions(op, serverId, payload) {
     case "share.update":
       return ["order:lifecycle"];
     case "com.read-token":
+    case "com.push-token":
       return null;
     case "com.lease-deposit":
       return [`lease:${payload?.server}`];

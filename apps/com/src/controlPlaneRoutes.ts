@@ -195,6 +195,7 @@ import {
   type OrgReadScope,
   handleGetOrderHealth,
   requireAccountRead,
+  ACCOUNT_KEY_HOLDERS_ONLY,
   requireServerRead,
   handleSignedTime,
   peekAccountReadToken,
@@ -205,9 +206,7 @@ import {
   handleUserStream,
   handleListOutstandingOrders,
   handleAccountResolve,
-  handleGetAccountProfile,
   handleGetAccountDirectory,
-  handlePutAccountProfile,
   handlePutDeviceSelfProfile,
   handlePutDeviceManagedProfile,
   handleDeleteDeviceManagedProfile,
@@ -411,9 +410,14 @@ import {
   handleListEquivocation,
   handlePostEquivocation,
   resolveAccountId,
+  handleGetProfile,
+  handlePostProfile,
+  handleGetDeviceLabels,
+  handlePostDeviceLabel,
+  handlePostPushToken,
   type AuthStateServiceDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
 import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
@@ -1197,6 +1201,9 @@ const ROUTE_RE = {
   UNLOCK_WRAPS: /^\/api\/server\/([0-9a-f]{64})\/unlock-wraps$/,
   UNLOCK_WRAP_READ: /^\/api\/accounts\/([^/]+)\/unlock-wrap$/,
   ACCOUNT_PROFILE: /^\/api\/accounts\/([^/]+)\/profile$/,
+  ACCOUNT_DEVICE_LABELS: /^\/api\/accounts\/([^/]+)\/device-labels$/,
+  ACCOUNT_DEVICE_LABEL: /^\/api\/accounts\/([^/]+)\/device-label$/,
+  ACCOUNT_PUSH_TOKEN: /^\/api\/accounts\/([^/]+)\/push-token$/,
   ACCOUNT_READ_TOKEN: /^\/api\/accounts\/([^/]+)\/read-token$/,
   // The owner's server order (docs/server-order.md): POST the signed order.
   SERVER_ORDER: /^\/api\/accounts\/([^/]+)\/server-order$/,
@@ -1268,6 +1275,9 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ACCOUNT_READ_TOKEN },
   { re: ROUTE_RE.SERVER_ORDER },
   { re: ROUTE_RE.ACCOUNT_PROFILE },
+  { re: ROUTE_RE.ACCOUNT_DEVICE_LABELS },
+  { re: ROUTE_RE.ACCOUNT_DEVICE_LABEL },
+  { re: ROUTE_RE.ACCOUNT_PUSH_TOKEN },
   { re: ROUTE_RE.ACCOUNT_DIRECTORY },
   { re: ROUTE_RE.DEVICE_SELF_PROFILE },
   { re: ROUTE_RE.DEVICE_MANAGED_PROFILE },
@@ -3376,6 +3386,28 @@ export async function tryControlPlane(
       { body: await readJson(request) },
     ));
   }
+  // The display name, each credential's own device name and its push tokens (pq-suites.md §29.5, Q01 P15): writes are
+  // credential commands, reads take a credential's read token.
+  if (
+    ((m = path.match(ROUTE_RE.ACCOUNT_PROFILE)) && (method === "GET" || method === "POST")) ||
+    ((m = path.match(ROUTE_RE.ACCOUNT_DEVICE_LABELS)) && method === "GET") ||
+    ((m = path.match(ROUTE_RE.ACCOUNT_DEVICE_LABEL)) && method === "POST") ||
+    ((m = path.match(ROUTE_RE.ACCOUNT_PUSH_TOKEN)) && method === "POST")
+  ) {
+    const deps = { ...authStateDeps(storage, env), directory: new D1CredentialDirectoryStorage(env.DB as D1Database), pushTokens: storage.pushTokens, ...pushEndpointDeps(env) };
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    if (method === "GET") {
+      const username = await deps.store.usernameFor(id);
+      const check = await requireAccountRead(accountReadTokenDeps(storage, env), username ?? "", request.headers.get("authorization"), ACCOUNT_KEY_HOLDERS_ONLY);
+      if (!check.ok) return finish(check.response);
+      return finish(ROUTE_RE.ACCOUNT_PROFILE.test(path) ? await handleGetProfile(deps, id) : await handleGetDeviceLabels(deps, id));
+    }
+    const body = await readJson(request);
+    if (ROUTE_RE.ACCOUNT_PROFILE.test(path)) return finish(await handlePostProfile(deps, id, body));
+    if (ROUTE_RE.ACCOUNT_DEVICE_LABEL.test(path)) return finish(await handlePostDeviceLabel(deps, id, body));
+    return finish(await handlePostPushToken(deps, id, body));
+  }
   if ((m = path.match(ROUTE_RE.UNLOCK_WRAPS)) && method === "POST") {
     const deps = authStateDeps(storage, env);
     return finish(await handlePostUnlockWraps({ store: deps.store }, m[1]!, await readJson(request)));
@@ -3499,29 +3531,12 @@ export async function tryControlPlane(
       await readJson(request),
     ));
   }
-  if (method === "GET" && (m = path.match(ROUTE_RE.ACCOUNT_PROFILE))) {
-    const accountId = decodeURIComponent(m[1]!);
-    return finish(await handleGetAccountProfile(
-      accountDirectoryDeps(storage, env.DB),
-      accountId,
-      directoryAuthorization(request, accountId, path),
-    ));
-  }
   if (method === "GET" && (m = path.match(ROUTE_RE.ACCOUNT_DIRECTORY))) {
     const accountId = decodeURIComponent(m[1]!);
     return finish(await handleGetAccountDirectory(
       accountDirectoryDeps(storage, env.DB),
       accountId,
       directoryAuthorization(request, accountId, path),
-    ));
-  }
-  if (method === "PUT" && (m = path.match(ROUTE_RE.ACCOUNT_PROFILE))) {
-    const accountId = decodeURIComponent(m[1]!);
-    return finish(await handlePutAccountProfile(
-      accountDirectoryDeps(storage, env.DB),
-      accountId,
-      directoryAuthorization(request, accountId, path),
-      await readJson(request),
     ));
   }
   if (method === "PUT" && (m = path.match(ROUTE_RE.DEVICE_SELF_PROFILE))) {
