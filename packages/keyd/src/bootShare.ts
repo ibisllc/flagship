@@ -21,7 +21,7 @@ import { bootShareId, holderKey, makeUnlockWraps, needsShareRotation, type AuthS
 export const BOOT_SHARE_FILE = "boot-share.json";
 
 const HEX64 = /^[0-9a-f]{128}$/;
-const HOLDER = /^[0-9a-f]{32}:[0-9a-f]{64}$/;
+const HOLDER = /^[0-9a-f]{64}:[0-9a-f]{64}$/;
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const isGen = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 1;
 

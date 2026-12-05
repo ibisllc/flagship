@@ -116,7 +116,7 @@ describe("keyd boot share and unlock wraps", () => {
       x.chain.change(); // the member gains unlock
       expect(x.wraps(s).rotated).toBe(false);
       // The admin revokes the member.
-      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "checkpoint", "unlock:*"])] });
+      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "unlock:*"])] });
       const r = x.wraps(s);
       expect(r.rotated).toBe(true);
       expect(r.newShare).toMatchObject({ shareGen: 2 });
@@ -161,10 +161,10 @@ describe("keyd boot share and unlock wraps", () => {
       // Two members with unlock.
       x.chain.change();
       x.wraps(s);
-      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "checkpoint", "unlock:*"]), x.chain.entry(x.chain.softAdmin, ["unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "unlock:*"]), x.chain.entry(x.chain.softAdmin, ["unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
       const r1 = x.wraps(s); // member revoked: rotation to gen 2 opens; softAdmin is wrapped under it
       expect(r1.rotated).toBe(true);
-      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "checkpoint", "unlock:*"])] });
+      x.chain.change({ credentials: [x.chain.entry(x.chain.admin, ["admin", "unlock:*"])] });
       const r2 = x.wraps(s); // softAdmin revoked before commit: its gen-2 wrap may be at .com
       expect(r2.rotated).toBe(true);
       expect(r2.newShare!.shareGen).toBe(2);
@@ -270,7 +270,7 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd boot share: Rust backend", () => {
       expect(r1.rotated).toBe(false);
       verifyUnlockWrapsDeposit(r1.deposit, STK, box.entry.serverId);
       for (const m of [chain.admin, chain.member]) expect(openP(r1.deposit, m, chain.accountId, box.entry.serverId, g1.kBoot)).toBe(hex(P));
-      chain.change({ credentials: [chain.entry(chain.admin, ["admin", "checkpoint", "unlock:*"])] });
+      chain.change({ credentials: [chain.entry(chain.admin, ["admin", "unlock:*"])] });
       const r2 = (await c.call("unlock.wraps", { chain: chain.hops })) as unknown as Wraps;
       expect(r2.rotated).toBe(true);
       expect(r2.newShare!.shareGen).toBe(2);
