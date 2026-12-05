@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { CommandBurnError, signCommand, type Command, type CommandReplayStore } from "@flagship/protocol";
+import { signCommand, type Command, type CommandReplayStore } from "@flagship/protocol";
 import { BoxCommandGate, FileCommandReplayStore, type BoxCommandState } from "../src/commandGate.js";
 
 const V = JSON.parse(readFileSync(resolve(__dirname, "../../protocol/test-vectors/command-v1/vectors.json"), "utf8"));
@@ -61,12 +61,30 @@ describe("box command gate", () => {
   it("answers the vector replay cases from the nonce files (restart = a new daemon process)", async () => {
     for (const c of V.cases.filter((x: any) => x.kind === "replay")) {
       const dir = tmp();
-      let g = gate(dir);
+      let failNext = false;
+      const fileStore = (): CommandReplayStore => {
+        const inner = new FileCommandReplayStore(join(dir, "command-nonces"));
+        return {
+          begin: (f, row, now) => {
+            if (failNext) {
+              failNext = false;
+              return Promise.reject(new Error("burn failed (test)"));
+            }
+            return inner.begin(f, row, now);
+          },
+          finish: (...a) => inner.finish(...a),
+        };
+      };
+      let g = gate(dir, { store: fileStore() });
       let runs = 0;
       let last: string | undefined;
       for (const step of c.input.steps) {
         if (step.do === "restart") {
-          g = gate(dir);
+          g = gate(dir, { store: fileStore() });
+          continue;
+        }
+        if (step.do === "fail-next-burn") {
+          failNext = true;
           continue;
         }
         if (step.do === "start") {
@@ -78,7 +96,7 @@ describe("box command gate", () => {
         last = r.ok ? (r.alreadyDone ? "already-done" : "ok") : r.code;
       }
       expect(last, c.name).toBe(c.expect);
-      expect(runs, c.name).toBe(1);
+      expect(runs, c.name).toBe(c.expect === "nonce-store-failed" ? 0 : 1);
     }
   });
 
@@ -118,7 +136,7 @@ describe("box command gate", () => {
       finish: async () => {},
     };
     let runs = 0;
-    await expect(gate(tmp(), { store: failing }).submit(install(), async () => { runs++; return null; })).rejects.toBeInstanceOf(CommandBurnError);
+    expect(await gate(tmp(), { store: failing }).submit(install(), async () => { runs++; return null; })).toMatchObject({ ok: false, code: "nonce-store-failed" });
     expect(runs).toBe(0);
   });
 

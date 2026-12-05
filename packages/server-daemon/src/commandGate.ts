@@ -131,7 +131,7 @@ export interface BoxCommandGateOptions {
 
 export type BoxCommandResult =
   | { ok: true; op: string; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown }
-  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown"; got?: string };
+  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown" | "nonce-store-failed"; got?: string };
 
 export type CommandExecutor = (cmd: Command) => Promise<unknown>;
 

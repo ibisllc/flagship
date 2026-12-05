@@ -29,7 +29,7 @@ export interface ComCommandGateDeps {
 
 export type ComCommandResult =
   | { ok: true; op: string; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown }
-  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown"; got?: string };
+  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown" | "nonce-store-failed"; got?: string };
 
 /**
  * Verifies `input` against `account` and runs `execute` at most once. `account` is the state of the account the

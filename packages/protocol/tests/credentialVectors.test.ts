@@ -17,6 +17,7 @@ import {
   kemConfirmRespond,
   parseCredentialRecord,
   popStatement,
+  signWithCheckpointKey,
   recordHash,
   signCredential,
   signCredentialSplit,
@@ -50,7 +51,7 @@ describe("credential vectors", () => {
       } else if (c.kind === "pop") {
         const i = c.input;
         const transcript = i.transcript === "none" ? null : i.transcript;
-        const got = verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ...(i.ssB ? { ssB: b(i.ssB) } : {}), pop: i.pop, kemConfirm: i.kemConfirm });
+        const got = verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ...(i.ssB ? { ssB: b(i.ssB) } : {}), pop: i.pop, ...(i.popCheckpoint !== undefined ? { popCheckpoint: i.popCheckpoint } : {}), kemConfirm: i.kemConfirm });
         expect(got).toBe(c.expect);
         const f = creds[i.credential]!;
         expect(h(ml_kem768_x25519.decapsulate(b(i.ctU), b(f.kemUnlockSeed)))).toBe(i.ssU);
@@ -85,7 +86,7 @@ describe("credential vectors", () => {
 describe("credential primitives", () => {
   it("a fresh credential signs (hedged) and enrols", () => {
     const s = generateCredentialSecrets("phone");
-    const { record, credId, recordHash: rh } = credentialFromSecrets(s, "phone", "hardware-wrapped", Date.now());
+    const { record, credId, recordHash: rh } = credentialFromSecrets(s, "phone", "hardware-wrapped", Date.now(), "per-use");
     expect(parseCredentialRecord(JSON.stringify(record))).toMatchObject({ ok: true, credId });
     const s1 = signCredential(s, TAG_ENROL_POP, new Uint8Array([1]));
     const s2 = signCredential(s, TAG_ENROL_POP, new Uint8Array([1]));
@@ -96,9 +97,12 @@ describe("credential primitives", () => {
     const ch = kemConfirmChallenge(record);
     const confirm = kemConfirmRespond(s, { accountId, credId, challenge, recordHash: rh, ctU: ch.ctU, ctB: ch.ctB! });
     expect(h(confirm)).toBe(h(kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU: ch.ssU, ssB: ch.ssB! })));
-    const pop = signPop(s, popStatement(accountId, credId, rh, challenge, null));
-    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB!, pop, kemConfirm: confirm })).toBe("ok");
-    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, pop, kemConfirm: confirm })).toBe("kem-confirm-failed");
+    const st = popStatement(accountId, credId, rh, challenge, null);
+    const pop = signPop(s, st);
+    const popCheckpoint = signWithCheckpointKey(s, TAG_ENROL_POP, new TextEncoder().encode(st));
+    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB!, pop, popCheckpoint, kemConfirm: confirm })).toBe("ok");
+    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB!, pop, kemConfirm: confirm })).toBe("pop-bad-signature");
+    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, pop, popCheckpoint, kemConfirm: confirm })).toBe("kem-confirm-failed");
   });
 
   it("split halves sign the same M'", async () => {

@@ -59,9 +59,11 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     entry("admin-phone", ["admin", "checkpoint", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-to:*", "unlock:*"]),
     entry("member-phone", ["order:apps", "order:members", `unlock:${HOME}`]),
     entry("browser", ["order:apps", "order:lifecycle", `unlock:${HOME}`]),
-    entry("key-surface", ["order:apps"], { expiresAt: now - HOUR }),
-    entry("watch", ["unlock:*"]),
-    entry("share", ["order:apps", "order:lifecycle", "order:members", `unlock:${HOME}`]),
+    // admin-phone-2: hardware-wrapped with uv "none", key-surface: software (neither may cancel a recovery, O-12).
+    entry("admin-phone-2", ["admin", "checkpoint", "order:lifecycle"]),
+    entry("key-surface", ["admin", "checkpoint"]),
+    entry("watch", ["unlock:*"], { expiresAt: now - HOUR }),
+    entry("share", ["order:apps", "order:lifecycle", "order:members", `unlock:${HOME}`], { servers: [HOME] }),
   ].sort((a, b) => (a.id < b.id ? -1 : 1));
   const head = {
     body: { accountId: fixtures.accountId, version: 7, credentials: headCreds },
@@ -113,13 +115,15 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
 
   const verify = (name, verifier, command, expect, extra = {}) => {
     const c = { name, kind: "verify", input: { verifier, command, checkpoints: extra.checkpoints ?? freshCheckpoint }, expect };
+    const got = P.verifyCommand(command, ctxFor(verifier, extra.checkpoints ?? freshCheckpoint));
+    if (got !== expect) throw new Error(`verify ${name}: got ${got}, want ${expect}`);
     if (expect === "ok") {
       const v = P.commandVerdict(command, ctxFor(verifier, extra.checkpoints ?? freshCheckpoint));
       c.output = { family: v.family, sensitive: v.sensitive, target: v.spec.target };
     }
     cases.push(c);
   };
-  const records = Object.fromEntries(Object.values(creds).map((c) => [c.recordHash, { edPub: c.record.edPub, mldsaPub: c.record.mldsaPub }]));
+  const records = Object.fromEntries(Object.values(creds).map((c) => [c.recordHash, { edPub: c.record.edPub, mldsaPub: c.record.mldsaPub, uv: c.record.uv }]));
   const adminIds = new Set(headCreds.filter((c) => c.permissions.includes("admin")).map((c) => c.id));
   const ctxFor = (verifier, checkpoints) => ({
     head,
@@ -171,9 +175,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     const { sig: _s, ...unsigned } = e;
     verify("no-sig", "home", unsigned, "signature-missing");
   }
-  verify("revoked-signer", "home", signed("revoked-signer", "admin-phone-2", "server.power", HOME, { action: "restart" }), "signer-unknown");
+  verify("revoked-signer", "home", signed("revoked-signer", "stranger", "server.power", HOME, { action: "restart" }), "signer-unknown");
   verify("never-enrolled-signer", "home", signed("never-enrolled-signer", "stranger", "app.uninstall", HOME, { ref: "notes" }), "signer-unknown");
-  verify("expired-credential", "home", signed("expired-credential", "key-surface", "app.uninstall", HOME, { ref: "notes" }), "signer-unknown");
+  verify("expired-credential", "home", signed("expired-credential", "watch", "app.uninstall", HOME, { ref: "notes" }), "signer-unknown");
   {
     // Halves produced by another credential over its own M' for the same canonical bytes.
     const cmd = base("mixed-ed-half", "admin-phone", "server.power", HOME, { action: "restart" });
@@ -200,7 +204,20 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("share-on-uncovered-server", "work", signed("share-on-uncovered-server", "share", "share.update", WORK, update), "permission-denied");
   verify("share-update-by-own-credential", "home", signed("share-update-by-own-credential", "admin-phone", "share.update", HOME, update), "permission-denied");
   verify("unlock-wraps-read-other-server", "com", signed("unlock-wraps-read-other-server", "member-phone", "com.unlock-wraps-read", "*", { server: WORK }), "permission-denied");
-  verify("watch-sends-app-order", "home", signed("watch-sends-app-order", "watch", "app.uninstall", HOME, { ref: "notes" }), "permission-denied");
+  // share coverage and the ops a share never sends (§28.4, §29.5 "Share credentials")
+  verify("ok-share-power-covered", "home", signed("ok-share-power-covered", "share", "server.power", HOME, { action: "restart" }), "ok");
+  verify("ok-share-app-install-covered", "home", signed("ok-share-app-install-covered", "share", "app.install", HOME, install("s")), "ok");
+  verify("share-decommission", "home", signed("share-decommission", "share", "server.decommission", HOME, { mode: "wipe-now" }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  verify("share-migrate", "home", signed("share-migrate", "share", "server.migrate", HOME, { target: WORK, opId: I16("op-migrate") }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  verify("share-app-order-uncovered", "work", signed("share-app-order-uncovered", "share", "app.uninstall", WORK, { ref: "notes" }), "permission-denied");
+  verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  // who may cancel a recovery (O-12)
+  const cancel = { proposalHash: D32("proposal") };
+  verify("ok-recovery-cancel-per-use-admin", "com", signed("ok-recovery-cancel-per-use-admin", "admin-phone", "recovery.cancel", "*", cancel), "ok");
+  verify("recovery-cancel-uv-none-admin", "com", signed("recovery-cancel-uv-none-admin", "admin-phone-2", "recovery.cancel", "*", cancel), "permission-denied");
+  verify("recovery-cancel-software-admin", "com", signed("recovery-cancel-software-admin", "key-surface", "recovery.cancel", "*", cancel), "permission-denied");
+  verify("recovery-cancel-at-a-box", "home", signed("recovery-cancel-at-a-box", "admin-phone", "recovery.cancel", "*", cancel), "wrong-server");
+  verify("recovery-cancel-window-d", "com", signed("recovery-cancel-window-d", "admin-phone", "recovery.cancel", "*", cancel, { expiresAt: issuedAt + DAY }), "bad-window");
   // step 7
   verify("wrong-server", "home", signed("wrong-server", "admin-phone", "server.power", WORK, { action: "restart" }), "wrong-server");
   verify("account-op-names-a-server", "home", signed("account-op-names-a-server", "admin-phone", "server.order", HOME, { order: [HOME] }, { expiresAt: issuedAt + DAY }), "bad-encoding");
@@ -220,7 +237,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("expired", "home", signed("expired", "member-phone", "app.uninstall", HOME, { ref: "notes" }, { issuedAt: now - 700_000, expiresAt: now - 100_001 }), "expired");
 
   // replay (stateful, §29.4): the expect is the answer to the last step.
-  const replay = (name, steps, expect) => cases.push({ name, kind: "replay", input: { verifier: "home", checkpoints: freshCheckpoint, steps }, expect });
+  const replay = (name, steps, expect) => cases.push({ name, kind: "replay", input: { verifier: "home", checkpoints: freshCheckpoint, steps }, expect, ...(expect === "ok" ? { output: {} } : {}) });
   const a = signed("replay-a", "member-phone", "app.install", HOME, install("r"));
   const aOther = signed("replay-a-other", "member-phone", "app.install", HOME, install("r2"), { nonce: a.nonce });
   const aRetry = signed("replay-a-retry", "member-phone", "app.install", HOME, install("r"));
@@ -229,6 +246,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   replay("replay-concurrent-identical", [{ do: "start", command: a }, { do: "submit", command: a }], "in-progress");
   replay("replay-crash-between-burn-and-execute", [{ do: "start", command: a }, { do: "restart" }, { do: "submit", command: a }], "outcome-unknown");
   replay("replay-new-nonce-same-op-id-after-done", [{ do: "run", command: a }, { do: "submit", command: aRetry }], "already-done");
+  replay("replay-failed-burn", [{ do: "fail-next-burn" }, { do: "submit", command: a }], "nonce-store-failed");
+  replay("replay-resend-after-failed-burn", [{ do: "fail-next-burn" }, { do: "submit", command: a }, { do: "submit", command: a }], "ok");
   replay("replay-new-nonce-same-op-id-while-running", [{ do: "start", command: a }, { do: "submit", command: aRetry }], "in-progress");
 
   return {

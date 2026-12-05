@@ -80,6 +80,10 @@ describe("command-v1 vectors", () => {
           store.restart();
           continue;
         }
+        if (step.do === "fail-next-burn") {
+          store.failNextBurn = true;
+          continue;
+        }
         const v = commandVerdict(step.command, x);
         if (!v.ok) throw new Error(`step command refused: ${v.code}`);
         if (step.do === "start") {
@@ -92,7 +96,7 @@ describe("command-v1 vectors", () => {
         last = r.ok ? (r.alreadyDone ? "already-done" : "ok") : r.code;
       }
       expect(last).toBe(c.expect);
-      expect(runs).toBe(1);
+      expect(runs).toBe(c.expect === "nonce-store-failed" ? 0 : 1);
     });
   }
 });

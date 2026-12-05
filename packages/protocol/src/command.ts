@@ -10,113 +10,16 @@ import { canonicalJson, hexToBytes, isLowerHex } from "./webEnvelope.js";
 import { hybridSign } from "./pqHybrid.js";
 import { verifyCredentialSignature } from "./credential.js";
 
-export const TAG_COMMAND_V1 = "flagship/command/v1";
-/** §26.2: allowed clock skew into the future. */
-export const COMMAND_SKEW_MS = 300_000;
-/** §29.5 windows: routine and deposited. */
-export const COMMAND_WINDOW_R = 600_000;
-export const COMMAND_WINDOW_D = 1_209_600_000;
+export {
+  TAG_COMMAND_V1, COMMAND_SKEW_MS, COMMAND_WINDOW_R, COMMAND_WINDOW_D, OPS, canCancelRecovery, commandIsSensitive, commandFamily,
+  type CommandTarget, type CommandField, type CommandOpSpec,
+} from "./commandOps.js";
+import { TAG_COMMAND_V1, COMMAND_SKEW_MS, OPS, canCancelRecovery, commandIsSensitive, commandFamily, type CommandField, type CommandOpSpec } from "./commandOps.js";
+
 const SEVEN_DAYS = 604_800_000;
 const MAX_TIME = Number.MAX_SAFE_INTEGER;
-
 const enc = new TextEncoder();
 const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-
-export type CommandTarget = "server" | "account" | "com";
-
-export type CommandField =
-  | { t: "sid" | "ref" | "h32" | "id16" | "commit" | "uint" | "bool" | "dns-label" | "hex32b" | "hosts" | "sids" | "object" | "env-name" }
-  | { t: "enum"; v: readonly string[] }
-  | { t: "str"; max: number };
-
-export interface CommandOpSpec {
-  target: CommandTarget;
-  /** The permission column as written in §29.5 (documentation; the checks are `permissions` below). */
-  permission: string;
-  window: number;
-  /** Payload fields; a key ending in `?` is optional. */
-  payload: Readonly<Record<string, CommandField>>;
-  /** The op carries `opId` and is deduplicated on it (§29.4). */
-  opId: boolean;
-}
-
-const sid: CommandField = { t: "sid" };
-const ref: CommandField = { t: "ref" };
-const h32: CommandField = { t: "h32" };
-const id16: CommandField = { t: "id16" };
-const commit: CommandField = { t: "commit" };
-const uint: CommandField = { t: "uint" };
-const hosts: CommandField = { t: "hosts" };
-const R = COMMAND_WINDOW_R;
-const D = COMMAND_WINDOW_D;
-const RANKS = ["member", "manager", "master"] as const;
-
-function op(target: CommandTarget, permission: string, window: number, payload: Record<string, CommandField>): CommandOpSpec {
-  return { target, permission, window, payload, opId: "opId" in payload };
-}
-
-/** §29.5, the normative op table, as data. */
-export const OPS: Readonly<Record<string, CommandOpSpec>> = Object.freeze({
-  "server.update": op("server", "order:lifecycle", D, { release: commit, from: commit, endorsementDigest: h32 }),
-  "server.decommission": op("server", "order:lifecycle", D, { mode: { t: "enum", v: ["wipe-now", "after-migrate"] }, "successor?": sid }),
-  "server.migrate": op("server", "order:lifecycle", D, { target: sid, opId: id16 }),
-  "server.self-delete": op("account", "order:lifecycle", D, { reason: { t: "enum", v: ["account-delete"] } }),
-  "server.order": op("account", "order:lifecycle", D, { order: { t: "sids" } }),
-  "server.power": op("server", "order:lifecycle", R, { action: { t: "enum", v: ["restart", "power-off", "shut-down"] } }),
-  "server.backup-policy": op("server", "order:lifecycle", R, { policy: { t: "enum", v: ["phone", "peer", "none"] }, limitBytes: uint }),
-  "server.backup-now": op("server", "order:lifecycle", R, { opId: id16 }),
-  "server.restore": op("server", "restore-to:<this sid>", R, { archiveId: id16, archiveDigest: h32, opId: id16 }),
-  "server.rescue": op("server", "order:lifecycle", R, { rescueKeyId: h32 }),
-  "debug.grant": op("server", "order:debug", R, { sshPublicKey: { t: "str", max: 1024 }, endsAt: uint, opId: id16 }),
-  "debug.revoke": op("server", "order:debug", R, { grantId: id16 }),
-  "app.install": op("server", "order:apps", R, { ref, manifestDigest: h32, opId: id16 }),
-  "app.uninstall": op("server", "order:apps", R, { ref }),
-  "app.env": op("server", "order:apps", R, { ref, name: { t: "env-name" }, change: { t: "enum", v: ["set", "unset"] }, "valueHash?": h32 }),
-  "app.copy": op("server", "order:apps", R, { ref, source: sid, opId: id16 }),
-  "app.egress": op("server", "order:apps", R, { ref, allow: hosts, deny: hosts }),
-  "app.access-list": op("server", "order:apps", R, { ref, allow: hosts, deny: hosts }),
-  "app.api-key-create": op("server", "order:apps", R, { ref, keyId: id16, scope: { t: "enum", v: ["read", "write"] } }),
-  "app.api-key-revoke": op("server", "order:apps", R, { ref, keyId: id16 }),
-  "app.db-write": op("server", "order:apps", R, { ref, statementDigest: h32, opId: id16 }),
-  "app.chat-approval": op("server", "order:apps", R, { ref, sender: h32, decision: { t: "enum", v: ["allow", "always", "deny", "revoke"] } }),
-  "app.gpu-approval": op("server", "order:apps", R, { ref, device: { t: "str", max: 64 }, decision: { t: "enum", v: ["allow", "withdraw"] } }),
-  "members.invite": op("com", "order:members (rank member) / admin (higher)", R, { ref, server: sid, inviteId: id16, rank: { t: "enum", v: RANKS }, bundleDigest: h32 }),
-  "members.invite-withdraw": op("com", "order:members (own invites) / admin", R, { ref, inviteId: id16 }),
-  "members.rank": op("server", "admin", R, { ref, target: h32, rank: { t: "enum", v: [...RANKS, "refused"] } }),
-  "members.access-mode": op("server", "admin", R, { ref, mode: { t: "enum", v: ["open", "members"] } }),
-  "members.remove": op("server", "admin", R, { ref, target: h32 }),
-  "keys.swk-deliver": op("server", "admin", D, { sealedDigest: h32, epoch: uint }),
-  "keys.cgk-deliver": op("account", "admin", D, { sealedDigest: h32, epoch: uint }),
-  "share.update": op("server", "order:lifecycle (share credential)", R, { release: commit, from: commit, endorsementDigest: h32 }),
-  "recovery.cancel": op("account", "admin", D, { proposalHash: h32 }),
-  "com.read-token": op("com", "any unexpired credential", R, { scope: { t: "enum", v: ["account"] } }),
-  "com.server-create": op("com", "admin", R, { name: { t: "dns-label" }, authCodeDigest: h32, opId: id16 }),
-  "com.rck-register": op("com", "admin", R, { server: sid, rckPub: { t: "hex32b" } }),
-  "com.lock-clear": op("com", "admin", R, { reason: { t: "str", max: 64 } }),
-  "com.voici-name": op("com", "order:apps", R, { name: { t: "str", max: 63 }, change: { t: "enum", v: ["claim", "release"] }, ref }),
-  "com.recovery-totp": op("com", "admin", R, { enabled: { t: "bool" }, "secretDigest?": h32 }),
-  "com.assurance-connector": op("com", "admin", R, { scope: { t: "object" } }),
-  "com.lease-deposit": op("com", "lease:<server>", R, { server: sid, leaseId: id16, sealedDigest: h32, expiresAt: uint, maxUses: uint }),
-  "com.unlock-wraps-read": op("com", "unlock:<server>", R, { server: sid }),
-});
-
-/** Sensitive ops (§29.5 "Sens." column; `members.invite` above Member is sensitive, `server.backup-now` is not). */
-const SENSITIVE = new Set([
-  "server.update", "server.decommission", "server.migrate", "server.self-delete", "server.order", "server.power",
-  "server.backup-policy", "server.restore", "server.rescue", "debug.grant", "debug.revoke", "members.rank",
-  "members.access-mode", "members.remove", "keys.swk-deliver", "keys.cgk-deliver", "share.update", "recovery.cancel",
-  "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp", "com.assurance-connector",
-]);
-
-export function commandIsSensitive(opName: string, payload: Record<string, unknown>): boolean {
-  if (opName === "members.invite") return payload.rank !== "member";
-  return SENSITIVE.has(opName);
-}
-
-/** The family of an op: the part before the first `.` (§29.1). */
-export function commandFamily(opName: string): string {
-  return opName.slice(0, opName.indexOf("."));
-}
 
 export interface CommandSig {
   cred: string;
@@ -317,6 +220,10 @@ export interface CommandCredentialEntry {
   kind: string;
   recordHash: string;
   permissions: readonly string[];
+  /** §27.1 custody label (read by signer rules). */
+  custody?: string;
+  /** Kind `share`: the servers the share covers (§28.1). */
+  servers?: readonly string[];
   expiresAt?: number;
 }
 
@@ -330,8 +237,8 @@ export type CommandFreshness = "fresh" | "needs-fetch" | "auth-state-stale";
 
 export interface CommandContext {
   head: CommandHead;
-  /** The record store, keyed by recordHash (§28.2); only the two signing keys are read. */
-  records: Readonly<Record<string, { edPub: string; mldsaPub: string }>>;
+  /** The record store, keyed by recordHash (§28.2); the two signing keys and `uv` (signer rules) are read. */
+  records: Readonly<Record<string, { edPub: string; mldsaPub: string; uv?: string }>>;
   /** This box's serverId; `null` when the verifier is `.com`. */
   serverId: string | null;
   now: number;
@@ -350,15 +257,6 @@ function permissionMatches(granted: readonly string[], needed: string): boolean 
   return false;
 }
 
-/** The servers a `share` credential covers: the serverIds its own permissions name (§28.4 kind limits). */
-function shareServers(entry: CommandCredentialEntry): Set<string> {
-  const out = new Set<string>();
-  for (const p of entry.permissions) {
-    const m = /^[a-z-]+:([0-9a-f]{64})$/.exec(p);
-    if (m) out.add(m[1]!);
-  }
-  return out;
-}
 
 /** The alternatives of which the signer must hold one; `null` means any unexpired credential. */
 function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command): string[] | null {
@@ -383,10 +281,12 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
   }
 }
 
-function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry): boolean {
+function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry, record: { uv?: string }): boolean {
   if (opName === "share.update" && entry.kind !== "share") return false;
   if (entry.kind === "share") {
-    const covered = shareServers(entry);
+    // §29.3 step 6: the op must be open to shares and name a server in the entry's `servers` (§28.4).
+    if (!spec.share) return false;
+    const covered = new Set(entry.servers ?? []);
     const server = spec.target === "server" ? cmd.serverId : typeof cmd.payload.server === "string" ? cmd.payload.server : null;
     if (server === null) {
       if (opName !== "com.read-token") return false;
@@ -394,6 +294,7 @@ function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: 
       return false;
     }
   }
+  if (spec.signerRule === "can-cancel-recovery" && !canCancelRecovery(entry, record)) return false;
   const need = requiredPermissions(opName, spec, cmd);
   return need === null || need.some((n) => permissionMatches(entry.permissions, n));
 }
@@ -419,7 +320,7 @@ export function commandVerdict(input: unknown, ctx: CommandContext): CommandVerd
   const s = verifyCredentialSignature(keys, TAG_COMMAND_V1, enc.encode(commandCanonical(cmd)), sig);
   if (s !== "ok") return { ok: false, code: s === "pop-bad-signature" || s === "kem-confirm-failed" || s === "unsupported-version" ? "bad-encoding" : s };
   const opName = cmd.op;
-  if (!permissionOk(opName, spec, cmd, entry)) return { ok: false, code: "permission-denied" };
+  if (!permissionOk(opName, spec, cmd, entry, keys)) return { ok: false, code: "permission-denied" };
   if (spec.target === "server") {
     if (isCom || cmd.serverId !== ctx.serverId) return { ok: false, code: "wrong-server" };
   } else {

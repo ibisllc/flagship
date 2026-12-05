@@ -12,6 +12,7 @@ import {
   credentialId,
   CREDENTIAL_KINDS,
   CUSTODY_ORDER,
+  CHECKPOINT_KEY_KINDS,
   parseCredentialRecord,
   recordHash,
   verifyCredentialSignature,
@@ -28,6 +29,7 @@ import {
   SUITE_HYBRID_SEAL_V1,
   SUITE_HYBRID_SIG_ED25519_MLDSA65_V1,
 } from "./pqHybrid.js";
+import { OPS, canCancelRecovery, commandIsSensitive, COMMAND_WINDOW_R } from "./commandOps.js";
 import { canonicalJson, canonicalJsonBytes, hexToBytes, isLowerHex } from "./webEnvelope.js";
 import type { Bytes } from "./types.js";
 
@@ -60,9 +62,10 @@ export const PERMISSIONS = [
   "restore-to",
   "restore-unlock",
   "checkpoint",
+  "wallet",
 ] as const;
 
-const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint)$/;
+const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint|wallet)$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -88,6 +91,8 @@ export type AuthStateCode =
   | "recovery-pending"
   | "recovery-not-pending"
   | "recovery-effective"
+  | "recovery-not-cancellable"
+  | "expired"
   | "wrong-server"
   | "not-yet-valid"
   | "unlock-below-floor";
@@ -145,6 +150,8 @@ export interface AuthCredentialEntry {
   permissions: string[];
   label?: string;
   expiresAt?: number;
+  /** Kind `share` only: the servers the share covers (§28.1, §28.4). */
+  servers?: string[];
 }
 export interface AuthStateBody {
   v: 1;
@@ -228,15 +235,16 @@ export function parsePermission(p: unknown): { name: (typeof PERMISSIONS)[number
 }
 
 /**
- * §28.4 "Sensitive": `admin`, `order:lifecycle`, `order:debug` and any `restore-to`. Takes a permission string, or
- * an op descriptor whose own Sens. flag (the §29.5 table, owned by command.ts) wins: `server.backup-now` needs
- * `order:lifecycle` but is not sensitive, and every rank change is.
+ * §28.4 "Sensitive". An op name (`server.update`, …) takes its truth from the §29.5 table (`commandOps.ts`, the one
+ * source; `members.invite` is sensitive above Member, so pass `{ op, payload }` for it); a permission string is
+ * sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
  */
-export function isSensitive(x: string | { permission: string; sensitive?: boolean }): boolean {
+export function isSensitive(x: string | { op: string; payload?: Record<string, unknown> }): boolean {
   if (typeof x !== "string") {
-    if (typeof x.sensitive === "boolean") return x.sensitive;
-    return isSensitive(x.permission);
+    if (!Object.prototype.hasOwnProperty.call(OPS, x.op)) refuse("unsupported-version", x.op);
+    return commandIsSensitive(x.op, x.payload ?? {});
   }
+  if (Object.prototype.hasOwnProperty.call(OPS, x)) return commandIsSensitive(x, {});
   const p = parsePermission(x);
   if (!p) refuse("bad-encoding");
   return p!.name === "admin" || p!.name === "order:lifecycle" || p!.name === "order:debug" || p!.name === "restore-to";
@@ -309,7 +317,11 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
     if (!isObj(c)) refuse("bad-encoding");
     const e = c as Record<string, unknown>;
     if (!CREDENTIAL_KINDS.includes(e.kind as CredentialKind)) refuse("unsupported-version", String(e.kind));
-    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions"], ["label", "expiresAt"]);
+    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions", ...(e.kind === "share" ? ["servers"] : [])], ["label", "expiresAt"]);
+    if (e.kind === "share") {
+      const sv = e.servers;
+      if (!Array.isArray(sv) || sv.length === 0 || !sv.every((x) => isLowerHex(x, 32)) || !strictlySorted(sv as string[])) refuse("bad-encoding");
+    }
     if (!isLowerHex(e.id, 16) || !isLowerHex(e.recordHash, 32) || !CUSTODY_ORDER.includes(e.custody as Custody)) refuse("bad-encoding");
     if (!Array.isArray(e.permissions) || e.permissions.length === 0) refuse("bad-encoding");
     const perms = e.permissions as unknown[];
@@ -508,11 +520,14 @@ function checkScope(prev: AuthStateBody | null, b: AuthStateBody): void {
       if (q.server && q.server !== "*" && !serverIds.has(q.server)) refuse("auth-state-scope");
       if (c.kind === "browser" && (q.name === "admin" || q.name === "restore-unlock" || q.name === "checkpoint")) refuse("auth-state-scope");
       if (c.kind === "watch" && q.name !== "unlock") refuse("auth-state-scope");
-      if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*") && q.name !== "order:apps" &&
-        q.name !== "order:members" && q.name !== "order:lifecycle") {
+      if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*" && (c.servers ?? []).includes(q.server!)) &&
+        q.name !== "order:apps" && q.name !== "order:members" && q.name !== "order:lifecycle") {
         refuse("auth-state-scope");
       }
+      if ((q.name === "admin" || q.name === "checkpoint") && !CHECKPOINT_KEY_KINDS.includes(c.kind)) refuse("auth-state-scope");
+      if (q.name === "wallet" && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
     }
+    for (const sv of c.servers ?? []) if (!serverIds.has(sv)) refuse("auth-state-scope");
   }
   if (prev === null) {
     if (b.umkEpoch !== 1) refuse("auth-state-scope");
@@ -561,7 +576,8 @@ export interface AuthCheckpoint {
   version: number;
   stateHash: string;
   issuedAt: number;
-  sig: { role: "credential"; cred: string; ed?: string; mldsa?: string };
+  /** Signed by the credential's checkpoint key (§27.1, §28.7; owner decision O-13). */
+  sig: { role: "checkpoint-key"; cred: string; ed?: string; mldsa?: string };
 }
 
 /** The signed bytes: `flagship/auth-checkpoint/v1|<accountId>|<version>|<stateHash>|<issuedAt>`. */
@@ -585,8 +601,12 @@ export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): Aut
   try {
     exactKeys(c, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"]);
     if (!isLowerHex(c.accountId, 16) || !isPosInt(c.version) || !isLowerHex(c.stateHash, 32) || !isTime(c.issuedAt)) refuse("bad-encoding");
-    const s = parseSig(c.sig);
-    if (s.role !== "credential") refuse("bad-encoding");
+    if (!isObj(c.sig)) refuse("bad-encoding");
+    const s = c.sig as Record<string, unknown>;
+    if (s.role !== "checkpoint-key") refuse("bad-encoding");
+    exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
+    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
+    for (const k of ["ed", "mldsa"] as const) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
   } catch (e) {
     return asRefusal(e).code;
   }
@@ -602,7 +622,8 @@ export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): Aut
   const entry = credentialIn(head.body, s.cred, now);
   const rec = entry && head.records.get(entry.recordHash);
   if (!entry || !rec) return "signer-unknown";
-  const r = verifySig(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
+  if (!rec.checkpointKey) return "permission-denied";
+  const r = verifySig(rec.checkpointKey, TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
   if (r !== "ok") return r as AuthStateCode;
   if (!entry.permissions.includes("admin") && !entry.permissions.includes("checkpoint")) return "permission-denied";
   return "ok";
@@ -673,37 +694,67 @@ export interface RecoveryPendingRecord {
   baseHash: string;
   hop: AuthHop;
   firstSeenAt: number;
+  /** `hop.body.issuedAt + delay`: a cancel must be signed before it (the same at every holder). */
+  cancelBy: number;
   effectAt: number;
+  /** A retry within 30 days of a cancel: 7-day delay, cannot be cancelled, freezes the state (O-12). */
+  retry: boolean;
   state: RecoveryPendingState;
+  /** The accepted cancel command's `issuedAt`. */
+  cancelledAt?: number;
 }
+export type RecoveryHolder = "com" | "box";
 export type RecoveryEvent =
   /** A `recovery-replace` hop the caller verified with `verifyHop(head, hop)`. */
   | { type: "proposal"; hop: AuthHop }
-  /** A `recovery.cancel` command the command gate verified (owner question O-12 may narrow who may send it). */
-  | { type: "cancel"; proposalHash: string }
-  /** The holder accepted a `change` or `umk-rotate` hop from its head. */
-  | { type: "hop"; transition: "change" | "umk-rotate" }
-  | { type: "tick" };
+  /** A `recovery.cancel` command verified by `.com`'s gate (box: relayed by `.com`); `qualified` = `canCancelRecovery`. */
+  | { type: "cancel"; proposalHash: string; issuedAt: number; qualified: boolean }
+  /** A `change` or `umk-rotate` hop from the head the caller verified; `qualified` = its signer passes `canCancelRecovery`. */
+  | { type: "hop"; transition: "change" | "umk-rotate"; qualified: boolean }
+  /** Time passed. Box: `comHead` = `.com` serves the proposal as its head. */
+  | { type: "tick"; comHead?: boolean };
+
+/** §32.3 constants (O-12). Gym builds may pass shorter ones through `opts`. */
+export const RECOVERY_RETRY_DELAY_MS = 604_800_000;
+export const RECOVERY_RETRY_WINDOW_MS = 2_592_000_000;
+
+/** §28.4 `canCancelRecovery` for `credId` in `head` (unexpired entry; its record's `uv`). */
+export function canCancelRecoveryIn(head: Pick<AuthState, "body" | "records">, credId: string, now: number): boolean {
+  const e = credentialIn(head.body, credId, now);
+  return !!e && canCancelRecovery(e, head.records.get(e.recordHash));
+}
 
 /**
- * §32.3 as a pure function. `head` is the holder's accepted head; `now` its trusted clock. `accept` is set when the
- * proposal takes effect: the holder then makes `accept.body` its new head (§28.5).
+ * §32.3 as a pure function. `head` is the holder's accepted head; `now` its trusted clock; `holder` says whose rule
+ * applies (`.com` decides cancels and applies at `cancelBy + R + SKEW`; a box waits also its own full delay and for
+ * `.com`'s head). `accept` is set when the proposal takes effect; `acceptHop` when a hop may be accepted (it voided a
+ * pending proposal or none was pending). A hop the holder must refuse returns `recovery-pending`.
  */
 export function recoveryStep(
   record: RecoveryPendingRecord | null,
   head: Pick<AuthState, "body" | "stateHash">,
   event: RecoveryEvent,
   now: number,
+  holder: RecoveryHolder = "box",
+  opts: { retryDelayMs?: number; retryWindowMs?: number } = {},
 ): { ok: true; record: RecoveryPendingRecord | null; accept?: AuthHop } | AuthRefusal {
   const pending = record?.state === "pending" ? record : null;
   switch (event.type) {
     case "proposal": {
-      if (event.hop.body.transition !== "recovery-replace") return { ok: false, code: "bad-encoding" };
-      const ph = stateHash(event.hop.body);
+      const body = event.hop.body;
+      if (body.transition !== "recovery-replace") return { ok: false, code: "bad-encoding" };
+      const ph = stateHash(body);
       if (pending) return pending.proposalHash === ph ? { ok: true, record: pending } : { ok: false, code: "recovery-pending" };
-      if (event.hop.body.version !== head.body.version + 1 || event.hop.body.prevHash !== head.stateHash) {
-        return { ok: false, code: "auth-state-chain" };
+      if (body.version !== head.body.version + 1 || body.prevHash !== head.stateHash) return { ok: false, code: "auth-state-chain" };
+      if (holder === "com") {
+        if (body.issuedAt > now + AUTH_SKEW_MS) return { ok: false, code: "not-yet-valid" };
+        if (now - body.issuedAt > AUTH_SKEW_MS) return { ok: false, code: "expired" };
       }
+      const retry = record?.state === "cancelled" && record.cancelledAt !== undefined &&
+        body.issuedAt - record.cancelledAt < (opts.retryWindowMs ?? RECOVERY_RETRY_WINDOW_MS);
+      const delay = retry ? (opts.retryDelayMs ?? RECOVERY_RETRY_DELAY_MS) : head.body.recoveryDelaySec * 1000;
+      const cancelBy = body.issuedAt + delay;
+      const comEffect = cancelBy + COMMAND_WINDOW_R + AUTH_SKEW_MS;
       return {
         ok: true,
         record: {
@@ -712,21 +763,30 @@ export function recoveryStep(
           baseHash: head.stateHash,
           hop: event.hop,
           firstSeenAt: now,
-          effectAt: now + head.body.recoveryDelaySec * 1000,
+          cancelBy,
+          effectAt: holder === "com" ? comEffect : Math.max(now + delay, comEffect),
+          retry,
           state: "pending",
         },
       };
     }
     case "cancel": {
+      if (!event.qualified) return { ok: false, code: "permission-denied" };
       if (!record || record.proposalHash !== event.proposalHash) return { ok: false, code: "recovery-not-pending" };
       if (record.state === "effective") return { ok: false, code: "recovery-effective" };
       if (record.state !== "pending") return { ok: false, code: "recovery-not-pending" };
-      return { ok: true, record: { ...record, state: "cancelled" } };
+      if (event.issuedAt >= record.cancelBy) return { ok: false, code: "recovery-effective" };
+      if (record.retry) return { ok: false, code: "recovery-not-cancellable" };
+      return { ok: true, record: { ...record, state: "cancelled", cancelledAt: event.issuedAt } };
     }
     case "hop":
-      return pending ? { ok: true, record: { ...pending, state: "void" } } : { ok: true, record };
+      if (!pending) return { ok: true, record };
+      if (pending.retry || !event.qualified) return { ok: false, code: "recovery-pending" };
+      return { ok: true, record: { ...pending, state: "void" } };
     case "tick":
-      if (pending && now >= pending.effectAt) return { ok: true, record: { ...pending, state: "effective" }, accept: pending.hop };
+      if (pending && now >= pending.effectAt && (holder === "com" || event.comHead === true)) {
+        return { ok: true, record: { ...pending, state: "effective" }, accept: pending.hop };
+      }
       return { ok: true, record };
   }
 }
@@ -847,9 +907,10 @@ export function sortHopSigs(sigs: AuthHopSig[]): AuthHopSig[] {
   });
 }
 
-export function signCheckpoint(c: Omit<AuthCheckpoint, "v" | "sig">, cred: string, secretKey: Bytes, opts: { deterministic?: boolean } = {}): AuthCheckpoint {
-  const sig = hybridSign(secretKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), { deterministic: opts.deterministic });
-  return { v: 1, ...c, sig: { role: "credential", cred, ed: hex(sig.subarray(0, 64)), mldsa: hex(sig.subarray(64)) } };
+/** `checkpointSecretKey` = the checkpoint key's Ed25519 seed ‖ ML-DSA ξ (§27.1); `cred` = the credential's id. */
+export function signCheckpoint(c: Omit<AuthCheckpoint, "v" | "sig">, cred: string, checkpointSecretKey: Bytes, opts: { deterministic?: boolean } = {}): AuthCheckpoint {
+  const sig = hybridSign(checkpointSecretKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), { deterministic: opts.deterministic });
+  return { v: 1, ...c, sig: { role: "checkpoint-key", cred, ed: hex(sig.subarray(0, 64)), mldsa: hex(sig.subarray(64)) } };
 }
 
 export function signUnlockProjection(body: UnlockProjectionBody, stkSecret: Bytes, opts: { deterministic?: boolean } = {}): { body: UnlockProjectionBody; sig: string } {

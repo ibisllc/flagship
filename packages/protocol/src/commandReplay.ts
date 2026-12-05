@@ -45,14 +45,7 @@ export interface CommandReplayStore {
 
 export type CommandRunResult =
   | { ok: true; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown }
-  | { ok: false; code: "replayed" | "in-progress" | "outcome-unknown" };
-
-/** Thrown when the nonce could not be burned: the command did not execute (§29.4 fail closed). */
-export class CommandBurnError extends Error {
-  constructor(cause: unknown) {
-    super(`command: the nonce could not be burned, nothing ran (${String((cause as Error)?.message ?? cause)})`);
-  }
-}
+  | { ok: false; code: "replayed" | "in-progress" | "outcome-unknown" | "nonce-store-failed" };
 
 function answer(entry: CommandReplayEntry): CommandRunResult {
   if (entry.state === "running") return { ok: false, code: "in-progress" };
@@ -87,7 +80,9 @@ export async function runCommandOnce(
   try {
     found = await store.begin(family, row, now);
   } catch (e) {
-    throw new CommandBurnError(e);
+    // §29.4 fail closed: the nonce could not be burned, so nothing runs (`nonce-store-failed`, HTTP 503).
+    console.error(`[command] ${cmd.op}: the nonce could not be burned, nothing ran (${String((e as Error)?.message ?? e)})`);
+    return { ok: false, code: "nonce-store-failed" };
   }
   if (found.kind === "below-floor") return { ok: false, code: "replayed" };
   if (found.kind === "nonce") {

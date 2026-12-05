@@ -6,6 +6,7 @@ import { gcm } from "@noble/ciphers/aes";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import {
+  canCancelRecoveryIn,
   freshnessDetail,
   holderCheck,
   recoveryStep,
@@ -40,23 +41,26 @@ function signer(edSeedHex, mldsaXiHex) {
 }
 const pubKey = (s) => ({ id: s.id, edPub: s.edPub, mldsaPub: s.mldsaPub });
 
+// Kind, custody and uv as in the credential set (scripts/q01-vectors/credential.mjs).
 const KINDS = {
-  "admin-phone": ["phone", "hardware"],
-  "admin-phone-2": ["phone", "hardware-wrapped"],
-  "member-phone": ["phone", "hardware-wrapped"],
-  browser: ["browser", "software"],
-  "key-surface": ["key-surface", "software"],
-  watch: ["watch", "hardware-wrapped"],
-  share: ["share", "hardware-wrapped"],
-  stranger: ["phone", "software"],
+  "admin-phone": ["phone", "hardware-wrapped", "per-use"],
+  "admin-phone-2": ["phone", "hardware-wrapped", "none"],
+  "member-phone": ["phone", "hardware-wrapped", "per-use"],
+  browser: ["browser", "software", "none"],
+  "key-surface": ["key-surface", "software", "none"],
+  watch: ["watch", "hardware-wrapped", "none"],
+  share: ["share", "hardware-wrapped", "per-use"],
+  stranger: ["phone", "software", "none"],
 };
+const CKPT_KINDS = new Set(["phone", "key-surface"]);
 
 export async function generate({ fixtures: F, now }) {
   const accountId = F.accountId;
   const C = {};
   for (const [n, f] of Object.entries(F.credentials)) {
     const s = signer(f.edSeed, f.mldsaXi);
-    const [kind, custody] = KINDS[n];
+    const [kind, custody, uv] = KINDS[n];
+    const ckpt = CKPT_KINDS.has(kind) ? signer(f.ckptEdSeed, f.ckptMldsaXi) : null;
     const record = {
       v: 1,
       kind,
@@ -65,9 +69,11 @@ export async function generate({ fixtures: F, now }) {
       kemUnlockPub: hex(hybridSealKeygen(unhex(f.kemUnlockSeed)).publicKey),
       ...(kind === "watch" ? {} : { kemBackupPub: hex(hybridSealKeygen(unhex(f.kemBackupSeed)).publicKey) }),
       custody,
+      uv,
+      ...(ckpt ? { checkpointKey: { edPub: ckpt.edPub, mldsaPub: ckpt.mldsaPub } } : {}),
       createdAt: now - 30 * DAY,
     };
-    C[n] = { ...s, record, recordHash: recordHash(record), kind, custody };
+    C[n] = { ...s, record, recordHash: recordHash(record), kind, custody, ckpt };
   }
   const S = {};
   for (const [n, f] of Object.entries(F.servers)) {
@@ -165,10 +171,12 @@ export async function generate({ fixtures: F, now }) {
   void knownAfter;
 
   // recovery-replace and umk-rotate from g2.
-  const rrBody = next(g2Body, h2, { transition: "recovery-replace", recoveryAuthority: pubKey(RA.ra2), credentials: [entry("key-surface", ["admin", "checkpoint", "restore-unlock"])] });
+  const rrBody = next(g2Body, h2, { transition: "recovery-replace", issuedAt: now - 60_000, recoveryAuthority: pubKey(RA.ra2), credentials: [entry("key-surface", ["admin", "checkpoint", "restore-unlock"])] });
   hops.rr = hopOf(rrBody, [roleSig(rrBody, "recovery-authority", RA.ra), roleSig(rrBody, "umk-proof", U1.proof)], known2);
-  const rr2Body = next(g2Body, h2, { transition: "recovery-replace", recoveryAuthority: pubKey(RA.ra2), credentials: [entry("stranger", ["admin", "checkpoint"])] });
+  const rr2Body = next(g2Body, h2, { transition: "recovery-replace", issuedAt: now - 60_000, recoveryAuthority: pubKey(RA.ra2), credentials: [entry("stranger", ["admin", "checkpoint"])] });
   hops.rr2 = hopOf(rr2Body, [roleSig(rr2Body, "recovery-authority", RA.ra), roleSig(rr2Body, "umk-proof", U1.proof)], known2);
+  const rrOldBody = next(g2Body, h2, { transition: "recovery-replace", issuedAt: now - HOUR, recoveryAuthority: pubKey(RA.ra2), credentials: [entry("key-surface", ["admin", "checkpoint"])] });
+  hops.rrOld = hopOf(rrOldBody, [roleSig(rrOldBody, "recovery-authority", RA.ra), roleSig(rrOldBody, "umk-proof", U1.proof)], known2);
   const urBody = next(g2Body, h2, { transition: "umk-rotate", umkEpoch: 2, umkProofKey: pubKey(U2.proof), accountBackupRecipient: U2.recipient, recoveryAuthority: pubKey(RA.ra2) });
 
   // ── hop cases ──
@@ -231,11 +239,25 @@ export async function generate({ fixtures: F, now }) {
     hopCase("permission-grammar", ["g1"], resign(g, [byAdmin], known1), "bad-encoding");
   }
   {
+    const work = S.work.entry.serverId;
+    const add = (e) => next(g1Body, h1, { credentials: sortCreds([...g1Body.credentials, e]) });
+    hopCase("share-with-servers", ["g1"], resign(add(entry("share", ["order:apps", "order:lifecycle", `unlock:${home}`], { servers: [home] })), [byAdmin], known1), "ok");
+    hopCase("share-unlock-outside-its-servers", ["g1"], resign(add(entry("share", ["order:apps", `unlock:${work}`], { servers: [home] })), [byAdmin], known1), "auth-state-scope");
+    hopCase("share-without-servers", ["g1"], resign(add(entry("share", ["order:apps"])), [byAdmin], known1), "bad-encoding");
+    hopCase("share-servers-unknown-server", ["g1"], resign(add(entry("share", ["order:apps"], { servers: [hex(sha256(new TextEncoder().encode("ghost-server")))] })), [byAdmin], known1), "auth-state-scope");
+    hopCase("servers-on-a-phone", ["g1"], resign(add(entry("member-phone", ["order:apps"], { servers: [home] })), [byAdmin], known1), "bad-encoding");
+    hopCase("member-phone-granted-wallet", ["g1"], resign(add(entry("member-phone", ["order:apps", "wallet"])), [byAdmin], known1), "ok");
+    hopCase("watch-granted-wallet", ["g1"], resign(add(entry("watch", [`unlock:${home}`, "wallet"])), [byAdmin], known1), "auth-state-scope");
+    const bc = clone(g2Body);
+    bc.credentials = bc.credentials.map((c) => (c.id === C.browser.id ? { ...c, permissions: ["checkpoint", "order:apps", `unlock:${home}`] } : c));
+    hopCase("browser-granted-checkpoint-without-checkpoint-key", ["g1"], resign(bc, [byAdmin], known1), "auth-state-scope");
+  }
+  {
     const b = next(g1Body, h1, { credentials: sortCreds([entry("browser", ["order:apps", `unlock:${home}`]), entry("member-phone", ["order:apps", "unlock:*"])]) });
     hopCase("last-admin-removed", ["g1"], resign(b, [byAdmin], known1), "no-admin-left");
   }
   hopCase("custody-below-policy", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { admin: "hardware" } } }, [byAdmin], known1), "custody-below-policy");
-  hopCase("policy-met", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { checkpoint: "hardware" } } }, [byAdmin], known1), "ok");
+  hopCase("policy-met", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { checkpoint: "hardware-wrapped" } } }, [byAdmin], known1), "ok");
   {
     const h = clone(hops.g2);
     h.body.v = 2;
@@ -301,7 +323,9 @@ export async function generate({ fixtures: F, now }) {
 
   // ── freshness (§28.7) ──
   const head2 = resolveChain(["g1", "g2"]);
-  const cp = (n, over = {}) => signCheckpoint({ accountId, version: 2, stateHash: h2, issuedAt: now - 60_000, ...over }, C[n].id, C[n].secret, { deterministic: true });
+  // Checkpoints are signed by the checkpoint key (O-13); a credential without one signs with its signing pair here.
+  const cp = (n, over = {}, key = "ckpt") =>
+    signCheckpoint({ accountId, version: 2, stateHash: h2, issuedAt: now - 60_000, ...over }, C[n].id, key === "ckpt" && C[n].ckpt ? C[n].ckpt.secret : C[n].secret, { deterministic: true });
   const freshCase = (name, checkpoints, command, expect) => {
     const got = freshnessDetail(head2, checkpoints, now, command);
     const want = expect === "ok" ? "fresh" : expect;
@@ -327,53 +351,94 @@ export async function generate({ fixtures: F, now }) {
     const t = cp("admin-phone");
     t.sig.mldsa = cp("stranger").sig.mldsa;
     freshCase("checkpoint-mixed-halves", [t], undefined, "mixed-credential");
+    freshCase("checkpoint-by-signing-pair", [cp("admin-phone", {}, "signing-pair")], undefined, "bad-signature");
+    const r = cp("admin-phone");
+    r.sig.role = "credential";
+    freshCase("checkpoint-role-credential", [r], undefined, "bad-encoding");
     const v = { ...cp("admin-phone"), v: 2 };
     freshCase("checkpoint-version-2", [v], undefined, "unsupported-version");
   }
   if (verifyCheckpoint(head2, cp("admin-phone"), now) !== "ok") throw new Error("checkpoint self-check");
 
-  // ── recovery (§32.3) ──
-  const rrHash = stateHash(rrBody);
-  const rr2Hash = stateHash(rr2Body);
-  const rec = (state, firstSeenAt, hopName = "rr") => ({
-    proposalHash: hopName === "rr" ? rrHash : rr2Hash,
-    baseVersion: 2,
-    baseHash: h2,
-    hop: hopName,
-    firstSeenAt,
-    effectAt: firstSeenAt + 259200 * 1000,
-    state,
-  });
-  const recCase = (name, head, record, event, expect, wantState) => {
+  // ── recovery (§32.3, owner decision O-12) ──
+  const RHOPS = { rr: rrBody, rr2: rr2Body, rrOld: rrOldBody };
+  const RHASH = Object.fromEntries(Object.entries(RHOPS).map(([k, b]) => [k, stateHash(b)]));
+  const R_WINDOW = 600_000;
+  const SKEW = 300_000;
+  const rec = (state, o = {}) => {
+    const hopName = o.hop ?? "rr";
+    const delay = o.retry ? 7 * DAY : 259200 * 1000;
+    const firstSeenAt = o.firstSeenAt ?? now - HOUR;
+    const cancelBy = RHOPS[hopName].issuedAt + delay;
+    const comEffect = cancelBy + R_WINDOW + SKEW;
+    return {
+      proposalHash: RHASH[hopName],
+      baseVersion: 2,
+      baseHash: h2,
+      hop: hopName,
+      firstSeenAt,
+      cancelBy,
+      effectAt: (o.holder ?? "box") === "com" ? comEffect : Math.max(firstSeenAt + delay, comEffect),
+      retry: !!o.retry,
+      state,
+      ...(o.cancelledAt !== undefined ? { cancelledAt: o.cancelledAt } : {}),
+    };
+  };
+  const nameOfHop = (h) => Object.keys(hops).find((k) => hops[k] === h);
+  const recCase = (name, head, record, event, expect, o = {}) => {
     const st = resolveChain(head);
+    const holder = o.holder ?? "box";
+    const at = o.now ?? now;
     const real = record && { ...record, hop: hops[record.hop] };
-    const ev = event.type === "proposal" ? { ...event, hop: hops[event.hop] } : event;
-    const r = recoveryStep(real, st, ev, now);
+    let ev = event;
+    if (event.type === "proposal") ev = { ...event, hop: hops[event.hop] };
+    if (event.type === "cancel" || event.type === "hop") {
+      const { signer: sg, ...rest } = event;
+      ev = { ...rest, qualified: canCancelRecoveryIn(st, sg, at) };
+    }
+    const r = recoveryStep(real, st, ev, at, holder);
     const got = r.ok ? "ok" : r.code;
     if (got !== expect) throw new Error(`recovery case ${name}: got ${got}, want ${expect}`);
     let output;
     if (r.ok) {
       const { hop: h, ...rest } = r.record ?? {};
-      output = { record: r.record ? { ...rest, hop: h === hops.rr ? "rr" : "rr2" } : null, accept: !!r.accept };
-      if (wantState && r.record?.state !== wantState) throw new Error(`recovery case ${name}: state ${r.record?.state}`);
+      output = { record: r.record ? { ...rest, hop: nameOfHop(h) } : null, accept: !!r.accept };
+      if (o.state && r.record?.state !== o.state) throw new Error(`recovery case ${name}: state ${r.record?.state}`);
+      if (o.retry !== undefined && r.record?.retry !== o.retry) throw new Error(`recovery case ${name}: retry ${r.record?.retry}`);
     }
-    cases.push({ name, kind: "recovery", input: { head, record, event }, expect, ...(output ? { output } : {}) });
+    cases.push({ name, kind: "recovery", input: { head, holder, ...(at !== now ? { now: at } : {}), record, event }, expect, ...(output ? { output } : {}) });
   };
-  recCase("proposal-starts-pending", ["g1", "g2"], null, { type: "proposal", hop: "rr" }, "ok", "pending");
-  recCase("tick-before-delay", ["g1", "g2"], rec("pending", now - HOUR), { type: "tick" }, "ok", "pending");
-  recCase("tick-after-delay-effective", ["g1", "g2"], rec("pending", now - 259200 * 1000 - 1), { type: "tick" }, "ok", "effective");
-  recCase("tick-at-effect-time", ["g1", "g2"], rec("pending", now - 259200 * 1000), { type: "tick" }, "ok", "effective");
-  recCase("cancel-pending", ["g1", "g2"], rec("pending", now - HOUR), { type: "cancel", proposalHash: rrHash }, "ok", "cancelled");
-  recCase("competing-proposal", ["g1", "g2"], rec("pending", now - HOUR), { type: "proposal", hop: "rr2" }, "recovery-pending");
-  recCase("cancel-with-nothing-pending", ["g1", "g2"], null, { type: "cancel", proposalHash: rrHash }, "recovery-not-pending");
-  recCase("cancel-names-another-proposal", ["g1", "g2"], rec("pending", now - HOUR), { type: "cancel", proposalHash: rr2Hash }, "recovery-not-pending");
-  recCase("cancel-after-effective", ["g1", "g2"], rec("effective", now - 4 * DAY), { type: "cancel", proposalHash: rrHash }, "recovery-effective");
-  recCase("cancel-after-cancel", ["g1", "g2"], rec("cancelled", now - HOUR), { type: "cancel", proposalHash: rrHash }, "recovery-not-pending");
-  recCase("admin-change-voids", ["g1", "g2"], rec("pending", now - HOUR), { type: "hop", transition: "change" }, "ok", "void");
-  recCase("umk-rotate-voids", ["g1", "g2"], rec("pending", now - HOUR), { type: "hop", transition: "umk-rotate" }, "ok", "void");
-  recCase("restart-mid-delay-keeps-effect-time", ["g1", "g2"], rec("pending", now - 2 * HOUR), { type: "proposal", hop: "rr" }, "ok", "pending");
+  const H = ["g1", "g2"];
+  const admin = C["admin-phone"].id;
+  const admin2 = C["admin-phone-2"].id;
+  const member = C["member-phone"].id;
+  const boxEffect = rec("pending").effectAt;
+  recCase("proposal-starts-pending", H, null, { type: "proposal", hop: "rr" }, "ok", { state: "pending" });
+  recCase("proposal-at-com", H, null, { type: "proposal", hop: "rr" }, "ok", { holder: "com", state: "pending" });
+  recCase("com-intake-backdated-proposal", H, null, { type: "proposal", hop: "rrOld" }, "expired", { holder: "com" });
+  recCase("box-takes-a-late-proposal", H, null, { type: "proposal", hop: "rrOld" }, "ok", { state: "pending" });
+  recCase("tick-before-delay", H, rec("pending"), { type: "tick", comHead: true }, "ok", { state: "pending" });
+  recCase("box-tick-after-effect-with-com-head", H, rec("pending"), { type: "tick", comHead: true }, "ok", { state: "effective", now: boxEffect });
+  recCase("box-tick-after-effect-without-com-head", H, rec("pending"), { type: "tick", comHead: false }, "ok", { state: "pending", now: boxEffect + DAY });
+  recCase("com-tick-at-effect-time", H, rec("pending", { holder: "com" }), { type: "tick" }, "ok", { holder: "com", state: "effective", now: rec("pending", { holder: "com" }).effectAt });
+  recCase("cancel-pending", H, rec("pending", { holder: "com" }), { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: admin }, "ok", { holder: "com", state: "cancelled" });
+  recCase("cancel-by-time-window-admin", H, rec("pending", { holder: "com" }), { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: admin2 }, "permission-denied", { holder: "com" });
+  recCase("cancel-by-member", H, rec("pending", { holder: "com" }), { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: member }, "permission-denied", { holder: "com" });
+  recCase("cancel-signed-at-cancel-by", H, rec("pending", { holder: "com" }), { type: "cancel", proposalHash: RHASH.rr, issuedAt: rec("pending").cancelBy, signer: admin }, "recovery-effective", { holder: "com", now: rec("pending").cancelBy + 60_000 });
+  recCase("competing-proposal", H, rec("pending"), { type: "proposal", hop: "rr2" }, "recovery-pending");
+  recCase("cancel-with-nothing-pending", H, null, { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: admin }, "recovery-not-pending", { holder: "com" });
+  recCase("cancel-names-another-proposal", H, rec("pending"), { type: "cancel", proposalHash: RHASH.rr2, issuedAt: now - 60_000, signer: admin }, "recovery-not-pending");
+  recCase("cancel-after-effective", H, rec("effective"), { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: admin }, "recovery-effective");
+  recCase("cancel-after-cancel", H, rec("cancelled", { cancelledAt: now - HOUR }), { type: "cancel", proposalHash: RHASH.rr, issuedAt: now - 60_000, signer: admin }, "recovery-not-pending");
+  recCase("qualified-admin-change-voids", H, rec("pending"), { type: "hop", transition: "change", signer: admin }, "ok", { state: "void" });
+  recCase("unqualified-admin-change-refused", H, rec("pending"), { type: "hop", transition: "change", signer: admin2 }, "recovery-pending");
+  recCase("umk-rotate-voids", H, rec("pending"), { type: "hop", transition: "umk-rotate", signer: admin }, "ok", { state: "void" });
+  recCase("restart-mid-delay-keeps-effect-time", H, rec("pending", { firstSeenAt: now - 2 * HOUR }), { type: "proposal", hop: "rr" }, "ok", { state: "pending" });
   recCase("proposal-on-another-base", ["g1"], null, { type: "proposal", hop: "rr" }, "auth-state-chain");
-  recCase("new-proposal-after-cancel", ["g1", "g2"], rec("cancelled", now - HOUR), { type: "proposal", hop: "rr2" }, "ok", "pending");
+  recCase("new-proposal-after-old-cancel", H, rec("cancelled", { cancelledAt: now - 31 * DAY }), { type: "proposal", hop: "rr2" }, "ok", { state: "pending", retry: false });
+  recCase("retry-within-30-days", H, rec("cancelled", { cancelledAt: now - 10 * DAY }), { type: "proposal", hop: "rr2" }, "ok", { state: "pending", retry: true });
+  recCase("cancel-of-a-retry", H, rec("pending", { hop: "rr2", retry: true, holder: "com" }), { type: "cancel", proposalHash: RHASH.rr2, issuedAt: now - 60_000, signer: admin }, "recovery-not-cancellable", { holder: "com" });
+  recCase("change-during-a-retry", H, rec("pending", { hop: "rr2", retry: true }), { type: "hop", transition: "change", signer: admin }, "recovery-pending");
 
   // ── holder (§28.5) ──
   const holderCase = (name, floor, offered, accepted, expect) => {
@@ -424,13 +489,13 @@ export async function generate({ fixtures: F, now }) {
     spec: "pq-suites.md §28 (also §30.3 projection, §32.3 recovery)",
     generator: "scripts/q01-vectors/auth-state.mjs",
     about:
-      "Authorization-state hops (kind hop: verify `hop` after the chain `input.chain` of fixture hops, each verified from genesis; output version and stateHash), the 24-hour rule (kind freshness: freshnessDetail of the head named by input.head with input.checkpoints and an already-verified input.command; ok means fresh), the recovery-replace machine (kind recovery: recoveryStep; hop names refer to fixtures.hops; output.record omits nothing but the hop, given by name), the holder floor rule (kind holder) and the /boot unlock projection (kind projection: verify input.file under input.stkPub against input.floor; on ok, derive the body from the head and compare). Clients (webapp, Swift, Kotlin) check hop, freshness, recovery and holder; the box ports (Rust) check every kind; Go (premount) checks projection only. All times are against `now`.",
+      "Authorization-state hops (kind hop: verify `hop` after the chain `input.chain` of fixture hops, each verified from genesis; output version and stateHash), the 24-hour rule (kind freshness: freshnessDetail of the head named by input.head with input.checkpoints and an already-verified input.command; ok means fresh), the recovery-replace machine (kind recovery: recoveryStep at input.now (default now) for input.holder; hop names refer to fixtures.hops; a cancel or hop event names its signer, whose `qualified` flag is canCancelRecovery in the head; output.record omits nothing but the hop, given by name), the holder floor rule (kind holder) and the /boot unlock projection (kind projection: verify input.file under input.stkPub against input.floor; on ok, derive the body from the head and compare). Clients (webapp, Swift, Kotlin) check hop, freshness, recovery and holder; the box ports (Rust) check every kind; Go (premount) checks projection only. All times are against `now`.",
     now,
     fixtures: {
       accountId,
       credentials: Object.fromEntries(Object.entries(C).map(([n, c]) => [n, { id: c.id, recordHash: c.recordHash }])),
       servers: Object.fromEntries(Object.entries(S).map(([n, s]) => [n, { serverId: s.entry.serverId, stkPub: s.stkPub }])),
-      stateHashes: { g1: h1, g2: h2, g3: h3, g2e: h2e, rr: rrHash, rr2: rr2Hash },
+      stateHashes: { g1: h1, g2: h2, g3: h3, g2e: h2e, rr: RHASH.rr, rr2: RHASH.rr2, rrOld: RHASH.rrOld },
       hops,
     },
     cases,

@@ -8,6 +8,7 @@ import {
   isSensitive,
   parseHop,
   recoveryStep,
+  canCancelRecoveryIn,
   stateHash,
   unlockProjection,
   verifyChain,
@@ -39,7 +40,7 @@ describe("auth-state vectors (§28)", () => {
   it("are what the generator writes", async () => {
     const reg = await import("../../../scripts/q01-vectors.mjs");
     const gen = await import("../../../scripts/q01-vectors/auth-state.mjs");
-    const fresh = await gen.generate({ fixtures: reg.fixtures(), fx: reg.fx, now: reg.NOW, caseRandom: reg.caseRandom });
+    const fresh = reg.sortKeys(await gen.generate({ fixtures: reg.fixtures(), fx: reg.fx, now: reg.NOW, caseRandom: reg.caseRandom }));
     expect(JSON.stringify(fresh, null, 2) + "\n").toBe(readFileSync(resolve(ROOT, "packages/protocol/test-vectors/auth-state/vectors.json"), "utf8"));
     expect(reg.checkSet("auth-state", fresh)).toEqual([]);
   }, 60_000);
@@ -62,11 +63,19 @@ describe("auth-state vectors (§28)", () => {
         expect(f).toBe(d === "fresh" || d === "needs-fetch" ? d : "auth-state-stale");
       } else if (c.kind === "recovery") {
         const rec = c.input.record ? ({ ...c.input.record, hop: hopOf(c.input.record.hop) } as RecoveryPendingRecord) : null;
-        const ev = c.input.event.type === "proposal" ? { ...c.input.event, hop: hopOf(c.input.event.hop) } : c.input.event;
-        const r = recoveryStep(rec, chain(c.input.head)!, ev, NOW);
+        const head = chain(c.input.head)!;
+        const at = c.input.now ?? NOW;
+        let ev = c.input.event;
+        if (ev.type === "proposal") ev = { ...ev, hop: hopOf(ev.hop) };
+        if (ev.type === "cancel" || ev.type === "hop") {
+          const { signer, ...rest } = ev;
+          ev = { ...rest, qualified: canCancelRecoveryIn(head, signer, at) };
+        }
+        const r = recoveryStep(rec, head, ev, at, c.input.holder);
         expect(r.ok ? "ok" : r.code).toBe(c.expect);
         if (r.ok) {
-          const out = r.record ? { ...r.record, hop: r.record.hop === V.fixtures.hops.rr ? "rr" : r.record.hop === V.fixtures.hops.rr2 ? "rr2" : "?" } : null;
+          const name = r.record ? Object.keys(V.fixtures.hops).find((k) => V.fixtures.hops[k] === r.record!.hop) : undefined;
+          const out = r.record ? { ...r.record, hop: name ?? "?" } : null;
           expect({ record: out, accept: !!r.accept }).toEqual(c.output);
           if (r.accept) expect(stateHash(r.accept.body)).toBe(r.record!.proposalHash);
         }
@@ -115,7 +124,12 @@ describe("auth-state helpers", () => {
     expect(["order:apps", "order:members", "unlock:*", "restore-unlock", "checkpoint", "backup-open:*"].map((p) => isSensitive(p))).toEqual(
       [false, false, false, false, false, false],
     );
-    expect(isSensitive({ permission: "order:lifecycle", sensitive: false })).toBe(false);
+    expect(isSensitive({ op: "server.backup-now" })).toBe(false);
+    expect(isSensitive("server.backup-now")).toBe(false);
+    expect(isSensitive("members.rank")).toBe(true);
+    expect(isSensitive({ op: "members.invite", payload: { rank: "member" } })).toBe(false);
+    expect(isSensitive({ op: "members.invite", payload: { rank: "manager" } })).toBe(true);
+    expect(isSensitive("wallet")).toBe(false);
     expect(() => isSensitive("root")).toThrow();
   });
 

@@ -5,7 +5,8 @@
 //   node scripts/q01-vectors.mjs --fixtures        print the fixture seeds of §26.6.1 (hex)
 //   npx tsx scripts/q01-vectors.mjs --write <set>  run scripts/q01-vectors/<set>.mjs (added by the owning package;
 //                                                 tsx because generators import the TypeScript sources)
-// A generator module exports `async function generate({ fixtures, fx, now })` returning the full vectors object.
+// A generator module exports `async function generate({ fixtures, fx, now })` returning the full vectors object; the
+// registry puts every object's keys in canonical order before writing (§26.6), so generators never sort by hand.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -39,7 +40,8 @@ export const REFUSALS = new Set([
   "no-admin-left", "auth-state-stale", "auth-state-unknown", "recovery-pending", "recovery-not-pending",
   "recovery-effective", "wrong-server", "signer-stale-state", "not-yet-valid", "expired", "bad-window", "replayed",
   "in-progress", "outcome-unknown", "unlock-below-floor", "nonce-mismatch", "reply-key-mismatch",
-  "share-gen-mismatch", "qr-commit-mismatch", "decrypt-failed",
+  "share-gen-mismatch", "qr-commit-mismatch", "decrypt-failed", "recovery-not-cancellable", "nonce-store-failed",
+  "enrol-mismatch",
 ]);
 // Non-refusal outcomes a stateful case may expect (§28.7, §29.4).
 const OUTCOMES = new Set(["ok", "needs-fetch", "already-done"]);
@@ -68,6 +70,8 @@ export function fixtures() {
       mldsaXi: hex(fx(`${n}/mldsa`)),
       kemUnlockSeed: hex(fx(`${n}/kem-unlock`)),
       kemBackupSeed: hex(fx(`${n}/kem-backup`)),
+      ckptEdSeed: hex(fx(`${n}/ckpt-ed`)),
+      ckptMldsaXi: hex(fx(`${n}/ckpt-mldsa`)),
     };
   }
   for (const n of ["ra", "ra2"]) out.recoveryAuthorities[n] = { edSeed: hex(fx(`${n}/ed`)), mldsaXi: hex(fx(`${n}/mldsa`)) };
@@ -121,6 +125,13 @@ export function checkSet(name, v) {
   return errs;
 }
 
+/** §26.2 canonical key order (UTF-16 code units, as `canonicalJson`) for every object, recursively. */
+export function sortKeys(v) {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]));
+  return v;
+}
+
 function pathOf(set) {
   return join(VECTORS, set, "vectors.json");
 }
@@ -153,7 +164,7 @@ async function main(argv) {
       console.error(`no generator yet: ${gen} (added by ${SETS.find((s) => s.set === arg).owner})`);
       return 1;
     }
-    const v = await (await import(pathToFileURL(gen).href)).generate({ fixtures: fixtures(), fx, now: NOW, caseRandom });
+    const v = sortKeys(await (await import(pathToFileURL(gen).href)).generate({ fixtures: fixtures(), fx, now: NOW, caseRandom }));
     const errs = checkSet(arg, v);
     if (errs.length) throw new Error(errs.join("\n"));
     mkdirSync(dirname(pathOf(arg)), { recursive: true });
