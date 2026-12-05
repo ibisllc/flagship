@@ -100,5 +100,13 @@
   "Re-encrypting this server's disk. It keeps working meanwhile.": "1311195bf432",
   "This server's disk key was changed; re-encrypt to finish securing it.": "f05b0ec52ab6",
   "Changing this server's disk key after the account key change.": "0fa752a20e23",
-  "Moving this server to the new account key.": "9950f4bdb99f"
+  "Moving this server to the new account key.": "9950f4bdb99f",
+  "The server is waiting for the latest account state. Try again in a minute.": "a7892cd8cfdd",
+  "This device isn't allowed to do that. Ask an admin device.": "3a62e4396560",
+  "This is already running on the server.": "bd5263ccfa4c",
+  "The server restarted while doing this. Check the server, then try again.": "6b0ff6eca9c2",
+  "This request is too old. Try again.": "537b5c47377b",
+  "This server doesn't support that yet. Update the server first.": "3bc68d81047f",
+  "The server refused this ({0}).": "2e4160a74455",
+  "A server in this order isn't in the account yet. Try again in a minute.": "316678522e3e"
 }

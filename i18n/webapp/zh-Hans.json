@@ -650,7 +650,6 @@
   "Loading…": "正在加载…",
   "Monitoring": "监控",
   "Only an admin device can change the server order.": "只有管理员设备才能更改服务器的顺序。",
-  "Another device changed the order. Showing the latest one.": "另一台设备更改了顺序。现显示最新的顺序。",
   "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.": "此服务器没有备份：替换它会丢失数据。请先设置备份，或仅在你接受数据丢失时才选择“wipe-now”。",
   "Can view": "可查看",
   "Can manage": "可管理",
@@ -4555,5 +4554,13 @@
   "Re-encrypting this server's disk. It keeps working meanwhile.": "正在重新加密此服务器的磁盘。期间它会继续运行。",
   "This server's disk key was changed; re-encrypt to finish securing it.": "此服务器的磁盘密钥已更换；重新加密以完成保护。",
   "Changing this server's disk key after the account key change.": "账户密钥更换后，正在更换此服务器的磁盘密钥。",
-  "Moving this server to the new account key.": "正在将此服务器切换到新的账户密钥。"
+  "Moving this server to the new account key.": "正在将此服务器切换到新的账户密钥。",
+  "The server is waiting for the latest account state. Try again in a minute.": "服务器正在等待最新的账户状态。请一分钟后重试。",
+  "This device isn't allowed to do that. Ask an admin device.": "此设备无权执行此操作。请让管理员设备来做。",
+  "This is already running on the server.": "此操作已在服务器上运行。",
+  "The server restarted while doing this. Check the server, then try again.": "服务器在执行时重新启动了。请检查服务器后重试。",
+  "This request is too old. Try again.": "此请求已过期。请重试。",
+  "This server doesn't support that yet. Update the server first.": "此服务器尚不支持此操作。请先更新服务器。",
+  "The server refused this ({0}).": "服务器拒绝了此操作（{0}）。",
+  "A server in this order isn't in the account yet. Try again in a minute.": "此顺序中的某台服务器尚未加入账户。请一分钟后重试。"
 }

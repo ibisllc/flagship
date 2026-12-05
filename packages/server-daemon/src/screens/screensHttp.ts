@@ -42,10 +42,8 @@ import { SERVER_WILDCARD_GRANT_PATH } from "../serverWildcardGrant.js";
 import { OUTBOUND_PROXY_PATH, type OutboundProxySummary } from "../outboundProxy/http.js";
 import { isAppApiKeysPath, type AppApiKeysHttp } from "../appApiKeys.js";
 import { ACCESS_ALERTS_PATH, buildAccessAlertSettingHttp, type AccessAlertSetting } from "../egress/accessAlertSetting.js";
-import { SERVER_ORDER_PATH, buildServerOrderHttp } from "../serverOrderHttp.js";
 import { SERVING_PATH, buildServingHttp } from "../servingHttp.js";
 import type { ServingStore } from "../servingStore.js";
-import type { ServerOrderHolder } from "../serverOrderHolder.js";
 import { DEBUG_PATH, DEBUG_REVOKE_PATH, buildDebugAccessHttp, type DebugAccessController } from "../debugAccessGate.js";
 import { BOX_RELEASE_PATH, buildBoxReleaseHttp, type BoxReleaseConsumer } from "../retailClaim/releaseOrder.js";
 import { DIRECT_ACCESS_PATH, DIRECT_ADDRESS_PATH, LAN_HINT_V2_PATH, buildDirectAccessHttp, type buildSignedLanHintV2, type DirectAccessController } from "../directAccess.js";
@@ -249,12 +247,6 @@ export interface ScreensHttpDeps {
    * Absent on a box without it: the path 404s and the apps skip it.
    */
   accessAlerts?: Pick<AccessAlertSetting, "enabled" | "set"> | null;
-  /**
-   * The owner's server order (`/api/screens/server-order`, serverOrderHttp.ts):
-   * the phone delivers a new order straight to the box and reads back which
-   * one it holds. Absent ⇒ the path 404s and the order arrives via `.com`.
-   */
-  serverOrder?: Pick<ServerOrderHolder, "current" | "offer"> | null;
   /** This server's GPUs, their holders and queue (gpu/http.ts); it denies companions itself. */
   accelerators?: ((path: string, method: string, req: HttpRequest) => Promise<HttpResponse | null>) | null;
   /** Local AI (localAi/http.ts): models, the job queue, fine-tuning, app grants. */
@@ -707,14 +699,6 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
 
     if (deps.localAi && path.startsWith("/api/screens/local-ai")) {
       const r = await deps.localAi(path, method, req);
-      if (r) return r;
-    }
-
-    if (deps.serverOrder && path === SERVER_ORDER_PATH) {
-      const r = await buildServerOrderHttp({
-        holder: deps.serverOrder,
-        denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
-      })(path, method, req);
       if (r) return r;
     }
 

@@ -31,7 +31,6 @@ import {
   verifyBoxTrustStatusReportFast,
   type BoxTrustStatusReport,
   type DaemonStatusReport,
-  type SignedServerOrder,
 } from "@flagship/protocol";
 import { sha256 } from "@noble/hashes/sha256";
 import type {
@@ -51,7 +50,7 @@ import type {
 } from "@flagship/storage";
 import { HEX64, HEX128, bytesToHex, hexToBytes } from "./hex.js";
 import { healthForPods, type BoxHealthReport } from "./serverHealth.js";
-import { readServerOrder } from "./serverOrder.js";
+import { readServerOrder, type ServerOrderWire } from "./serverOrder.js";
 import { parseBoxLevel, updateRequiredFor, type UpdateRequiredView } from "./boxUpdateRequired.js";
 import { gateBoxMessage, installationPolicy, verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import { effectiveTierOf } from "./meter.js";
@@ -326,7 +325,7 @@ export interface PodInventory {
   pods: OnlinePodEntry[];
   pending: PendingPodEntry[];
   /** The owner's signed server order, or null when none (docs/server-order.md). */
-  serverOrder: SignedServerOrder | null;
+  serverOrder: ServerOrderWire | null;
   /** The account's key epoch (account master-key rotation); present when the usernames store is wired. */
   keyEpoch?: number;
   fetchedAt: number;
@@ -361,7 +360,7 @@ export async function buildPodInventory(
     deps.authCodes
       ? deps.authCodes.listOutstandingByUsername(username, now).catch(() => null)
       : Promise.resolve(null);
-  const serverOrderP: Promise<SignedServerOrder | null> = deps.serverOrders
+  const serverOrderP: Promise<ServerOrderWire | null> = deps.serverOrders
     ? readServerOrder(deps.serverOrders, username).catch(() => null)
     : Promise.resolve(null);
   const demoP: Promise<boolean> =

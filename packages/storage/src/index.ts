@@ -33,3 +33,4 @@ export * from "./equivocationProofs.js";
 export * from "./credentialDirectory.js";
 export * from "./recoveryRecordsV4.js";
 export * from "./umkRotations.js";
+export * from "./boxCommands.js";

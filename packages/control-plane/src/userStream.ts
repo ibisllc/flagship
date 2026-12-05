@@ -75,12 +75,12 @@ export function computePodInventoryCursor(inv: PodInventory): string {
     .sort();
 
   // A reorder moves the cursor at once (docs/server-order.md); the order's
-  // signature already commits to its servers and date.
+  // command's nonce is new with every reorder.
   const projection = JSON.stringify({
     username: inv.username,
     pods,
     pending,
-    serverOrder: inv.serverOrder?.signature ?? "",
+    serverOrder: inv.serverOrder?.command.nonce ?? "",
     // An account key rotation wakes a held stream at once (its devices then fetch their delivery).
     ...(inv.keyEpoch ? { keyEpoch: inv.keyEpoch } : {}),
   });

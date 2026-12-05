@@ -650,7 +650,6 @@
   "Loading…": "読み込み中…",
   "Monitoring": "モニタリング",
   "Only an admin device can change the server order.": "サーバーの順序を変更できるのは管理者デバイスだけです。",
-  "Another device changed the order. Showing the latest one.": "別のデバイスが順序を変更しました。最新の順序を表示しています。",
   "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.": "このサーバーにはバックアップがありません。置き換えるとデータが失われます。先にバックアップを設定するか、データ損失を受け入れる場合にのみ「wipe-now」を選んでください。",
   "Can view": "閲覧可",
   "Can manage": "管理可",
@@ -4555,5 +4554,13 @@
   "Re-encrypting this server's disk. It keeps working meanwhile.": "このサーバーのディスクを再暗号化しています。その間も動作を続けます。",
   "This server's disk key was changed; re-encrypt to finish securing it.": "このサーバーのディスク鍵は変更されました。保護を完了するには再暗号化してください。",
   "Changing this server's disk key after the account key change.": "アカウント鍵の変更に続いて、このサーバーのディスク鍵を変更しています。",
-  "Moving this server to the new account key.": "このサーバーを新しいアカウント鍵に移行しています。"
+  "Moving this server to the new account key.": "このサーバーを新しいアカウント鍵に移行しています。",
+  "The server is waiting for the latest account state. Try again in a minute.": "サーバーはアカウントの最新の状態を待っています。1分後にもう一度お試しください。",
+  "This device isn't allowed to do that. Ask an admin device.": "このデバイスにはその操作が許可されていません。管理者デバイスに依頼してください。",
+  "This is already running on the server.": "これはすでにサーバーで実行中です。",
+  "The server restarted while doing this. Check the server, then try again.": "この処理中にサーバーが再起動しました。サーバーを確認してから、もう一度お試しください。",
+  "This request is too old. Try again.": "このリクエストは古すぎます。もう一度お試しください。",
+  "This server doesn't support that yet. Update the server first.": "このサーバーはまだそれに対応していません。先にサーバーを更新してください。",
+  "The server refused this ({0}).": "サーバーがこれを拒否しました（{0}）。",
+  "A server in this order isn't in the account yet. Try again in a minute.": "この順序のサーバーの一つがまだアカウントに含まれていません。1分後にもう一度お試しください。"
 }

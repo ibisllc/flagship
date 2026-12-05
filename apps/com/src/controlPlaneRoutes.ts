@@ -159,7 +159,9 @@ import {
   handleUnrevokeServer,
   handleServerReleaseName,
   handleAccountDeletionBundle,
-  handlePostServerOrder,
+  handlePostBoxCommand,
+  handleGetBoxCommands,
+  recordServerOrderCommand,
   handleGetDirectAccess,
   handlePostDirectAccessOrder,
   handlePostDirectAddress,
@@ -416,9 +418,11 @@ import {
   handleGetDeviceLabels,
   handlePostDeviceLabel,
   handlePostPushToken,
+  comAccountCommandState,
   type AuthStateServiceDeps,
+  type BoxCommandLaneDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
 import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
@@ -1210,7 +1214,8 @@ const ROUTE_RE = {
   ACCOUNT_PUSH_TOKEN: /^\/api\/accounts\/([^/]+)\/push-token$/,
   ACCOUNT_READ_TOKEN: /^\/api\/accounts\/([^/]+)\/read-token$/,
   // The owner's server order (docs/server-order.md): POST the signed order.
-  SERVER_ORDER: /^\/api\/accounts\/([^/]+)\/server-order$/,
+  BOX_COMMANDS_POST: /^\/api\/accounts\/([0-9a-f]{32})\/box-commands$/,
+  BOX_COMMANDS_GET: /^\/api\/box-commands\/([0-9a-f]{32})\/([0-9a-f]{64})$/,
   // Direct access (docs/direct-access-and-domains.md §6): owner orders, the box's address update, fshp.app names.
   DIRECT_ACCESS: /^\/api\/accounts\/([^/]+)\/direct-access$/,
   DIRECT_NAMES: /^\/api\/accounts\/([^/]+)\/direct-names$/,
@@ -1275,7 +1280,6 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ASSURANCE_POLICY_SCOPE, methods: ["GET"] },
   { re: ROUTE_RE.ASSURANCE_POLICY_CARRIES, methods: ["GET"] },
   { re: ROUTE_RE.ACCOUNT_READ_TOKEN },
-  { re: ROUTE_RE.SERVER_ORDER },
   { re: ROUTE_RE.ACCOUNT_PROFILE },
   { re: ROUTE_RE.ACCOUNT_DEVICE_LABELS },
   { re: ROUTE_RE.ACCOUNT_DEVICE_LABEL },
@@ -3545,17 +3549,12 @@ export async function tryControlPlane(
     if (denied) return denied;
     return finish(await handleProbeDirectName({ ...directAccessDeps(env, storage), prober: fetchProber() }, account, m[2]!));
   }
-  if (method === "POST" && (m = path.match(ROUTE_RE.SERVER_ORDER))) {
-    return finish(await handlePostServerOrder(
-      {
-        usernames: storage.usernames,
-        servers: storage.servers,
-        serverOrders: storage.serverOrders,
-        grants: storage.deviceCapabilityGrants,
-      },
-      decodeURIComponent(m[1]!),
-      await readJson(request),
-    ));
+  // Q01 P29 (pq-suites.md §29.5 window D): signed box orders deposited for the account's boxes; each box verifies again.
+  if (method === "POST" && (m = path.match(ROUTE_RE.BOX_COMMANDS_POST))) {
+    return finish(await handlePostBoxCommand(boxCommandLaneDeps(storage, env), m[1]!, await readJson(request)));
+  }
+  if (method === "GET" && (m = path.match(ROUTE_RE.BOX_COMMANDS_GET))) {
+    return finish(await handleGetBoxCommands(boxCommandLaneDeps(storage, env), m[1]!, m[2]!));
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.ACCOUNT_DIRECTORY))) {
     const accountId = decodeURIComponent(m[1]!);
@@ -5594,6 +5593,20 @@ function accountReadTokenDeps(storage: D1Storage, env: ControlPlaneEnv) {
     nonces: new D1NonceStore(env.DB),
     authStates: new D1AuthStateStorage(env.DB as D1Database),
     commandReplay: (accountId: string) => new D1CommandReplayStore(env.DB as D1Database, accountId),
+  };
+}
+
+/** `.com`'s command lane to the boxes (boxCommandLane.ts, Q01 P29); a kept `server.order` also becomes the account's order. */
+function boxCommandLaneDeps(storage: D1Storage, env: ControlPlaneEnv): BoxCommandLaneDeps {
+  const deps = authStateDeps(storage, env);
+  return {
+    commands: new D1BoxCommandStorage(env.DB as D1Database),
+    accountState: (accountId) => comAccountCommandState(deps, accountId),
+    now: () => Date.now(),
+    onServerOrder: async (accountId, command) => {
+      const username = await deps.store.usernameFor(accountId);
+      if (username) await recordServerOrderCommand(storage.serverOrders, username, command);
+    },
   };
 }
 

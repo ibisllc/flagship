@@ -206,7 +206,7 @@ describe("the service worker's device-removed push", () => {
     const sw = src("service-worker.js");
     const branch = sw.slice(sw.indexOf('data.category === "device-removed"'), sw.indexOf("An operator's notice to the account"));
     expect(branch).not.toMatch(/indexedDB|deleteDatabase|localStorage|caches\.delete/);
-    expect(sw).toContain('SHELL_VERSION = "v319"');
+    expect(sw).toContain('SHELL_VERSION = "v320"');
     expect(sw).toContain('"/lib/resetAccountKeysUi.js"');
   });
 });

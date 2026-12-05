@@ -650,7 +650,6 @@
   "Loading…": "Cargando…",
   "Monitoring": "Supervisión",
   "Only an admin device can change the server order.": "Solo un dispositivo administrador puede cambiar el orden de los servidores.",
-  "Another device changed the order. Showing the latest one.": "Otro dispositivo cambió el orden. Se muestra el más reciente.",
   "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.": "Este servidor no tiene copia de seguridad: si lo reemplazas, se perderán sus datos. Configura antes la copia, o elige 'wipe-now' solo si aceptas perder datos.",
   "Can view": "Puede ver",
   "Can manage": "Puede gestionar",
@@ -4555,5 +4554,13 @@
   "Re-encrypting this server's disk. It keeps working meanwhile.": "Volviendo a cifrar el disco de este servidor. Sigue funcionando mientras tanto.",
   "This server's disk key was changed; re-encrypt to finish securing it.": "La clave del disco de este servidor cambió; vuelve a cifrarlo para terminar de protegerlo.",
   "Changing this server's disk key after the account key change.": "Cambiando la clave del disco de este servidor tras el cambio de la clave de la cuenta.",
-  "Moving this server to the new account key.": "Pasando este servidor a la nueva clave de la cuenta."
+  "Moving this server to the new account key.": "Pasando este servidor a la nueva clave de la cuenta.",
+  "The server is waiting for the latest account state. Try again in a minute.": "El servidor está esperando el estado más reciente de la cuenta. Inténtalo de nuevo en un minuto.",
+  "This device isn't allowed to do that. Ask an admin device.": "Este dispositivo no tiene permiso para hacer eso. Pídeselo a un dispositivo administrador.",
+  "This is already running on the server.": "Esto ya se está ejecutando en el servidor.",
+  "The server restarted while doing this. Check the server, then try again.": "El servidor se reinició mientras hacía esto. Revisa el servidor y vuelve a intentarlo.",
+  "This request is too old. Try again.": "Esta solicitud es demasiado antigua. Inténtalo de nuevo.",
+  "This server doesn't support that yet. Update the server first.": "Este servidor aún no lo admite. Actualiza primero el servidor.",
+  "The server refused this ({0}).": "El servidor rechazó esto ({0}).",
+  "A server in this order isn't in the account yet. Try again in a minute.": "Un servidor de este orden aún no está en la cuenta. Inténtalo de nuevo en un minuto."
 }

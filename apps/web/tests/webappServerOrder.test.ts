@@ -1,20 +1,12 @@
-// The owner's server order on the webapp (docs/server-order.md): the envelope
-// against the shared vectors, signing with the sensitive-order key, saving
-// (post, put back on failure, a newer order elsewhere, demo kept local), Home
-// ranking with the Leader badge and "standing in", and Make leader on a
+// The owner's server order on the webapp (docs/server-order.md; Q01 P29: a `server.order` command v1 deposited in
+// `.com`'s box command lane): saving (deposit, put back on failure, demo kept local), the order `.com` returns, Home
+// ranking with the Leader badge and "standing in", handing the command to the online boxes, and Make leader on a
 // server's page moving the server to the top of Home.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { verifyServerOrder } from "@flagship/protocol";
-
-const V = JSON.parse(
-  readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/server-order/vectors.json"), "utf8"),
-);
-const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
-const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -43,8 +35,13 @@ async function load(rel: string) {
 }
 
 const USER = "plucky-avocet";
-const UMK = fromHex(V.keys.umkSeedHex);
-const [A, B, C] = V.order.fields.stks as string[];
+const ACCOUNT = "ac".repeat(16);
+const [A, B, C] = ["a1".repeat(32), "b2".repeat(32), "c3".repeat(32)];
+const SID: Record<string, string> = { [A]: "1a".repeat(32), [B]: "2b".repeat(32), [C]: "3c".repeat(32) };
+const STATE = { body: { accountId: ACCOUNT, version: 2, servers: [A, B, C].map((stk) => ({ serverId: SID[stk], stkEd: stk, domain: `x${stk.slice(0, 4)}.${USER}.flagship.services` })) } };
+/** A stand-in for the signed command: the box and `.com` verify; the webapp only builds the payload. */
+const fakeSign = vi.fn(async (payload: Record<string, unknown>) => ({ v: 1, op: "server.order", accountId: ACCOUNT, serverId: "*", payload: { ...payload, opId: "00".repeat(16) }, nonce: "11".repeat(16), issuedAt: NOW, expiresAt: NOW + 60_000 }));
+const orderWire = (stks: string[], issuedAt: number) => ({ command: { op: "server.order", accountId: ACCOUNT, payload: { order: stks.map((s) => SID[s]) }, issuedAt } });
 const HOME3 = `home3.${USER}.flagship.services`;
 const LETICIA = `leticia.${USER}.flagship.services`;
 const OFFICE = `office.${USER}.flagship.services`;
@@ -67,86 +64,38 @@ beforeEach(async () => {
   const { _resetServerOrdersForTests } = await load("lib/serverOrder.js");
   _resetServerOrdersForTests();
   const { getSession } = await load("lib/state.js");
-  Object.assign(getSession(), { username: USER, umk: UMK, adminRootSeed: null });
+  Object.assign(getSession(), { username: USER, accountId: ACCOUNT, authState: STATE, umk: null, adminRootSeed: null });
 });
 
 afterEach(() => {
   delete (globalThis as { document?: unknown }).document;
 });
 
-describe("the order envelope", () => {
-  it("reproduces the vector's canonical bytes and IRK signature", async () => {
-    const { canonicalServerOrderBytes, buildSignedServerOrder } = await load("lib/serverOrder.js");
-    const { signWithIrk } = await load("keystore.js");
-    expect(utf8(canonicalServerOrderBytes(V.order.fields))).toBe(V.order.canonical);
-    const wire = await buildSignedServerOrder(
-      { username: V.order.fields.user, stks: V.order.fields.stks },
-      { umk: UMK, now: () => V.order.fields.issuedAt, nonceHex: V.order.fields.nonce, sign: signWithIrk },
-    );
-    expect(wire).toEqual(V.order.wire);
-    expect(wire.signature).toBe(V.order.signatureHex);
-    expect(verifyServerOrder(wire.order, wire.signature, fromHex(V.keys.irkPubHex))).toBe(true);
-  });
-
-  it("refuses every refuse case", async () => {
-    const { canonicalServerOrderBytes } = await load("lib/serverOrder.js");
-    for (const r of V.refuse) expect(() => canonicalServerOrderBytes(r.fields), r.why).toThrow();
-  });
-
-  it("is a sensitive order: the admin root signs it when held", async () => {
-    const { SENSITIVE_TAGS, canonicalTag, makeSensitiveSigner } = await load("lib/adminRoot.js");
-    const { canonicalServerOrderBytes } = await load("lib/serverOrder.js");
-    expect(SENSITIVE_TAGS.has("flagship/server-order/v1")).toBe(true);
-    expect(SENSITIVE_TAGS.has("flagship/set-leader/v1")).toBe(false);
-    const bytes = canonicalServerOrderBytes(V.order.fields);
-    expect(canonicalTag(bytes)).toBe("flagship/server-order/v1");
-    const admin = vi.fn(async () => new Uint8Array(64).fill(1));
-    const legacy = vi.fn(async () => new Uint8Array(64));
-    await makeSensitiveSigner(new Uint8Array(32), legacy, { signWithAdminRoot: admin })(UMK, bytes);
-    expect(admin).toHaveBeenCalledTimes(1);
-    expect(legacy).not.toHaveBeenCalled();
-  });
-});
-
 describe("saving the order", () => {
-  it("posts the signed order to the account and keeps it", async () => {
+  it("deposits a server.order naming the serverIds and keeps it", async () => {
     const { saveServerOrder, currentServerOrder } = await load("lib/serverOrder.js");
-    const { signWithIrk } = await load("keystore.js");
     const fetch = vi.fn(async () => ok());
-    await saveServerOrder({ stks: [B, A] }, { fetch, comBase: "https://com", now: () => NOW, sign: signWithIrk, demo: false });
+    await saveServerOrder({ stks: [B, A] }, { fetch, comBase: "https://com", now: () => NOW, sign: fakeSign, demo: false });
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`https://com/api/accounts/${USER}/server-order`);
+    expect(url).toBe(`https://com/api/accounts/${ACCOUNT}/box-commands`);
     const body = JSON.parse(String(init.body));
-    expect(body.order).toMatchObject({ user: USER, stks: [B, A], issuedAt: NOW });
-    expect(verifyServerOrder(body.order, body.signature, fromHex(V.keys.irkPubHex))).toBe(true);
+    expect(body.command.op).toBe("server.order");
+    expect(body.command.payload.order).toEqual([SID[B], SID[A]]);
     expect(currentServerOrder()).toEqual([B, A]);
   });
 
-  it("puts the previous order back when the post fails, with the reason", async () => {
+  it("puts the previous order back when the deposit is refused, with the reason", async () => {
     const { saveServerOrder, currentServerOrder, rememberServerOrder } = await load("lib/serverOrder.js");
-    rememberServerOrder(USER, { order: { user: USER, stks: [A, B], issuedAt: 5, nonce: "00".repeat(32) }, signature: "" });
-    const fetch = vi.fn(async () => fail(403, "invalid signature"));
-    await expect(saveServerOrder({ stks: [B, A] }, { fetch, comBase: "https://com", demo: false })).rejects.toThrow(
-      "invalid signature",
-    );
+    rememberServerOrder(USER, orderWire([A, B], 5));
+    const fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ code: "bad-signature" }) }) as unknown as Response);
+    await expect(saveServerOrder({ stks: [B, A] }, { fetch, comBase: "https://com", sign: fakeSign, demo: false })).rejects.toThrow(/refused/);
     expect(currentServerOrder()).toEqual([A, B]);
   });
 
-  it("says a newer order exists on 409", async () => {
-    const { saveServerOrder } = await load("lib/serverOrder.js");
-    const fetch = vi.fn(async () => fail(409, "stale"));
-    await expect(saveServerOrder({ stks: [B, A] }, { fetch, comBase: "https://com", demo: false })).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringMatching(/Another device changed the order/),
-    });
-  });
-
-  it("refuses without an unlocked session and puts the order back", async () => {
+  it("refuses an order naming a server the account's state does not list, and puts the order back", async () => {
     const { saveServerOrder, currentServerOrder } = await load("lib/serverOrder.js");
-    const { getSession } = await load("lib/state.js");
-    getSession().umk = null;
     const fetch = vi.fn();
-    await expect(saveServerOrder({ stks: [B, A] }, { fetch, demo: false })).rejects.toThrow(/unlock/);
+    await expect(saveServerOrder({ stks: ["dd".repeat(32)] }, { fetch, sign: fakeSign, demo: false })).rejects.toThrow(/isn't in the account/);
     expect(fetch).not.toHaveBeenCalled();
     expect(currentServerOrder()).toEqual([]);
   });
@@ -160,15 +109,14 @@ describe("saving the order", () => {
     expect(currentServerOrder()).toEqual([B, A]);
   });
 
-  it("takes the newest order `.com` returns and ignores an older one", async () => {
+  it("takes the newest order `.com` returns and ignores an older one or another account's", async () => {
     const { rememberServerOrder, currentServerOrder } = await load("lib/serverOrder.js");
-    const wire = (stks: string[], issuedAt: number) => ({ order: { user: USER, stks, issuedAt, nonce: "00".repeat(32) }, signature: "" });
-    rememberServerOrder(USER, wire([A, B], 10));
-    rememberServerOrder(USER, wire([B, A], 5));
+    rememberServerOrder(USER, orderWire([A, B], 10));
+    rememberServerOrder(USER, orderWire([B, A], 5));
     expect(currentServerOrder()).toEqual([A, B]);
-    rememberServerOrder(USER, wire([C, A], 11));
+    rememberServerOrder(USER, orderWire([C, A], 11));
     expect(currentServerOrder()).toEqual([C, A]);
-    rememberServerOrder("someone-else", wire([B], 99));
+    rememberServerOrder(USER, { command: { ...orderWire([B], 99).command, accountId: "ff".repeat(16) } });
     expect(currentServerOrder()).toEqual([C, A]);
   });
 });
@@ -344,32 +292,25 @@ describe("dragging on Home", () => {
 });
 
 describe("handing the order to the boxes", () => {
-  const wire = { order: { user: USER, stks: [A, B, C], issuedAt: 200, nonce: "00".repeat(32) }, signature: "ab" };
+  const command = { op: "server.order", issuedAt: 200, payload: { order: [SID[A], SID[B], SID[C]] } };
 
-  const fakeClients = (answers: Record<string, (body: unknown) => Promise<unknown>>, sessions = Object.keys(answers)) => {
-    const calls: Array<{ fqdn: string; path: string; body: unknown }> = [];
-    const clientFor = (fqdn: string) => ({
-      hasSession: () => sessions.includes(fqdn),
-      fetch: async (path: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body));
-        calls.push({ fqdn, path, body });
-        return answers[fqdn]!(body);
-      },
-    });
-    return { calls, clientFor };
+  const fakePost = (answers: Record<string, () => Promise<unknown>>) => {
+    const calls: string[] = [];
+    const post = async (fqdn: string) => {
+      calls.push(fqdn);
+      return answers[fqdn]!();
+    };
+    return { calls, post };
   };
 
-  it("posts the signed order to every online box with a session and records what each holds", async () => {
+  it("posts the command to every online box and records each that took it", async () => {
     const { deliverServerOrder, orderAckOf } = await load("lib/serverOrder.js");
-    const { ScreensError } = await load("lib/api.js");
-    const { calls, clientFor } = fakeClients({
-      [HOME3]: async () => ({ ok: true, adopted: true, heldIssuedAt: 200 }),
+    const { calls, post } = fakePost({
+      [HOME3]: async () => ({ ok: true, state: "done", outcome: { adopted: true } }),
       [LETICIA]: async () => {
-        throw new ScreensError("bad signature", 422, { error: "bad signature", heldIssuedAt: 150 });
+        throw new Error("auth-state-stale");
       },
-      [OFFICE]: async () => {
-        throw new ScreensError("HTTP 404", 404, null);
-      },
+      [OFFICE]: async () => ({ ok: false, code: "unsupported-version" }),
     });
     const pods = [
       pod(HOME3, A, 1),
@@ -378,26 +319,20 @@ describe("handing the order to the boxes", () => {
       pod(`down.${USER}.flagship.services`, "dd".repeat(32), 4, "unreachable"),
       { ...pod(`gone.${USER}.flagship.services`, "ee".repeat(32), 5), revokedAt: 1 },
     ];
-    const out = await deliverServerOrder(wire, pods, { clientFor, now: () => NOW });
-    expect(calls.map((c) => c.fqdn).sort()).toEqual([HOME3, LETICIA, OFFICE].sort());
-    expect(calls.every((c) => c.path === "/api/screens/server-order")).toBe(true);
-    expect(calls[0].body).toEqual(wire);
+    const out = await deliverServerOrder(command, pods, { post, now: () => NOW });
+    expect(calls.sort()).toEqual([HOME3, LETICIA, OFFICE].sort());
     expect(out).toEqual(expect.arrayContaining([
       { fqdn: HOME3, heldIssuedAt: 200 },
-      { fqdn: LETICIA, heldIssuedAt: 150 },
+      { fqdn: LETICIA, heldIssuedAt: null },
       { fqdn: OFFICE, heldIssuedAt: null },
     ]));
     expect(orderAckOf(pods[0])).toBe(200);
-    expect(orderAckOf(pods[1])).toBe(150);
+    expect(orderAckOf(pods[1])).toBe(100);
     expect(orderAckOf({ ...pods[1], orderIssuedAt: 300 })).toBe(300);
-    expect(orderAckOf(pods[2])).toBeNull();
   });
 
-  it("skips boxes this browser has no session for, and acks only move forward", async () => {
-    const { deliverServerOrder, orderAckOf, recordServerOrderAck } = await load("lib/serverOrder.js");
-    const { calls, clientFor } = fakeClients({ [HOME3]: async () => ({ heldIssuedAt: 120 }) }, []);
-    await deliverServerOrder(wire, [pod(HOME3, A, 1)], { clientFor, now: () => NOW });
-    expect(calls).toHaveLength(0);
+  it("acks only move forward", async () => {
+    const { orderAckOf, recordServerOrderAck } = await load("lib/serverOrder.js");
     recordServerOrderAck(HOME3, 200);
     recordServerOrderAck(HOME3, 120);
     expect(orderAckOf(pod(HOME3, A, 1))).toBe(200);
@@ -405,26 +340,22 @@ describe("handing the order to the boxes", () => {
 
   it("a save hands the order on after `.com` takes it, without waiting, and repaints Home's badge", async () => {
     const { saveServerOrder } = await load("lib/serverOrder.js");
-    const { signWithIrk } = await load("keystore.js");
     const home = await load("views/home.js");
     const pods = [pod(HOME3, A, 1), pod(LETICIA, B, 2)];
     home._setHomeServersForTests(pods.map((p) => ({ server: { serverId: p.serverDomain }, pod: p, bucket: "online" })));
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const { calls, clientFor } = fakeClients({
-      [HOME3]: async (body) => {
+    const { calls, post } = fakePost({
+      [HOME3]: async () => {
         await gate;
-        return { ok: true, adopted: true, heldIssuedAt: (body as typeof wire).order.issuedAt };
+        return { ok: true };
       },
-      [LETICIA]: async () => ({ ok: true, adopted: true, heldIssuedAt: NOW }),
+      [LETICIA]: async () => ({ ok: true }),
     });
     const fetch = vi.fn(async () => ok());
-    const out = await saveServerOrder(
-      { stks: [A, B] },
-      { fetch, comBase: "https://com", now: () => NOW, sign: signWithIrk, demo: false, pods, clientFor },
-    );
+    const out = await saveServerOrder({ stks: [A, B] }, { fetch, comBase: "https://com", now: () => NOW, sign: fakeSign, demo: false, pods, post });
     expect(out.local).toBe(false);
-    expect(calls.map((c) => c.fqdn).sort()).toEqual([HOME3, LETICIA].sort());
+    expect(calls.sort()).toEqual([HOME3, LETICIA].sort());
     expect(home._homeLeaderConfirmedForTests()).toBe(false);
     release();
     await out.delivered;
@@ -433,12 +364,10 @@ describe("handing the order to the boxes", () => {
 
   it("a demo save or a refused save hands nothing to the boxes", async () => {
     const { saveServerOrder } = await load("lib/serverOrder.js");
-    const { calls, clientFor } = fakeClients({ [HOME3]: async () => ({ heldIssuedAt: 1 }) });
-    await saveServerOrder({ stks: [A] }, { demo: true, pods: [pod(HOME3, A, 1)], clientFor });
+    const { calls, post } = fakePost({ [HOME3]: async () => ({ ok: true }) });
+    await saveServerOrder({ stks: [A] }, { demo: true, pods: [pod(HOME3, A, 1)], post });
     const fetch = vi.fn(async () => fail(403, "invalid signature"));
-    await expect(
-      saveServerOrder({ stks: [A] }, { fetch, comBase: "https://com", demo: false, pods: [pod(HOME3, A, 1)], clientFor }),
-    ).rejects.toThrow();
+    await expect(saveServerOrder({ stks: [A] }, { fetch, comBase: "https://com", sign: fakeSign, demo: false, pods: [pod(HOME3, A, 1)], post })).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
 });
@@ -455,7 +384,7 @@ describe("the server page's order card", () => {
   it("gives each server its line and the leader a caption until it confirms", async () => {
     const { leaderStatus } = await load("views/server-detail.js");
     const { rememberServerOrder } = await load("lib/serverOrder.js");
-    rememberServerOrder(USER, { order: { user: USER, stks: [A, B, C], issuedAt: 500, nonce: "00".repeat(32) }, signature: "" });
+    rememberServerOrder(USER, orderWire([A, B, C], 500));
     const pods = [pod(HOME3, A, 1, "unreachable"), { ...pod(LETICIA, B, 2), orderIssuedAt: 400 }, pod(OFFICE, C, 3)];
     const deps = { loadAccountPods: async () => pods, demo: false };
     expect(await leaderStatus(HOME3, deps)).toMatchObject({ text: "First in line to lead", waiting: false });
@@ -486,7 +415,6 @@ describe("Make leader on a server's page", () => {
   it("moves the server to the top of Home with the Leader badge before the post returns", async () => {
     const home = await load("views/home.js");
     const { makeServerLeader } = await load("views/server-detail.js");
-    const { signWithIrk } = await load("keystore.js");
     home._setHomeServersForTests(rows);
     expect(home.homeOrderView()[0]).toEqual({ fqdn: HOME3, leader: true });
 
@@ -496,7 +424,7 @@ describe("Make leader on a server's page", () => {
       await posted;
       return ok();
     });
-    const saving = makeServerLeader(OFFICE, { loadAccountPods: async () => pods, fetch, comBase: "https://com", sign: signWithIrk, demo: false });
+    const saving = makeServerLeader(OFFICE, { loadAccountPods: async () => pods, fetch, comBase: "https://com", sign: fakeSign, demo: false });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(home.homeOrderView()).toEqual([
       { fqdn: OFFICE, leader: true },
@@ -507,7 +435,7 @@ describe("Make leader on a server's page", () => {
     await saving;
     expect(home.homeOrderStks()).toEqual([C, A, B]);
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body.order.stks).toEqual([C, A, B]);
+    expect(body.command.payload.order).toEqual([SID[C], SID[A], SID[B]]);
   });
 
   it("puts Home back when the save fails", async () => {
@@ -516,8 +444,8 @@ describe("Make leader on a server's page", () => {
     home._setHomeServersForTests(rows);
     const fetch = vi.fn(async () => fail(403, "invalid signature"));
     await expect(
-      makeServerLeader(LETICIA, { loadAccountPods: async () => pods, fetch, comBase: "https://com", demo: false }),
-    ).rejects.toThrow("invalid signature");
+      makeServerLeader(LETICIA, { loadAccountPods: async () => pods, fetch, comBase: "https://com", sign: fakeSign, demo: false }),
+    ).rejects.toThrow(/refused/);
     expect(home.homeOrderView().map((r: { fqdn: string }) => r.fqdn)).toEqual([HOME3, LETICIA, OFFICE]);
     expect(home.homeOrderView()[0].leader).toBe(true);
   });

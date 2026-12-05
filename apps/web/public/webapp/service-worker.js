@@ -702,7 +702,9 @@
 //        this browser's device name and its push token as credential commands; Trusted devices lists the credentials.
 //  v319: Q01 P28: Trusted devices removes, narrows and names credentials through the recovery window (a `change` it
 //        signs); the legacy device DELETE and managed-profile calls are gone; the recovery window asks the display name.
-const SHELL_VERSION = "v319";
+//  v320: Q01 P29: owner orders to a box are credential commands (lib/boxCommand.js): the server order is a
+//        `server.order` deposited in `.com`'s box command lane and handed to the online boxes.
+const SHELL_VERSION = "v320";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -773,6 +775,7 @@ const OPTIONAL_SHELL = [
   "/lib/auditLog.js",
   "/lib/accountRead.js",
   "/lib/serverOrder.js",
+  "/lib/boxCommand.js",
   "/lib/debugAccess.js",
   "/lib/releaseThisBox.js",
   "/lib/directAccess.js",

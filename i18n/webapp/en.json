@@ -2683,10 +2683,6 @@
     "en": "Only an admin device can change the server order.",
     "ctx": "webapp/lib/serverOrder.js:324"
   },
-  "Another device changed the order. Showing the latest one.": {
-    "en": "Another device changed the order. Showing the latest one.",
-    "ctx": "webapp/lib/serverOrder.js:367"
-  },
   "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.": {
     "en": "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.",
     "ctx": "webapp/lib/serverReplacement.js:230"
@@ -18516,5 +18512,37 @@
   "Moving this server to the new account key.": {
     "en": "Moving this server to the new account key.",
     "ctx": "webapp/views/home.js umkMigrationNoteHtml (routine rotation running)"
+  },
+  "The server is waiting for the latest account state. Try again in a minute.": {
+    "en": "The server is waiting for the latest account state. Try again in a minute.",
+    "ctx": "webapp/lib/boxCommand.js:27"
+  },
+  "This device isn't allowed to do that. Ask an admin device.": {
+    "en": "This device isn't allowed to do that. Ask an admin device.",
+    "ctx": "webapp/lib/boxCommand.js:29"
+  },
+  "This is already running on the server.": {
+    "en": "This is already running on the server.",
+    "ctx": "webapp/lib/boxCommand.js:31"
+  },
+  "The server restarted while doing this. Check the server, then try again.": {
+    "en": "The server restarted while doing this. Check the server, then try again.",
+    "ctx": "webapp/lib/boxCommand.js:33"
+  },
+  "This request is too old. Try again.": {
+    "en": "This request is too old. Try again.",
+    "ctx": "webapp/lib/boxCommand.js:36"
+  },
+  "This server doesn't support that yet. Update the server first.": {
+    "en": "This server doesn't support that yet. Update the server first.",
+    "ctx": "webapp/lib/boxCommand.js:38"
+  },
+  "The server refused this ({0}).": {
+    "en": "The server refused this ({0}).",
+    "ctx": "webapp/lib/boxCommand.js:40"
+  },
+  "A server in this order isn't in the account yet. Try again in a minute.": {
+    "en": "A server in this order isn't in the account yet. Try again in a minute.",
+    "ctx": "webapp/lib/serverOrder.js:34"
   }
 }

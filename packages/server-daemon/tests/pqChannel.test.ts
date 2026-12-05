@@ -13,7 +13,6 @@ import {
   type PqSessionIdentity,
 } from "@flagship/protocol";
 import { PqChannelServer, SiblingPqPins, pqSessionFetch, pqStrictGuard, siblingChainRefusal } from "../src/pqChannel.js";
-import type { SignedServerOrder } from "@flagship/protocol";
 import type { HttpRequest, HttpResponse } from "../src/runtime.js";
 
 const NOW = Date.now();
@@ -142,43 +141,35 @@ describe("sibling PQ pins", () => {
   });
 });
 
-describe("a sibling the account vouches for (server order, pq-suites.md §16)", () => {
-  const order = (stks: string[], pqKeyIds?: string[]): SignedServerOrder => ({
-    order: { user: "alice", stks, issuedAt: NOW, nonce: "ab".repeat(32), ...(pqKeyIds ? { pqKeyIds } : {}) },
-    signature: "00".repeat(64),
-  });
-  const ctx = (o: SignedServerOrder | null, hybrid: boolean, strict: boolean) => ({ order: () => o, orderIsHybrid: () => hybrid, strict: () => strict });
+describe("a sibling the account vouches for (its authorization state's server list, Q01 P29)", () => {
+  const head = (servers: Array<{ serverId: string; stkEd: string }>) => ({ body: { servers } });
+  const ctx = (h: ReturnType<typeof head> | null, strict: boolean) => ({ head: () => h, strict: () => strict });
 
-  it("under strict: only a server the hybrid-signed order lists, with the key id it names", () => {
+  it("under strict: only a server the head lists, with exactly its hybrid key", () => {
     const kid = sib.binding.keyIdHex;
-    expect(siblingChainRefusal(ctx(null, false, true), sib.stk, kid)).toBe("no-server-order");
-    expect(siblingChainRefusal(ctx(order([box.stk]), true, true), sib.stk, kid)).toBe("not-in-server-order");
-    expect(siblingChainRefusal(ctx(order([box.stk, sib.stk], ["-", kid]), false, true), sib.stk, kid)).toBe("server-order-not-hybrid");
-    expect(siblingChainRefusal(ctx(order([box.stk, sib.stk]), true, true), sib.stk, kid)).toBe("pq-key-not-in-order");
-    expect(siblingChainRefusal(ctx(order([box.stk, sib.stk], ["-", "-"]), true, true), sib.stk, kid)).toBe("pq-key-not-in-order");
-    expect(siblingChainRefusal(ctx(order([box.stk, sib.stk], ["-", "cd".repeat(32)]), true, true), sib.stk, kid)).toBe("pq-key-not-the-orders");
-    expect(siblingChainRefusal(ctx(order([box.stk, sib.stk], ["-", kid]), true, true), sib.stk, kid)).toBeNull();
+    expect(siblingChainRefusal(ctx(null, true), sib.stk, kid)).toBe("no-auth-state");
+    expect(siblingChainRefusal(ctx(head([{ serverId: "ab".repeat(32), stkEd: box.stk }]), true), sib.stk, kid)).toBe("not-in-auth-state");
+    expect(siblingChainRefusal(ctx(head([{ serverId: "cd".repeat(32), stkEd: sib.stk }]), true), sib.stk, kid)).toBe("pq-key-not-the-states");
+    expect(siblingChainRefusal(ctx(head([{ serverId: kid, stkEd: sib.stk }]), true), sib.stk, kid)).toBeNull();
   });
 
-  it("outside strict: as before, except an order that names another key id", () => {
+  it("outside strict: as before, except a listed server presenting another key", () => {
     const kid = sib.binding.keyIdHex;
-    expect(siblingChainRefusal(ctx(null, false, false), sib.stk, kid)).toBeNull();
-    expect(siblingChainRefusal(ctx(order([box.stk]), false, false), sib.stk, kid)).toBeNull();
-    expect(siblingChainRefusal(ctx(order([sib.stk], ["cd".repeat(32)]), false, false), sib.stk, kid)).toBe("pq-key-not-the-orders");
+    expect(siblingChainRefusal(ctx(null, false), sib.stk, kid)).toBeNull();
+    expect(siblingChainRefusal(ctx(head([]), false), sib.stk, kid)).toBeNull();
+    expect(siblingChainRefusal(ctx(head([{ serverId: "cd".repeat(32), stkEd: sib.stk }]), false), sib.stk, kid)).toBe("pq-key-not-the-states");
   });
 
-  it("the pins refuse an unvouched sibling at first sight and again when the order changes", async () => {
+  it("the pins refuse an unvouched sibling at first sight and again when the state drops it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pq-chain-"));
-    let held: SignedServerOrder | null = order([box.stk, sib.stk], ["-", sib.binding.keyIdHex]);
-    const chain = (stk: string, kid: string) => siblingChainRefusal(ctx(held, true, true), stk, kid);
+    let held = head([{ serverId: sib.binding.keyIdHex, stkEd: sib.stk }]);
+    const chain = (stk: string, kid: string) => siblingChainRefusal(ctx(held, true), stk, kid);
     const pins = new SiblingPqPins({ path: join(dir, "pins.json"), fetchBinding: async () => sib.wire, chain });
     expect((await pins.bindingFor(SIB, sib.stk))?.keyIdHex).toBe(sib.binding.keyIdHex);
     expect(pins.known(SIB, sib.binding.keyIdHex)).not.toBeNull();
-    held = order([box.stk]);
+    held = head([]);
     expect(pins.known(SIB, sib.binding.keyIdHex)).toBeNull();
     expect(await pins.bindingFor(SIB, sib.stk)).toBeNull();
-    const fresh = new SiblingPqPins({ path: join(dir, "fresh.json"), fetchBinding: async () => sib.wire, chain: () => "not-in-server-order" });
-    expect(await fresh.bindingFor(SIB, sib.stk)).toBeNull();
   });
 });
 

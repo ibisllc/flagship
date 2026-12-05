@@ -485,6 +485,7 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
+import { BoxCommandRouter, serverIdForDomain } from "./commandRoute.js";
 import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
@@ -503,6 +504,10 @@ const doorbellRef: { current: Doorbell | null } = { current: null };
 const authStateRef: { current: RunningAuthState | null } = { current: null };
 /** This server's UMK migration driver (umkMigration.ts), when keyd holds the disk passphrase. */
 const umkMigrationRef: { current: UmkMigrationDriver | null } = { current: null };
+/** The one box command gate of this process and its executors (commandRoute.ts, q01-plan-v2 P29). */
+const commandRouterRef: { current: BoxCommandRouter | null } = { current: null };
+/** Polls `.com`'s command lane now (after a doorbell ring or an adopted state). */
+const commandLanePollRef: { current: (() => void) | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
@@ -1095,6 +1100,17 @@ async function main(): Promise<void> {
   // What happened on this box (apps' Activity tab). One log for the whole
   // process; shares, migration, updates, backups and app changes all write to it.
   const activityLog = new ActivityLog(defaultActivityLogPath(dataDir));
+  // Every owner order is a command v1 (pq-suites.md §29): one gate on the holder's effective head, executors
+  // registered by each subsystem below as it comes up.
+  if (env.serverFqdn) {
+    const fqdn = env.serverFqdn;
+    commandRouterRef.current = new BoxCommandRouter({
+      dataDir,
+      serverFqdn: fqdn,
+      hooks: () => authStateRef.current?.holder.commandGateHooks() ?? null,
+      serverId: () => serverIdForDomain(authStateRef.current?.holder.head() ?? null, fqdn),
+    });
+  }
   await activityLog.load().catch((e: Error) => console.warn(`[activity] load failed: ${e.message}`));
   archV2SwitchHooks.note = (kind, detail, ok) => activityLog.note(kind, detail, { ok });
   // A state file found unreadable is set aside and loaded closed; the owner
@@ -2323,15 +2339,13 @@ async function main(): Promise<void> {
   const relayLockdownRef: { current: RelayLockdownController | null } = {
     current: null,
   };
-  // The owner's server order (docs/server-order.md): who leads and who's next.
-  // It arrives on the heartbeat reply and on siblings' gossip frames; the
-  // holder adopts only a verified, newer order and keeps it across restarts.
+  // The owner's server order (docs/server-order.md): who leads and who's next. A `server.order` command v1 (Q01 P29):
+  // from an app, `.com`'s lane, the heartbeat reply or siblings' gossip, every copy through the box command gate; the
+  // holder keeps the newest verified one across restarts.
   const serverOrder = cfg
     ? buildServerOrderHolder({
         path: `${dataDir}/server-order.json`,
-        user: cfg.userId,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
+        stkOf: (sid) => authStateRef.current?.holder.head()?.body.servers?.find((x) => x.serverId === sid)?.stkEd ?? null,
         // Tell the siblings, and acknowledge to `.com` at once (the beat
         // carries `orderIssuedAt`) so the apps stop showing the leader gray.
         onAdopt: () => {
@@ -2342,6 +2356,20 @@ async function main(): Promise<void> {
       })
     : null;
   await serverOrder?.load();
+  if (serverOrder) {
+    commandRouterRef.current?.register("server.order", async (cmd) => ({ outcome: { adopted: await serverOrder.adoptVerified(cmd, "command") } }));
+  }
+  /** A server order relayed by `.com` or a sibling: only a newer one is worth a trip through the gate. */
+  const offerServerOrder = (raw: unknown, source: string) => {
+    const c = (raw as { command?: { issuedAt?: unknown } } | null)?.command;
+    if (!serverOrder || !c || typeof c.issuedAt !== "number" || c.issuedAt <= serverOrder.issuedAt()) return;
+    void commandRouterRef.current
+      ?.submit(c)
+      .then((r) => {
+        if (!r.ok) console.warn(`[server-order] the order from ${source} was not taken: ${r.code}`);
+      })
+      .catch(() => {});
+  };
   // The owner's serving time limit (the one dead-man setting; servingStore.ts): verified under the pinned
   // sensitive-order key, fed by the heartbeat reply and the admins' apps, sent in every HELLO.
   const servingRehelloRef: { current: (() => void) | null } = { current: null };
@@ -2476,8 +2504,8 @@ async function main(): Promise<void> {
     ...(servingStore ? { onServing: (raw: unknown) => void servingStore.offer(raw, ".com") } : {}),
     ...(serverOrder
       ? {
-          onServerOrder: (raw: unknown) => void serverOrder.offer(raw, ".com"),
-          readOrderIssuedAt: () => serverOrder.current()?.order.issuedAt ?? 0,
+          onServerOrder: (raw: unknown) => offerServerOrder(raw, ".com"),
+          readOrderIssuedAt: () => serverOrder.issuedAt(),
         }
       : {}),
     readLeads: () => gossipLoopRef.current?.currentLeads() ?? [],
@@ -3278,7 +3306,7 @@ async function main(): Promise<void> {
             ?.list()
             .filter((a) => appSyncRef.current?.inElection(a.serviceId) ?? true)
             .map(canonicalLabel) ?? [],
-        ...(serverOrder ? { serverOrder } : {}),
+        ...(serverOrder ? { serverOrder: { current: () => serverOrder.current(), rankOf: (stk: string) => serverOrder.rankOf(stk), offer: async (raw: unknown, from: string) => offerServerOrder(raw, from) } } : {}),
         headReceipts: {
           newest: () => authStateRef.current?.holder.newestReceipt() ?? null,
           offer: async (raw: unknown) => authStateRef.current?.holder.offerReceipt(raw),
@@ -5744,7 +5772,6 @@ async function wireRuntimeSurfaces(deps: {
     },
     appApiKeys: runtime.appApiKeys,
     accessAlerts: accessAlertSetting,
-    serverOrder: deps.serverOrder,
     serverFqdn: env.serverFqdn,
     username,
     daemonVersion: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
@@ -6460,6 +6487,17 @@ async function wireOwnerHandlers(deps: {
       })
     : null;
   authStateRef.current = authStateRun;
+  runtime.addHandler(async (req) => (commandRouterRef.current ? commandRouterRef.current.handle(req) : null));
+  if (authStateRun && cfg.authState) {
+    void commandRouterRef.current?.reconcileAtStart().catch((e: Error) => console.warn(`[command] start-up reconciliation: ${e.message}`));
+    // Deposited orders (window D) and account-wide ones wait in `.com`'s lane (boxCommandLane.ts) until they expire.
+    const accountId = cfg.authState.accountId;
+    const pollCommands = () =>
+      void commandRouterRef.current?.pollLane({ controlOrigin: env.controlPlaneBaseUrl, accountId }).catch((e: Error) => console.warn(`[command] lane: ${e.message}`));
+    setTimeout(pollCommands, 15_000).unref?.();
+    setInterval(pollCommands, 60_000).unref?.();
+    commandLanePollRef.current = pollCommands;
+  }
   const adminRootPin = await fileAdminRootPinStore(`${accessDataDir}/admin-root-pin.json`).read().catch(() => null);
   const deviceBook = new AccountDeviceBook({
     path: `${accessDataDir}/account-devices.json`,
@@ -6553,17 +6591,10 @@ async function wireOwnerHandlers(deps: {
   const comBase = env.controlPlaneBaseUrl.replace(/\/+$/, "");
   const siblingPins = new SiblingPqPins({
     path: `${accessDataDir}/pq-sibling-pins.json`,
-    // The account vouches for each sibling through the server order it signed (pq-suites.md §16).
+    // The account vouches for each sibling through its authorization state's server list (Q01 P29: the server set
+    // lives in the state; the server order no longer names keys).
     chain: (stk, keyId) =>
-      siblingChainRefusal(
-        {
-          order: () => deps.serverOrder?.current() ?? null,
-          orderIsHybrid: () => deps.serverOrder?.currentIsHybrid() ?? false,
-          strict: () => strictInForce(assurance.policy()),
-        },
-        stk,
-        keyId,
-      ),
+      siblingChainRefusal({ head: () => authStateRef.current?.holder.head() ?? null, strict: () => strictInForce(assurance.policy()) }, stk, keyId),
     fetchBinding: async (d) => {
       const r = await fetch(`${comBase}/api/server/${encodeURIComponent(d)}/pq-key-binding`, { headers: { accept: "application/json" } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -6574,9 +6605,8 @@ async function wireOwnerHandlers(deps: {
   await siblingPins.load();
   siblingAdmitRef.current = (stk) => {
     if (!strictInForce(assurance.policy())) return null;
-    const held = deps.serverOrder?.current() ?? null;
-    if (!held || !held.order.stks.includes(stk.toLowerCase())) return "not-in-server-order";
-    return deps.serverOrder?.currentIsHybrid() ? null : "server-order-not-hybrid";
+    const listed = authStateRef.current?.holder.head()?.body.servers?.some((x) => x.stkEd === stk.toLowerCase());
+    return listed ? null : "not-in-auth-state";
   };
   let podsCache: { at: number; pods: Array<{ serverDomain: string; identityPubKey: string; revokedAt?: number | null }> } | null = null;
   const siblingPods = async () => {

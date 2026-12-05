@@ -11,7 +11,7 @@
  * is up.
  */
 import { readFile } from "node:fs/promises";
-import { birthDateFromAuthCode, type SignedServerOrder } from "@flagship/protocol";
+import { birthDateFromAuthCode, type Command } from "@flagship/protocol";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { resolveCgk } from "./cgk.js";
 import type { GossipCrypto } from "./gossipCrypto.js";
@@ -47,9 +47,9 @@ export interface LeadsSnapshot {
 
 /** The box's held server order, as the gossip system uses it (serverOrderHolder.ts). */
 export interface GossipServerOrder {
-  current(): SignedServerOrder | null;
+  current(): { command: Command } | null;
   rankOf(stkHex: string): number | null;
-  offer(raw: unknown, source: string): Promise<boolean>;
+  offer(raw: unknown, source: string): Promise<void>;
 }
 
 export interface WireGossipResult {
