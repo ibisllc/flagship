@@ -4538,12 +4538,13 @@
   "Your voi.ci calls and messages": "你的 voi.ci 通话和消息",
   "Your Vault": "你的 Vault",
   "Your voucher wallet": "你的代金券钱包",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "取消勾选它不应再执行的操作。添加权限需要在管理员设备上重新批准。",
   "Change what a device can do": "更改设备可执行的操作",
   "This is the last admin device. Add another admin device first. Nothing was changed.": "这是最后一台管理员设备。请先添加另一台管理员设备。未做任何更改。",
   "The device list changed meanwhile. Nothing was changed. Try again.": "设备列表在此期间已发生变化。未做任何更改。请重试。",
   "Administrator-managed": "由管理员管理",
   "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.": "它将无法再访问你的账户和服务器。服务器会更换启动密钥，因此它将无法再启动它们。",
   "It may still have copies of:": "它可能仍保有以下内容的副本：",
-  "Only an admin device of this account can change other devices.": "只有此账户的管理员设备才能更改其他设备。"
+  "Only an admin device of this account can change other devices.": "只有此账户的管理员设备才能更改其他设备。",
+  "Remove this device from your account": "从你的账户中移除这台设备",
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "勾选它可以做的事。添加权限会给这台设备所需的密钥；添加管理员会给它账户密钥。"
 }

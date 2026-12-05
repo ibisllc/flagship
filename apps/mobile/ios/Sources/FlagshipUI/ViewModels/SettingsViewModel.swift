@@ -28,6 +28,8 @@ public final class SettingsViewModel {
         public var custody: String = ""
         public var permissions: [String] = []
         public var isCredential: Bool = false
+        /// The credential's person's level ("admin" | "member"), which bounds what Edit permissions may add.
+        public var personLevel: String? = nil
         public var id: String { deviceId }
     }
 
@@ -279,7 +281,7 @@ public final class SettingsViewModel {
                                 supportCode: "", createdAt: 0, lastSeenAt: 0, isCurrent: d.isCurrent,
                                 isAdministrator: d.permissions.contains("admin"), isRestricted: !d.permissions.contains("use:directory"),
                                 isManaged: d.managed, isLocked: false, kind: d.kind, custody: d.custody, permissions: d.permissions,
-                                isCredential: true)
+                                isCredential: true, personLevel: d.personLevel)
             }
             trustedDevices = .loaded(devices.sorted { $0.isCurrent && !$1.isCurrent })
             cacheNames(profile.displayName ?? username, devices.first(where: { $0.isCurrent })?.displayName)
@@ -373,6 +375,14 @@ public final class SettingsViewModel {
         return await editCredential(.revoke(credId: device.deviceId), reason: String(localized: "Remove a device from your account")) { report in
             if let r = report?.rotation, r == "required" || r == "recommended" { self.rotationOffer = r }
         }
+    }
+
+    /// "Remove this device from account" (§28.3 self-removal, P28 follow-up): this device signs the `change` that removes
+    /// its own credential, admin or not, before its keys are wiped. Nil once removed, else the sentence (the last admin
+    /// device is refused: `no-admin-left`).
+    @discardableResult
+    public func removeThisDeviceFromAccount() async -> String? {
+        await editCredential(.removeSelf, reason: String(localized: "Remove this device from your account"))
     }
 
     /// "Edit permissions": narrows (or, from an admin phone, changes within the kind's limits) what a credential may

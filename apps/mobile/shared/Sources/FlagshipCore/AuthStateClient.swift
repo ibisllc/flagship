@@ -111,6 +111,16 @@ public struct AuthStateClient: Sendable {
         _ = try await call("POST", accountPath(accountId, "push-token"), body: ["command": command, "providerToken": .string(providerToken)])
     }
 
+    /// `POST /api/accounts/<id>/deliveries`: a grant delivery after a widening (pq-suites §33.1, P28 follow-up).
+    public func postGrantDelivery(accountId: String, delivery: JSONValue) async throws {
+        _ = try await call("POST", accountPath(accountId, "deliveries"), body: delivery)
+    }
+
+    /// `GET /api/accounts/<id>/deliveries?cred=` (read token): `{ grants, umk, migrations }` for one credential.
+    public func deliveries(accountId: String, credId: String, token: String) async throws -> JSONValue {
+        try await call("GET", accountPath(accountId, "deliveries"), query: "cred=\(credId)", bearer: token)
+    }
+
     /// `GET /api/receipt-keys`: the receipt-key certificates (`[]` while none is certified).
     public func receiptKeyCerts() async throws -> [JSONValue] {
         try await call("GET", "api/receipt-keys")["certs"]?.array ?? []

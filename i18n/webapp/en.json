@@ -18325,10 +18325,6 @@
     "en": "Remove this browser from your account?",
     "ctx": "webapp/views/trusted-devices.js"
   },
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": {
-    "en": "This browser loses access to your account and is signed out. You confirm in your recovery window.",
-    "ctx": "webapp/views/trusted-devices.js"
-  },
   "Couldn't change the device": {
     "en": "Couldn't change the device",
     "ctx": "webapp/views/trusted-devices.js"
@@ -18359,10 +18355,6 @@
   },
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": {
     "en": "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.",
-    "ctx": "webapp/views/trusted-devices.js"
-  },
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": {
-    "en": "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.",
     "ctx": "webapp/views/trusted-devices.js"
   },
   "Start one server after a restart": {
@@ -18488,5 +18480,41 @@
   "Account display name (optional; only your devices can read it)": {
     "en": "Account display name (optional; only your devices can read it)",
     "ctx": "recovery/index.html"
+  },
+  "It will be able to:": {
+    "en": "It will be able to:",
+    "ctx": "recovery/recovery.js confirmEdit (widening, Q01 P28 follow-up)"
+  },
+  "New: {0}": {
+    "en": "New: {0}",
+    "ctx": "recovery/recovery.js confirmEdit, a permission being added"
+  },
+  "As an admin device it also receives your account's key.": {
+    "en": "As an admin device it also receives your account's key.",
+    "ctx": "recovery/recovery.js confirmEdit, widening to admin"
+  },
+  "This browser loses access to your account and is signed out.": {
+    "en": "This browser loses access to your account and is signed out.",
+    "ctx": "webapp/views/trusted-devices.js REMOVE_DEVICE_COPY.selfMessage (self-removal, Q01 P28 follow-up)"
+  },
+  "Tick what it may do. You confirm what is added in your recovery window.": {
+    "en": "Tick what it may do. You confirm what is added in your recovery window.",
+    "ctx": "webapp/views/trusted-devices.js Edit permissions (widening, Q01 P28 follow-up)"
+  },
+  "Re-encrypting this server's disk. It keeps working meanwhile.": {
+    "en": "Re-encrypting this server's disk. It keeps working meanwhile.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (pq-suites §33.4, Q01 P27)"
+  },
+  "This server's disk key was changed; re-encrypt to finish securing it.": {
+    "en": "This server's disk key was changed; re-encrypt to finish securing it.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml, owner decision O-3 wording"
+  },
+  "Changing this server's disk key after the account key change.": {
+    "en": "Changing this server's disk key after the account key change.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (compromise rotation running)"
+  },
+  "Moving this server to the new account key.": {
+    "en": "Moving this server to the new account key.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (routine rotation running)"
   }
 }

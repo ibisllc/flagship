@@ -1739,7 +1739,7 @@
     <string name="this_demo_account_is_managed_by">此演示账户由 Flagship 管理，因此无法在应用中删除；你可以将其从此设备移除。你自己创建的账户则会在这里被永久删除。</string>
     <string name="remove_this_device_from_flagship">从 Flagship 中移除此设备</string>
     <string name="remove_this_device">移除此设备</string>
-    <string name="remove_this_device_from_your_account">从你的账户中移除此设备？</string>
+    <string name="remove_this_device_from_your_account">从你的账户中移除这台设备</string>
     <string name="permanently_remove_this_device">永久移除此设备？</string>
     <string name="well_revoke_this_devices_notification_access">我们会撤销此设备的通知访问权限并擦除其本地密钥。以后请使用你的恢复通行密钥和恢复密码短语重新登录。</string>
     <string name="you_have_no_cloud_recovery_on">此账户没有云恢复。移除后，没有其他设备可以接管，你的账户将永久丢失。如果你可能想回来，请先设置恢复。</string>
@@ -4860,7 +4860,6 @@
     <string name="enrol_share_link">共享链接</string>
     <string name="subroot_needs_approval">需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。</string>
     <string name="edit_permissions">编辑权限</string>
-    <string name="untick_what_it_should_no_longer_do">取消勾选它不应再执行的操作。添加权限需要在管理员设备上重新批准。</string>
     <string name="removed_device_held_key_in_software">被移除的设备以软件方式持有你的账户密钥。请更换账户密钥，使其副本失效。</string>
     <string name="removed_device_held_key">被移除的设备持有你的账户密钥。如果其他人可能解锁它，建议更换账户密钥。</string>
     <string name="it_may_still_have_copies_of">它可能仍保有以下内容的副本：</string>
@@ -4877,4 +4876,5 @@
     <string name="this_is_the_last_admin_device_add_another_first">这是最后一台管理员设备。请先添加另一台管理员设备。未做任何更改。</string>
     <string name="the_device_list_changed_meanwhile">设备列表在此期间已发生变化。未做任何更改。请重试。</string>
     <string name="remove_a_device_from_your_account">从你的账户中移除设备</string>
+    <string name="tick_what_it_may_do_widen">勾选它可以做的事。添加权限会给这台设备所需的密钥；添加管理员会给它账户密钥。</string>
 </resources>

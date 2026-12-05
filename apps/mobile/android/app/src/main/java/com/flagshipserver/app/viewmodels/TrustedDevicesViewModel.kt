@@ -65,6 +65,8 @@ class TrustedDevicesViewModel(
         val custody: String = "",
         val permissions: List<String> = emptyList(),
         val isCredential: Boolean = false,
+        /** The credential's person's level ("admin" | "member"; null for a share): what Edit permissions may add. */
+        val personLevel: String? = null,
     )
 
     sealed interface State {
@@ -386,11 +388,36 @@ class TrustedDevicesViewModel(
     suspend fun removeManagedName(deviceId: String): Boolean =
         editCredential(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Label(deviceId, null), FSStrings.get(R.string.remove_the_managed_device_name)) is RemoveOutcome.Removed
 
+    /**
+     * A secret this admin phone delivers after a widening (§34.5): its UMK or SRK from its own stored enrolment, else the
+     * named sub-root or wallet key.
+     */
+    private suspend fun grantSecret(name: String, reason: String): ByteArray {
+        if (name != "umk" && name != "srk") return com.flagshipserver.app.keystore.SessionSubRoots.root(name, reason)
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw IllegalStateException("no credential")
+        val seed = store.kemBackupSeed(reason)
+        try {
+            val opened = session.openEnrolSecrets(seed, now())
+            try {
+                return opened[name]?.copyOf() ?: throw com.flagshipserver.app.core.pq.CredentialSessionException("needs-admin-device")
+            } finally {
+                opened.values.forEach { it.fill(0) }
+            }
+        } finally {
+            seed.fill(0)
+        }
+    }
+
     private suspend fun editCredential(request: com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest, reason: String): RemoveOutcome {
         val cd = credentialDirectory(reason) ?: return RemoveOutcome.Failed(FSStrings.get(R.string.only_an_admin_device_of_this_account_can_change_other_devices))
         return try {
             val dir = if (request is com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Label && request.name != null) directoryKeyOrNull() else null
-            val out = cd.edit(request, dir) { com.flagshipserver.app.keystore.PhoneCredentialStore.shared.saveChain(it) }
+            val out = cd.edit(
+                request, dir,
+                persist = { com.flagshipserver.app.keystore.PhoneCredentialStore.shared.saveChain(it) },
+                grantSecret = { name -> grantSecret(name, reason) },
+            )
             runCatching { load() }
             RemoveOutcome.Removed(out.report?.rotation?.takeIf { it == "required" || it == "recommended" })
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -465,6 +492,12 @@ class TrustedDevicesViewModel(
                 custody = com.flagshipserver.app.core.pq.CredentialSession.str(e["custody"]) ?: "",
                 permissions = perms,
                 isCredential = true,
+                personLevel = com.flagshipserver.app.core.pq.CredentialSession.str(e["person"])?.let { pid ->
+                    (session.state.body["people"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                        .firstOrNull { com.flagshipserver.app.core.pq.CredentialSession.str(it["id"]) == pid }
+                        ?.let { com.flagshipserver.app.core.pq.CredentialSession.str(it["level"]) }
+                },
             )
         }
         _state.value = State.Loaded(devices)

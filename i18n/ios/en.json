@@ -19208,10 +19208,6 @@
     "en": "Your voucher wallet",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
   },
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": {
-    "en": "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
-  },
   "Change what a device can do": {
     "en": "Change what a device can do",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
@@ -19239,5 +19235,15 @@
   "Only an admin device of this account can change other devices.": {
     "en": "Only an admin device of this account can change other devices.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/SettingsViewModel.swift"
+  },
+  "Remove this device from your account": {
+    "en": "Remove this device from your account",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/SettingsViewModel.swift removeThisDeviceFromAccount (Face ID reason, Q01 P28 follow-up)",
+    "manual": true
+  },
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": {
+    "en": "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift DevicePermissionEditor footer (Q01 P28 follow-up: widening)",
+    "manual": true
   }
 }

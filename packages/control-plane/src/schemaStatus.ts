@@ -243,6 +243,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   // factor grants (pq-suites.md §28.7, §32.2, §32.3, Q01 P04R).
   "0191",
   "0194",
+  // Staged UMK rotations and grant deliveries (pq-suites.md §33.1-§33.3, Q01 P27).
+  "0195",
 ];
 
 export interface SchemaStatusDeps {

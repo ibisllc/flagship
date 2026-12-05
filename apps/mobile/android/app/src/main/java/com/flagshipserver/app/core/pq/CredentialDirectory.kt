@@ -73,6 +73,10 @@ class CredentialDirectory(
         data class Revoke(override val credId: String) : EditRequest
         data class Permissions(override val credId: String, val keep: List<String>) : EditRequest
         data class Label(override val credId: String, val name: String?) : EditRequest
+        /** This credential leaves the account (§28.3 self-removal): any device, admin or not, signs it itself. */
+        data object RemoveSelf : EditRequest {
+            override val credId: String get() = ""
+        }
     }
 
     data class EditResult(val report: Revocation.Report?, val version: Long)
@@ -82,12 +86,18 @@ class CredentialDirectory(
      * published by compare-and-set (a lost race re-fetches the head and signs the same intent again, three tries).
      * [directoryKey] seals a managed name; [persist] keeps the chain.
      */
-    suspend fun edit(request: EditRequest, directoryKey: ByteArray? = null, persist: suspend (CredentialChainRecord) -> Unit = {}): EditResult {
-        if (!session.isAdmin) throw CredentialSessionException("needs-admin-device")
+    suspend fun edit(
+        request: EditRequest,
+        directoryKey: ByteArray? = null,
+        grantSecret: (suspend (String) -> ByteArray)? = null,
+        persist: suspend (CredentialChainRecord) -> Unit = {},
+    ): EditResult {
+        if (request != EditRequest.RemoveSelf && !session.isAdmin) throw CredentialSessionException("needs-admin-device")
         val label = (request as? EditRequest.Label)?.name?.let { n ->
             SubRoots.sealCredentialLabel(directoryKey ?: throw CredentialSessionException("needs-approval", "use:directory"), session.accountId, request.credId, n)
         }
         var report: Revocation.Report? = null
+        var widened: Pair<String, List<String>>? = null
         for (attempt in 1..3) {
             session.refresh(client, signer, now)
             if (!session.isFresh(now())) throw CredentialSessionException("auth-state-stale")
@@ -97,9 +107,14 @@ class CredentialDirectory(
                 is EditRequest.Revoke -> Revocation.Edit.Revoke(request.credId)
                 is EditRequest.Permissions -> Revocation.Edit.Permissions(request.credId, request.keep)
                 is EditRequest.Label -> Revocation.Edit.Label(request.credId, label)
+                EditRequest.RemoveSelf -> Revocation.Edit.Revoke(session.credId)
             }
             if (request is EditRequest.Revoke) creds.firstOrNull { CredentialSession.str(it["id"]) == request.credId }?.let { e ->
                 report = Revocation.report(CredentialSession.str(e["kind"]) ?: "", CredentialSession.str(e["custody"]) ?: "", CredentialSession.perms(e))
+            }
+            if (request is EditRequest.Permissions) creds.firstOrNull { CredentialSession.str(it["id"]) == request.credId }?.let { e ->
+                val names = Revocation.widenedSecrets(CredentialSession.str(e["kind"]) ?: "", CredentialSession.perms(e), request.keep)
+                widened = if (names.isEmpty()) null else request.credId to names
             }
             val next = Revocation.credentialEdit(creds, edit)
             val change = Revocation.credentialChange(session.state, signer(), session.credId, next, now())
@@ -109,12 +124,32 @@ class CredentialDirectory(
                 val keys = HeadReceiptStore.keys(runCatching { client.receiptKeyCerts() }.getOrDefault(emptyList()), now())
                 session.adopt(listOf(change), posted.head, posted.receipt, now(), keys)
                 persist(session.chain)
+                widened?.let { (id, names) -> deliverGrant(id, names, grantSecret ?: throw CredentialSessionException("needs-admin-device")) }
                 return EditResult(report, session.version)
             } catch (e: AuthStateClient.Refused) {
                 if (e.code != "auth-state-conflict" || attempt == 3) throw e
             }
         }
         throw CredentialSessionException("auth-state-conflict")
+    }
+
+    /**
+     * After a widening `change` this device signed (P28 follow-up, §33.1): seals the secrets the new permissions allow to
+     * the credential's backup KEM key and deposits them at `.com` (`flagship/grant-delivery/v1`). [secret] gives this
+     * admin phone's own sub-roots, wallet key, UMK and SRK by name.
+     */
+    suspend fun deliverGrant(credId: String, names: List<String>, secret: suspend (String) -> ByteArray) {
+        val creds = (session.state.body["credentials"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+        val e = creds.firstOrNull { CredentialSession.str(it["id"]) == credId } ?: throw CredentialSessionException("signer-unknown")
+        val recJson = session.state.records[CredentialSession.str(e["recordHash"]) ?: ""] ?: throw CredentialSessionException("signer-unknown")
+        val record = Credential.parseRecord(recJson)
+        val secrets = names.associateWith { secret(it) }
+        try {
+            val delivery = EnrolmentV3.grantDelivery(session.state, signer(), credId, record, names, secrets)
+            client.postGrantDelivery(session.accountId, delivery)
+        } finally {
+            secrets.values.forEach { it.fill(0) }
+        }
     }
 
     /** Registers (or drops) this credential's push token; the token id on a register. */

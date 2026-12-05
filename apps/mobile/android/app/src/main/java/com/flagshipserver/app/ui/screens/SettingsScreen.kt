@@ -646,6 +646,18 @@ fun SettingsScreen(nav: NavController) {
                                     )
                                 }
                             }
+                            // §28.3 self-removal (P28 follow-up): the credential leaves the account state before its
+                            // keys go, so the servers and `.com` stop honouring it at once. Best effort: wiping the
+                            // keys still ends their use, and an admin device can remove the entry later.
+                            runCatching {
+                                val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+                                val session = store.session(System.currentTimeMillis())
+                                if (session != null) {
+                                    val reason = FSStrings.get(R.string.remove_this_device_from_your_account)
+                                    com.flagshipserver.app.core.pq.CredentialDirectory(session, com.flagshipserver.app.core.pq.AuthStateClient(), { store.signer(reason) })
+                                        .edit(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.RemoveSelf)
+                                }
+                            }
                             Keystore.wipe()
                             Keystore.setPushTokenId(null)
                             app.signOut()

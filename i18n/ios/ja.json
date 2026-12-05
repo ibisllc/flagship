@@ -4538,12 +4538,13 @@
   "Your voi.ci calls and messages": "voi.ci の通話とメッセージ",
   "Your Vault": "Vault",
   "Your voucher wallet": "バウチャーウォレット",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "今後させないことのチェックを外してください。権限を追加するには、管理者デバイスで新たに承認する必要があります。",
   "Change what a device can do": "デバイスができることを変更",
   "This is the last admin device. Add another admin device first. Nothing was changed.": "これは最後の管理者デバイスです。先に別の管理者デバイスを追加してください。何も変更されていません。",
   "The device list changed meanwhile. Nothing was changed. Try again.": "その間にデバイスの一覧が変わりました。何も変更されていません。もう一度お試しください。",
   "Administrator-managed": "管理者が管理",
   "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.": "このデバイスはアカウントとサーバーにアクセスできなくなります。サーバーが起動キーを変更するため、このデバイスはもうサーバーを起動できません。",
   "It may still have copies of:": "次のもののコピーをまだ持っている可能性があります：",
-  "Only an admin device of this account can change other devices.": "他のデバイスを変更できるのは、このアカウントの管理者デバイスだけです。"
+  "Only an admin device of this account can change other devices.": "他のデバイスを変更できるのは、このアカウントの管理者デバイスだけです。",
+  "Remove this device from your account": "このデバイスをアカウントから削除",
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "このデバイスに許可する操作にチェックを入れます。権限を追加すると必要な鍵が渡されます。管理者を追加するとアカウントの鍵が渡されます。"
 }

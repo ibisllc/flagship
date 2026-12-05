@@ -4508,7 +4508,6 @@
   "Remove this browser": "このブラウザを削除",
   "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": "このデバイスはアカウントとサーバーにアクセスできなくなります。確認は復元ウィンドウで行います。そこには、このデバイスがまだ持っている可能性のあるものが表示されます。",
   "Remove this browser from your account?": "このブラウザをアカウントから削除しますか？",
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": "このブラウザはアカウントにアクセスできなくなり、サインアウトされます。確認は復元ウィンドウで行います。",
   "Couldn't change the device": "デバイスを変更できませんでした",
   "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": "このサイトのポップアップを許可してから、もう一度お試しください。デバイスの変更は復元ウィンドウで行います。",
   "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": "このブラウザにはアカウントの復元キーがありません。管理者のスマートフォンで変更してください：設定、信頼済みデバイス。",
@@ -4517,7 +4516,6 @@
   "Couldn't change the device ({0}). Try again.": "デバイスを変更できませんでした（{0}）。もう一度お試しください。",
   "The removed device held your account key in software. Change the account key so its copy stops working.": "削除したデバイスは、アカウントキーをソフトウェアで保持していました。そのコピーが使えなくなるよう、アカウントキーを変更してください。",
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": "削除したデバイスはアカウントキーを保持していました。他の人がロックを解除できる可能性がある場合は、アカウントキーの変更をおすすめします。",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "今後させないことのチェックを外してください。権限を追加するには、管理者デバイスで新たに承認する必要があります。",
   "Start one server after a restart": "再起動後に1台のサーバーを起動する",
   "Keep one server starting by itself": "1台のサーバーを自動で起動させる",
   "Open a server's backups": "サーバーのバックアップを開く",
@@ -4548,5 +4546,14 @@
   "It keeps only:": "残すのは次のみです：",
   "Its managed name is removed; its own name shows again.": "管理名が削除され、デバイス自身の名前が再び表示されます。",
   "Managed name: {0}": "管理名：{0}",
-  "Account display name (optional; only your devices can read it)": "アカウントの表示名（任意。読めるのはあなたのデバイスだけです）"
+  "Account display name (optional; only your devices can read it)": "アカウントの表示名（任意。読めるのはあなたのデバイスだけです）",
+  "It will be able to:": "このデバイスでできること:",
+  "New: {0}": "追加: {0}",
+  "As an admin device it also receives your account's key.": "管理者デバイスとして、アカウントの鍵も受け取ります。",
+  "This browser loses access to your account and is signed out.": "このブラウザはアカウントにアクセスできなくなり、サインアウトされます。",
+  "Tick what it may do. You confirm what is added in your recovery window.": "許可する操作にチェックを入れます。追加分は復元ウィンドウで確認します。",
+  "Re-encrypting this server's disk. It keeps working meanwhile.": "このサーバーのディスクを再暗号化しています。その間も動作を続けます。",
+  "This server's disk key was changed; re-encrypt to finish securing it.": "このサーバーのディスク鍵は変更されました。保護を完了するには再暗号化してください。",
+  "Changing this server's disk key after the account key change.": "アカウント鍵の変更に続いて、このサーバーのディスク鍵を変更しています。",
+  "Moving this server to the new account key.": "このサーバーを新しいアカウント鍵に移行しています。"
 }

@@ -53,7 +53,6 @@
   "Remove this browser": "d7c3a534d213",
   "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": "c59e47bff0dc",
   "Remove this browser from your account?": "6597ff726d44",
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": "df7737988058",
   "Couldn't change the device": "33e1a98a90e1",
   "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": "0006dab469be",
   "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": "0378491f36b6",
@@ -62,7 +61,6 @@
   "Couldn't change the device ({0}). Try again.": "c86640d69942",
   "The removed device held your account key in software. Change the account key so its copy stops working.": "ae98e7a94366",
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": "f508faeed674",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "92eb6f300528",
   "Start one server after a restart": "7a46b29fa2df",
   "Keep one server starting by itself": "98ab511a22e4",
   "Open a server's backups": "ee6abbc139b2",
@@ -93,5 +91,14 @@
   "It keeps only:": "6f4c60ee482a",
   "Its managed name is removed; its own name shows again.": "48fd38c8d063",
   "Managed name: {0}": "287ca1bbdb76",
-  "Account display name (optional; only your devices can read it)": "357aab8b22ed"
+  "Account display name (optional; only your devices can read it)": "357aab8b22ed",
+  "It will be able to:": "59823729d8cb",
+  "New: {0}": "56482a6090fb",
+  "As an admin device it also receives your account's key.": "084ac828ff2c",
+  "This browser loses access to your account and is signed out.": "0d1c37452492",
+  "Tick what it may do. You confirm what is added in your recovery window.": "bd32c2a07a63",
+  "Re-encrypting this server's disk. It keeps working meanwhile.": "1311195bf432",
+  "This server's disk key was changed; re-encrypt to finish securing it.": "f05b0ec52ab6",
+  "Changing this server's disk key after the account key change.": "0fa752a20e23",
+  "Moving this server to the new account key.": "9950f4bdb99f"
 }

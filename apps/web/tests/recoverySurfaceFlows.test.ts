@@ -17,7 +17,8 @@ import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/li
 import { addDeviceThroughSurface, editThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
 import { deriveAccountProfileKey, decryptProfile } from "../public/webapp/lib/accountMetadata.js";
 import { openCredentialLabel } from "../public/webapp/lib/subRoots.js";
-import { InMemoryCredentialDirectoryStorage } from "@flagship/storage";
+import { InMemoryCredentialDirectoryStorage, InMemoryUmkRotationStorage } from "@flagship/storage";
+import { handleGetDeliveries, handlePostGrantDelivery } from "../../../packages/control-plane/src/umkRotationService.js";
 import { handlePostProfile } from "../../../packages/control-plane/src/credentialDirectory.js";
 import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
 import { actionState } from "../public/webapp/lib/browserSession.js";
@@ -77,7 +78,10 @@ function com() {
   const readDeps = { secret: "test-secret", usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces(), authStates: store, commandReplay: () => replay };
   let served: ((hops: unknown[]) => unknown[]) | null = null;
   const directory = new InMemoryCredentialDirectoryStorage();
+  const umk = new InMemoryUmkRotationStorage();
   const api = {
+    postDelivery: (id: string, body: unknown) => handlePostGrantDelivery({ ...authState, umk }, id, body),
+    deliveries: (id: string, cred: string) => handleGetDeliveries({ ...authState, umk }, id, cred),
     profileWrite: (id: string, body: unknown) => handlePostProfile({ ...authState, directory, pushTokens: storage.pushTokens }, id, body),
     signup: (body: unknown) => handleRecoverySignup({ usernames: storage.usernames, offers: storage.usernameOffers, authState, records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com") }, body),
     head: (id: string) => handleGetAuthStateHead(authState, id),
@@ -362,8 +366,8 @@ describe("revoking and editing credentials on the key surface (§33.1; Q01 P28)"
     const prev = await signUp(w);
     const device = { credId: prev.out.credId, kind: "browser", custody: "software", permissions: prev.out.permissions };
     const seen: any[] = [];
-    // An app origin may only narrow: asking to keep something the credential does not hold is refused before anything.
-    await expect(editViaSurface(w, prev, { op: "permissions", device, keep: ["admin"] })).rejects.toMatchObject({ code: "bad-encoding" });
+    // A widening stays within the kind's limits (§28.4): a browser never holds admin, whatever the app origin asks.
+    await expect(editViaSurface(w, prev, { op: "permissions", device, keep: ["admin"] })).rejects.toMatchObject({ code: "permission-denied" });
     // What the webapp claims must match the head, or nothing is published.
     await expect(editViaSurface(w, prev, { op: "revoke", device }, { tamper: (m) => ({ ...m, claimed: { ...m.claimed, kind: "watch" } }) })).rejects.toMatchObject({ code: "enrol-mismatch" });
 
@@ -373,6 +377,15 @@ describe("revoking and editing credentials on the key surface (§33.1; Q01 P28)"
     expect(head.version).toBe(narrowed.version);
     const entryOf = async () => JSON.parse((await w.store.head(prev.out.accountId))!.hopJson).body.credentials.find((c: { id: string }) => c.id === prev.out.credId);
     expect((await entryOf()).permissions).toEqual(["unlock:*", "use:directory"]);
+
+    // P28 follow-up: widening shows what is added, and the secrets it newly allows are delivered for the browser to fetch.
+    const widenedTo = ["unlock:*", "use:directory", "use:vault", "wallet"];
+    await editViaSurface(w, prev, { op: "permissions", device: { ...device, permissions: ["unlock:*", "use:directory"] }, keep: widenedTo }, { seen });
+    expect(seen.at(-1)).toMatchObject({ op: "permissions", added: ["use:vault", "wallet"] });
+    expect((await entryOf()).permissions).toEqual(widenedTo);
+    const waiting = (await w.api.deliveries(prev.out.accountId, prev.out.credId)).body as { grants: { secrets: { name: string }[] }[] };
+    expect(waiting.grants.map((g) => g.secrets.map((x) => x.name))).toEqual([["vault-root", "wallet"]]);
+    await editViaSurface(w, prev, { op: "permissions", device: { ...device, permissions: widenedTo }, keep: ["unlock:*", "use:directory"] });
 
     await editViaSurface(w, prev, { op: "label", device: { ...device, permissions: ["unlock:*", "use:directory"] }, name: "Kitchen laptop" });
     expect(openCredentialLabel(prev.out.secrets["directory-key"]!, prev.out.accountId, prev.out.credId, (await entryOf()).label)).toBe("Kitchen laptop");

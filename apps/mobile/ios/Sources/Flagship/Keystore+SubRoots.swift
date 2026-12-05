@@ -44,8 +44,13 @@ extension PhoneCredentialStore {
     /// when this phone holds no credential. `reason` is the prompt if the session is not unlocked yet.
     public func directory(reason: String, client: AuthStateClient = AuthStateClient()) -> CredentialDirectory? {
         guard let s = try? session() else { return nil }
-        return CredentialDirectory(session: s, client: client, signer: { [unowned self] in try await self.signer(reason: reason) },
-                                   subRoot: { try await Keystore.subRoot($0, reason: reason) })
+        var dir = CredentialDirectory(session: s, client: client, signer: { [unowned self] in try await self.signer(reason: reason) },
+                                      subRoot: { try await Keystore.subRoot($0, reason: reason) })
+        dir.rootSecret = { [unowned self] name in
+            guard let v = try await self.enrolSecrets(reason: reason)[name] else { throw SubRootError("needs-approval", need: "admin") }
+            return v
+        }
+        return dir
     }
 
     /// Whether the session's sub-roots are open (a read of them needs no prompt).

@@ -4508,7 +4508,6 @@
   "Remove this browser": "Remover este navegador",
   "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": "Ele perde o acesso à sua conta e aos seus servidores. Você confirma na janela de recuperação, que lista o que ele ainda pode ter.",
   "Remove this browser from your account?": "Remover este navegador da sua conta?",
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": "Este navegador perde o acesso à sua conta e é desconectado. Você confirma na janela de recuperação.",
   "Couldn't change the device": "Não foi possível alterar o dispositivo",
   "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": "Permita pop-ups para este site e tente de novo: os dispositivos são alterados na janela de recuperação.",
   "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": "Este navegador não guarda a chave de recuperação da sua conta. Faça esta alteração em um telefone administrador: Ajustes, Dispositivos confiáveis.",
@@ -4517,7 +4516,6 @@
   "Couldn't change the device ({0}). Try again.": "Não foi possível alterar o dispositivo ({0}). Tente de novo.",
   "The removed device held your account key in software. Change the account key so its copy stops working.": "O dispositivo removido guardava a chave da sua conta em software. Troque a chave da conta para que a cópia dele pare de funcionar.",
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": "O dispositivo removido guardava a chave da sua conta. Se outra pessoa puder desbloqueá-lo, recomendamos trocar a chave da conta.",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "Desmarque o que ele não deve mais fazer. Adicionar permissões exige uma nova aprovação em um dispositivo administrador.",
   "Start one server after a restart": "Iniciar um servidor após uma reinicialização",
   "Keep one server starting by itself": "Manter um servidor iniciando sozinho",
   "Open a server's backups": "Abrir os backups de um servidor",
@@ -4548,5 +4546,14 @@
   "It keeps only:": "Ele mantém apenas:",
   "Its managed name is removed; its own name shows again.": "O nome gerenciado é removido; o nome próprio dele volta a aparecer.",
   "Managed name: {0}": "Nome gerenciado: {0}",
-  "Account display name (optional; only your devices can read it)": "Nome de exibição da conta (opcional; só seus dispositivos podem lê-lo)"
+  "Account display name (optional; only your devices can read it)": "Nome de exibição da conta (opcional; só seus dispositivos podem lê-lo)",
+  "It will be able to:": "Ele poderá:",
+  "New: {0}": "Novo: {0}",
+  "As an admin device it also receives your account's key.": "Como dispositivo admin, ele também recebe a chave da sua conta.",
+  "This browser loses access to your account and is signed out.": "Este navegador perde o acesso à sua conta e é desconectado.",
+  "Tick what it may do. You confirm what is added in your recovery window.": "Marque o que ele pode fazer. O que for adicionado você confirma na sua janela de recuperação.",
+  "Re-encrypting this server's disk. It keeps working meanwhile.": "Recriptografando o disco deste servidor. Ele continua funcionando enquanto isso.",
+  "This server's disk key was changed; re-encrypt to finish securing it.": "A chave do disco deste servidor foi trocada; recriptografe para terminar de protegê-lo.",
+  "Changing this server's disk key after the account key change.": "Trocando a chave do disco deste servidor após a troca da chave da conta.",
+  "Moving this server to the new account key.": "Passando este servidor para a nova chave da conta."
 }

@@ -243,6 +243,10 @@ public struct SettingsTab: View {
                         // local wipe still proceeds because the
                         // server's GC will eventually catch the
                         // orphan via E7's detector.
+                        // §28.3 self-removal: the credential leaves the account state before its keys go, so the
+                        // servers and `.com` stop honouring it at once. Best effort: wiping the keys still ends
+                        // their use, and an admin device can remove the entry later.
+                        _ = await vm.removeThisDeviceFromAccount()
                         await pushRegistrar?.revoke()
                         await MainActor.run {
                             QuantumSafetyService.forget(username: app.currentUser)

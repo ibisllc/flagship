@@ -1737,7 +1737,7 @@
   "this_demo_account_is_managed_by": "Ce compte de démonstration est géré par Flagship : il ne peut donc pas être supprimé depuis l’app — vous pouvez le retirer de cet appareil. Les comptes que vous créez vous-même sont supprimés définitivement d’ici.",
   "remove_this_device_from_flagship": "Retirer cet appareil de Flagship",
   "remove_this_device": "Retirer cet appareil",
-  "remove_this_device_from_your_account": "Retirer cet appareil de votre compte ?",
+  "remove_this_device_from_your_account": "Retirer cet appareil de ton compte",
   "permanently_remove_this_device": "Retirer définitivement cet appareil ?",
   "well_revoke_this_devices_notification_access": "Nous révoquerons l’accès de cet appareil aux notifications et effacerons ses clés locales. Utilisez votre clé d’accès de récupération et votre phrase secrète de récupération pour vous reconnecter plus tard.",
   "you_have_no_cloud_recovery_on": "Ce compte n’a pas de récupération dans le cloud. Après le retrait, aucun autre appareil ne pourra prendre le relais : votre compte est perdu définitivement. Configurez d’abord la récupération si vous pensez vouloir revenir.",
@@ -4859,7 +4859,6 @@
   "enrol_share_link": "Lien de partage",
   "subroot_needs_approval": "Nécessite l'approbation d'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l'autoriser.",
   "edit_permissions": "Modifier les autorisations",
-  "untick_what_it_should_no_longer_do": "Décoche ce qu'il ne doit plus pouvoir faire. Ajouter des autorisations demande une nouvelle approbation depuis un appareil administrateur.",
   "removed_device_held_key_in_software": "L'appareil retiré détenait la clé de ton compte en logiciel. Change la clé du compte pour que sa copie ne fonctionne plus.",
   "removed_device_held_key": "L'appareil retiré détenait la clé de ton compte. Si quelqu'un d'autre pouvait le déverrouiller, il est recommandé de changer la clé du compte.",
   "it_may_still_have_copies_of": "Il pourrait encore avoir des copies de :",
@@ -4875,5 +4874,6 @@
   "only_an_admin_device_of_this_account_can_change_other_devices": "Seul un appareil administrateur de ce compte peut modifier les autres appareils.",
   "this_is_the_last_admin_device_add_another_first": "C'est le dernier appareil administrateur. Ajoute d'abord un autre appareil administrateur. Rien n'a été modifié.",
   "the_device_list_changed_meanwhile": "La liste des appareils a changé entre-temps. Rien n'a été modifié. Réessaie.",
-  "remove_a_device_from_your_account": "Retirer un appareil de ton compte"
+  "remove_a_device_from_your_account": "Retirer un appareil de ton compte",
+  "tick_what_it_may_do_widen": "Coche ce qu'il peut faire. Ajouter une autorisation donne à cet appareil ce qu'il lui faut ; ajouter Administrateur lui donne la clé du compte."
 }

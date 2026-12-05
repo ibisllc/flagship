@@ -4508,7 +4508,6 @@
   "Remove this browser": "Diesen Browser entfernen",
   "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": "Es verliert den Zugriff auf dein Konto und deine Server. Du bestätigst im Wiederherstellungsfenster, das auflistet, was es noch haben könnte.",
   "Remove this browser from your account?": "Diesen Browser aus deinem Konto entfernen?",
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": "Dieser Browser verliert den Zugriff auf dein Konto und wird abgemeldet. Du bestätigst im Wiederherstellungsfenster.",
   "Couldn't change the device": "Das Gerät konnte nicht geändert werden",
   "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": "Erlaube Pop-ups für diese Seite und versuche es erneut: Geräte werden im Wiederherstellungsfenster geändert.",
   "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": "Dieser Browser hat den Wiederherstellungsschlüssel deines Kontos nicht. Nimm diese Änderung auf einem Admin-Telefon vor: Einstellungen, Vertrauenswürdige Geräte.",
@@ -4517,7 +4516,6 @@
   "Couldn't change the device ({0}). Try again.": "Das Gerät konnte nicht geändert werden ({0}). Versuche es erneut.",
   "The removed device held your account key in software. Change the account key so its copy stops working.": "Das entfernte Gerät hatte deinen Kontoschlüssel in Software. Ändere den Kontoschlüssel, damit seine Kopie nicht mehr funktioniert.",
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": "Das entfernte Gerät hatte deinen Kontoschlüssel. Wenn jemand anderes es entsperren könnte, wird empfohlen, den Kontoschlüssel zu ändern.",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "Entferne das Häkchen bei dem, was es nicht mehr tun soll. Neue Berechtigungen brauchen eine neue Freigabe auf einem Admin-Gerät.",
   "Start one server after a restart": "Einen Server nach einem Neustart starten",
   "Keep one server starting by itself": "Einen Server von selbst starten lassen",
   "Open a server's backups": "Die Sicherungen eines Servers öffnen",
@@ -4548,5 +4546,14 @@
   "It keeps only:": "Es behält nur:",
   "Its managed name is removed; its own name shows again.": "Sein verwalteter Name wird entfernt; sein eigener Name wird wieder angezeigt.",
   "Managed name: {0}": "Verwalteter Name: {0}",
-  "Account display name (optional; only your devices can read it)": "Anzeigename des Kontos (optional; nur deine Geräte können ihn lesen)"
+  "Account display name (optional; only your devices can read it)": "Anzeigename des Kontos (optional; nur deine Geräte können ihn lesen)",
+  "It will be able to:": "Es kann dann:",
+  "New: {0}": "Neu: {0}",
+  "As an admin device it also receives your account's key.": "Als Admin-Gerät bekommt es auch den Schlüssel deines Kontos.",
+  "This browser loses access to your account and is signed out.": "Dieser Browser verliert den Zugriff auf dein Konto und wird abgemeldet.",
+  "Tick what it may do. You confirm what is added in your recovery window.": "Hake an, was es darf. Was hinzukommt, bestätigst du in deinem Wiederherstellungsfenster.",
+  "Re-encrypting this server's disk. It keeps working meanwhile.": "Die Festplatte dieses Servers wird neu verschlüsselt. Er arbeitet währenddessen weiter.",
+  "This server's disk key was changed; re-encrypt to finish securing it.": "Der Festplattenschlüssel dieses Servers wurde geändert; verschlüssele neu, um ihn vollständig abzusichern.",
+  "Changing this server's disk key after the account key change.": "Der Festplattenschlüssel dieses Servers wird nach der Änderung des Kontoschlüssels gewechselt.",
+  "Moving this server to the new account key.": "Dieser Server wird auf den neuen Kontoschlüssel umgestellt."
 }

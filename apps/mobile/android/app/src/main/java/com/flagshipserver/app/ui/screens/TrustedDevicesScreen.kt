@@ -418,8 +418,8 @@ fun TrustedDevicesScreen(nav: NavController) {
             title = { Text(stringResource(R.string.edit_permissions)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-                    Text(stringResource(R.string.untick_what_it_should_no_longer_do), style = MaterialTheme.typography.bodySmall)
-                    target.permissions.forEach { p ->
+                    Text(stringResource(R.string.tick_what_it_may_do_widen), style = MaterialTheme.typography.bodySmall)
+                    permissionChoices(target).forEach { p ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = p in permissionKeep, onCheckedChange = { on -> permissionKeep = if (on) permissionKeep + p else permissionKeep - p })
                             Text(com.flagshipserver.app.viewmodels.EnrolText.permission(p))
@@ -429,9 +429,9 @@ fun TrustedDevicesScreen(nav: NavController) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = permissionKeep.isNotEmpty() && permissionKeep.size < target.permissions.size,
+                    enabled = permissionKeep.isNotEmpty() && permissionKeep != target.permissions.toSet(),
                     onClick = {
-                        val keep = target.permissions.filter { it in permissionKeep }
+                        val keep = permissionChoices(target).filter { it in permissionKeep }
                         permissionTarget = null
                         scope.launch {
                             val outcome = vm.setPermissions(target, keep)
@@ -724,3 +724,13 @@ private fun heldLines(d: TrustedDevicesViewModel.DirectoryDevice): List<String> 
             else -> null
         }
     }.distinct().map { FSStrings.get(it) }
+
+/** What an admin may grant beyond the current set (P28 follow-up: widening within the kind's limits, §28.4). */
+private val WIDEN_CANDIDATES = listOf(
+    "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*",
+    "wallet", "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
+)
+
+/** The editor's list: the credential's permissions, then what it may still be given. */
+private fun permissionChoices(d: TrustedDevicesViewModel.DirectoryDevice): List<String> =
+    d.permissions + WIDEN_CANDIDATES.filter { it !in d.permissions && com.flagshipserver.app.core.pq.Revocation.permissionAllowed(d.kind, d.personLevel, it) }

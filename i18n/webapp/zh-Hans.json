@@ -4508,7 +4508,6 @@
   "Remove this browser": "移除此浏览器",
   "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": "它将无法再访问你的账户和服务器。你需要在恢复窗口中确认，那里会列出它可能仍持有的内容。",
   "Remove this browser from your account?": "要从你的账户中移除此浏览器吗？",
-  "This browser loses access to your account and is signed out. You confirm in your recovery window.": "此浏览器将无法再访问你的账户并会退出登录。你需要在恢复窗口中确认。",
   "Couldn't change the device": "无法更改该设备",
   "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": "请允许此网站的弹出窗口，然后重试：设备需要在恢复窗口中更改。",
   "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": "此浏览器未保存你账户的恢复密钥。请在管理员手机上进行此更改：设置，受信任的设备。",
@@ -4517,7 +4516,6 @@
   "Couldn't change the device ({0}). Try again.": "无法更改该设备（{0}）。请重试。",
   "The removed device held your account key in software. Change the account key so its copy stops working.": "被移除的设备以软件方式持有你的账户密钥。请更换账户密钥，使其副本失效。",
   "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": "被移除的设备持有你的账户密钥。如果其他人可能解锁它，建议更换账户密钥。",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "取消勾选它不应再执行的操作。添加权限需要在管理员设备上重新批准。",
   "Start one server after a restart": "在重启后启动一台服务器",
   "Keep one server starting by itself": "让一台服务器自动启动",
   "Open a server's backups": "打开某台服务器的备份",
@@ -4548,5 +4546,14 @@
   "It keeps only:": "它只保留：",
   "Its managed name is removed; its own name shows again.": "其托管名称已移除；将重新显示它自己的名称。",
   "Managed name: {0}": "托管名称：{0}",
-  "Account display name (optional; only your devices can read it)": "账户显示名称（可选；只有你的设备能读取）"
+  "Account display name (optional; only your devices can read it)": "账户显示名称（可选；只有你的设备能读取）",
+  "It will be able to:": "它将可以：",
+  "New: {0}": "新增：{0}",
+  "As an admin device it also receives your account's key.": "作为管理员设备，它也会收到你账户的密钥。",
+  "This browser loses access to your account and is signed out.": "此浏览器将失去对你账户的访问权限并退出登录。",
+  "Tick what it may do. You confirm what is added in your recovery window.": "勾选它可以做的事。新增的权限需在你的恢复窗口中确认。",
+  "Re-encrypting this server's disk. It keeps working meanwhile.": "正在重新加密此服务器的磁盘。期间它会继续运行。",
+  "This server's disk key was changed; re-encrypt to finish securing it.": "此服务器的磁盘密钥已更换；重新加密以完成保护。",
+  "Changing this server's disk key after the account key change.": "账户密钥更换后，正在更换此服务器的磁盘密钥。",
+  "Moving this server to the new account key.": "正在将此服务器切换到新的账户密钥。"
 }
