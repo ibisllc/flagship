@@ -4,8 +4,7 @@
  *   POST   /api/username/claim                 5/h per-IP, 1/min per-IRK
  *   POST   /api/auth-code/issue                20/h per-IP, 10/h per-IRK
  *   POST   /api/server/register                10/h per-IP, 5/h per-IRK
- *   GET    /api/recovery/by-username/<hash>    10/h per-IP, 3 per 15min per usernameHash
- *   DELETE /api/recovery/by-username/<hash>    same as GET (pre-auth)
+ *   POST   /api/recovery/accounts/<id>/people/<pid>/fetch   3 per 15min per account (the person's gated download)
  *   … and the rest of the LIMITS table below.
  *
  * Each endpoint is checked along independent axes (IP, IRK, or the
@@ -89,7 +88,6 @@ export type RateLimitEndpoint =
   | "recovery-by-username"
   // The record's metadata GET (no secret, no passphrase check): the apps' Home reads it on every open, so it has its
   // own generous budget and never spends the recovery attempts above.
-  | "recovery-meta"
   // SEC-REPAIR-001: the challenge a recovery passkey signs. Its own budget, so asking for one never
   // spends the 3-per-15-minutes passphrase attempts; tight enough that it is no free oracle.
   | "recovery-challenge"
@@ -424,11 +422,6 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "recovery-by-username": [
     { axis: "ip", limit: 10, windowSec: 3600 },
     { axis: "usernameHash", limit: 3, windowSec: 900 },
-  ],
-  // Fail-open (not in FAIL_CLOSED): it gates no secret, and a counter outage must not lock owners out of Home.
-  "recovery-meta": [
-    { axis: "ip", limit: 60, windowSec: 3600 },
-    { axis: "usernameHash", limit: 30, windowSec: 3600 },
   ],
   "recovery-challenge": [
     { axis: "ip", limit: 20, windowSec: 3600 },
@@ -1061,25 +1054,12 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   }
   // The admin's code check on the recovery download: turning it on carries a code (the same 5 per 15 min per
   // account as every other code check); a begin mints a secret and stores nothing, so it rides the challenge budget.
-  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp$/.test(pathname)) return "totp-verify";
-  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp\/begin$/.test(pathname)) return "recovery-challenge";
-  if (/^\/api\/recovery\/by-username\/[^/]+$/.test(pathname)) {
-    if (m === "GET") return "recovery-meta";
-    if (m === "DELETE") return "recovery-by-username";
-  }
-  if (m === "POST" && /^\/api\/recovery\/by-username\/[^/]+\/challenge$/.test(pathname)) {
-    return "recovery-challenge";
-  }
-  // The passkey-gated wrappedUmk fetch shares its budget (3 per 15 min per usernameHash) with the record's DELETE,
-  // so a guesser can't rotate between them to double their attempts (a fetch that carries a code also spends the
-  // `totp-verify` budget, route.ts). The metadata GET checks nothing and returns no secret, so it is on `recovery-meta` instead: the apps' Home reads it on every open and
-  // used to empty this budget before the owner ever tried to recover.
-  if (
-    m === "POST" &&
-    /^\/api\/recovery\/by-username\/[^/]+\/fetch$/.test(pathname)
-  ) {
-    return "recovery-by-username";
-  }
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/recovery-totp$/.test(pathname)) return "totp-verify";
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/recovery-totp\/begin$/.test(pathname)) return "recovery-challenge";
+  // A person's recovery download (pq-suites.md §32.7): the challenge mints and stores nothing; the passkey-gated fetch
+  // gets 3 per 15 min per account (a fetch that carries a code also spends the `totp-verify` budget, route.ts).
+  if (m === "POST" && /^\/api\/recovery\/accounts\/[^/]+\/people\/[^/]+\/challenge$/.test(pathname)) return "recovery-challenge";
+  if (m === "POST" && /^\/api\/recovery\/accounts\/[^/]+\/people\/[^/]+\/fetch$/.test(pathname)) return "recovery-by-username";
   // Watch delegate keys (Phase 2c). Same ordering: `/revoke` before the bare.
   if (
     m === "POST" &&
@@ -1287,19 +1267,17 @@ export async function chargeAccountGone(
   );
 }
 
-/** Pull the username hash out of the recovery path (`/api/recovery/by-username/<hash>[/fetch]`). */
+/** The account a per-account budget is keyed on (`/api/recovery/accounts/<id>/people/<pid>/…`, a username elsewhere). */
 export function extractUsernameHash(pathname: string): string | undefined {
   const m =
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)$/) ??
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)\/fetch$/) ??
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)\/challenge$/) ??
+    pathname.match(/^\/api\/recovery\/accounts\/([^/]+)\/people\/[^/]+\/(?:fetch|challenge)$/) ??
     pathname.match(/^\/api\/account\/resolve\/([^/]+)$/) ??
     // Re-pair initiate is keyed by its TARGET account, so one handle
     // can't be hammered from a rotating source address.
     pathname.match(/^\/api\/users\/([^/]+)\/re-pair$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/admin-root-recovery$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/totp\/verify$/) ??
-    pathname.match(/^\/api\/users\/([^/]+)\/recovery-totp(?:\/begin)?$/) ??
+    pathname.match(/^\/api\/accounts\/([^/]+)\/recovery-totp(?:\/begin)?$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/share-key-attestation$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/devices\/[^/]+\/rollover-key-attestation$/) ??

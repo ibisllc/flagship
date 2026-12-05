@@ -48,7 +48,7 @@ import { appUpdateRequired } from "./clientUpdate.js";
 import { ADMIN_KEY_REQUIRED_CODE } from "./deviceCapabilityGrants.js";
 import { computeDevicesEtag } from "./deviceDirectoryEtag.js";
 import { recoveryPasskeyPolicy, type PasskeyPolicy } from "./passkeyAssertion.js";
-import { passkeyFromAttestation, recoveryPasskeyRequired } from "./webauthnRecovery.js";
+import { passkeyFromAttestation, recoveryPasskeyRequired } from "./recoveryPasskey.js";
 import {
   conflict,
   forbidden,

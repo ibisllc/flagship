@@ -86,7 +86,7 @@ import { handleApplyAdminRootRotation, handleListAdminRootRotations } from "./ad
 import { HEX64, HEX128, bytesToHex, hexToBytes } from "./hex.js";
 import { badEd25519Key } from "./edKey.js";
 import { dropVoiciCallKeysOfRevokedDevices } from "./voiciCallKeyCleanup.js";
-import { accountUnderStrict, passkeyFromAttestation } from "./webauthnRecovery.js";
+import { accountUnderStrict, passkeyFromAttestation } from "./recoveryPasskey.js";
 import { recoveryPasskeyPolicy, type PasskeyPolicy } from "./passkeyAssertion.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 

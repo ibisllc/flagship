@@ -23,7 +23,7 @@ import { handleEscrowChallenge, handleEscrowFetch } from "../src/recoveryEscrow.
 import { handleRecoverySignup } from "../src/recoverySignup.js";
 import { verifyRecoveryProof } from "../src/recoveryProofV3.js";
 import { encryptTotpSecret } from "../src/totp.js";
-import { passkeyFromAttestation } from "../src/webauthnRecovery.js";
+import { passkeyFromAttestation } from "../src/recoveryPasskey.js";
 import * as OTPAuth from "otpauth";
 import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
 import { SIGNUP_PASSKEY, signupBody } from "./support/signupBody.js";

@@ -39,15 +39,13 @@ describe("rateLimit — endpoint detection", () => {
     expect(endpointFor("POST", "/api/app-sync/crown")).toBe("app-sync-crown");
     expect(endpointFor("POST", "/api/account/name-change")).toBe("name-dibs");
     expect(endpointFor("POST", "/api/account/name-change/quote")).toBe("name-change-quote");
-    // The metadata GET has its own budget; the passphrase-gated fetch and the DELETE share the guessing budget.
-    expect(endpointFor("GET", "/api/recovery/by-username/abc123")).toBe("recovery-meta");
-    expect(endpointFor("DELETE", "/api/recovery/by-username/abc123")).toBe("recovery-by-username");
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123/fetch")).toBe("recovery-by-username");
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123")).toBeNull();
-    expect(extractUsernameHash("/api/recovery/by-username/abc123")).toBe("abc123");
-    // SEC-REPAIR-001: the passkey challenge has its own budget, keyed by the same account.
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123/challenge")).toBe("recovery-challenge");
-    expect(extractUsernameHash("/api/recovery/by-username/Alice/challenge")).toBe("alice");
+    // A person's gated recovery download shares the guessing budget per account; the challenge has its own.
+    const acct = "ab".repeat(16);
+    const person = "cd".repeat(16);
+    expect(endpointFor("POST", `/api/recovery/accounts/${acct}/people/${person}/fetch`)).toBe("recovery-by-username");
+    expect(endpointFor("POST", `/api/recovery/accounts/${acct}/people/${person}/challenge`)).toBe("recovery-challenge");
+    expect(extractUsernameHash(`/api/recovery/accounts/${acct}/people/${person}/fetch`)).toBe(acct);
+    expect(endpointFor("POST", "/api/recovery/by-username/abc123/fetch")).toBeNull();
   });
 
   it("maps the #28 seal-to-box ACME delivery endpoints by method", () => {
@@ -292,30 +290,6 @@ describe("rateLimit — checkRateLimit", () => {
     }
   });
 
-  it("lets the metadata GETs of an app's Home through without spending the recovery attempts", async () => {
-    const c = clock();
-    const { ns } = memoryRateLimits({ now: c.now });
-    const env: RateLimitEnv = { RATE_LIMITS: ns };
-    const ip = "203.0.113.7";
-    for (let i = 0; i < 6; i++) {
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip, usernameHash: "owner" })).limited).toBe(false);
-      c.advance(60);
-    }
-    expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "owner" })).limited).toBe(false);
-  });
-
-  it("keeps the recovery-meta budget generous but bounded (30 an hour per account)", async () => {
-    const c = clock();
-    const { ns } = memoryRateLimits({ now: c.now });
-    const env: RateLimitEnv = { RATE_LIMITS: ns };
-    for (let i = 0; i < 30; i++) {
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: `10.9.0.${i}`, usernameHash: "m" })).limited).toBe(false);
-    }
-    const r = await checkRateLimit(env, { endpoint: "recovery-meta", ip: "10.9.1.1", usernameHash: "m" });
-    expect(r.limited).toBe(true);
-    if (r.limited) expect(r.axis).toBe("usernameHash");
-  });
-
   it("still refuses the 4th recovery fetch for one account in 15 minutes", async () => {
     const c = clock();
     const { ns } = memoryRateLimits({ now: c.now });
@@ -373,8 +347,6 @@ describe("rateLimit — checkRateLimit", () => {
         expect(r.limited, endpoint).toBe(true);
       }
       expect((await checkRateLimit(env, { endpoint: "username-claim", ip: "1.2.3.4" })).limited).toBe(false);
-      // The metadata GET gates no secret: a counter outage must not lock an owner out of Home.
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: "1.2.3.4", usernameHash: "u" })).limited).toBe(false);
     } finally {
       err.mockRestore();
     }
@@ -432,11 +404,11 @@ describe("rateLimit — IRK + usernameHash + IP extraction", () => {
     expect(upper).toBe(lower);
   });
 
-  it("pulls usernameHash from /api/recovery/by-username/<hash>", () => {
-    expect(extractUsernameHash("/api/recovery/by-username/deadbeef")).toBe("deadbeef");
-    expect(extractUsernameHash("/api/recovery/by-username/hash%2Dx")).toBe("hash-x");
+  it("pulls the account id from the per-person recovery fetch and challenge paths", () => {
+    expect(extractUsernameHash("/api/recovery/accounts/deadbeef/people/p1/fetch")).toBe("deadbeef");
+    expect(extractUsernameHash("/api/recovery/accounts/hash%2Dx/people/p1/challenge")).toBe("hash-x");
     expect(extractUsernameHash("/api/recovery")).toBeUndefined();
-    expect(extractUsernameHash("/api/recovery/by-username/")).toBeUndefined();
+    expect(extractUsernameHash("/api/recovery/by-username/deadbeef")).toBeUndefined();
   });
 
   it("reads CF-Connecting-IP preferentially over X-Forwarded-For", () => {
@@ -665,25 +637,11 @@ describe("rateLimit — wired into route()", () => {
     expect(calls).toContain("re-pair-veto|ipSubject|1.2.3.4|users:alice");
   });
 
-  it("rate-limits the recovery metadata GET on its own budget", async () => {
-    const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-meta|usernameHash|"));
-    const r = await route(
-      new Request("https://flagshipserver.com/api/recovery/by-username/abc", {
-        headers: { "cf-connecting-ip": "1.2.3.4" },
-      }),
-      makeEnv(ns),
-    );
-    expect(r.status).toBe(429);
-    const body = JSON.parse(await r.text());
-    expect([body.endpoint, body.limit]).toEqual(["recovery-meta", "usernameHash"]);
-    expect(calls.some((k) => k.startsWith("recovery-by-username|"))).toBe(false);
-  });
-
-  it("rate-limits the recovery fetch (POST, pre-auth path with usernameHash axis)", async () => {
+  it("rate-limits the per-person recovery fetch (POST, account axis)", async () => {
     const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-by-username|usernameHash|"));
     const env = makeEnv(ns);
     const r = await route(
-      new Request("https://flagshipserver.com/api/recovery/by-username/abc/fetch", {
+      new Request("https://flagshipserver.com/api/recovery/accounts/abc/people/p1/fetch", {
         method: "POST",
         body: "{}",
         headers: { "cf-connecting-ip": "1.2.3.4", "content-type": "application/json" },

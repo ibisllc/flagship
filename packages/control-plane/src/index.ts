@@ -38,7 +38,7 @@ export * from "./notifyOwner.js";
 export * from "./rePair.js";
 export * from "./adminRootRecovery.js";
 export * from "./wipeRestart.js";
-export * from "./webauthnRecovery.js";
+export * from "./recoveryPasskey.js";
 export * from "./recoveryTotp.js";
 export * from "./passkeyAssertion.js";
 export * from "./voici.js";

@@ -26,7 +26,7 @@ import { isReservedName } from "./labels.js";
 import type { PasskeyPolicy } from "./passkeyAssertion.js";
 import { conflict, forbidden, ok, type HandlerResponseWithHeaders } from "./types.js";
 import { USERNAME_TAKEN, orgHoldsName } from "./usernameClaim.js";
-import { passkeyFromAttestation } from "./webauthnRecovery.js";
+import { passkeyFromAttestation } from "./recoveryPasskey.js";
 
 export interface RecoverySignupDeps {
   usernames: UsernameStorage;
@@ -174,15 +174,14 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
 
 /**
  * For `.com`'s rp3 (§32.2 R2): person P's active recovery passkey and whether P's download needs the code; undefined
- * when P has no active record (factors retired, passkey deleted). INTERIM until P25: the code flag is the account's
- * (R2 makes TOTP per person).
+ * when P has no active record (factors retired, passkey deleted).
  */
 export async function grantRecipientV4(
   records: RecoveryRecordV4Storage,
-  totpRequired: (accountId: string) => Promise<boolean>,
+  totpRequired: (accountId: string, personId: string) => Promise<boolean>,
   accountId: string,
   personId: string,
 ): Promise<{ recipientKeyId: string; totpRequired: boolean } | undefined> {
   const row = await records.active(accountId, personId);
-  return row ? { recipientKeyId: row.recipientKeyId, totpRequired: await totpRequired(accountId) } : undefined;
+  return row ? { recipientKeyId: row.recipientKeyId, totpRequired: await totpRequired(accountId, personId) } : undefined;
 }

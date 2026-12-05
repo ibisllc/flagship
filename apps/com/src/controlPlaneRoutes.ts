@@ -55,7 +55,6 @@ import {
   handleInitiateRePair,
   handlePostSecretRequest,
   handleGetSecretRequests,
-  handleRecoveryChallenge,
   recoveryPasskeyPolicy,
   handleReadSecretRequests,
   handlePostSecretResponse,
@@ -326,11 +325,8 @@ import {
   parseBlessedInferenceEndpoint,
   mintScopedInferenceToken,
   verifyScopedInferenceToken,
-  handleDeleteWebauthnRecovery,
-  handleFetchWebauthnRecovery,
   handleRecoveryTotpBegin,
   handleRecoveryTotpChange,
-  handleGatedRecoveryFetch,
   handleRecoverySignup,
   handleEscrowChallenge,
   handleEscrowFetch,
@@ -797,6 +793,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * is unavailable rather than unauthenticated.
    */
   FLAGSHIP_RECOVERY_PROOF_SECRET?: string;
+  /** The rp3 factor grant's own HMAC key (pq-suites.md §32.2 R2, Q01 P25): never the challenge secret. */
+  FLAGSHIP_RECOVERY_GRANT_SECRET?: string;
   /**
    * The head-receipt key (pq-suites.md §26.7.1): hex of its Ed25519 seed (32) ‖ ML-DSA-65 seed (32). Signs head
    * receipts and recovery decisions only. `wrangler secret put HEAD_RECEIPT_KEY`; its certificate goes in
@@ -1169,10 +1167,7 @@ const ROUTE_RE = {
   CERT_REVOCATIONS_POST: /^\/api\/cert-revocations$/,
   CERT_REVOCATIONS_GET: /^\/api\/cert-revocations\/([^/]+)$/,
   REVOCATIONS_LIST: /^\/api\/revocations$/,
-  RECOVERY_TOTP: /^\/api\/users\/([^/]+)\/recovery-totp(\/begin)?$/,
-  RECOVERY_FETCH_GATED: /^\/api\/recovery\/by-username\/([^/]+)\/fetch$/,
-  RECOVERY_CHALLENGE: /^\/api\/recovery\/by-username\/([^/]+)\/challenge$/,
-  RECOVERY_BY_USERNAME: /^\/api\/recovery\/by-username\/([^/]+)$/,
+  RECOVERY_TOTP: /^\/api\/accounts\/([^/]+)\/recovery-totp(\/begin)?$/,
   INTERNAL_ACTIVE_REDIRECTIONS: /^\/api\/internal\/active-redirections$/,
   INTERNAL_REDIRECTION_LOOKUP: /^\/api\/internal\/redirection-lookup$/,
   INTERNAL_MARKETPLACE_SCAN_QUEUE: /^\/api\/internal\/marketplace-scan-queue$/,
@@ -1275,6 +1270,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ACCOUNT_READ_TOKEN },
   { re: ROUTE_RE.SERVER_ORDER },
   { re: ROUTE_RE.ACCOUNT_PROFILE },
+  { re: ROUTE_RE.RECOVERY_TOTP, methods: ["POST"] },
   { re: ROUTE_RE.ACCOUNT_DEVICE_LABELS },
   { re: ROUTE_RE.ACCOUNT_DEVICE_LABEL },
   { re: ROUTE_RE.ACCOUNT_PUSH_TOKEN },
@@ -3114,8 +3110,9 @@ export async function tryControlPlane(
           records: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
           challenges: storage.webauthnRecovery,
-          ...(secret ? { challengeSecret: secret, grantSecret: secret } : {}),
-          totp: { secretFor: (accountId) => recoveryTotpSecretFor(storage, env, accountId), ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}) },
+          ...(secret ? { challengeSecret: secret } : {}),
+          ...(env.FLAGSHIP_RECOVERY_GRANT_SECRET ? { grantSecret: env.FLAGSHIP_RECOVERY_GRANT_SECRET } : {}),
+          totp: { secretFor: (accountId, personId) => recoveryTotpSecretFor(storage.recoveryTotp, accountId, personId), ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}) },
         },
         m[1]!,
         m[2]!,
@@ -3123,81 +3120,6 @@ export async function tryControlPlane(
       ),
     );
   }
-  // The passkey-gated fetch. The more-specific `/fetch` path
-  // must precede the `/by-username/<u>` regex below or it would never
-  // match (the catch-all regex would short-circuit first).
-  // SEC-REPAIR-001 — the challenge the recovery passkey signs before the fetch below.
-  if (method === "POST" && (m = path.match(ROUTE_RE.RECOVERY_CHALLENGE))) {
-    return finishPlain(
-      await handleRecoveryChallenge(
-        env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {},
-        decodeURIComponent(m[1]!),
-      ),
-    );
-  }
-  if (method === "POST" && (m = path.match(ROUTE_RE.RECOVERY_FETCH_GATED))) {
-    return finishPlain(
-      await handleGatedRecoveryFetch(
-        {
-          usernames: storage.usernames,
-          webauthnRecovery: storage.webauthnRecovery,
-          passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
-          recoveryTotp: storage.recoveryTotp,
-          ...(env.FLAGSHIP_TOTP_KEK ? { totpKekHex: env.FLAGSHIP_TOTP_KEK } : {}),
-          // Mint the recovery-session proof alongside the ciphertext:
-          // this call is where the recovery gate is actually passed,
-          // so it is the only honest place to attest it. The follow-on
-          // re-pair initiate requires that attestation.
-          ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET
-            ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET }
-            : {}),
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-      ),
-    );
-  }
-  if (method === "GET" && (m = path.match(ROUTE_RE.RECOVERY_BY_USERNAME))) {
-    return finishPlain(
-      await handleFetchWebauthnRecovery(
-        {
-          webauthnRecovery: storage.webauthnRecovery,
-          recoveryTotp: storage.recoveryTotp,
-        },
-        decodeURIComponent(m[1]!),
-      ),
-    );
-  }
-  if (method === "DELETE" && (m = path.match(ROUTE_RE.RECOVERY_BY_USERNAME))) {
-    return finishPlain(
-      await handleDeleteWebauthnRecovery(
-        {
-          usernames: storage.usernames,
-          webauthnRecovery: storage.webauthnRecovery,
-          grants: storage.deviceCapabilityGrants,
-          auditEvents: storage.auditEvents,
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-      ),
-    );
-  }
-
-  // ---- The admin's code check on the recovery download (recoveryTotp.ts) ----
-  if (method === "POST" && (m = path.match(ROUTE_RE.RECOVERY_TOTP))) {
-    const deps = {
-      usernames: storage.usernames,
-      recoveryTotp: storage.recoveryTotp,
-      grants: storage.deviceCapabilityGrants,
-      pqTrust: storage.pqTrust,
-      identities: storage.deviceIdentities,
-      auditEvents: storage.auditEvents,
-      ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}),
-    };
-    const u = decodeURIComponent(m[1]!);
-    return finishPlain(m[2] === "/begin" ? await handleRecoveryTotpBegin(deps, u) : await handleRecoveryTotpChange(deps, u, await readJson(request)));
-  }
-
   // ---- Admin-key recovery (docs/account-key-rotation.md "Lost the device that held the admin key") ----
   if ((m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY)) || (m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY_ACT))) {
     const fanout = buildOptionalV12PushFanout(env);
@@ -3412,6 +3334,19 @@ export async function tryControlPlane(
     if (ROUTE_RE.ACCOUNT_PROFILE.test(path)) return finish(await handlePostProfile(deps, id, body));
     if (ROUTE_RE.ACCOUNT_DEVICE_LABEL.test(path)) return finish(await handlePostDeviceLabel(deps, id, body));
     return finish(await handlePostPushToken(deps, id, body));
+  }
+  // Each admin person's own code check on their recovery download (pq-suites.md §32.1 R2, `com.recovery-totp`; P25).
+  if ((m = path.match(ROUTE_RE.RECOVERY_TOTP)) && method === "POST") {
+    const deps = {
+      ...authStateDeps(storage, env),
+      recoveryTotp: storage.recoveryTotp,
+      auditEvents: storage.auditEvents,
+      ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}),
+    };
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    const body = await readJson(request);
+    return finish(m[2] === "/begin" ? await handleRecoveryTotpBegin(deps, id, body) : await handleRecoveryTotpChange(deps, id, body));
   }
   if ((m = path.match(ROUTE_RE.UNLOCK_WRAPS)) && method === "POST") {
     const deps = authStateDeps(storage, env);
@@ -5619,12 +5554,6 @@ export function receiptKeyCerts(env: ControlPlaneEnv): unknown[] {
   return [...(committedReceiptKeys as { certs: unknown[] }).certs, ...extra];
 }
 
-/** The account's encrypted recovery-code secret while the code check is on (INTERIM until P25 makes it per person). */
-async function recoveryTotpSecretFor(storage: D1Storage, env: ControlPlaneEnv, accountId: string): Promise<string | undefined> {
-  const username = await new D1AuthStateStorage(env.DB as D1Database).usernameFor(accountId);
-  return username ? (await storage.recoveryTotp.get(username))?.secretEncrypted || undefined : undefined;
-}
-
 export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
   const store = new D1AuthStateStorage(env.DB as D1Database);
   const forwarder = buildOptionalPushForwarder(env);
@@ -5633,11 +5562,11 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     store,
     replay: (accountId) => new D1CommandReplayStore(env.DB as D1Database, accountId),
     ...(env.AUTH_STATE_GYM === "1" ? { gym: true } : {}),
-    ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+    ...(env.FLAGSHIP_RECOVERY_GRANT_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_GRANT_SECRET } : {}),
     escrow: { records: new D1RecoveryRecordV4Storage(env.DB as D1Database), passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX) },
     ...(env.HEAD_RECEIPT_KEY && /^[0-9a-f]{128}$/.test(env.HEAD_RECEIPT_KEY) ? { receiptSecret: hexToBytes(env.HEAD_RECEIPT_KEY) } : {}),
     grantRecipient: (accountId, personId) =>
-      grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => !!(await recoveryTotpSecretFor(storage, env, id)), accountId, personId),
+      grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id, pid) => !!(await recoveryTotpSecretFor(storage.recoveryTotp, id, pid)), accountId, personId),
     ...(push
       ? {
           notify: async (accountId: string) => {

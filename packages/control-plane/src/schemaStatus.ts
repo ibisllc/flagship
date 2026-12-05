@@ -243,6 +243,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   // factor grants (pq-suites.md §28.7, §32.2, §32.3, Q01 P04R).
   "0191",
   "0194",
+  // Recovery code check per admin person (pq-suites.md §32.1 R2, Q01 P25).
+  "0196",
 ];
 
 export interface SchemaStatusDeps {
