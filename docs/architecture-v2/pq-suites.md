@@ -1493,11 +1493,32 @@ reproduces `boot-unlock-v2`'s material, request, reply and lease cases byte for 
 
 ## 26. Q01 protocol family (0.5): common rules
 
-> **Status: FROZEN for implementation (P00, 2026-12-04), pending the Q01 re-review**
-> ([q01-rereview-packet.md](../security/q01-rereview-packet.md)). §26-§35 are the normative specification of
-> [q01-plan-v2.md](../security/q01-plan-v2.md) §1. Where the plan's sketch and these sections differ, these sections
-> win; every difference is listed in the packet §3. A package may change a frozen encoding only by amending this
-> file in the same commit and regenerating the affected vectors.
+> **Status: REVISION 2 (R2, 2026-12-05), open to the reviewer; not frozen.** R1 was frozen for implementation by P00
+> on 2026-12-04. The design re-review of 2026-12-05
+> ([q01-rereview-2026-12-05.md](../security/q01-rereview-2026-12-05.md), eight findings) and the owner's decisions on it
+> produced R2. The authorization, enrolment, boot and recovery interfaces stay open to the reviewer's next answer.
+> §26-§35 are the normative specification of [q01-plan-v2.md](../security/q01-plan-v2.md) §1; where the plan's sketch
+> and these sections differ, these sections win. The packet ([q01-rereview-packet.md](../security/q01-rereview-packet.md))
+> answers each finding with pointers here. A package may change an encoding only by amending this file in the same
+> commit and regenerating the affected vectors. Every rule R2 changed or added is marked **[R2]**; the delta plan
+> (plan-v2 §3.R2) says which built packages must change. Where an R1 rule is struck through (~~like this~~) it no
+> longer applies and is kept only so readers of R1 code can find what replaced it.
+
+#### 26.0 What R2 changed (index)
+
+| Finding / question | Change | Sections |
+|---|---|---|
+| F1 freshness (R-8, R-13) | Freshness is a **hard bound from `.com` head receipts** (`flagship/head-receipt/v1`, a dedicated `.com` key certified by the cold CA key). Without a receipt younger than 24 h, sensitive actions stop (a stall, never stale authority). Holders cross-check receipts, so `.com` equivocation is detected. **Checkpoints, the checkpoint key and the `checkpoint` permission are deleted** (re-derived: a device's signature on an old head says nothing about the latest head). A credential's own signature never proves freshness. Every op is classified individually. | §26.7, §27.1, §28.4, §28.7, §28.8, §29.5 |
+| F2 recovery (R-9, R-12) | Four results (signature-valid, pending, cancelled, effective); every authority-consuming path uses the **effective head**; signed `.com` decisions; a cancel counts by **receipt at `.com` by the deadline**; **the recovery factors are the authority** (owner, 2026-12-05: "we believe anyone who has all the factors"): factors are **per admin individual** (each admin person has their own passkey + passphrase, + TOTP when on, bound to that person in the state); starting a recovery needs one admin person's full factors and restores **that person's** access only; **any admin person's factors may cancel** a pending recovery; a cancel **deletes the initiating passkey** and retires that factor set atomically, so nobody can start again; admin devices do not cancel; an admin device sets or replaces its own person's factors **immediately** (notices to all admins); the 72 h wait stays only on starting a recovery; several escrow records wrap the same UMK through per-person escrow KEM keys; new transition `recovery-retire`, a `recovery-replace` is a per-person delta; the O-12 retry rule is gone; history kept apart from the pending record; rollback-resistant local wait; canonical `proposalHash`; a clean-device order. | §28.3, §28.10, §32.1-§32.4, §32.6, §32.7 |
+| F3 boot | Projection entries carry `expiresAt`, checked against explicit boot time; request and reply bind projected version, state hash and share generation (exact agreement); a newer client answers an older box deliberately; an independent lease verifier with durable consume-before-release; unattended redeposit only under effective consent; atomic request claim and cleanup. | §30.3-§30.5, §30.7-§30.9 |
+| F4 sender id is a label (R-1) | A box-signed **disk-backup manifest** (generation, digest, `pCommit`); reopen-before-recoverable; archive restore binds archive, destination, key envelope and command; the install-time trust path. | §31.2, §31.4-§31.6 |
+| F5 unlock-only browser | A **secret-by-permission matrix**; a `use:*` permission per sub-root; an unlock-only browser gets its own keys and its wraps only; how access ends after delivery; the recovery origin's ceiling and full challenge/response. | §28.4, §32.5, §34.4, §34.5 |
+| F6 execute-once (R-10) | **Operation-level reservation** in one durable transaction: every op carries an `opId` with an intent time; payload binding; `op-conflict`, `op-expired`; unknown outcomes survive re-signing; at most once within scope and window. | §29.4, §29.5 |
+| F7 rotation | **Staged, verified, crash-safe rotation** per server; old material held only for the migration; derive-and-compare before "recovery ready"; UMK delivery to existing admin phones; archive checkpoints and exposure tracked apart; resume after the initiating device is lost. | §33.1-§33.4 |
+| F8 custody vs biometric (R-11) | **Owner decision (2026-12-05, supersedes the veto-passkey recommendation):** no guarantee rests on custody, user verification or a biometric anywhere. A cancel is proved by the recovery factors (§32.6), never by an admin device. The record's `uv` field is deleted; `custody` stays a disclosed enrolment attribute only. | §27.1, §28.4, §32.6 |
+| R-3 | **32-byte credential ids** (and signer key ids) everywhere. | §26.2, §27.4, §28.1.1, §30.2, §34.4 |
+| R-1, R-2, R-4..R-7 | Context from trusted expectations; recorded exceptions to §4.2/§5.1; XOR exposure classification; the reply binds the projected state; SAS retry and counter rules; KEM confirmation binds ciphertexts and distinct keys. | §26.3, §27.4, §28.1, §30.1, §30.5, §34.3 |
+| Other changes | Deterministic historical validation; compare-and-set publication; share own-wrap reads and lease holders' wraps; O-2 wallet transfer in the claim; duplicate JSON members, caps, malformed-signature codes; deterministic record delivery; recovery Worker privilege boundary; deletion of the Ed25519 account derivation recorded as an approved departure. | §26.1, §26.2, §26.8, §27.2, §28.2, §28.9, §28.11, §29.5, §30.2, §32.5 |
 
 ### 26.1 Scope and the cutover rule
 
@@ -1521,6 +1542,12 @@ Consequences that are normative here:
   legacy backup reader**: server backups, disk-key copies and recovery records made before 0.5 become unreadable
   after the claim, and the apps say so before the owner confirms it.
 - The §5 legacy list of the plan is deleted by the owning packages; nothing in §26-§35 reads a legacy form.
+- **[R2] Approved departures from the original review** (decisions, not omissions): (1) no migration, and backups
+  made before 0.5 are unreadable (above); (2) **the existing Ed25519 account derivation (the IRK, `deriveIRK`, and the
+  derived account-key ML-DSA half of §25) is deleted, not preserved**, as the original review asked: every authority is
+  a per-device credential or a key named in the state (the owner's cutover rule). (3) The O-2 claim is the one bounded
+  exception to "every old version is refused": `.com` reads one pre-0.5 artifact, the old admin root's signature on a
+  claim, once per account, and nothing else (§28.9). There is no legacy backup reader.
 
 ### 26.2 Encodings and identifiers
 
@@ -1528,8 +1555,9 @@ Consequences that are normative here:
 |---|---|---|---|
 | `accountId` | 16 | 32 lowercase hex | random at account creation (OS RNG); never derived from the username; never changes (a rename keeps it) |
 | `serverId` | 32 | 64 lowercase hex | `keyId(0x0002, stkEd ‖ stkMldsa)` (§2.3) of the server's STK hybrid key |
-| `credId` | 16 | 32 lowercase hex | `SHA-256(ASCII("flagship/credential-id/v1") ‖ edPub(32) ‖ mldsaPub(1952))[0..16]` |
-| `signerKeyId` | 16 | 32 lowercase hex | the same function as `credId`, applied to the UMK proof key and the recovery authority (§28.1) |
+| `credId` **[R2]** | 32 | 64 lowercase hex | `SHA-256(ASCII("flagship/credential-id/v1") ‖ edPub(32) ‖ mldsaPub(1952))` (the full digest; R1 truncated to 16 bytes, R-3) |
+| `signerKeyId` **[R2]** | 32 | 64 lowercase hex | the same function as `credId`, applied to the UMK proof key and the recovery authority (§28.1) |
+| `opId` **[R2]** | 16 | 32 lowercase hex | `u64be(intentAt ms) ‖ 8 random bytes` (§29.4): the first 8 bytes are the time the operation was first intended |
 | `kemKeyId` | 32 | 64 lowercase hex | `keyId(0x0001, xwingPub)` (§2.3) |
 | `stateHash` | 32 | 64 lowercase hex | §28.2 |
 | `recordHash` | 32 | 64 lowercase hex | §27.1 |
@@ -1545,11 +1573,18 @@ Consequences that are normative here:
 - `lp8`, `u16be`, `u64be` are as §1.
 - **`trustedNow`** is the box's trusted clock (`server-daemon/src/trustedClock.ts`: `max(system, floor, CA time)`).
   Clients use their own clock. Every freshness rule allows **`SKEW = 300000` ms** (5 minutes) into the future.
+- **[R2] Two kinds of time.** A signed deadline (a `cancelBy`, an `expiresAt`) is compared with `trustedNow`. An
+  elapsed-time hold that protects authority (the recovery wait, §32.3; receipt age, §26.7.3) is measured with a
+  rollback-resistant elapsed clock where the platform has one (§26.7.4) and must also hold on `trustedNow`. The clock
+  assumption is stated separately in §26.7.4: CA-signed time comes from the same `.com` whose receipts we already
+  trust not to equivocate, so moving time forward is an attack by `.com` and is bounded by the elapsed clock.
+- **[R2] Malformed versus failing signatures.** A signature field that is not lowercase hex is `bad-encoding`; lowercase
+  hex of the wrong length is `bad-signature` (§27.2 step 3); the two are never swapped by a port.
 
 ### 26.3 The UMK and its derivations
 
 The UMK is 32 random bytes made at account creation (or at a `umk-rotate`, §33.2) on an admin phone or on the
-recovery surface. It exists only on admin phones (hardware-wrapped, behind biometrics), inside the recovery escrow
+recovery surface. It exists only on admin phones (hardware-wrapped where the platform allows, behind the device's own unlock), inside the recovery escrow
 (§32.1), and in the recovery surface's memory for one operation.
 
 All UMK derivations use one function:
@@ -1561,6 +1596,20 @@ PRK                = HKDF-Extract-SHA256(salt = 32 zero bytes, IKM = UMK)
 
 (An empty salt gives the identical PRK, RFC 5869 §2.2; ports pass 32 zero bytes explicitly so the code reads like
 the review's text.)
+
+**[R2] Recorded exceptions (R-2, accepted by the reviewer).** The UMK proof key's two seeds are derived from the UMK,
+which departs from §4.2 ("PQ seeds are never derived") and §5.1 (random signing seeds). The exception is narrow: the
+UMK is 32 random bytes, the labels are domain-separated, and the key signs only `recovery-replace` and `umk-rotate`
+hops. Its signature proves access to a UMK-derived key; it cannot tell a recovered passphrase from a copied UMK or a
+copied proof key. FIPS 204 defines the seed interface (Algorithm 6) separately from the requirements on a conforming
+implementation; ports use the seed interface. No other derived signing key exists.
+
+**[R2] Context comes from the opener's expectations (R-1, accepted).** Every `hybridSeal` context field in §30-§34 is
+supplied by the opener from values it already trusts (the effective state, its own boot request, the command it is
+executing), never copied from the wire object it is opening. A wrong context fails the open (`decrypt-failed`). The
+account and server ids are not duplicated into the AAD: the length-delimited HKDF context already binds them to every
+derived key (RFC 5869 §3.2). The sender key id remains a public label that anyone can choose (finding 4); where a
+producer must be authenticated, R2 adds a signature (§31.2 manifest, §30.5 reply, §34.4 channel).
 
 | Use | Info label | L | Who may derive | Section |
 |---|---|---|---|---|
@@ -1612,7 +1661,20 @@ amending this table):**
 | `flagship/enrol-pop/v1` | hybrid-sig purpose | §27.4 |
 | `flagship/enrol-kem-confirm/v1` | HKDF salt, HMAC prefix | §27.4 |
 | `flagship/auth-state/v1` | hybrid-sig purpose, hash prefix | §28 |
-| `flagship/auth-checkpoint/v1` | hybrid-sig purpose | §28.7 |
+| ~~`flagship/auth-checkpoint/v1`~~ | deleted in R2 | ~~§28.7~~ |
+| `flagship/head-receipt/v1` **[R2]** | hybrid-sig purpose (receipt key) | §26.7 |
+| `flagship/head-receipt-key/v1` **[R2]** | hybrid-sig purpose (cold CA key certifies the receipt key) | §26.7.1 |
+| `flagship/recovery-decision/v1` **[R2]** | hybrid-sig purpose (receipt key) | §32.3 |
+| `flagship/recovery-proposal/v1` **[R2]** | hash prefix (`proposalHash`) | §32.2 |
+| `flagship/recovery-cancel/v1` **[R2]** | hybrid-sig purpose (an admin person's recovery authority + UMK proof key) | §32.6 |
+| `flagship/escrow-umk/v1` **[R2]** | hybrid-seal purpose (the UMK sealed to a person's escrow KEM key) | §32.1 |
+| `flagship/person-label/v1` **[R2]** | HKDF info (sealed person name) | §28.1 |
+| `flagship/op-binding/v1` **[R2]** | hash prefix | §29.4 |
+| `flagship/disk-backup-manifest/v1` **[R2]** | hybrid-sig purpose (STK) | §31.2 |
+| `flagship/disk-backup-pcommit/v1` **[R2]** | hash prefix | §31.2 |
+| `flagship/umk-delivery/v1` **[R2]** | hybrid-seal purpose | §33.2 |
+| `flagship/recovery-confirm/v1` **[R2]** | WebAuthn challenge prefix on the recovery surface | §32.5 |
+| `flagship/enrol-secret/v1` **[R2]** | hybrid-seal purpose (one per delivered secret, replaces the bundled sub-root seal) | §34.4 |
 | `flagship/regenesis-claim/v1` | signed by the old admin root | §28.9 |
 | `flagship/command/v1` | hybrid-sig purpose | §29 |
 | `flagship/boot-share-id/v1` | hash prefix | §30.1 |
@@ -1656,12 +1718,25 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `auth-state-signers` | the signature set does not match the transition's rule | §28.3 |
 | `auth-state-scope` | the transition changes a field it may not change | §28.3 |
 | `no-admin-left` | a state with no credential holding `admin` | §28.3 |
-| `auth-state-stale` | a sensitive operation without a checkpoint newer than 24 h | §28.7, §29 |
+| `auth-state-stale` **[R2]** | a sensitive operation (§29.5 `F`) without a valid head receipt younger than 24 h naming the verifier's effective head (§26.7) | §26.7, §28.7, §29 |
+| `receipt-bad` **[R2]** | a head receipt or decision that does not verify under a currently certified receipt key | §26.7 |
+| `equivocation` **[R2]** | two receipt-key statements that cannot both be true (§26.7.2); alerted, sensitive work stops | §26.7.2 |
+| `auth-state-conflict` **[R2]** | a published hop whose `prevHash` is not `.com`'s head (compare-and-set lost; rebase) | §28.11 |
+| `authority-pending` **[R2]** | an operation that would consume a hop that is not yet effective (§28.10) | §28.10 |
+| `recovery-retired` **[R2]** | a `recovery-replace` or restore by a recovery authority the effective head no longer names | §32.3 |
+| `recovery-late` **[R2]** | a cancel `.com` received after `cancelBy` | §32.3 |
+| `factors-required` **[R2]** | a recovery action without a valid factor proof: `.com`'s passkey (+ TOTP) grant missing, used or expired, or the recovery passkey already deleted (§32.6) | §32.2, §32.6 |
+| `op-conflict` **[R2]** | an `opId` already reserved with another binding (§29.4) | §29.4 |
+| `op-expired` **[R2]** | an `opId` whose intent time is older than the op's window (§29.4) | §29.4 |
+| `projection-mismatch` **[R2]** | a boot reply or lease naming another projected version, state hash or share generation | §30.5 |
+| `lease-exhausted` **[R2]** | a lease whose durable use count reached `maxUses` | §30.9 |
+| `request-claimed` **[R2]** | another helper already claimed this boot request's reply key | §30.8 |
+| `backup-generation` **[R2]** | a disk-backup manifest older than the generation the verifier expects | §31.2 |
 | `auth-state-unknown` | a command names a newer state the verifier could not fetch | §29.3 |
 | `recovery-pending` | another `recovery-replace` is already pending | §32.3 |
 | `recovery-not-pending` | a cancel names no pending proposal | §32.3 |
 | `recovery-effective` | a cancel signed at or after the proposal's `cancelBy` (§32.3) | §32.3 |
-| `recovery-not-cancellable` | a cancel names a retried proposal (O-12: a retry within 30 days of a cancel cannot be cancelled) | §32.3 |
+| ~~`recovery-not-cancellable`~~ | deleted in R2 with the retry rule | ~~§32.3~~ |
 | `nonce-store-failed` | the execute-once store could not burn the nonce; nothing ran (fail closed, retry later) | §29.4 |
 | `wrong-server` | the target `serverId` is not this server | §29, §30 |
 | `signer-stale-state` | a command signed under a state version below the verifier's | §29.3 |
@@ -1702,12 +1777,18 @@ Common top level (canonical JSON pretty-printed with two spaces, keys in canonic
 }
 ```
 
+**[R2] Result schema.** `expect` is `"ok"`, a refusal code of §26.5, or one of the non-error statuses a set declares
+in its own `statuses` array at the top level (for example `needs-fetch`, `already-done`, `pending`, `cancelled`,
+`effective`, `stalled`); `--check` refuses any other value. `output` is present exactly when `expect` is not a refusal.
+
 | Set | Spec | Owner | Ports that check it |
 |---|---|---|---|
-| `credential` | §27 | P01 | TS, Rust, Go, Swift, Kotlin, webapp |
-| `auth-state` | §28 (incl. checkpoints, recovery-replace, umk-rotate hops) | P02 | TS, Rust, Go (projection only), Swift, Kotlin, webapp |
-| `command-v1` | §29 | P03 | TS, Rust, Swift, Kotlin, webapp |
+| `credential` | §27 | P01 (R2: P01R) | TS, Rust, Go, Swift, Kotlin, webapp |
+| `auth-state` | §28 (incl. recovery transitions, effective head, historical validation) | P02 (R2: P02R) | TS, Rust, Go (projection only), Swift, Kotlin, webapp |
+| `head-receipt` **[R2]** | §26.7, §32.3 decisions | P46 | TS, Rust, Go (boot time only), Swift, Kotlin, webapp |
+| `command-v1` | §29 | P03 (R2: P03R) | TS, Rust, Swift, Kotlin, webapp |
 | `disk-unlock-wrap` | §30.1-§30.2 | P17 | TS, Rust keyd, Swift, Kotlin, webapp |
+| `disk-backup-manifest` **[R2]** | §31.2 | P23 | TS, recovery surface, Rust keyd, Swift, Kotlin |
 | `boot-unlock-v3` | §30.3-§30.7 | P18 | TS, Go, Rust boot, Swift, Kotlin, webapp |
 | `account-backup-v3` | §31.1-§31.2 | P23 | TS, recovery surface, Rust keyd, Swift, Kotlin |
 | `server-backup-v3` | §31.3-§31.4 | P24 | TS, Swift, Kotlin, webapp |
@@ -1727,10 +1808,12 @@ UMK2             = 0x52 repeated 32 times                                     (a
 accountId        = fx("account")[0..16]
 credential <n>:  edSeed = fx(n + "/ed"), mldsaXi = fx(n + "/mldsa"),
                  kemUnlockSeed = fx(n + "/kem-unlock"), kemBackupSeed = fx(n + "/kem-backup"),
-                 ckptEdSeed = fx(n + "/ckpt-ed"), ckptMldsaXi = fx(n + "/ckpt-mldsa")   (used by phone and key-surface kinds)
+                 ~~ckptEdSeed, ckptMldsaXi~~ (deleted in R2 with the checkpoint key)
                  n ∈ { "admin-phone", "admin-phone-2", "member-phone", "browser", "key-surface", "watch",
                        "share", "stranger" }
 recovery authority: edSeed = fx("ra/ed"), mldsaXi = fx("ra/mldsa"); second one "ra2/…"
+receipt key [R2]:   edSeed = fx("receipt/ed"), mldsaXi = fx("receipt/mldsa"); its certificate signed by
+                    fx("ca/ed"), fx("ca/mldsa") (a fixture CA, never the production pin)
 server <s>:      stkEdSeed = fx(s + "/stk-ed"), stkMldsaXi = fx(s + "/stk-mldsa"),
                  bootEdSeed = fx(s + "/boot-ed"), bootMldsaXi = fx(s + "/boot-mldsa"),
                  boxKemSeed = fx(s + "/box-kem"), leaseKemSeed = fx(s + "/lease-kem"),
@@ -1745,6 +1828,25 @@ ML-DSA signing   = deterministic (rnd = 32 zero bytes), as §5.2
 #### 26.6.2 Required cases for the first three sets
 
 Each set holds at least these cases (more are welcome); names are free, `kind` and `expect` are as listed.
+
+**[R2] Additions and removals** (the R1 rows below stay unless struck here): `credential`: 32-byte ids; drop every
+`popCheckpoint` case; add "unlock and backup KEM keys equal (`bad-public-key`)", "KEM confirmation over another
+ciphertext (`kem-confirm-failed`)", "uppercase hex in a signature half (`bad-encoding`)", "duplicate JSON member
+(`bad-encoding`)". `auth-state`: drop `freshness` checkpoint cases and `checkpoint-key`; add the `effective` kind
+(§28.10: a consumer refuses a pending descendant, `authority-pending`; reaches an effective descendant after its own
+wait), `historical` (a credential that expired after the hop that used it still validates the hop; one that had
+expired before it does not), `recovery` rows rewritten for §32.3 R2 (no retry rows; `recovery-late`; atomic retire;
+per-person delta applied onto a head that moved meanwhile; a hop touching the recovered person while pending →
+`recovery-pending`; `change` touching **another** person's `recovery` → `auth-state-scope`; a member-level person with
+factors → `auth-state-scope`; a cancel by a non-admin person's factors or without both signatures →
+`auth-state-signers`; a recovery after a cancel deleted the initiating passkey → `factors-required` at `.com` intake),
+and the deterministic record rule (§28.2). `head-receipt`: valid (`ok`); 25 h old (`auth-state-stale`); naming a newer
+version (`needs-fetch`); expired key certificate (`receipt-bad`); two receipts same version, different hash
+(`equivocation`); a later-issued receipt naming a lower version (`equivocation`); a receipt accepted before a reboot
+(`auth-state-stale` after it). `command-v1`: every op carries `opId`; add `op-conflict`, `op-expired`, re-signed retry
+after a crash (`outcome-unknown`), freshness classes per op (`F` op without a receipt → `auth-state-stale`; non-`F` op
+runs), share own-wrap read (`ok`); drop "admin-signed command as its own checkpoint" and every `recovery.cancel` case (no longer a
+command, §32.6).
 
 | Set | kind | Cases (expect) |
 |---|---|---|
@@ -1766,12 +1868,120 @@ Each set holds at least these cases (more are welcome); names are free, `kind` a
 | Module (TS, `packages/protocol/src`) | Exports | Depends on |
 |---|---|---|
 | `credential.ts` (P01) | `credentialId(edPub, mldsaPub)`, `recordHash(record)`, `parseCredentialRecord(json)`, `verifyCredentialSignature(keys: {edPub, mldsaPub}, purpose, payload, sig) → "ok" \| code`, `signCredential(…)`, `popStatement(…)`, `kemConfirm(…)`, `CUSTODY_ORDER` | `pqHybrid.ts` (§4-§5), `webEnvelope.ts` `canonicalJson` |
-| `authState.ts` (P02) | `stateHash(body)`, `parseHop(json)`, `verifyHop(prev \| null, hop, records, now) → { ok, state } \| { code }`, `freshness(head, checkpoints, now, command?)`, `recoveryStep(record, head, event, now)`, `PERMISSIONS`, `isSensitive(op \| permission)` | `credential.ts` (only `credentialId`, `recordHash`, `verifyCredentialSignature`) |
+| `authState.ts` (P02) | `stateHash(body)`, `parseHop(json)`, `verifyHop(prev \| null, hop, records, now) → { ok, state } \| { code }`, ~~`freshness(head, checkpoints, now, command?)`~~ **[R2]** `effectiveHead(chain, decisions, holder)`, `recoveryStep(record, head, event, now)`, `PERMISSIONS`, `isSensitive(op \| permission)` | `credential.ts` (only `credentialId`, `recordHash`, `verifyCredentialSignature`) |
+| `headReceipt.ts` **[R2]** (P46) | `verifyReceiptKeyCert(cert, caPin, now)`, `verifyHeadReceipt(r, keys)`, `verifyRecoveryDecision(d, keys)`, `freshness(effectiveHead, receipts, clock) → fresh \| needs-fetch \| auth-state-stale`, `crossCheck(a, b) → ok \| equivocation-proof` | `pqHybrid.ts`, `webEnvelope.ts` |
 | `command.ts` (P03) | `commandCanonical(cmd)`, `payloadHash(payload)`, `OPS` (the §29.5 table as data), `verifyCommand(cmd, ctx: { head, records, serverId, now, freshness }) → "ok" \| code` | `credential.ts`, `authState.ts` (`isSensitive`, `freshness`) |
 
 If P02 or P03 starts before P01 lands, it implements against these signatures with a local stand-in of the three
 `credential.ts` functions written from §26.2 and §27.2, and deletes the stand-in when P01 lands; the vectors decide
 any disagreement.
+
+### 26.7 Head receipts: the hard freshness bound **[R2]**
+
+**Owner decision (2026-12-05, finding 1): a hard bound via `.com`.** `.com` signs short-lived head receipts ("the
+latest head of account A is version V with hash H, at time T"). Boxes and devices stop sensitive actions unless they
+hold a receipt younger than 24 h for their effective head. Withholding receipts stalls sensitive work safely; it never
+leaves stale authority usable. Phones and boxes cross-check the receipts they see, so `.com` equivocation is detected.
+
+**Stated assumption.** The bound holds if `.com` does not equivocate (sign receipts for two different views of one
+account) or, if it does, once the holders that saw the two views exchange receipts; an equivocation is then detected,
+provable to anyone (two receipt-key signatures), alerted, and stops sensitive work everywhere it is seen. Withholding
+alone (no receipts at all) is never a safety failure: it is a stall. Revocation visibility: a revocation `.com` has
+accepted is reflected in every receipt `.com` signs afterwards; so a revoked credential's sensitive commands stop at
+every holder within 24 h of `.com` accepting the revocation (plus `SKEW`), unless `.com` equivocates, which is
+detectable as above. Routine operations (§29.5 without `F`) still run on the last effective head; that is the
+documented best-effort part.
+
+#### 26.7.1 The receipt key
+
+- A dedicated hybrid key pair (Ed25519 + ML-DSA-65) held by the `.com` Worker as a secret (`HEAD_RECEIPT_KEY`), used
+  for nothing but `flagship/head-receipt/v1` and `flagship/recovery-decision/v1`. It cannot sign a hop, a command, a
+  wrap or a lease, and no verifier accepts it in any other role.
+- Certified by the **cold CA key** (YubiKey, the key behind the CA endorsement lease) with
+  `flagship/head-receipt-key/v1|<keyId>|<edPub hex>|<mldsaPub hex>|<notBefore>|<notAfter>`, `notAfter − notBefore ≤
+  90 days`; a hybrid signature once `CA_LEASE_PQ_PIN` names the PQ half (until then, the release PQ key signs the PQ
+  half, as for recovery releases, §32.5). Boxes read certificates from their checkout (like CA leases) and from
+  `.com`'s `GET /api/receipt-keys`; clients bake the CA pin. Overlapping certificates allow rotation; a receipt is
+  valid only under a key whose certificate covers the receipt's `issuedAt`.
+- The receipt key does not make `.com` an authority over the state: it cannot add, revoke or replace anything (hops
+  still need the credentials, §28.3). Its only power is to say what the head is, and lying is detectable.
+
+#### 26.7.2 Receipts, decisions and cross-checks
+
+```
+flagship/head-receipt/v1|<accountId>|<version>|<stateHash>|<pending>|<issuedAt>
+  pending = "none" | "<proposalHash hex>:<cancelBy>"     (a delayed transition waiting, §32.3)
+wire: { "v": 1, "accountId", "version", "stateHash", "pending", "issuedAt",
+        "sig": { "role": "head-receipt", "key": receipt keyId, "ed", "mldsa" } }
+```
+
+- `.com` returns a fresh receipt with every head read (`GET …/auth-state/head`, the chain read, each accepted hop, the
+  daemon-status reply and the doorbell) and on `GET …/head-receipt` (cheap: one signature per account per minute at
+  most; receipts are cached and reissued at most once a minute).
+- `version`/`stateHash` name `.com`'s **effective** head (§28.10); a delayed transition still waiting is named only in
+  `pending`.
+- **Cross-check (equivocation detection).** Every holder keeps the newest receipt it has verified per account and
+  passes it on: a device attaches it to every command (`"receipt"` beside the command, not signed by the device); a box
+  attaches its own to its heartbeat, to the gossip hello with its siblings and to its replies to paired devices; the
+  apps compare the receipts their devices hold. Two receipt-key statements for one account **conflict** when:
+  (a) same `version`, different `stateHash`; or (b) `r1.issuedAt < r2.issuedAt − SKEW` and `r1.version > r2.version`
+  (a later receipt shows an older head: someone was shown a rollback); or (c) two decisions for one `proposalHash`
+  with different outcomes (§32.3); or (d) a receipt naming `pending = "none"` issued between a proposal's intake and
+  its decision when another receipt or decision shows it pending. A holder that sees a conflict keeps both as an
+  **equivocation proof**, alerts every admin (push, Activity, the server page), sends the proof to `.com`'s public
+  transparency inbox, and refuses every sensitive action for that account (`equivocation`) until an admin
+  acknowledges it on a device that re-verified the chain from genesis.
+
+#### 26.7.3 The freshness rule
+
+`freshness(effectiveHead, receipts, clock)` → `fresh | needs-fetch | auth-state-stale`:
+
+1. A receipt is **valid** when it verifies under a certified receipt key (`receipt-bad` otherwise), names this
+   account, `issuedAt ≤ now + SKEW`, and its **age** is at most `RECEIPT_MAX_AGE = 86400000` (24 h). Age is measured
+   on the holder's elapsed clock from the moment the holder first verified it, plus `max(0, firstVerifiedAt −
+   issuedAt)` on `trustedNow` (§26.7.4).
+2. A valid receipt naming a version above the effective head: `needs-fetch` (fetch, verify, re-evaluate).
+3. `fresh` if a valid receipt names exactly the effective head's `(version, stateHash)`.
+4. Otherwise `auth-state-stale`. **A credential's own signature never makes a state fresh**: R1's rule 3 (an
+   admin-signed command is its own checkpoint) is deleted.
+
+`.com` never runs this rule on itself: a `com` command is checked against `.com`'s own current head (§29.3 step 4).
+
+#### 26.7.4 Clocks, reboot and unavailable time
+
+- **Elapsed clock.** A box measures elapsed time with the TPM 2.0 `clock` (TPM2_ReadClock; advances only while powered,
+  never goes back, `safe` flag checked) where a TPM is present, else `CLOCK_BOOTTIME` within one boot plus a persisted
+  accumulator (`<dataDir>/elapsed.json`, written through `durableFile` every 60 s). Phones use the platform's
+  monotonic boot clock within a process lifetime. Browsers use `performance.now()` within one page.
+- **Reboot (conservative).** A receipt verified before the holder's last restart does not count after it: a box
+  needs a receipt verified since this boot for any `F` action (it fetches one at start; offline boxes keep serving
+  routine work). Phones and browsers fetch a new receipt when the app process starts.
+- **No trustworthy time.** If the box's `trustedNow` cannot be established (no CA time since boot, the RTC below the
+  floor), every `F` action is refused (`auth-state-stale`) and the server page says the box's clock is uncertain;
+  routine work continues. Time uncertainty is shown, never hidden.
+- **Moving time forward** (by a lying CA time or RTC) cannot shorten a hold: holds that protect authority (§32.3) need
+  the elapsed clock as well as `trustedNow`.
+
+#### 26.7.5 Device-side rule
+
+A device or the recovery surface performs these only with a fresh receipt for its effective head: approving an
+enrolment (§34.4), delivering a secret to a credential (UMK, sub-roots, wallet key, §34.5), signing a restore reply
+(§30.6), signing any hop, and starting a rotation (§33.2). Answering a routine unlock (§30.5) does not need one (an
+offline-from-`.com` box must still start), but uses the effective head.
+
+### 26.8 Parsing rules and caps **[R2]**
+
+- **Duplicate JSON members** are refused (`bad-encoding`) before a language-native parser can collapse them: every port
+  parses wire JSON with a duplicate-detecting reader (or pre-scans object keys) for every structure in §26-§35.
+- **Caps** (`bad-encoding` above them): credentials per state 128; servers per state 64; permissions per entry 64;
+  records per hop 16; signatures per hop 3; a hop's canonical body 256 KiB; a chain response is streamed hop by hop and
+  a verifier keeps only the previous body and the record store; an `enrol-result` carries at most 256 hops, and a
+  longer chain is fetched by the new device over the authenticated chain route (§34.4 step 5) and verified to the same
+  head; QR pipe frames 512 KiB.
+- **Record delivery (deterministic).** A hop's `records` are exactly the records whose `recordHash` appears in its body
+  and in no credential entry of `S_prev` (for genesis: every record), sorted by `credId`. A verifier with a record
+  already cached still requires it in the hop; the rule depends only on the chain, never on the reader (R1's "not yet
+  in the verifier's store" is deleted).
 
 ## 27. Credentials
 
@@ -1786,8 +1996,8 @@ record = {
   "kemUnlockPub": hex 1216 B,
   "kemBackupPub": hex 1216 B            (optional: absent for "watch"; required for every other kind),
   "custody":      "hardware" | "hardware-wrapped" | "software",
-  "uv":           "per-use" | "none",
-  "checkpointKey": { "edPub": hex 32 B, "mldsaPub": hex 1952 B }   (required for "phone" and "key-surface"; absent otherwise),
+  ~~"uv"~~                               [R2] deleted (owner decision, finding 8: nothing rests on user verification)
+  ~~"checkpointKey"~~                    [R2] deleted (no checkpoints, §28.7)
   "createdAt":    ms
 }
 credId     = §26.2 over (edPub, mldsaPub)
@@ -1796,22 +2006,21 @@ recordHash = SHA-256(lp8("flagship/credential-record/v1") ‖ canonicalJson(reco
 
 - `edPub` is a fresh random Ed25519 key generated on the device; it is never derived from the UMK or any account
   secret. `mldsaPub` is a fresh ML-DSA-65 key (§27.3 for where it lives). The two KEM keys are fresh X-Wing keys.
-  All four are independent.
+  All four are independent. **[R2]** `kemUnlockPub ≠ kemBackupPub` (`bad-public-key` when equal, R-7).
 - Validation (`bad-public-key`): §5.3 step 1 for the signing pair, §4.2 for each X-Wing key.
 - The record is immutable. A device that rotates any key makes a new credential (new `credId`) and is enrolled
   again; the old one is revoked in the same state change.
 - `studio` is not a kind: Studio holds no account authority (plan P10) and pairs over §34 without a credential.
-- **`uv`** (owner decision O-12) is set by the same runtime probe as `custody`: `per-use` when the platform refuses
-  every signature by the credential's signing key (both halves) without a fresh user verification at that signature
-  (iOS: an SE or SE-wrapping key with `.biometryCurrentSet`/`.userPresence` and no reuse duration; Android API 30+:
-  `setUserAuthenticationParameters(0, BIOMETRIC_STRONG | DEVICE_CREDENTIAL)`); `none` otherwise (software keys, every
-  browser and key-surface credential, a time-window key such as Android 10's 15 s stand-in, a watch whose key is
-  gated only by wrist detection). Verifiers cannot test the flag; like `custody` it is the device's signed claim at
-  enrolment, shown to the approver, and it gates only what §32.3 says.
-- **`checkpointKey`** (owner decision O-13) is a separate fresh hybrid signing pair (Ed25519 + ML-DSA-65, OS RNG, no
-  user-verification gate) whose **only** power is signing checkpoints (§28.7). Every other statement verifies under
-  `edPub ‖ mldsaPub` only, so the checkpoint key cannot grant, revoke, order or unlock; a checkpoint verifies under
-  the checkpoint key only. It must differ from the signing pair (`bad-public-key`) and is validated like it.
+- ~~**`uv`** (owner decision O-12)~~ **[R2] deleted** (owner decision 2026-12-05). R1 used the device's own claim of
+  per-use user verification to decide who may cancel a recovery; the reviewer showed it cannot be verified and that
+  hardware can gate an unwrap while software keeps the seed (finding 8). Recovery cancels are now proved by the
+  recovery factors (§32.6), so nothing reads a `uv` claim and the field is gone. Nothing in the spec, the packet or the
+  apps promises a live biometric at each signature. **`custody`** stays: a disclosed enrolment attribute from the
+  runtime probe, shown on the approval screen and in Trusted devices, usable by the owner's own `policy.minCustody`;
+  no remote guarantee rests on it.
+- ~~**`checkpointKey`** (owner decision O-13)~~ **[R2] deleted.** The checkpoint key existed only to sign checkpoints;
+  with freshness from `.com` receipts (§26.7) a device signature on a head is not evidence of freshness, and a copied
+  no-prompt key could extend a stale signer's authority (R-13). O-13 is superseded.
 
 ### 27.2 Signing and verification
 
@@ -1830,9 +2039,10 @@ For a signer that is not a credential (the UMK proof key, the recovery authority
 
 Verification, in order:
 
-1. `sig` absent, or `ed` or `mldsa` absent or empty: `signature-missing`.
+1. `sig` absent, or `ed` or `mldsa` absent or empty: `signature-missing`. **[R2]** A half that is not lowercase hex, or
+   a `cred` that is not 64 lowercase hex: `bad-encoding`.
 2. `cred` not a credential of the state used for the check (§28, §29): `signer-unknown`.
-3. Wrong hex length of either half: `bad-signature`.
+3. Wrong hex length of either half (lowercase hex): `bad-signature`.
 4. Build `M'` from that credential's `edPub ‖ mldsaPub`; verify the Ed25519 half (strict profile, §5.3) and the
    ML-DSA-65 half (context string as §5.2).
 5. Both verify: accept. Exactly one verifies: `mixed-credential`. Neither: `bad-signature`.
@@ -1872,14 +2082,19 @@ key in the record.
      `flagship/enrol-pop/v1|<accountId>|<credId>|<recordHash>|<challenge hex>|<transcript hex | "none">`,
      where `transcript` is the QR pipe transcript hash `T` (§34.3) or `none` on the recovery surface's postMessage
      path;
-   - `popCheckpoint` (only when the record has a `checkpointKey`): `{ "ed", "mldsa" }`, a §5 hybrid signature by the
-     checkpoint key (`pk = checkpointKey.edPub ‖ checkpointKey.mldsaPub`) with the same purpose and statement as `pop`;
-   - `kemConfirm` = `HMAC-SHA256(confKey, ASCII("flagship/enrol-kem-confirm/v1|") ‖ recordHash(32 raw))`, with
-     `confKey = HKDF-SHA256(IKM = ssU ‖ ssB (ssB omitted when absent), salt = ASCII("flagship/enrol-kem-confirm/v1"),
-     info = accountId(16) ‖ credId(16) ‖ challenge(32), 32)`.
-3. The approver refuses `pop-bad-signature` (a signature over another challenge, transcript or record lands here; so
-   does a missing, extra or failing `popCheckpoint`)
+   - ~~`popCheckpoint`~~ **[R2]** deleted with the checkpoint key;
+   - **[R2]** `kemConfirm` = `HMAC-SHA256(confKey, ASCII("flagship/enrol-kem-confirm/v1|") ‖ recordHash(32 raw) ‖
+     SHA-256(ctU) ‖ SHA-256(ctB) (omitted when absent))`, with `confKey = HKDF-SHA256(IKM = ssU ‖ ssB (ssB omitted when
+     absent), salt = ASCII("flagship/enrol-kem-confirm/v1"), info = accountId(16) ‖ credId(32) ‖ challenge(32), 32)`.
+     The ciphertext digests and their order (unlock, then backup) bind the roles, so a proof stays meaningful if it
+     leaves the live channel (the recovery surface's `transcript = none` path, R-7).
+3. The approver refuses `pop-bad-signature` (a signature over another challenge, transcript or record lands here)
    or `kem-confirm-failed` (constant-time compare).
+4. **[R2] Single use (R-7).** A challenge is fresh per enrolment, used once, and the approver keeps it only for the
+   session (QR: until the session ends; recovery surface: 10 min); a second proof for the same challenge is refused
+   (`replayed`). What this proves: the enrolling party could run both decapsulations and both signing halves when
+   challenged. It does not prove where the keys live, that they cannot be exported, or that nobody else holds them
+   (the reviewer's R-7 qualification); the watch case with one KEM key is kept.
 
 ## 28. Authorization state (`flagship/auth-state/v1`)
 
@@ -1891,12 +2106,24 @@ body = {
   "accountId":  hex 16 B,
   "version":    integer ≥ 1,
   "prevHash":   hex 32 B   (genesis: 64 zeros),
-  "transition": "genesis" | "change" | "recovery-replace" | "umk-rotate",
+  "transition": "genesis" | "change" | "recovery-replace" | "umk-rotate"
+              | "recovery-retire",                                         [R2] one new transition, §28.3
   "issuedAt":   ms,
   "umkEpoch":   integer ≥ 1 (genesis: 1),
   "umkProofKey":            { "id": signerKeyId, "edPub": hex 32 B, "mldsaPub": hex 1952 B },
   "accountBackupRecipient": { "keyId": kemKeyId, "xwingPub": hex 1216 B },
-  "recoveryAuthority":      { "id": signerKeyId, "edPub": hex 32 B, "mldsaPub": hex 1952 B },
+  ~~"recoveryAuthority"~~             [R2] moved into each person's factor set (people[].recovery)
+  "people": [ {                                    [R2] sorted by id; owner refinement 2026-12-05: recovery factors
+      "id":       personId hex 16 B (random),            are per individual and carry that individual's level
+      "level":    "admin" | "member",
+      "label":    hex (optional): sealed name, as §28.1.1 with info "flagship/person-label/v1",
+      "recovery": {                                      (optional) this person's recovery factor set, §32.1
+          "id":            signerKeyId of the person's recovery authority,
+          "edPub":         hex 32 B, "mldsaPub": hex 1952 B,
+          "escrowKemPub":  hex 1216 B (X-Wing; the UMK is sealed to it, §32.1), "escrowKemKeyId": kemKeyId,
+          "escrowDigest":  hex 32 B (SHA-256 of this person's active record blob)
+      }
+  } ],
   "recoveryDelaySec":       259200,
   "servers": [ {                                   sorted by serverId
       "serverId":    hex 32 B,
@@ -1917,6 +2144,7 @@ body = {
       "expiresAt":   ms (optional),
       "servers":     [ serverId, … ]                 (required for kind "share", absent otherwise; sorted, unique,
                                                       non-empty, each in this body's servers)
+      "person":      personId                        [R2] (required for every kind except "share"; must be in people)
   } ],
   "policy": { "minCustody": { "<permission>": "<label>" } }     (optional; absent = no minimum)
 }
@@ -1924,17 +2152,26 @@ body = {
 
 - The UMK proof key: Ed25519 seed `umkDerive("flagship/umk-proof/ed25519/v1", 32)`, ML-DSA-65 ξ
   `umkDerive("flagship/umk-proof/mldsa65/v1", 32)`. It signs only `recovery-replace` and `umk-rotate` hops
-  (§28.3) and nothing else; every verifier refuses it in any other role (`auth-state-signers`).
-- The recovery authority: an Ed25519 seed and an ML-DSA-65 ξ from the OS RNG, made at each cloud-recovery setup;
-  the seeds exist only inside the escrow (§32.1).
+  (§28.3) and nothing else; every verifier refuses it in any other role (`auth-state-signers`). The derivation is the
+  recorded exception of §26.3 (R-2).
+- ~~The recovery authority~~ **[R2] A person's recovery authority**: an Ed25519 seed and an ML-DSA-65 ξ from the OS
+  RNG, made at each setup of that person's factors; the seeds exist only inside that person's escrow record (§32.1).
+- **[R2] People.** A person is one individual of the account (the owner; in a business, each admin). Each credential
+  except a share belongs to exactly one person; a credential holding `admin` must belong to a person of level `admin`
+  (`auth-state-scope`). At least one admin person with an unexpired admin credential must remain (`no-admin-left`). In
+  0.5 only admin-level people may carry a `recovery` set (a member-level set: `auth-state-scope`); a member's factors
+  could never start or cancel a recovery anyway. Person ids are random and say nothing about who the person is.
 - The account backup recipient: §31.1.
 - `recoveryDelaySec` is exactly `259200` (72 h). Only a gym build (`FLAGSHIP_GYM=1` in the verifier's build) accepts
   another value; production verifiers refuse any other value (`bad-encoding`).
-- A credential past `expiresAt` (on the verifier's clock) is treated as absent for every check.
+- ~~A credential past `expiresAt` (on the verifier's clock) is treated as absent for every check.~~ **[R2]** Expiry is
+  judged at a defined time (§28.11): a credential past `expiresAt` at a hop's `issuedAt` is absent when that hop is
+  verified (historical validation); a credential past `expiresAt` at `trustedNow` is absent for anything done now
+  (commands, replies, wraps, enrolment approval).
 
 #### 28.1.1 Labels
 
-`label = nonce(12) ‖ AES-256-GCM(key, nonce, aad = accountId(16) ‖ credId(16), utf8(name))`,
+`label = nonce(12) ‖ AES-256-GCM(key, nonce, aad = accountId(16) ‖ credId(32), utf8(name))` **[R2: 32-byte credId]**,
 `key = HKDF-SHA256(IKM = directory key (§26.3), salt = 32 zero bytes, info = "flagship/credential-label/v1", 32)`.
 `.com` never sees device names. A verifier never needs the label.
 
@@ -1951,12 +2188,14 @@ Every signature on a hop is a §5 hybrid signature with purpose `flagship/auth-s
 hop = {
   "body":    body,
   "sigs":    [ sigObject, … ]          sorted by (role, cred)
-  "records": [ record, … ]             every credential record whose recordHash first appears in this body,
-                                        sorted by credId; a verifier keeps a record store keyed by recordHash
-  "rp3":     "<string>"                (recovery-replace only; checked by .com alone, §32.2)
+  "records": [ record, … ]             [R2] exactly the records whose recordHash is in this body and in no entry of
+                                        S_prev (§26.8), sorted by credId; a verifier keeps a record store keyed by
+                                        recordHash
+  "rp3":     "<string>"                (recovery-replace, recovery-retire [R2]: the factor grant, checked by .com
+                                        alone, §32.2; excluded from proposalHash)
 }
 sigObject = { "role": "credential", "cred": credId, "ed": …, "mldsa": … }
-          | { "role": "recovery-authority" | "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
+          | { "role": "recovery-authority" | "recovery-authority-new" [R2] | "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
 ```
 
 ### 28.3 Transitions: who signs and what may change
@@ -1967,22 +2206,51 @@ Common checks on every hop `S` after `S_prev` (in this order; the first failure 
    equal to `recordHash` and its `credId` equal to `id` (`bad-encoding`); keys valid (`bad-public-key`).
 2. `accountId` equal, `version = S_prev.version + 1`, `prevHash = stateHash(S_prev)`,
    `issuedAt > S_prev.issuedAt` (`auth-state-chain`).
-3. `issuedAt ≤ now + SKEW` (`not-yet-valid`).
+3. `issuedAt ≤ now + SKEW` (`not-yet-valid`). **[R2] Anti-backdating on intake:** `.com` accepts a new hop of any
+   transition only when `|issuedAt − .com now| ≤ SKEW` (`not-yet-valid` ahead, `expired` behind), and every later
+   reader trusts `issuedAt` because a receipt (§26.7) covers the hop; a hop no receipt has ever covered is not
+   effective (§28.10).
 4. The signature set is exactly the transition's set below, no more, no fewer (`auth-state-signers`); each verifies
-   (§27.2 codes).
-5. Scope rules (`auth-state-scope`); at least one unexpired credential with `admin` (`no-admin-left`);
+   (§27.2 codes). **[R2]** A `credential` signer must be unexpired **at `issuedAt`** (historical validation, §28.11).
+5. Scope rules (`auth-state-scope`); at least one credential with `admin` unexpired at `issuedAt` (`no-admin-left`);
    `policy.minCustody` respected (`custody-below-policy`).
 
-| Transition | Signatures (keys taken from) | May change | Must not change |
-|---|---|---|---|
-| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + `recovery-authority` (this body) | — | — |
-| `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `recoveryAuthority` | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec` |
-| `recovery-replace` | `recovery-authority` (from `S_prev`) + `umk-proof` (from `S_prev`) | `credentials` (the whole set), `recoveryAuthority` (must differ: a new `id`) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` |
-| `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient`, `recoveryAuthority` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec` |
+| Transition | Signatures (keys taken from) | May change | Must not change | Effect **[R2]** |
+|---|---|---|---|---|
+| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | — | immediate |
+| `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `people` (add, relabel, change level, remove a person with all its credentials and its factor set); **[R2]** the **signer's own person's** `recovery` (set, replace or remove; setting needs `recovery-authority-new` too) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec`, any **other** person's `recovery` | immediate; `.com` pushes every admin when a person's factors change |
+| `recovery-replace` **[R2: a delta for one person]** | `recovery-authority` of person P (from the base state) + `umk-proof` (base) + `rp3` of P (§32.6) | only person P: adds credentials for P, removes credentials of P, replaces P's `recovery` (optional) | every other person, their credentials and factors; `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` | **delayed** 72 h, cancellable by any admin person's factors (§32.3); applied as a delta (below) |
+| ~~`recovery-authority-replace`~~ | **[R2] deleted** (owner refinement: an admin device sets its own person's factors at once, by `change`) | — | — | — |
+| `recovery-retire` **[R2]** | `recovery-authority` of an admin person Q + `umk-proof`, with Q's `rp3` | removes **one** person's `recovery`: Q's own (standalone), or the initiator's when it is part of a cancel (§32.3) | everything else | immediate; `.com` deletes that person's passkey and record in the same transaction |
+| `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec`, **[R2]** `people` (factor sets keep their escrow KEM keys; only the UMK seals change, §32.1) | immediate, committed only after staging (§33.2) |
 
-A **stateless chain verifier** (clients, the recovery surface, `.com` intake) accepts a `recovery-replace` hop that
-passes these checks. The 72 h delay is enforced by the **stateful** holders (each box and `.com`, §32.3), which
-accept such a hop as their new head only when it takes effect for them.
+**[R2] The `recovery-replace` delta.** Its body is not a full state:
+
+```
+delta = { "v": 1, "accountId", "transition": "recovery-replace", "issuedAt", "baseVersion", "baseHash", "person",
+          "add": [ credential entries, each with person = P ], "remove": [ credId of P, … ], "recovery"?: factor set }
+hop   = { "body": delta, "records", "sigs": [ recovery-authority (P, base), umk-proof (base) ], "rp3" }
+```
+
+At effect (§32.3) every holder computes the new state deterministically: `S' = apply(H, delta)` where `H` is the
+effective head at that moment, `S'.version = H.version + 1`, `S'.prevHash = stateHash(H)`, `S'.issuedAt = cancelBy`,
+P's removed credentials gone, the added ones present, P's `recovery` replaced when given. The chain records
+`{ "effect": stateHash(S'), "delta": hop, "decision": … }`; a verifier checks the delta's signatures under the base
+state, that P's factor set is the same in `H` as in the base (changes touching P are refused while it is pending), and
+recomputes `S'`. So a recovery in a business account restores one admin's access without touching any other admin, and
+the other admins may keep working during the 72 h.
+
+**[R2] Why an admin device may change its own person's factors at once (owner refinement, 2026-12-05).** A delay there
+serves no security purpose the 72 h recovery wait does not already give: the wait that lets a real owner stop a thief
+is on **starting** a recovery. Setting or replacing one's own factors from an admin device is immediate, with a notice
+to every admin. Accepted consequence: a thief holding an unlocked admin device can change that individual's factors at
+once, as they could already revoke that person's other devices. Factors are never changed for another person.
+
+~~A **stateless chain verifier** (clients, the recovery surface, `.com` intake) accepts a `recovery-replace` hop that
+passes these checks.~~ **[R2]** A stateless chain verifier reports a pending `recovery-replace` as **signature-valid**,
+never as usable authority, and never applies it before its decision. Usable authority is the **effective head** (§28.10); the 72 h delay is
+enforced by the stateful holders (each box and `.com`, §32.3) and evidenced to stateless verifiers by `.com`'s signed
+decisions and receipts.
 
 ### 28.4 Permissions
 
@@ -1998,20 +2266,28 @@ accept such a hop as their new head only when it takes effect for them.
 | `backup-open:<serverId>` / `backup-open:*` | receive server-backup content-key wraps (§31.3) | no |
 | `restore-to:<serverId>` / `restore-to:*` | order a restore onto that server (§31.4) | yes |
 | `restore-unlock` | sign `restore` boot replies (§30.5) | no (it needs the UMK anyway) |
-| `checkpoint` | sign checkpoints (§28.7) with the credential's checkpoint key | no |
+| ~~`checkpoint`~~ | **[R2] deleted** with checkpoints (§28.7) | — |
 | `wallet` | receive a wrap of the voucher wallet key (O-9, §34.4) and spend from the wallet | no |
+| `use:apps` **[R2]** | receive the visitor root (sign in to apps as the owner, invites' visitor keys) | no |
+| `use:directory` **[R2]** | receive the directory key (device labels, profile) | no |
+| `use:household` **[R2]** | receive the household key | no |
+| `use:calls` **[R2]** | receive the thread-seed root (voi.ci calls and threads) | no |
+| `use:vault` **[R2]** | receive the Vault sub-key | no |
 
-- Grammar: `^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint|wallet)$` or
+- Grammar **[R2]**: `^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet|use:(apps|directory|household|calls|vault))$` or
   `^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$` or `^lease:[0-9a-f]{64}$`. Anything else: `bad-encoding`.
+- **[R2] The Sensitive column** above now names the permissions whose ops are `F` by default; the op table (§29.5) is
+  the one source per op, including the ops in non-sensitive permissions that R2 makes `F` (install, env, database
+  writes, API-key creation, …, finding 1).
 - A `<serverId>` in a permission must be in `servers` of the same body (`auth-state-scope`).
 - **Standing owner rule (AGENTS.md "Three ranks, and only admins change them"):** changing an app rank (demotion
   and refusal included), an app's access mode, or removing a member needs `admin`, not `order:members`. Invites
   above Member also need `admin`.
-- **Kind limits** (`auth-state-scope`): `browser` never holds `admin`, `restore-unlock` or `checkpoint`; `watch`
-  holds only `unlock:*`/`unlock:<id>`; `share` holds only `unlock:<id>` (never `*`) for an id in its own `servers`,
-  and the co-manage classes `order:apps`, `order:members`, `order:lifecycle` for a "Can manage" share; `admin` and
-  `checkpoint` need a record with a `checkpointKey` (kinds `phone`, `key-surface`); `wallet` is never held by `watch`
-  or `share`.
+- **Kind limits** (`auth-state-scope`) **[R2]**: `browser` never holds `admin` or `restore-unlock` (the **browser
+  ceiling**: every other permission, granted one by one); `watch` holds only `unlock:*`/`unlock:<id>`; `share` holds
+  only `unlock:<id>` (never `*`) for an id in its own `servers`, and the co-manage classes `order:apps`,
+  `order:members`, `order:lifecycle` for a "Can manage" share; `admin` is held only by kinds `phone` and `key-surface`;
+  `wallet` and `use:*` are never held by `watch` or `share`.
 - **Share coverage** (owned by P22, fixed here): a share's entry names the servers it covers in `servers`. Its
   commands apply only to those servers (§29.3 step 6), and owner rule "co-manage, never destroy" holds by op: a share
   credential never sends `server.decommission`, `server.migrate`, `server.self-delete`, `server.order`,
@@ -2019,10 +2295,12 @@ accept such a hop as their new head only when it takes effect for them.
   `share.update`, backups and the apps and members ops are allowed on covered servers.
 - **Admin implies nothing else**: each permission is listed explicitly; an admin phone is enrolled with every
   permission it needs.
-- **Who may cancel a recovery** (owner decision O-12): `canCancelRecovery(entry, record)` = the entry holds `admin`,
-  its custody is `hardware-wrapped` or `hardware`, and its record's `uv` is `per-use`. Software and browser
-  credentials (the key-surface included) never cancel.
-- **Sensitive operation** = a command whose op needs a sensitive permission (§29.5), or any rank change.
+- **Who may cancel a recovery** ~~(owner decision O-12): `canCancelRecovery(entry, record)` = admin + hardware custody +
+  `uv: per-use`.~~ **[R2] Owner decision (2026-12-05): an admin person's recovery factors, not a credential.** No
+  permission and no credential cancels a recovery; admin devices keep every ordinary admin power but cannot cancel.
+  Any admin-level person's full factor set may cancel any pending recovery (§32.6); a member's factors can neither
+  start nor cancel one. `canCancelRecovery` is deleted from every port.
+- **Sensitive operation** **[R2]** = a command whose op is marked `F` in §29.5 (it needs a fresh head receipt, §26.7).
 
 ### 28.5 Persistence on the box and rollback
 
@@ -2034,6 +2312,17 @@ accept such a hop as their new head only when it takes effect for them.
 - Load: the higher of the two files wins; both unreadable or disagreeing at the same version: fail closed
   (no command executes, `auth-state-unknown`, Activity `server.state.corrupt`) until a chain from genesis is
   fetched and replayed to at least the floor.
+- **[R2] What survives losing both files.** The two files sit on one disk and can roll back together. The authoritative
+  floor that survives is: on a TPM box, the NV counter (§35.2) for the version; on every box, the newest receipt it can
+  fetch (§26.7), which names the hash. A box that lost both files accepts nothing below the TPM counter and adopts the
+  head only from a receipt-covered chain; a software-only box can be rolled back by whoever can write its disk to any
+  receipt-covered older head **only while it has no fresh receipt**, and every `F` action needs one, so the rollback
+  gives back routine authority only (documented limit, §28.8). A TPM counter alone cannot tell two hashes at one
+  version apart; the receipt does.
+- **[R2] Adoption only through receipts.** A box adopts hops from `.com`'s chain response covered by a receipt naming a
+  version at or above them on the same chain. A hop delivered any other way (over LAN from a phone) is kept as
+  "seen, unconfirmed" and applied only once a receipt covers it. So two boxes cannot hold different siblings unless
+  `.com` equivocated, which the cross-check exposes (§26.7.2).
 - A hop with a version ≤ the floor and a different hash: `auth-state-fork` (refused, Activity alert, push to every
   admin). A version below the floor offered as a head: `auth-state-rollback`.
 
@@ -2041,40 +2330,29 @@ accept such a hop as their new head only when it takes effect for them.
 
 See §30.3; keyd writes it from the accepted head.
 
-### 28.7 Checkpoints and the 24-hour rule
+### 28.7 ~~Checkpoints and the 24-hour rule~~ Freshness **[R2]**
 
-```
-flagship/auth-checkpoint/v1|<accountId>|<version>|<stateHash>|<issuedAt>
-wire: { "v": 1, "accountId", "version", "stateHash", "issuedAt",
-        "sig": { "role": "checkpoint-key", "cred": credId, "ed", "mldsa" } }
-```
+R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt checkpoint key) and its pure rule
+`freshness(head, checkpoints, now, command?)` are **deleted**. Freshness is the `.com` head receipt and the rule of
+§26.7.3. Consequences:
 
-Signed (hybrid, purpose `flagship/auth-checkpoint/v1`) by the **checkpoint key** (§27.1, O-13) of a credential holding
-`admin` or `checkpoint` in the state it names; the signature verifies under `checkpointKey.edPub ‖
-checkpointKey.mldsaPub` of that credential's record (a signature by the signing pair is `bad-signature`; a credential
-without a checkpoint key is `permission-denied`). Phones sign one silently with the checkpoint key (no prompt, O-13) at most hourly while the app runs unlocked, and
-with every admin hop. `.com`
-stores and relays checkpoints; it holds no key that can sign one.
-
-**Pure rule** `freshness(head, checkpoints, now, command?)` → `fresh | needs-fetch | auth-state-stale`:
-
-1. A checkpoint is **valid** when it verifies under the state it names, names `version ≥ head.version`, its
-   `stateHash` equals the accepted hash at that version when that version is accepted, `issuedAt ≤ now + SKEW`,
-   and `now − issuedAt ≤ 86400000`.
-2. If a valid-looking checkpoint names a version above `head.version`, the result is `needs-fetch` (the holder
-   fetches and accepts the newer states, then re-evaluates).
-3. `fresh` if any valid checkpoint names the head, or if `command` is signed by a credential holding `admin` in
-   the head with `issuedAt` within the last 24 h (an admin-signed command is its own checkpoint).
-4. Otherwise `auth-state-stale`.
-
-Routine operations never call it. Sensitive operations (§28.4) require `fresh`. An offline box keeps serving,
-unlocking and running routine orders on its last state.
+- `.com` stores and serves no checkpoints; `GET/POST …/checkpoint` and their `/api/recovery/accounts/<id>/checkpoint`
+  alias are removed. Phones sign nothing hourly. O-7 (the 24 h checkpoint prompt for browser-only owners) is moot:
+  browser-only owners need to do nothing, receipts come from `.com`.
+- An admin-signed command is no longer its own checkpoint.
+- Routine operations never call the rule; operations marked `F` (§29.5) require `fresh`. An offline box keeps serving,
+  unlocking and running routine orders on its last effective head.
 
 ### 28.8 What the state cannot do (documented limits)
 
-- `.com` can withhold a newer state. For sensitive operations the box learns of it within 24 h (no fresh checkpoint
-  without it); for routine operations it stays invisible until the box sees a newer state or a checkpoint naming
-  one. A version counter cannot reveal a withheld revocation (review §5).
+- ~~`.com` can withhold a newer state. For sensitive operations the box learns of it within 24 h (no fresh checkpoint
+  without it)~~ **[R2]** `.com` can withhold a newer state. If it withholds receipts too, `F` operations stop within
+  24 h (a stall); if it keeps signing receipts for the old head while showing others the new one, that is
+  equivocation, detected when the views meet (§26.7.2). For routine operations a withheld state stays invisible until
+  the box sees a newer state or a receipt naming one. A version counter alone cannot reveal a withheld revocation
+  (review §5).
+- **[R2]** A box's disk writer can roll a software-only box back to an older receipt-covered head; that restores
+  routine authority of credentials revoked since, never `F` authority (§28.5).
 - Without measured boot, whoever can write the disk can replace the premount; `/boot` integrity protects only
   against parties who cannot (§30.3).
 
@@ -2090,10 +2368,58 @@ signed by the account's **old admin root** (Ed25519, and its ML-DSA companion wh
 `pq-key-binding` role `admin-root`), sent with the new genesis hop to `POST /api/accounts/claim-genesis`.
 `.com` accepts it once per account (`regenesis-done`), only within `issuedAt ± SKEW`, verifies the genesis hop by
 §28.3, assigns the new `accountId` to the existing account row (name, rights, voucher wallet and paid-through dates
-kept), and from then on refuses every pre-0.5 authority for that account. Old servers, enrolments, disk copies,
+kept), and from then on refuses every pre-0.5 authority for that account. **[R2] Wallet transfer, once and
+atomically (other changes, O-2):** the 0.4 wallet key derives from the old UMK, so the claim request also carries the
+wallet re-sealed by the claiming device (it opens the 0.4 blob with the old UMK and seals the same plaintext under the
+new UMK's wallet key, `version = stored + 1`). `.com` applies, in **one D1 transaction**: the genesis, the accountId,
+the wallet compare-and-set and `regenesis-done` (which retires every old authority). Either all happen or none; a retry
+of the same body completes an interrupted claim and a second claim is refused. Spending authority moves with the key:
+from then on only credentials holding `wallet` in the new state receive it. Old servers, enrolments, disk copies,
 recovery records and backups are not carried: the apps say before the claim that old backups will not open after
 it (no legacy reader). Demo accounts and `playstore-test-0725` are recreated, not claimed (P42). An account whose
 old admin root is lost has no claim; the owner makes a new account.
+
+### 28.10 The effective head **[R2]**
+
+Results for a hop, from weakest to strongest: **signature-valid** (it passes §28.3), **pending** (a delayed transition
+inside its wait), **cancelled** (`.com` decided a qualified cancel, or a qualified admin's retire, §32.3),
+**effective** (usable authority).
+
+`effectiveHead(chain, pending, decisions, holder)`: a pending `recovery-replace` is never in the chain; it waits beside
+it (§32.3) and is signature-valid only. The chain gains an **effect entry** (`{ effect, delta, decision }`, §28.3) when
+`.com` decides it effective. Walk the verified chain from genesis: every ordinary hop is effective when its predecessor
+is; an effect entry is effective when:
+
+1. its `flagship/recovery-decision/v1` verifies and says `effective` (§32.3), and the recomputed `S'` matches, and
+2. for a stateful holder (box), its own wait has also passed (§32.3 "Boxes"), and `.com`'s receipts name a head at or
+   after it.
+
+The effective head is the last effective entry. **No consumer uses anything after it**: entries after an effect entry
+a box is still waiting on are signature-valid descendants only, refused for use with `authority-pending`; and nothing
+anywhere uses a pending proposal's new credentials or factors before its effect. Every authority-consuming path
+reads the effective head: command verification (§29.3), restore unlock and the server bindings a restore client uses
+before releasing `P` (§30.6), enrolment approval and result acceptance (§34.4), every secret delivery (unlock wraps,
+backup wraps, sub-roots, wallet, UMK), the `/boot` projection (§30.3), lease deposits (§30.9) and the recovery
+surface's own pin. A box that comes back online after a delayed hop and several descendants reaches them in order: it
+verifies the decision for the delayed hop, waits its own wait, then verifies each descendant hop as an ordinary hop
+under the then-effective state.
+
+### 28.11 Historical validation and publication **[R2]**
+
+- **Deterministic historical validation.** Hop `n` is judged at its own `issuedAt`: credential expiry, the signer set
+  and permissions come from `S_{n−1}` at that time. Judging every historical hop on the verifier's clock (R1) could make
+  a once-valid genesis unreadable on a clean device; that is deleted. "Permission to act now" is a separate check on
+  the effective head at `trustedNow`. Anti-backdating comes from `.com`'s intake rule (§28.3 step 3) plus receipts:
+  a delayed intake (a hop signed earlier but published later) is refused by `.com` outside `SKEW`, so its `issuedAt` is
+  never far from the time it entered the chain.
+- **Escrow anchor.** A verifier that starts from an escrowed `head` (§32.1) requires the chain to contain exactly the
+  escrowed `stateHash` at the escrowed version (`auth-state-fork` otherwise; below it: `auth-state-rollback`).
+- **Compare-and-set publication.** `POST …/auth-state` names `prevHash`; `.com` appends only when `prevHash` is its
+  current head hash, in one D1 transaction (`409 auth-state-conflict` otherwise). A client that loses re-fetches the
+  head, re-applies its **intent** (add this credential, revoke that one) to the new head, re-checks it still makes
+  sense (a revoked approver cannot rebase), signs a new hop and retries; it never re-sends a hop built on another
+  head. Two concurrent admins therefore never produce two accepted siblings at `.com`; boxes adopt only receipt-covered
+  hops (§28.5), so siblings at different boxes mean `.com` equivocated (detected, §26.7.2).
 
 ## 29. Commands (`flagship/command/v1`)
 
@@ -2125,105 +2451,143 @@ The box (`packages/server-daemon/src/commandGate.ts`) for ops with target `serve
 1. `v` ≠ 1, or `op` not in §29.5: `unsupported-version`.
 2. Encoding, payload fields, `sig.cred ≠ signer`: `bad-encoding`.
 3. `accountId` not this account: `wrong-server` (box) / `bad-encoding` (`.com`).
-4. `authVersion` vs the verifier's head: below it: `signer-stale-state`; above it: fetch and accept the newer state,
-   else `auth-state-unknown`; equal with another `stateHash`: `auth-state-fork`.
+4. `authVersion` vs the verifier's **effective** head (§28.10) **[R2]**: below it: `signer-stale-state`; above it: fetch
+   and accept the newer state, else `auth-state-unknown` (and `authority-pending` when the newer state is a
+   signature-valid descendant of a pending delayed hop); equal with another `stateHash`: `auth-state-fork`. At `.com`
+   the effective head is `.com`'s own current head, so a `com` command is always judged on the latest state.
 5. Signature: §27.2 (`signature-missing`, `signer-unknown`, `bad-signature`, `mixed-credential`).
 6. Permission per §29.5, matched against the signer's entry; a `<serverId>` permission matches the exact id or `*`;
    a `share` credential: the op must be allowed to shares (§29.5 "Share credentials") and its server (the command's
    `serverId` for target `server`, the payload's `server` for `com` ops that name one) must be in the entry's
    `servers`; an `account` op, or a `com` op naming no server, is refused to a share: `permission-denied`. An op with
-   a signer rule (`recovery.cancel`: `canCancelRecovery`, §28.4) refuses a signer that fails it: `permission-denied`.
+   ~~a signer rule (`recovery.cancel`: `canCancelRecovery`, §28.4)~~ (R2: no op has a signer rule; `recovery.cancel` is
+   not a command any more, §32.6).
+   **[R2]** `app.copy` also needs the signer's permission on the **source** server (`order:apps` there; for a share,
+   the source in its `servers`), checked by the destination against the effective head: `permission-denied`.
 7. Target: an op with target `server` needs `serverId` equal to this box's (`wrong-server`); target `account` needs
    `*` (`bad-encoding` otherwise); target `com` needs `*`.
-8. Sensitive ops: `freshness(...)` (§28.7) must be `fresh`: `auth-state-stale`.
+8. **[R2]** Ops marked `F` (§29.5, including the payload-conditional rows): `freshness(effectiveHead, receipts,
+   clock)` (§26.7.3) must be `fresh`: `auth-state-stale` (or `equivocation` while an equivocation proof is held). The
+   receipt rides beside the command (`"receipt"`); the box may also use one it fetched itself. Not checked at `.com`.
 9. Time: `issuedAt > now + SKEW`: `not-yet-valid`; `expiresAt ≤ issuedAt` or `expiresAt − issuedAt` above the op's
    window: `bad-window`; `now > expiresAt`: `expired`.
-10. Replay (§29.4): `replayed`, `in-progress`, `outcome-unknown`, `nonce-store-failed`.
+10. Replay and operation reservation (§29.4) **[R2]**: `replayed`, `op-expired`, `op-conflict`, `in-progress`,
+    `outcome-unknown`, `already-done` (status), `nonce-store-failed`.
 
-### 29.4 Replay and execute-once
+### 29.4 Replay and execute-once **[R2: operation-level reservation, finding 6]**
 
-- One persisted nonce store per family (`<dataDir>/command-nonces/<family>.json` through `durableFile` and
-  `withFileLock`; `.com`: a D1 table keyed `(accountId, family, nonce)`).
-- Entry: `{ nonce, commandHash = SHA-256(canonical bytes ‖ sig.ed ‖ sig.mldsa), state: "running" | "done" |
-  "failed", outcome?, expiresAt }`.
-- Under the lock: unknown nonce → write `running` **before** executing; if the write fails, refuse with
-  `nonce-store-failed` (fail closed, no execution; the box answers HTTP 503, `.com` 503, and the client may resend the
-  same signed bytes). Known nonce with another `commandHash`: `replayed`. Same `commandHash`: `running` → `in-progress`;
-  `done`/`failed` → return the recorded outcome (`already-done: true`), never execute again; a `running` entry found
-  at start-up (crash) becomes `unknown` and answers `outcome-unknown`.
-- Entries are kept until `expiresAt + SKEW`, then dropped.
-- Ops whose row has `opId` carry `opId` (16 bytes hex) in the payload; the family store also keeps
-  `opId → outcome` for the op's window, so a client that lost the answer (and must sign a new command with a new
-  nonce) does not execute the operation twice.
+R1 burned the nonce before execution and kept an `opId → outcome` map only for some ops. Two submissions of one
+operation under two fresh nonces could both run (before any outcome existed, or after a crash left it unknown). R2
+makes the **operation**, not the envelope, the unit of execution.
+
+- **Every op carries `opId`** (§26.2: `u64be(intentAt) ‖ 8 random bytes`), chosen once when the user (or the app) first
+  intends the operation and reused by every re-signed retry of that intent. A new intent gets a new `opId`.
+- **Binding.** `opBinding = SHA-256(lp8("flagship/op-binding/v1") ‖ accountId(16) ‖ utf8(target serverId or "*") ‖
+  utf8(op) ‖ payloadHash(32))`. `payloadHash` covers the whole payload (the `opId` included), so a retry must repeat the
+  payload exactly.
+- **One durable transaction.** The box keeps one store per family (`<dataDir>/command-ops/<family>.json`, one
+  `durableFile` write under `withFileLock`, holding both the nonce table and the op table); `.com` keeps one D1 table
+  keyed `(accountId, family, opId)` plus the nonce table, written in one D1 batch. Before dispatch, under the lock, the
+  verifier:
+  1. refuses an `opId` whose `intentAt < now − window(op)` or `intentAt > now + SKEW`: `op-expired`;
+  2. nonce known with another `commandHash`: `replayed`;
+  3. `opId` known with another `opBinding`: `op-conflict`;
+  4. `opId` known with the same binding: `reserved`/`running` → `in-progress`; `done`/`failed` → the recorded outcome
+     (`already-done`); `unknown` → `outcome-unknown` (also under a fresh nonce: an unknown outcome survives re-signing);
+  5. otherwise writes **both** the nonce and `{ opId, opBinding, state: "reserved", nonce, createdAt }` in the one
+     write; if that write fails: `nonce-store-failed` (nothing ran; HTTP 503; the client may resend).
+- **States.** `reserved → running` (just before the side effect) `→ done | failed`, persisted at each step. At start-up a
+  `reserved` entry becomes `failed` with reason `not-started` (no effect began; a retry with the same `opId` is answered
+  with that outcome, and the app must start a new intent), and a `running` entry becomes `unknown`.
+- **Reconciliation.** Where the effect's owner can answer "did operation X happen" (the `opId` is passed to it: app
+  install and copy tag the installed revision, the update marker records it, `.com` effects run in the same D1 batch),
+  the verifier reconciles `unknown` to `done` or `failed` at start-up and on the next retry. Where it cannot (for
+  example `server.power`), the answer stays `outcome-unknown` until an admin acknowledges it; it never re-executes.
+- **Retention and age together.** Nonces are kept until `expiresAt + SKEW`. Op entries are kept until
+  `intentAt + window(op) + 2·SKEW`; because rule 1 refuses an `opId` older than `window(op)`, no command can name an
+  `opId` after its entry is dropped, so a fresh nonce after expiry cannot run an operation twice.
+- **Claim.** Within one verifier (one box, or `.com`) and one `opId` lifetime, an operation is executed **at most
+  once**. Some crashes leave **zero** executions (`not-started`, or an `unknown` that reconciles to `failed`); the app
+  then asks the user before starting a new intent. Effects that span two verifiers (a cross-server `app.copy`) are
+  at-most-once per verifier; the destination is the one that executes.
 
 ### 29.5 Op table (normative)
 
 Windows: `R` = 600000 ms (10 min), `D` = 1209600000 ms (14 days, deposited orders delivered through `.com`).
 Types: `sid` = serverId hex, `ref` = service ref (`^[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?$`), `h32` = 64-hex
-digest, `id16` = 32-hex id, `commit` = 40-hex git commit. Every op with a side effect that is not naturally
-idempotent carries `opId: id16`.
+digest, `id16` = 32-hex id, `commit` = 40-hex git commit. **[R2]** Every op carries `opId: id16` (§29.4), listed as
+`opId` below.
 
-| Op | Target | Permission | Sens. | Window | Payload |
+**[R2] Column F (freshness, finding 1, each op reviewed on its own).** `F` = the op needs a fresh head receipt for the
+verifier's effective head (§26.7.3); `—` = it runs on the last effective head, with the reason given; `com` = verified
+at `.com` against its own current head (always the latest state, so no receipt is needed). The rule for choosing: an
+op that grants or widens access, runs or changes code, exposes or moves data, destroys, or delivers a secret is `F`; an
+op that only withdraws access or is harmless to repeat on a stale state is `—`.
+
+| Op | Target | Permission | F | Window | Payload |
 |---|---|---|---|---|---|
-| `server.update` | server | `order:lifecycle` | yes | D | `{ release: commit, from: commit, endorsementDigest: h32 }` |
-| `server.decommission` | server | `order:lifecycle` | yes | D | `{ mode: "wipe-now" \| "after-migrate", successor?: sid }` |
-| `server.migrate` | server | `order:lifecycle` | yes | D | `{ target: sid, opId }` |
-| `server.self-delete` | account | `order:lifecycle` | yes | D | `{ reason: "account-delete" }` |
-| `server.order` | account | `order:lifecycle` | yes | D | `{ order: [sid, …] (no duplicates, order significant) }` |
-| `server.power` | server | `order:lifecycle` | yes | R | `{ action: "restart" \| "power-off" \| "shut-down" }` |
-| `server.backup-policy` | server | `order:lifecycle` | yes | R | `{ policy: "phone" \| "peer" \| "none", limitBytes: int }` |
-| `server.backup-now` | server | `order:lifecycle` | no* | R | `{ opId }` |
-| `server.restore` | server | `restore-to:<this sid>` | yes | R | `{ archiveId: id16, archiveDigest: h32, opId }` |
-| `server.rescue` | server | `order:lifecycle` | yes | R | `{ rescueKeyId: h32 }` |
-| `debug.grant` | server | `order:debug` | yes | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
-| `debug.revoke` | server | `order:debug` | yes | R | `{ grantId: id16 }` |
-| `app.install` | server | `order:apps` | no | R | `{ ref, manifestDigest: h32, opId }` |
-| `app.uninstall` | server | `order:apps` | no | R | `{ ref }` |
-| `app.env` | server | `order:apps` | no | R | `{ ref, name: ^[A-Za-z_][A-Za-z0-9_]{0,127}$, change: "set" \| "unset", valueHash?: h32 (set only) }` |
-| `app.copy` | server | `order:apps` | no | R | `{ ref, source: sid, opId }` (sent to the target) |
-| `app.egress` | server | `order:apps` | no | R | `{ ref, allow: [host], deny: [host] }` (sorted) |
-| `app.access-list` | server | `order:apps` | no | R | `{ ref, allow: [host], deny: [host] }` (sorted) |
-| `app.api-key-create` | server | `order:apps` | no | R | `{ ref, keyId: id16, scope: "read" \| "write" }` |
-| `app.api-key-revoke` | server | `order:apps` | no | R | `{ ref, keyId: id16 }` |
-| `app.db-write` | server | `order:apps` | no | R | `{ ref, statementDigest: h32, opId }` |
-| `app.chat-approval` | server | `order:apps` | no | R | `{ ref, sender: h32, decision: "allow" \| "always" \| "deny" \| "revoke" }` |
-| `app.gpu-approval` | server | `order:apps` | no | R | `{ ref, device: string ≤ 64, decision: "allow" \| "withdraw" }` |
-| `members.invite` | com | `order:members` (rank `member`) / `admin` (higher) | no / yes | R | `{ ref, server: sid, inviteId: id16, rank: "member" \| "manager" \| "master", bundleDigest: h32 }` |
-| `members.invite-withdraw` | com | `order:members` (own invites) / `admin` | no | R | `{ ref, inviteId: id16 }` |
-| `members.rank` | server | `admin` | yes | R | `{ ref, target: h32, rank: "member" \| "manager" \| "master" \| "refused" }` |
-| `members.access-mode` | server | `admin` | yes | R | `{ ref, mode: "open" \| "members" }` |
-| `members.remove` | server | `admin` | yes | R | `{ ref, target: h32 }` |
-| `keys.swk-deliver` | server | `admin` | yes | D | `{ sealedDigest: h32, epoch: int }` |
-| `keys.cgk-deliver` | account | `admin` | yes | D | `{ sealedDigest: h32, epoch: int }` |
-| `share.update` | server | `order:lifecycle` (share credential, "Can manage") | yes | R | `{ release: commit, from: commit, endorsementDigest: h32 }` |
-| `recovery.cancel` | com | `admin` + `canCancelRecovery` (§28.4) | yes | R | `{ proposalHash: h32 }` |
-| `com.read-token` | com | any unexpired credential | no | R | `{ scope: "account" }` |
-| `com.server-create` | com | `admin` | yes | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
-| `com.rck-register` | com | `admin` | yes | R | `{ server: sid, rckPub: hex 32 B }` |
-| `com.lock-clear` | com | `admin` | yes | R | `{ reason: string ≤ 64 }` |
-| `com.voici-name` | com | `order:apps` | no | R | `{ name: string ≤ 63, change: "claim" \| "release", ref }` |
-| `com.recovery-totp` | com | `admin` | yes | R | `{ enabled: bool, secretDigest?: h32 (on only) }` |
-| `com.assurance-connector` | com | `admin` | yes | R | `{ scope: object (P33 fixes its schema) }` |
-| `com.lease-deposit` | com | `lease:<server>` | no | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int }` |
-| `com.unlock-wraps-read` | com | `unlock:<server>` | no | R | `{ server: sid }` |
-| `com.account-rename` | com | `order:lifecycle` | yes | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
+| `server.update` | server | `order:lifecycle` | F | D | `{ release: commit, from: commit, endorsementDigest: h32, opId }` |
+| `server.decommission` | server | `order:lifecycle` | F | D | `{ mode: "wipe-now" \| "after-migrate", successor?: sid, opId }` |
+| `server.migrate` | server | `order:lifecycle` | F | D | `{ target: sid, opId }` |
+| `server.self-delete` | account | `order:lifecycle` | F | D | `{ reason: "account-delete", opId }` |
+| `server.order` | account | `order:lifecycle` | F | D | `{ order: [sid, …] (no duplicates, order significant), opId }` |
+| `server.power` | server | `order:lifecycle` | F | R | `{ action: "restart" \| "power-off" \| "shut-down", opId }` (R2: two restarts are observable) |
+| `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "none", limitBytes: int, opId }` |
+| `server.backup-now` | server | `order:lifecycle` | — (a backup of the box's own data; credential wraps are added only under a fresh receipt, §31.3) | R | `{ opId }` |
+| `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32, opId }` (R2: §31.4 binding) |
+| `server.rescue` | server | `order:lifecycle` | F | R | `{ rescueKeyId: h32, opId }` |
+| `server.disk-backup-verified` **[R2]** | server | `admin` or `restore-unlock` | F | R | `{ keyslotGen: int, manifestDigest: h32, opId }` (§31.2) |
+| `debug.grant` | server | `order:debug` | F | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
+| `debug.revoke` | server | `order:debug` | — (withdraws access) | R | `{ grantId: id16, opId }` |
+| `app.install` | server | `order:apps` | F (runs code with the app's data) | R | `{ ref, manifestDigest: h32, opId }` |
+| `app.uninstall` | server | `order:apps` | F (destroys the app's access state) | R | `{ ref, opId }` |
+| `app.env` | server | `order:apps` | F (changes what the app runs with) | R | `{ ref, name: ^[A-Za-z_][A-Za-z0-9_]{0,127}$, change: "set" \| "unset", valueHash?: h32 (set only), opId }` |
+| `app.copy` | server | `order:apps` (on the destination and the source, §29.3 step 6) | F (moves data) | R | `{ ref, source: sid, opId }` (sent to the destination) |
+| `app.egress` | server | `order:apps` | F (internet access) | R | `{ ref, allow: [host], deny: [host] (sorted), opId }` |
+| `app.access-list` | server | `order:apps` | F (internet access) | R | `{ ref, allow: [host], deny: [host] (sorted), opId }` |
+| `app.api-key-create` | server | `order:apps` | F (grants access) | R | `{ ref, keyId: id16, scope: "read" \| "write", opId }` |
+| `app.api-key-revoke` | server | `order:apps` | — (withdraws access) | R | `{ ref, keyId: id16, opId }` |
+| `app.db-write` | server | `order:apps` | F (changes data) | R | `{ ref, statementDigest: h32, opId }` |
+| `app.chat-approval` | server | `order:apps` | F, except `—` for `deny` and `revoke` | R | `{ ref, sender: h32, decision: "allow" \| "always" \| "deny" \| "revoke", opId }` |
+| `app.gpu-approval` | server | `order:apps` | F, except `—` for `withdraw` | R | `{ ref, device: string ≤ 64, decision: "allow" \| "withdraw", opId }` |
+| `members.invite` | com | `order:members` (rank `member`) / `admin` (higher) | com | R | `{ ref, server: sid, inviteId: id16, rank: "member" \| "manager" \| "master", bundleDigest: h32, opId }` |
+| `members.invite-withdraw` | com | `order:members` (own invites) / `admin` | com | R | `{ ref, inviteId: id16, opId }` |
+| `members.rank` | server | `admin` | F | R | `{ ref, target: h32, rank: "member" \| "manager" \| "master" \| "refused", opId }` |
+| `members.access-mode` | server | `admin` | F | R | `{ ref, mode: "open" \| "members", opId }` |
+| `members.remove` | server | `admin` | F | R | `{ ref, target: h32, opId }` |
+| `keys.swk-deliver` | server | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
+| `keys.cgk-deliver` | account | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
+| `share.update` | server | `order:lifecycle` (share credential, "Can manage") | F | R | `{ release: commit, from: commit, endorsementDigest: h32, opId }` |
+| ~~`recovery.cancel`~~ | — | **[R2] removed:** a cancel is a factor-proved recovery action at `.com`, not a credential command (§32.6) | — | — | — |
+| `com.read-token` | com | any unexpired credential | com | R | `{ scope: "account", opId }` |
+| `com.server-create` | com | `admin` | com | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
+| `com.rck-register` | com | `admin` | com | R | `{ server: sid, rckPub: hex 32 B, opId }` |
+| `com.lock-clear` | com | `admin` | com | R | `{ reason: string ≤ 64, opId }` |
+| `com.voici-name` | com | `order:apps` | com | R | `{ name: string ≤ 63, change: "claim" \| "release", ref, opId }` |
+| `com.recovery-totp` | com | `admin` | com | R | `{ enabled: bool, secretDigest?: h32 (on only), opId }` |
+| `com.assurance-connector` | com | `admin` | com | R | `{ scope: object (P33 fixes its schema), opId }` |
+| `com.lease-deposit` | com | `lease:<server>` | com | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int (1..16), opId }` (R2: only under effective unattended consent, §30.9) |
+| `com.unlock-wraps-read` | com | `unlock:<server>` or `lease:<server>` **[R2]** | com | R | `{ server: sid, opId }` (R2: shares on covered servers too, §30.2) |
+| `com.account-rename` | com | `order:lifecycle` | com (sensitive: judged on `.com`'s current head) | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
+| `wallet.reissue` **[R2]** | com | `wallet` | com | R | `{ nullifierSetDigest: h32, blindedDigest: h32, opId }` (§34.5: spend-and-reissue after a wallet holder is removed) |
 
-\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive (it changes nothing the owner cannot
-undo).
+~~\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive.~~ (R2: column F above.)
 
 **Share credentials** (§28.4 "Share coverage"): refused `server.decommission`, `server.migrate`, `server.self-delete`,
-`server.order`, `server.rescue`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to`,
-`lease` or `unlock`; every other op is allowed to a share holding its permission, on a covered server.
+`server.order`, `server.rescue`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
+`lease`; **[R2]** a share holding `unlock:<id>` may send `com.unlock-wraps-read` for that covered server (its own wrap,
+§30.2); every other op is allowed to a share holding its permission, on a covered server.
 
-**Sensitivity has one source.** The Sens. column lives only in the op table data (`commandOps.ts`, a leaf module with
-no imports from `authState.ts` or `command.ts`); `authState.ts` `isSensitive(op)` and `command.ts` both read it. A
-permission string alone is sensitive per §28.4.
+**Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
+imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`
+`isSensitive(op, payload)` and `command.ts` both read it.
 
-`recovery.cancel` goes to `.com` only (target `com`): `.com` alone decides whether a cancel was in time and relays
-the accepted cancel to the boxes (§32.3).
+A recovery cancel goes to `.com` only (§32.6): `.com` alone decides whether it was received in time and publishes its
+signed decision (§32.3).
 
 Org seat operations that today accept the IRK (`orgAuthority.ts`) are **not** in this table; owner decision O-10
-moves org seats to per-device credentials (plan P45), which adds their ops here. P29-P33 add ops only by amending this table.
+moves org seats to per-device credentials (plan P45), which adds their ops here. P29-P33 add ops only by amending this table,
+and **[R2]** every op they add states its F class and its reason.
 
 ## 30. Unlock v3
 
@@ -2239,29 +2603,51 @@ moves org seats to per-device credentials (plan P45), which adds their ops here.
 - keyd rotates `K_boot` (new random value, `shareGen + 1`), re-deposits every wrap, and only then deletes the old
   `K_boot`, at every accepted state that removes or narrows an unlock-capable credential. No LUKS operation is
   needed.
+- **[R2] What XOR does and does not protect (R-4, accepted).** `S` and `K_boot` are equal-length independent random
+  masks, so either alone says nothing about `P`. A retained old share `S_old` together with a retained matching old
+  `K_boot,old` (an old `/boot` image, a TPM object sealed before a policy change) reconstructs `P` for as long as `P`
+  is a valid keyslot: classify that as **potential disk-secret exposure** and apply §33.4 (keyslot change, optional
+  re-encryption). With the old mask unavailable, an interactive approval returning only a share cannot unlock the disk.
+  **TPM policy change:** when the PCR policy changes (firmware or kernel update approved through the boot path), keyd
+  reseals the current `K_boot` under the new policy and erases the old sealed object; the old object still opens under
+  the old PCR values on a disk image taken earlier, so an image taken before a revocation plus the revoked holder's
+  share is the exposure case above, and the revocation path rotates `K_boot` (it never only reseals).
 
 ### 30.2 `flagship/disk-unlock-wrap/v1`
 
 ```
 sealed  = hybridSeal(credential.kemUnlockPub, purpose "flagship/disk-unlock-wrap/v1",
                      sender key id = serverId (32),
-                     context [accountId(16), serverId(32), u64be(shareGen), credId(16), u64be(authVersion)],
+                     context [accountId(16), serverId(32), u64be(shareGen), credId(32) [R2], u64be(authVersion)],
                      header issuedAt = now, plaintext = S (64))
 wire    = { "v": 1, "accountId", "serverId", "credId", "shareGen", "shareId", "authVersion", "sealed": hex }
 ```
 
-keyd makes one for each credential holding `unlock:<serverId>` or `unlock:*` in its accepted head and deposits them
+keyd makes one for each credential holding `unlock:<serverId>`, `unlock:*` **or [R2] `lease:<serverId>`** (a
+lease-only device needs `S` to seal its lease) in its **effective** head and deposits them
 (`POST /api/server/:serverId/unlock-wraps`, STK-authenticated); `.com` serves a credential its own wrap only for
-`com.unlock-wraps-read` (§29.5). A wrap whose `authVersion` is below the box's head is stale; keyd replaces them all
+`com.unlock-wraps-read` (§29.5), **[R2] including a share credential for a covered server** (the co-manager's own wrap;
+no other delivery path exists). A wrap whose `authVersion` is below the box's head is stale; keyd replaces them all
 at each new head. A substituted wrap can only make the unlock fail (the reply is sealed to a box-authenticated key,
 §30.4).
+
+**[R2] One generation at a time, crash-safe.** A deposit is the whole set for one `(authVersion, shareGen)`; `.com`
+replaces the server's rows in one D1 transaction and never serves a mix of generations. During a rotation the box
+keeps the new `K_boot` beside the current one on `/boot` (each with its `shareGen` and `shareId`); the projection names
+exactly one `shareGen`/`shareId`, and the premount uses the share whose `shareId` matches the projection. Order:
+make the new share and wraps, deposit, `.com` acknowledges, write the projection naming the new generation, raise the
+floor, and only then erase the old share. After a crash at any step the box resumes from the persisted rotation record
+and the premount still finds the share the current projection names.
 
 ### 30.3 The `/boot` projection
 
 ```
 body = { "v": 1, "accountId", "serverId", "version", "stateHash", "shareGen", "shareId", "issuedAt",
-         "unlockers": [ { "id": credId, "edPub", "mldsaPub", "perm": "unlock" | "restore-unlock" | "lease" } ],  sorted by (id, perm)
-         "recoveryAuthority": { "id", "edPub", "mldsaPub" } }
+         "unlockMode": "approve" | "lease",                                         [R2] from the effective head
+         "unlockers": [ { "id": credId, "edPub", "mldsaPub", "perm": "unlock" | "restore-unlock" | "lease",
+                          "expiresAt"?: ms [R2] } ],  sorted by (id, perm)
+         "recoveryAuthorities": [ { "person", "id", "edPub", "mldsaPub" } ] }   [R2] every admin person's authority
+                                                                            (may be empty), sorted by person
 file /boot/flagship-unlock-authority = { "body": body, "sig": STK hybrid signature, purpose
                                          "flagship/unlock-authority/v1", payload canonicalJson(body) }
 file /boot/flagship-unlock-authority.floor = decimal version
@@ -2272,12 +2658,21 @@ file /boot/flagship-unlock-authority.floor = decimal version
 - The premount verifies the projection under the STK hybrid key it reads from `/boot/flagship-stk-hybrid.pub`
   (written at install, never changed), refuses `version` below the floor file, and on a TPM box below the NV
   counter (§35.2): `unlock-below-floor`. keyd raises the floor and the counter after writing a newer projection.
+- **[R2] Written from the effective head** (§28.10); never from a pending descendant.
+- **[R2] Expiry at boot.** Each row carries the credential's `expiresAt`. The premount treats a row as absent when
+  `expiresAt ≤ bootNow`, where **`bootNow` = max(RTC, the time floor on `/boot`, CA-signed time fetched in the
+  initramfs when reachable)**. A machine powered off while a credential expired therefore refuses it at the next boot
+  without keyd rewriting anything. Assumption, stated: with no network, `bootNow` is the RTC raised to the floor, so
+  someone who can set the RTC back (physical access) can use a credential that expired after the floor was written;
+  that party can already replace the premount (§28.8 "no measured boot").
 
 ### 30.4 The request
 
 Unchanged from §19.2 (`flagship/secret-request/v2`, boot hybrid key, fresh 32-byte nonce, fresh X-Wing reply key)
 minus the v1 signature and the `Flagship-Boot-v1` header. `.com` verifies the hybrid signature under the stored v3
-boot-key binding before storing. The client authenticates the box under the `stkEd`/`stkMldsa` of the state's
+boot-key binding before storing. **[R2]** The signed request also names the projection it will check the reply
+against and its own lifetime: `projVersion`, `projHash` (= the projection's `stateHash`), `shareGen`, and
+`expiresAt = issuedAt + 6 h` (§30.8). The client authenticates the box under the `stkEd`/`stkMldsa` of the state's
 server entry for the request's domain: the `box-stk` binding, the v3 boot-key binding (its `bootKeyId` must equal
 the state's), then the request. It shows the verified server name before answering.
 
@@ -2288,22 +2683,38 @@ kind     = "unlock" (secret = S) | "restore" (secret = P)
 sealed   = hybridSeal(replyKemPub, purpose "flagship/boot-reply/v3", sender key id = 32 zero bytes,
                       context [accountId(16), serverId(32), utf8(kind), nonce(32), u64be(shareGen)],
                       header session nonce = nonce, issuedAt, plaintext = secret (64))
-statement = flagship/boot-reply/v3|<kind>|<accountId>|<serverId>|<bootKeyId>|<nonce hex>|<replyKemKeyId>|<signer>|<authVersion>|<shareGen>|<sha256(sealed) hex>|<issuedAt>
-signer   = credId hex, or the literal "recovery-authority" (restore only)
+statement = flagship/boot-reply/v3|<kind>|<accountId>|<serverId>|<bootKeyId>|<nonce hex>|<replyKemKeyId>|<signer>|<authVersion>|<projHash> [R2]|<shareGen>|<sha256(sealed) hex>|<issuedAt>
+signer   = credId hex, or "recovery-authority:<personId hex>" [R2] (restore only)
 wire     = { "v": 3, "kind", "accountId", "serverId", "signer", "authVersion", "shareGen", "issuedAt",
              "sealed": hex, "sig": sigObject }      purpose "flagship/boot-reply/v3", payload = statement bytes
 ```
 
 The signature covers the whole sealed blob (encrypt-then-sign), binding the approval to the exact ciphertext.
+**[R2] (R-5, accepted)** the statement also binds the exact projected state (`authVersion`, `projHash`), the challenge
+(`nonce`), the recipient (`replyKemKeyId`) and the generation; the visible signer id and its linkability across boots
+are accepted metadata. Kind `unlock` (a share, `S`) and kind `restore` (the full `P`) stay distinct kinds with distinct
+permissions.
+
+**[R2] A newer client answering an older box.** The request names the box's projection `(projVersion, projHash)`; the
+client's effective head may be newer. The client answers **deliberately for the box's projection** only when: the
+projection's `(version, stateHash)` is on its verified chain; it was an unlock-capable credential there and still is,
+unexpired, in its own effective head (a credential revoked since never answers, even though the old projection lists
+it); and the server's entry (`stkEd`, `stkMldsa`, `bootKeyId`) is unchanged between the two. Otherwise it refuses and
+shows "This server needs to catch up first". After the unlock the box fetches and adopts the newer chain. A client
+never signs a reply naming a state it has not verified.
 
 Premount and helpers (Go `OpenBootReplyV3`, Rust `flagship-boot`), in order:
 
 1. `v` ≠ 3 or unknown `kind`: `unsupported-version`; encoding: `bad-encoding`.
 2. `accountId`/`serverId` not this box's: `wrong-server`.
 3. Projection valid and not below floor (§30.3).
-4. `signer` in `unlockers` with perm `unlock` (kind `unlock`) or `restore-unlock` (kind `restore`), or the
-   projection's recovery authority (kind `restore` only); else `signer-unknown` / `permission-denied`.
-5. `authVersion` below the projection's `version`: `unlock-below-floor`.
+4. `signer` in `unlockers` with perm `unlock` (kind `unlock`) or `restore-unlock` (kind `restore`), or **[R2]** one of
+   the projection's `recoveryAuthorities` (kind `restore` only; `signer` = `"recovery-authority:<personId>"`); else
+   `signer-unknown` / `permission-denied`.
+5. ~~`authVersion` below the projection's `version`: `unlock-below-floor`.~~ **[R2] Exact agreement.** `authVersion`
+   must equal the projection's `version` and `projHash` its `stateHash`, and (kind `unlock`) `shareGen` its
+   `shareGen`: `projection-mismatch` otherwise. A later version or a same-version sibling no longer passes. The row
+   used in step 4 must be unexpired at `bootNow` (§30.3).
 6. Signature (§27.2 codes).
 7. Kind `unlock`: `shareGen` ≠ the projection's: `share-gen-mismatch`.
 8. Header session nonce ≠ the request nonce: `nonce-mismatch`; recipient key id ≠ this request's reply key:
@@ -2320,6 +2731,20 @@ with the UMK, and sends a `restore` reply signed by the key-surface admin creden
 `restore-unlock`), or by the recovery authority after total loss. It needs no 72 h wait (the wait guards authority,
 §32.3; whoever holds the UMK can already read `P`).
 
+**[R2]** Every input comes from the **effective head** (§28.10): the server entry, its STK and boot key, and the
+signer's own standing. A pending `recovery-replace` and its descendants are never read here, so a descendant signed by
+a proposed admin cannot change the server bindings before `P` is released (finding 2). The restore needs a fresh
+receipt (§26.7.5) and the authenticated disk-backup manifest (§31.2). After total loss the recovering admin person's
+recovery authority named in the effective head signs; a retired one cannot (`recovery-retired`).
+
+**[R2] Restore UI rules (browser-only owners, owner decision).** A browser's admin signing key (the key-surface
+credential, §32.5) is **device-local**: it lives only in that browser profile's IndexedDB on `recovery.<apex>`, wrapped
+under the recovery passkey's PRF, and is never in the escrow or on `.com`. **Escrow never restores an admin signing
+key.** On a clean browser the recovery surface offers exactly two separate actions, never merged into one "restore my
+account" step: (1) **"Unlock a server's disk now"**: this section, immediate, by the recovery authority; (2) **"Get
+admin control back"**: a `recovery-replace` with its 72 h notice-and-cancel (§32.3), which enrols a new key-surface
+credential only when it takes effect. While (2) is pending the surface says so and offers (1).
+
 ### 30.7 Lease v4 (unattended mode, labelled)
 
 ```
@@ -2330,12 +2755,49 @@ statement = flagship/auto-unlock-lease/v4|<accountId>|<serverId>|<leaseKemKeyId>
 ```
 
 Signed by a credential with `lease:<serverId>` (perm `lease` in the projection), deposited with `com.lease-deposit`.
-The premount applies §30.5 steps 1-7 and 9 (no nonce; expiry on the clock raised to the time floor: `expired`).
+~~The premount applies §30.5 steps 1-7 and 9 (no nonce; expiry on the clock raised to the time floor: `expired`).~~
+**[R2]** The statement also binds `projHash` after `authVersion`; the premount checks a lease with its own verifier
+(§30.9), not with the interactive reply checks.
 A `K_boot` rotation (§30.1) invalidates every lease (`share-gen-mismatch`). **Owner decision O-11:** after every
 accepted state that rotates `K_boot`, each app holding `lease:<serverId>` re-deposits that server's unattended lease
-automatically (no prompt beyond what signing the lease already needs), so an unattended box does not wait for an
+automatically **[R2] only while unattended mode is effectively consented: the effective head's server entry has
+`unlockMode: "lease"` (an admin's signed choice) and the depositing credential holds `lease:<serverId>` there, with a
+fresh receipt (§26.7.5); otherwise it deposits nothing and the box shows "needs one approval"** (no prompt beyond what signing the lease already needs), so an unattended box does not wait for an
 approval at its next reboot; the apps show the box as "needs one approval" only while no fresh lease exists. With
 software custody, a copy of `/boot` plus a captured lease opens the disk; the apps label the mode so.
+
+### 30.8 The live request: claim, expiry and cleanup **[R2]**
+
+- **Atomic claim.** The premount writes the reply key to `/run/flagship-boot/<nonce>.key` (tmpfs, 0600). A helper that
+  receives a reply first claims the request by `rename(<nonce>.key, <nonce>.claimed.<pid>)`; only the process whose
+  rename succeeds may open the key; every other helper stops (`request-claimed`). The claimed file is opened, read,
+  zeroized and unlinked before `luksOpen`.
+- **Logical single use versus erasure.** The nonce is consumed logically by the claim (a `<nonce>.used` marker stays in
+  `/run` for the boot) and at `.com` by `consumeResponse`. Physical erasure (zeroize, unlink, tmpfs) is best effort and
+  is not what single use rests on.
+- **Expiry.** A request lives 6 h (`expiresAt`, §30.4). At expiry the premount erases its reply key and, if still
+  locked, makes a fresh request with a fresh nonce and reply key (the "fresh request every 6 h" of the boot
+  hardening). `.com` refuses a reply to an expired request and deletes request rows and replies 24 h after
+  `expiresAt`. An abandoned request (the box powered off) leaves nothing usable: its key was only in tmpfs.
+
+### 30.9 The lease verifier **[R2]**
+
+The premount opens a lease only if every check passes, in order (first failure is the code):
+
+1. Encoding and version (`unsupported-version`, `bad-encoding`); `accountId`/`serverId` this box's (`wrong-server`).
+2. Projection valid, not below floor (§30.3); `unlockMode` is `"lease"` (unattended consent): `permission-denied`.
+3. Recipient: `leaseKemKeyId` is this box's lease key (`wrong-server`).
+4. Issuer: a row with perm `lease` for `credId`, unexpired at `bootNow` (`signer-unknown` / `permission-denied`).
+5. Exact agreement: `authVersion`, `projHash`, `shareGen` equal the projection's (`projection-mismatch`).
+6. Signature (§27.2 codes).
+7. Validity: `issuedAt ≤ bootNow + SKEW`, `bootNow < expiresAt` (`not-yet-valid`, `expired`); `1 ≤ maxUses ≤ 16`.
+8. **Durable consume before release.** Read the lease's use count from the custody backend's monotonic store (TPM: an
+   NV counter per lease slot, §35.2; software: `/boot/flagship-lease-uses/<leaseId>`, written and fsynced). If
+   `count ≥ maxUses`: `lease-exhausted`. Otherwise increment it and make the increment durable, **then** open the seal
+   (`decrypt-failed`) and combine `P = S XOR K_boot`. A crash after the increment wastes one use; it never gives one
+   back.
+9. Rollback model, stated: on a TPM box the cap holds against anyone without the TPM's owner authorization; on a
+   software box whoever can write `/boot` can reset the count (the mode is labelled so, as in §30.7).
 
 ## 31. Backups
 
@@ -2362,10 +2824,46 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
 
 - What is authenticated where: the format version (purpose) and the recipient key id are in the envelope header,
   so they are in both the KDF info and the AEAD's AAD (§4.3); the account id and the server id are context fields,
-  so they are in the KDF info (and therefore every AEAD key) but **not** in the AAD. See question R-1 in the packet:
-  putting them in the AAD too needs a v3 envelope header with two new TLVs.
-- Made by `install-helper` at install and by keyd at every keyslot change and every `umk-rotate` (§33.2). `.com`
-  keeps one per server (newest `umkEpoch`). Routine unlocks never use it.
+  so they are in the KDF info (and therefore every AEAD key) but not in the AAD. **[R2] R-1 answered:** that binding is
+  enough for context (§26.3, the opener supplies the context from the effective state); it does **not** authenticate
+  the producer: anyone can seal a wrong `P` to the public recipient and pick the sender id. The manifest below adds
+  producer authentication, generation and freshness.
+- Made by `install-helper` at install and by keyd at every keyslot change and every `umk-rotate` (§33.2).
+  ~~`.com` keeps one per server (newest `umkEpoch`).~~ **[R2]** `.com` keeps every manifest-backed copy per server
+  for the current and the previous `keyslotGen` (the newest by `keyslotGen`, never by `umkEpoch`: two keyslot changes in
+  one epoch are ordered by the generation). Routine unlocks never use it.
+
+**[R2] The disk-backup manifest (finding 4).** The box signs, with its STK hybrid key, every copy it deposits:
+
+```
+pCommit  = SHA-256(lp8("flagship/disk-backup-pcommit/v1") ‖ serverId(32) ‖ u64be(keyslotGen) ‖ P(64))
+manifest = flagship/disk-backup-manifest/v1|<accountId>|<serverId>|<recipientKeyId>|<umkEpoch>|<keyslotGen>|<pCommit hex>|<sha256(sealed) hex>|<issuedAt>
+wire     = { "v": 1, "accountId", "serverId", "recipientKeyId", "umkEpoch", "keyslotGen", "pCommit", "sealedDigest",
+             "issuedAt", "sig": STK hybrid, purpose "flagship/disk-backup-manifest/v1" }
+```
+
+- `keyslotGen` is a per-server counter, 1 at install, +1 at every keyslot change (keyd persists it beside `P`; it never
+  decreases). `pCommit` lets a UMK holder check that the opened plaintext is the passphrase the box committed to,
+  without the box revealing it (`P` is 64 random bytes, so the hash reveals nothing).
+- keyd checks `P` against the actual LUKS keyslot (`cryptsetup luksOpen --test-passphrase`) before it seals and signs.
+- **Verifying a copy** (restore, §30.6; reopen check, below): the manifest verifies under the server's STK from the
+  **effective head** (an independently anchored key: the chain from the pinned genesis, never a key the relay
+  supplied); `accountId`, `serverId`, `recipientKeyId` (= the effective head's `accountBackupRecipient.keyId`) and
+  `umkEpoch` match; `sha256(sealed)` equals `sealedDigest`; after opening, `pCommit` recomputed from the plaintext
+  matches. Any mismatch: `decrypt-failed` (after opening) or `bad-signature`/`bad-encoding` (before).
+- **Expected generation.** The verifier expects the newest `keyslotGen` it has evidence of: the box reports its current
+  `keyslotGen` in its STK-signed heartbeat, `.com` includes `{serverId, keyslotGen, manifestDigest}` in the server's
+  status (signed by the receipt key, cross-checked like receipts, §26.7.2), and a device remembers the newest it has
+  seen. An older one is `backup-generation`.
+- **When the only freshness evidence is withheld.** If `.com` serves an older manifest and withholds the newer one,
+  the restore uses the newest verified copy it has; if the box's `luksOpen` then fails (the box's reply says
+  `wrong-passphrase`, signed by its boot key), the apps say "This server's disk key backup is out of date" and try any
+  newer copy another device or `.com` can supply. Trying an old `P` is safe: it is sealed only to the box's own boot
+  reply key. A restore never declares success before the box reports the disk open.
+- **Reopen before recoverable.** A server is shown as "disk recoverable" only after a UMK holder (an admin phone or the
+  recovery surface, automatically at its next session) has fetched the newest copy, verified the manifest, opened it
+  and matched `pCommit`, and sent `server.disk-backup-verified` (§29.5); the box records the verified `keyslotGen`.
+  Until then the apps show "Disk key backup not yet checked".
 
 ### 31.3 Server backups v3
 
@@ -2376,7 +2874,10 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
   context [accountId(16), serverId(32), archiveId(16), utf8(role), recipientId], plaintext = CK)`, with
   `role = "account"` (recipient = `accountBackupRecipient`, `recipientId` = its `keyId`) or `"credential"`
   (recipient = `kemBackupPub` of each credential holding `backup-open:<serverId>`/`backup-open:*` in the box's
-  head, `recipientId` = credId).
+  head, `recipientId` = credId). **[R2]** Credential wraps are made only under the box's **effective** head with a
+  **fresh receipt** (§26.7.5: a secret delivery); without one the box writes the `account` wrap and adds the
+  credential wraps when a receipt arrives, so a revoked credential never receives a new backup's key from a stale
+  head.
 - The passcode slot (Argon2id, as built) wraps `CK`.
 - The `.flagship` file's format byte is `3`; every other value: `unsupported-version`.
 
@@ -2385,125 +2886,254 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
 A restore is the `server.restore` command (§29.5) checked on the **destination**. A member device opens the content
 key with its own `kemBackup` and hands it to the destination box sealed to the box receive key (§23,
 purpose `flagship/server-backup-wrap/v3`, role `"restore"`, `recipientId` = destination `boxKemId`); the box opens
-it only together with a valid `server.restore` command for the same `archiveId`. Peer backups keep PBK; restoring
+it only together with a valid `server.restore` command for the same `archiveId`.
+
+**[R2] One binding for archive, destination, key envelope and command (finding 4).** The restore envelope's context
+is `[accountId(16), destination serverId(32), archiveId(16), utf8("restore"), archiveDigest(32)]` and the command's
+payload carries `keyEnvelopeDigest = SHA-256(envelope)`. The destination box opens the envelope only when: the command
+verifies (§29.3, an `F` op), names this server, `archiveId` and `archiveDigest` match the archive it received (the
+digest over the whole `.flagship` file), and `SHA-256(envelope)` equals `keyEnvelopeDigest`. A swapped archive,
+envelope or destination fails before any data is decrypted.
+
+### 31.5 Enrolment secrets outside the channel **[R2]**
+
+The secrets of §34.4 travel only inside the authenticated QR or recovery-surface channel. If any of them is stored or
+forwarded outside it (a phone keeping a sealed copy for later use, a gym fixture), the stored object must carry the
+enrolment result it came from (`T` or the recovery transaction id, the head `stateHash` and the hop hash that added the
+credential) and the reader re-verifies that binding before use.
+
+### 31.6 The install-time trust path **[R2]**
+
+The installer never trusts a genesis because it verifies under its own keys (a self-signed genesis verifies under
+anything). The chain of trust, end to end:
+
+1. The owner's admin device holds the account chain it verified from its own enrolment (the genesis it created, or the
+   chain it received in an authenticated `enrol-result`, §34.4) and a fresh receipt.
+2. That device makes the recipe and signs it as an admin credential: `flagship/recipe/v3` carries `accountId`,
+   `genesisHash`, `headVersion`, `headHash`, the head receipt and the hop chain (or its digest, fetched later).
+3. The recipe reaches the installer over an authenticated channel: Studio pairing v3 (QR pipe v3, SAS compared,
+   P10) or the phone's own USB burn. The installer verifies: the chain from `genesisHash` to the head, the recipe's
+   admin signature under the head, and the receipt.
+4. The installer pins `genesisHash` and the head; the box registers only if `.com`'s chain reaches that head; the
+   first `/boot` projection and the account backup recipient come from that verified head.
+
+The owner's independently authenticated pin is step 1: the device's own chain plus the SAS-compared channel. Peer backups keep PBK; restoring
 from peers needs the UMK (admin phone or recovery surface).
 
 ## 32. Recovery authority (D4)
 
-### 32.1 Recovery record v4 (the escrow)
+### 32.1 Recovery records v4: one per admin person **[R2: per individual]**
+
+**Owner decision (2026-12-05, refined the same day).** The recovery factors are the authority ("we believe anyone who
+has all the factors"), and they are **per individual**: each admin-level person has their own recovery passkey, their
+own passphrase and, if that person turned it on, their own TOTP. The set is bound in the state to the person
+(`people[].recovery`, §28.1) and carries that person's level. Only an admin person's factors start or cancel a
+recovery (§32.3).
+
+Each admin person P with factors has one record:
 
 ```
-master    = Argon2id(passphrase, salt = ASCII("flagship/recovery-argon2/v4|" + accountId hex), params as built:
-            m = 46 MiB, t = 3, p = 1, 32-byte output)
+master    = Argon2id(passphrase_P, salt = ASCII("flagship/recovery-argon2/v4|" + accountId hex + "|" + personId hex),
+            m = 46 MiB, t = 3, p = 1, 32-byte output)                                       [R2: personId in the salt]
 prfSalt   = HKDF-SHA256(IKM = master, salt = 32 zero bytes, info = "flagship/recovery-salt/v4", 32)
-prfOut    = WebAuthn PRF(eval.first = prfSalt) of the recovery passkey (RP ID recovery.<apex>)
+prfOut    = WebAuthn PRF(eval.first = prfSalt) of P's recovery passkey (RP ID recovery.<apex>)
 recipientKeyId = SHA-256(passkey credential id bytes)[0..16]  hex
-wrapKey   = HKDF-SHA256(IKM = prfOut, salt = ASCII("flagship/recovery-wrap/v4"), info = accountId(16) ‖ recipientKeyId(16), 32)
-plaintext = canonicalJson({ "v": 4, "accountId", "umk": hex 32 B, "umkEpoch", "raEdSeed": hex 32 B,
-                            "raMldsaXi": hex 32 B, "genesisHash": hex 32 B,
-                            "head": { "version", "stateHash" } })
-blob      = nonce(12, random) ‖ AES-256-GCM(wrapKey, nonce, aad = ASCII("flagship/recovery-record/v4|" + accountId hex + "|" + recipientKeyId), plaintext)
-            (on the wire and in D1: lowercase hex, at most 4096 bytes)
+wrapKey   = HKDF-SHA256(IKM = prfOut, salt = ASCII("flagship/recovery-wrap/v4"), info = accountId(16) ‖ personId(16) ‖ recipientKeyId(16), 32)
+plaintext = canonicalJson({ "v": 4, "accountId", "personId", "raEdSeed": hex 32 B, "raMldsaXi": hex 32 B,
+                            "escrowKemSeed": hex 32 B, "genesisHash": hex 32 B, "head": { "version", "stateHash" } })
+                            [R2: no "umk", no "umkEpoch": the UMK is sealed separately, below]
+blob      = nonce(12, random) ‖ AES-256-GCM(wrapKey, nonce, aad = ASCII("flagship/recovery-record/v4|" + accountId hex + "|" + personId hex + "|" + recipientKeyId), plaintext)
 ```
 
-- The salt uses `accountId`, not the username, so a rename keeps recovery working (the user still types the
-  username; the recovery surface resolves it to `accountId` through `.com`'s public metadata; a wrong answer only
-  makes the unwrap fail).
-- `.com` stores `{ accountId, recipientKeyId, passkeyPublicKey, blob, totpRequired }` and releases `blob` only for a
-  passkey assertion (+ TOTP when on), as built (recovery-passkey-gate.md).
-- `head` is written at setup and refreshed whenever an admin phone or the recovery surface rewrites the record; the
-  recovery surface verifies the chain from `genesisHash` and refuses a chain whose head is below the escrow's
-  `head` (`auth-state-rollback`).
-- Changing the passphrase or the passkey makes a **new** recovery authority: a `change` hop naming it, then the new
-  record.
-
-### 32.2 `rp3`
-
-`rp3.<expiresAt>.<hex mac>`, `mac = HMAC-SHA256(.com secret, "flagship/recovery-proof/v3|<accountId>|<proposalHash>|<recipientKeyId>|<totp on|off>|<expiresAt>")`,
-minted by `.com` on a gated download for the `proposalHash` the recovery surface names, valid 1 h. Only `.com`
-checks it, as its own gate for accepting a `recovery-replace` hop. Boxes do not see it.
-
-### 32.3 Pending, delay, cancel, competition (stateful holders: each box and `.com`)
-
-Persisted record (box: `<dataDir>/recovery-pending.json` through `durableFile`; `.com`: D1 `recovery_pending`):
-`{ proposalHash, baseVersion, baseHash, hop, firstSeenAt, cancelBy, effectAt, retry, state: "pending" | "cancelled" |
-"effective" | "void", cancelledAt? }`. A holder keeps its last record after it leaves `pending` (a cancelled one at
-least 30 days), because the retry rule reads it.
-
-**One clock for the deadline (owner decision O-12).** Every holder computes the same deadline from signed data:
+**How several records wrap the same UMK.** Each record holds its person's **escrow KEM key** (`escrowKemSeed` →
+X-Wing keypair; the public half is `people[P].recovery.escrowKemPub` in the state). The UMK itself is kept beside the
+records, once per admin person and epoch:
 
 ```
-delay     = recoveryDelaySec·1000 (72 h)                      first proposal
-          = RETRY_DELAY = 604800000 (7 days)                  retry: the record's last cancel has
-                                                              hop.body.issuedAt − cancelledAt < RETRY_WINDOW = 2592000000 (30 days)
-cancelBy  = hop.body.issuedAt + delay
-effectAt  = cancelBy + R + SKEW                               (.com; R = 600000, the cancel's window)
-          = max(firstSeenAt + delay, cancelBy + R + SKEW)     (box)
-cancelledAt = the accepted cancel command's issuedAt
+umkSeal[P, epoch] = hybridSeal(escrowKemPub_P, purpose "flagship/escrow-umk/v1", sender key id = 32 zero bytes,
+                               context [accountId(16), personId(16), u64be(umkEpoch)], plaintext = UMK)
 ```
 
-- `.com` takes a `recovery-replace` hop only when `|hop.body.issuedAt − now| ≤ SKEW` (`not-yet-valid` ahead,
-  `expired` behind), so a proposer cannot backdate `cancelBy`. A box takes it however late it arrives (it only ever
-  applies it after `.com` did, below).
-- **Only `.com` decides a cancel.** `recovery.cancel` is a `com` command (§29.5, window R). `.com` accepts it when
-  the command verifies (§29.3, signer rule `canCancelRecovery`), the record is pending, not a retry, and
-  `cmd.issuedAt < cancelBy`. Because the command expires R after it was signed, every cancel `.com` can still accept
-  has arrived by `cancelBy + R + SKEW`, which is exactly when `.com` makes the proposal effective: `.com` never applies
-  a proposal and then sees a valid cancel.
-- **Boxes follow `.com`.** A box never accepts a cancel from a device directly. It learns the outcome from `.com`
-  (`GET /api/accounts/:id/recovery-pending`, P25): either the cancel command `.com` accepted, which the box verifies
-  itself (signature under the base state, `canCancelRecovery`, `cmd.issuedAt < cancelBy`; the command's `expiresAt` is
-  not re-checked for a relayed cancel) and records as `cancelled`; or `.com`'s chain with the hop as head, which the
-  box accepts once its own `effectAt` has passed. A box that cannot reach `.com` keeps the proposal pending and never
-  applies it on its own clock. So `.com` and the boxes cannot fork over a late cancel; the cost is that a box offline
-  from `.com` is not taken over (it keeps its old state, which is the safe side).
-- **Changes while a recovery is pending.** A `change` or `umk-rotate` hop from the head voids a pending proposal only
-  when its admin signer passes `canCancelRecovery` (a surviving qualified admin acted). Otherwise, and for every hop
-  while a retry is pending, the holder refuses the hop (`recovery-pending`): the state is frozen until the proposal
-  takes effect or is cancelled.
+Any UMK holder (an admin phone, the recovery surface during an operation) writes the seals for every admin person with
+factors at setup, when a person's factors change and at every rotation, without anyone's passphrase. So a UMK rotation
+no longer needs every admin's factors (§33.2). Opening needs P's factors (record → escrow KEM key → seal).
 
-Pure transition function `recoveryStep(record | null, head, event, now, holder: "com" | "box")`:
+- `.com` stores per `(accountId, personId)`: `{ recipientKeyId, passkeyPublicKey, blob, totpRequired }` and the current
+  `umkSeal`; it releases `blob` and the seal only for P's passkey assertion (+ P's TOTP when on). A rename keeps
+  recovery working (the salt uses `accountId` and `personId`, not the username).
+- **Bound to the state.** `people[P].recovery.escrowDigest = SHA-256(blob)`. `.com` stores a new blob only staged beside
+  the hop that names its digest and activates it in the same D1 transaction as that hop.
+- **Creating a person's factors** (set up or replace): on an admin device of P, with a fresh receipt: make the
+  authority and escrow KEM seeds (OS RNG), write P's record, register P's passkey at the recovery RP, seal the UMK to
+  the new escrow KEM key, reopen the record (a fresh assertion and the passphrase) and **derive and compare**, then sign a
+  `change` setting `people[P].recovery` (the credential + `recovery-authority-new`). **Immediate**, with a push to every
+  admin ("Recovery for <person> was changed"). On the recovery surface the same is done by P's key-surface
+  credential. Nobody sets factors for another person.
+- **Retiring a person's factors**: by P's admin device (`change` removing `people[P].recovery`), by P's own factors
+  (`recovery-retire`, §32.6), by a cancel of P's recovery (§32.3), or by removing person P (an admin `change`). `.com`
+  deletes the record, the passkey key and the seals in the same transaction.
+- **Derive and compare before "recovery ready" (finding 7).** After setup, restore and rotation, the writer reopens the
+  record, derives P's authority and escrow KEM public keys and, through the seal, the UMK proof key and the account
+  backup recipient, and compares them with the effective head; only then do the apps show "Cloud recovery is ready".
+  A writer that seals the UMK for **another** person cannot test that person's record; that person's own devices run
+  the same check at their next unlocked session ("Check my recovery").
+- **Escrow anchor.** `head` is refreshed whenever the record is rewritten; a recovering device requires the chain to
+  contain exactly that `stateHash` at that version (§28.11).
+
+### 32.2 `rp3` and `proposalHash` **[R2]**
+
+```
+rp3  = "rp3." + grantId(16 hex) + "." + expiresAt + "." + hex(mac)
+mac  = HMAC-SHA256(rp3 secret, "flagship/recovery-proof/v3|<accountId>|<personId>|<grantId>|<recipientKeyId>|<totp on|off>|<expiresAt>")
+```
+
+- Minted with the gated download (P's passkey assertion at RP ID `recovery.<apex>`, + P's TOTP when on), valid 1 h,
+  **single use**: the **factor grant** of person P. `.com` consumes it in exactly one of: a `recovery-replace` intake
+  (P = the person recovered), a cancel, or a standalone `recovery-retire`, and binds it there to that action's
+  `proposalHash` (or the retire's `stateHash`). R1 minted it for a `proposalHash` named before download, an order a
+  clean device could not follow (finding 2). Its own secret (P25). Boxes never see it.
+- **`proposalHash`** = `SHA-256(lp8("flagship/recovery-proposal/v1") ‖ canonicalJson({ "body": delta, "records",
+  "sigs" }))`: the `recovery-replace` hop without its `rp3`.
+
+### 32.3 Pending, deadline, cancel, effect **[R2: rewritten]**
+
+**What the 72 h protects.** A recovery started with one admin person's factors waits 72 h while every admin device of
+the account is notified (at start, every 24 h, at the end). In that window **any admin person's full factor set**
+(the person recovered, or any other admin) may cancel it. Admin devices cannot cancel; they keep every ordinary admin
+power (in a business account another admin may also revoke the recovered person's new device after it takes effect,
+an ordinary change). This wait is the **only** delay in recovery: setting or replacing one's own factors from an admin
+device is immediate (§32.1).
+
+**One admin versus several.** A recovery restores **one** admin person's access: it enrols new devices for that person,
+may remove that person's lost devices and may replace that person's factors; it never touches other people (§28.3
+delta). With one admin person this is the whole account's admin access; with several (a business), the others keep
+working during the wait and afterwards, and any of them can cancel with their own factors.
+
+**A cancel deletes the initiating passkey.** Cancelling a recovery started with P's factors retires P's factor set
+(`recovery-retire` of P) and deletes P's recovery passkey key and record at `.com`, atomically. Nobody can start again
+with those factors, so there is no back-and-forth; R1's retry rule (30 days, 7 days, uncancellable, O-12) is
+**deleted**. P keeps any admin devices it still has and sets up new factors from one of them at once.
+
+**Persisted records.** `.com`: D1 `recovery_pending` (one row per account) and `recovery_history` (append-only: every
+proposal, cancel and decision; never rewritten). Box: `<dataDir>/recovery/pending.json` and
+`<dataDir>/recovery/history.jsonl` (append-only, `durableFile`). History is kept independently of the last pending
+record, for the account's lifetime.
+
+```
+record   = { proposalHash, person, baseVersion, baseHash, hop, cancelBy, firstSeenAt, firstSeenElapsed (box),
+             state: "pending" | "cancelled" | "effective", decision? }
+cancelBy = delta.issuedAt + recoveryDelaySec·1000          one deadline from signed data at every holder
+```
+
+At most one recovery is pending per account (`recovery-pending` for a second).
+
+**`.com`** (the only judge of cancels):
+
+- **Intake.** `|issuedAt − now| ≤ SKEW` (no backdating), base = `.com`'s effective head, nothing pending, P is an admin
+  person whose factor set is named in the base, a valid unused `rp3` of P (`factors-required`; `recovery-retired` when
+  P has no factor set), the staged record when the delta replaces P's factors.
+- **Changes while pending.** A hop touching person P (P's credentials, P's factors, P's person entry) is refused
+  (`recovery-pending`); every other hop is accepted, and the delta applies onto whatever the head is at effect.
+- **Cancel by receipt, not by signature time.** A cancel (§32.6) counts only if `.com` **received** it at or before
+  `cancelBy` on its own clock (`recovery-late` after) and its `issuedAt < cancelBy` (`recovery-effective`). A cancel
+  signed in time but delayed or withheld does not count; the app knows because only a received cancel gets the signed
+  `cancelled` decision back at once, and until then it keeps resending and shows "Cancel not confirmed yet".
+- **One transaction per outcome.** The pending row changes by compare-and-set; the first commit wins. A cancel commits
+  only while `now ≤ cancelBy`, the effect only when `now > cancelBy`, so they cannot both qualify. A cancel commits
+  together: decision `cancelled`, history, the `recovery-retire` of P as the new head, and the deletion of P's
+  passkey, record and seals. The effect commits together: decision `effective`, history, `S' = apply(head, delta)`,
+  P's staged record activated. Hop intake after `cancelBy` first runs the effect, so `S'.issuedAt = cancelBy` always
+  precedes later hops.
+- **Decisions**, signed by the receipt key (§26.7.1):
+
+```
+flagship/recovery-decision/v1|<accountId>|<proposalHash>|<outcome>|<baseVersion>|<baseHash>|<cancelBy>|<decidedAt>|<cancelDigest | "none">
+  outcome = "cancelled" | "effective";   cancelDigest = SHA-256(canonicalJson(cancel)) for "cancelled"
+```
+
+  Receipts name a pending proposal until its decision. Conflicting decisions, or a receipt hiding a proposal another
+  shows, are an equivocation proof (§26.7.2).
+
+**Boxes** follow `.com` and keep their own wait:
+
+- A box records the proposal when it first sees it in a receipt-covered chain (`firstSeenAt` on `trustedNow`,
+  `firstSeenElapsed` on the elapsed clock, §26.7.4), however late.
+- **Cancelled**: the `cancelled` decision **and** the cancel, whose two signatures it verifies itself under the
+  canceller's authority (an admin person of the base state) and the base UMK proof key, with `issuedAt < cancelBy` (the
+  factor grant is `.com`'s check alone). It adopts the `recovery-retire` from the chain.
+- **Effective**: the `effective` decision, receipts at or after the effect, **and its own wait**: `trustedNow −
+  firstSeenAt ≥ delay` **and** elapsed time since first sight `≥ delay` (time the box was running; the TPM clock where
+  present). Then it computes `S'` and verifies the descendants in order (§28.10). It does not need the effect to be
+  `.com`'s current head (R1), so an offline box catches up after its own wait.
+- **No decision** (offline from `.com`): stays pending, never applies on its own clock. **Reboot**: the record and the
+  elapsed accumulator survive; power-off time does not count, so a box that was off waits longer, never shorter.
+
+**Stateless clients** show pending, cancelled or effective from verified decisions and never consume a pending
+proposal (§28.10).
+
+Pure function `recoveryStep(record | null, effectiveHead, event, now, holder)`:
 
 | Event | Condition | Result |
 |---|---|---|
-| a verified `recovery-replace` hop H on base B | no pending record, `B` = head (`.com`: `issuedAt` within SKEW) | new record with `cancelBy`/`effectAt` as above; `retry` when the previous record was cancelled within 30 days of H's `issuedAt` |
-| same | a pending record for a different proposal | refuse H: `recovery-pending` |
-| same | `B` ≠ head | refuse H: `auth-state-chain` |
-| `cancel` naming `proposalHash` (verified command; `qualified` = `canCancelRecovery`) | not qualified | `permission-denied` |
-| same | no record, or another proposal, or the record not pending (and not effective) | `recovery-not-pending` |
-| same | record `effective`, or `cmd.issuedAt ≥ cancelBy` | `recovery-effective` |
-| same | record is a retry | `recovery-not-cancellable` |
-| same | otherwise | `cancelled`, `cancelledAt = cmd.issuedAt` |
-| a `change` / `umk-rotate` hop from the head (`qualified` as above) | pending, not a retry, qualified | `void` (the hop is accepted) |
-| same | pending, otherwise | refuse the hop: `recovery-pending` |
-| tick (box: with `comHead` = whether `.com` serves H as head) | pending, `now ≥ effectAt` (box: and `comHead`) | `effective`: accept H as the new head (§28.5) |
+| a verified `recovery-replace` for admin person P (`.com`: with P's grant) | nothing pending, base = effective head | `pending` |
+| same | P not an admin person, or P has no factor set | `auth-state-scope` / `recovery-retired` |
+| same | another proposal pending | `recovery-pending` |
+| same | base ≠ effective head | `auth-state-chain` |
+| cancel (§32.6) | no pending record for `proposalHash` | `recovery-not-pending` |
+| same | canceller not an admin person with a factor set in the base | `auth-state-signers` |
+| same | `.com`: received after `cancelBy` / `issuedAt ≥ cancelBy` | `recovery-late` / `recovery-effective` |
+| same | `.com`: grant missing, used, expired, or that passkey already deleted | `factors-required` |
+| same | otherwise | `cancelled`; P's factors retired and P's passkey deleted |
+| a hop touching P | pending for P | `recovery-pending` |
+| any other hop | pending | accepted |
+| tick | `.com`: `now > cancelBy` | `effective`: `S' = apply(head, delta)` |
+| tick | box: decision `effective`, both waits passed, receipts cover | `effective`; then descendants |
+| tick | box: otherwise | stays `pending` |
+| two conflicting decisions | — | `equivocation` |
 
-- Box time is `trustedNow`. A box's `firstSeenAt + delay` term keeps its own full wait after it first sees the
-  proposal, even when `.com` applied it earlier.
-- `.com` pushes every device of the account at start, every 24 h and at the end; a retry's notice says it cannot be
-  cancelled and when it takes effect.
-- Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`, `RETRY_DELAY` and `RETRY_WINDOW`; production uses the
-  constants.
+Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and `RETRY_WINDOW` are deleted.
 
-### 32.4 Documented limits
+### 32.4 Documented limits **[R2: rewritten]**
 
-- A copied UMK alone replaces nothing: a `recovery-replace` also needs the recovery authority, which exists only in
-  the escrow.
-- With every device lost there is no notice channel (no email), so the delay protects nothing against someone who
-  holds the passkey, the passphrase and (when on) the TOTP secret.
-- A stolen but unrevoked qualified admin phone (hardware custody, per-use biometrics) can cancel a recovery once;
-  the retry within 30 days then waits 7 days and cannot be cancelled (O-12), so a thief cannot block a recovery
-  forever, and a thief holding the recovery factors cannot be stopped after one cancel either (the owner revokes the
-  stolen recovery factors by changing the passphrase or passkey from a surviving admin, which voids the proposal only
-  before a retry starts).
-- A malicious `.com` can withhold an accepted cancel from the boxes; a box then applies the proposal after its own
-  delay. `.com` cannot forge a proposal (it needs the recovery authority and the UMK proof key).
+- **Whoever holds all of an admin person's factors is treated as that admin.** They can take that person's access over
+  after 72 h (with notices to every admin device) or block any pending recovery with a cancel, which also deletes the
+  initiating passkey. Admin devices get the notices but cannot cancel. Keeping the passphrase secret is each admin's
+  responsibility; TOTP adds a factor. The setup screens say this plainly before the person confirms (P12/P26 strings).
+- **A thief holding an unlocked admin device** can change that person's factors at once (accepted, owner refinement:
+  they could already revoke that person's other devices) but cannot touch another person's factors, start a recovery
+  without factors, or cancel one.
+- A copied UMK alone recovers nothing: a recovery also needs a person's authority (only in that person's record) and
+  `.com`'s factor grant.
+- With every device lost there is no notice channel (no email), so the wait protects nothing against someone who holds
+  all of that person's factors.
+- **When no factors remain** (every admin person's set retired or never made): no recovery is possible. Any admin device
+  sets up its own person's factors at once. If every admin device is lost while no admin person has factors, the
+  account cannot be recovered; the owner makes a new account. The apps show "Cloud recovery is off" on every admin
+  device until a set exists.
+- A malicious `.com` can withhold a decision (boxes stay pending: safe) or equivocate (detected, §26.7.2). It cannot
+  forge a recovery or a cancel (each needs a person's authority and the UMK proof key).
+- Moving a box's wall clock forward does not shorten its wait (§26.7.4).
 
 ### 32.5 The recovery surface (owner decision O-5)
 
 - Origin `recovery.<apex>`, WebAuthn RP ID `recovery.<apex>`, served by its own static Worker `flagship-recovery`
   **in the same Cloudflare account**, deployable only with **its own narrowly scoped API token** (Workers scripts
   edit for that one script and its route; held by no other pipeline: not the `.com` CI, not the webapp deploy).
+- **[R2] Privilege boundary (who can change the recovery surface).** A deploy script verifies only the path that runs
+  it, so the boundary is stated per object and tested live:
+  | Object | Who may change it | How it is enforced |
+  |---|---|---|
+  | the `flagship-recovery` script | only the recovery deploy identity (a Cloudflare member or token with the per-Worker role scoped to `flagship-recovery`) | Cloudflare roles; the `.com`, webapp and gym identities have no role on it |
+  | routes for `recovery.<apex>` (zone permission) | only the recovery deploy identity or the owner | the `.com` and webapp tokens get **no zone Workers Routes write** where Cloudflare allows; where a token needs routes for its own Worker, `recovery.` is a Custom Domain owned by `flagship-recovery`, which another script's route cannot shadow |
+  | DNS for `recovery.<apex>` | the owner only | no deploy identity has DNS edit on the zone |
+  | the release verifier (`RECOVERY_RELEASE_PIN`) and the deploy guard | a commit on `main` reviewed by the owner | release guard + the pin in code |
+  A live check (`scripts/recovery-boundary-check.mjs`, P11 rework) uses each ordinary deploy identity to attempt: a
+  script upload to `flagship-recovery`, a route for `recovery.<apex>`, a DNS edit; every attempt must be refused, and
+  the result is recorded in RESUME §10 before release. If Cloudflare cannot express the boundary inside one account,
+  the recovery Worker moves to its own account (O-5 option (a)); that is an owner decision (packet §8).
+- **[R2] RP and origins.** The recovery RP ID is exactly `recovery.<apex>`; `.com` validates every assertion's
+  `rpIdHash`, the client data `origin` (`https://recovery.<apex>` or the listed Android app origins) and `type`; the UP
+  flag is required. The UV flag is requested but **nothing is promised on it** (owner decision on finding 8).
 - **Every release is signed with the release YubiKey** (`flagship/recovery-release/v1|<manifest sha256>|<commit>|<issuedAt>`,
   hybrid when the PQ release key is pinned) and the deploy script verifies the signature against the pinned key
   **before** uploading; the `.com` and webapp deploy scripts refuse to deploy it, and it refuses to run from their
@@ -2518,22 +3148,49 @@ Pure transition function `recoveryStep(record | null, head, event, now, holder: 
     `{ type: "flagship-recovery-enrol", account, msg: enrol-request }` (`account`: the accountId or the username);
   - surface → app `{ type: "flagship-recovery-msg", msg: enrol-challenge }`, app → surface
     `{ type: "flagship-recovery-msg", msg: enrol-proof }`;
-  - surface → app `{ type: "flagship-recovery-msg", msg: enrol-result }` (§34.4 step 5: the chain from genesis, the
-    checkpoint, the sub-roots sealed to the browser's `kemBackup`, the wallet key only when `wallet` was confirmed;
-    never `umk`, which `acceptEnrolResult` refuses for a browser), or `{ type: "flagship-recovery-status", op,
-    ok: false, code }`.
+  - surface → app `{ type: "flagship-recovery-msg", msg: enrol-result }` (§34.4 step 5: the chain from genesis,
+    ~~the checkpoint~~ **[R2]** a head receipt, one seal per secret the confirmed permissions allow (§34.5), sealed to
+    the browser's `kemBackup`; never `umk`, which `acceptEnrolResult` refuses for a browser), or
+    `{ type: "flagship-recovery-status", op, ok: false, code }`.
+
+  **[R2] The full exchange (finding 5).** Every message is checked for exact origin (`https://webapp.<apex>` ↔
+  `https://recovery.<apex>`), exact window (the pinned `event.source`), and a 10-minute transaction window from the
+  surface's `ready`:
+  1. surface → app `ready { mode, surfaceNonce (32 B) }`;
+  2. app → surface `signup`/`enrol { …, msg: enrol-request }` (record, requested permissions, label);
+  3. the surface checks the record and the ceiling (below) **before** showing anything, then computes
+     `txId = SHA-256("flagship/recovery-confirm/v1" ‖ surfaceNonce ‖ recordHash ‖ canonicalJson(requested) ‖
+     utf8(label) ‖ utf8(app origin))`;
+  4. surface → app `enrol-challenge { accountId, challenge (fresh 32 B), ctUnlock, ctBackup }` (the **outgoing** fresh
+     challenge and KEM ciphertexts, §27.4, which R1's text left out);
+  5. app → surface `enrol-proof { pop, kemConfirm }` (§27.4, `transcript = none`; the KEM confirmation binds the
+     ciphertext digests);
+  6. the surface shows the label, fingerprint and permissions (the user may untick any; unticking recomputes `txId`
+     over the final set), then runs the passkey ceremony with WebAuthn challenge = `SHA-256(txId ‖ final
+     permissions)`: the confirmation is bound to this exact transaction;
+  7. surface → app `enrol-result` (sealed secrets only) or a status with a code. Nothing else crosses.
+
+  **[R2] Ceiling on every ordinary-app request, whatever it claims to be.** Before step 3 the surface refuses any
+  request from the app origin whose record is not `kind: "browser"` with `software` custody (`enrol-mismatch`), or that
+  asks for anything above the browser ceiling (`admin`, `restore-unlock`: `permission-denied`), irrespective of the
+  message type or claimed record kind. An ordinary origin therefore cannot appoint itself admin, obtain escrow secrets
+  or read service roots it was not granted.
 
   Everything posted to the app is public or sealed to the app's own credential. The surface refuses, before showing
   anything, a record that is not `kind: "browser"` with `software` custody (`enrol-mismatch`) and any requested
   permission a browser may not hold (`permission-denied`; §28.4 kind limits). It shows the device label, the
   fingerprint (§34.4 step 4) and each permission with a plain line; the user may untick any; the confirmation is the
   passkey ceremony with user verification.
-- **Signup (P12).** The surface makes `accountId`, the UMK and the recovery authority (OS RNG), its own key-surface
-  credential (`admin`, `checkpoint`, `restore-unlock`; software, `uv: none`), the genesis (key-surface credential +
-  recovery authority), a `change` hop enrolling the browser, a checkpoint of that head, and record v4 (§32.1; the
-  passkey's user handle is the accountId). One request, `POST /api/recovery/signup`
-  `{ username, hops: [genesis, change], checkpoint, recovery: { passkeyCredentialId, passkeyAttestationObject, blob } }`:
-  `.com` verifies both hops and the checkpoint, accepts only that shape (genesis = the key-surface admin alone and no
+- **Signup (P12; [R2] amended).** The surface makes `accountId`, the UMK, the first person (`personId`, level admin) and
+  that person's recovery authority and escrow KEM key (OS RNG), its own key-surface credential (`person` = that person;
+  `admin`, `restore-unlock` and the `use:*`/`wallet` permissions it needs; software; ~~`checkpoint`, `uv: none`~~), the
+  genesis (key-surface credential + the person's authority; `people[0].recovery` with the record's `escrowDigest`), a
+  `change` hop enrolling the browser (same person), the UMK seal for the person, and record v4 (§32.1; the passkey's
+  user handle is `accountId ‖ personId`),
+  then reopens the record and derives-and-compares (§32.1) before reporting success. One request,
+  `POST /api/recovery/signup` `{ username, hops: [genesis, change], recovery: { passkeyCredentialId,
+  passkeyAttestationObject, blob, umkSeal } }` ~~`checkpoint`~~: `.com` verifies both hops and that `SHA-256(blob)`
+  equals the person's `escrowDigest`, returns a head receipt, accepts only that shape (genesis = the key-surface admin alone and no
   server; the change adds exactly one browser credential), reads the passkey key from the attestation (RP ID
   `recovery.<apex>` only), claims the name (offered within the hour), binds the accountId, stores the chain and the
   record. A retry of the same body completes an interrupted signup. A 0.5 account has no account key: its name row
@@ -2542,14 +3199,61 @@ Pure transition function `recoveryStep(record | null, head, event, now, holder: 
   (seeds under a non-extractable AES-GCM key, as every browser credential) with that ciphertext wrapped once more
   under `HKDF-SHA256(PRF(eval = SHA-256("flagship/key-surface-prf/v1|" ‖ accountId)), salt =
   "flagship/key-surface-wrap/v1", info = accountId ‖ credId)`, the sub-roots and wallet key under the same key, the
-  passkey id and the head it last accepted. The PRF needs the recovery passkey with user verification, not the
-  passphrase. To administer, the surface reads `.com`'s public head, signs a `com.read-token` command, reads the chain
+  passkey id and the head it last accepted. The PRF needs the recovery passkey, not the passphrase. **[R2] Device-local
+  admin key:** this wrapped credential is never uploaded, never in the escrow and never on `.com`; losing the browser
+  profile loses it, and the owner gets admin control back only through the 72 h recovery (§30.6 "Restore UI rules"). To administer, the surface reads `.com`'s public head, signs a `com.read-token` command, reads the chain
   from genesis and refuses one that ends below its pinned head (`auth-state-rollback`) or differs at it
   (`auth-state-fork`).
 - **Routes under the CSP (P12).** The surface reaches `.com` only below `/api/recovery/`: `/api/recovery/signup` and
-  the aliases `/api/recovery/accounts/<id>/{auth-state, auth-state/head, checkpoint, read-token}` (the same handlers
+  the aliases `/api/recovery/accounts/<id>/{auth-state, auth-state/head, head-receipt [R2], read-token}` (~~`checkpoint`~~ removed in R2; the same handlers
   as `/api/accounts/…`; `<id>` is the accountId, also for `read-token`, which takes the accountId or the current name (P14), so a rename never breaks it). The surface's CSP adds `'wasm-unsafe-eval'` for the
   pinned ML-DSA module (WebAssembly compile only).
+
+### 32.6 The factor proof: starting, cancelling and retiring **[R2]**
+
+**Owner decision (2026-12-05, supersedes the veto-passkey recommendation and O-12's canceller rule).** Every recovery
+action is proved by **one admin person's full factor set** and nothing else:
+
+| Part | Proves | Checked by |
+|---|---|---|
+| that person's passkey assertion at RP ID `recovery.<apex>` over a fresh `.com` challenge (+ that person's TOTP when on) → the single-use grant `rp3` (§32.2) | the passkey (+ TOTP) | `.com` only |
+| signatures by that person's recovery authority and the UMK proof key of the base state | the person's record was opened (its blob is released only to the passkey; unwrapping needs the passkey's PRF salted by the passphrase; the UMK proof key needs the UMK seal opened with the record's escrow KEM key) | every holder |
+
+- **Start** (`recovery-replace` for person P): P's factors (§28.3).
+- **Cancel** (any admin person Q, Q = P allowed), to `POST /api/recovery/cancel`:
+
+```
+statement = flagship/recovery-cancel/v1|<accountId>|<proposalHash>|<cancellerPersonId>|<baseHash>|<issuedAt>
+cancel    = { "v": 1, "accountId", "proposalHash", "canceller": personId, "baseHash", "issuedAt",
+              "sigs": [ { "role": "recovery-authority", "person": Q, … }, { "role": "umk-proof", … } ],
+              "retireHop": recovery-retire of P signed by the same two keys, "rp3": Q's grant }
+```
+
+- **Standalone retire** (a person turns their own cloud recovery off with their factors): `recovery-retire` of that
+  person with that person's `rp3`. (From an admin device the same is a `change`, §32.1.)
+- No credential, admin or otherwise, signs a cancel; no biometric, user-verification flag or custody label is involved
+  anywhere (the WebAuthn UV flag is requested by the platform's normal ceremony and nothing is promised on it).
+- Symmetry is intended: if an attacker started a recovery with a person's factors, that person (or another admin) cancels
+  with factors; the deletion of the initiating passkey ends the exchange in one step.
+
+### 32.7 The clean-device order (recovery surface or a new phone) **[R2]**
+
+1. Resolve the typed username to `accountId` (public metadata); fetch the public head and a receipt; the person picks
+   themselves by their recovery passkey (the passkey's user handle is `accountId ‖ personId`).
+2. The person types their passphrase: Argon2id → `master` → `prfSalt` (§32.1).
+3. `.com` issues a fresh challenge; the passkey asserts with PRF `eval.first = prfSalt` (+ TOTP when on). `.com`
+   returns that person's blob, the current UMK seal, the single-use `rp3` and a read token scoped to this recovery.
+4. Unwrap locally; refuse a plaintext whose `accountId` or `personId` differs; open the UMK seal with the escrow KEM key.
+5. Fetch the chain with the scoped token; verify from `genesisHash` (historical validation, §28.11); require the
+   escrowed head at its version; compute the effective head; **derive and compare** the person's authority and escrow
+   KEM keys, the UMK proof key and the account backup recipient with the effective head, and `SHA-256(blob)` with the
+   person's `escrowDigest`; otherwise stop ("This recovery record does not match the account").
+6. Offer the two separate actions of §30.6: unlock a server's disk now, or get admin access back.
+7. To get access back: make the new credential(s) for this person and, optionally, new factors (a new record staged
+   and reopened); build the delta; sign with the person's authority and the UMK proof key; compute `proposalHash`.
+8. Submit `{ hop, rp3, stagedBlob?, umkSeal? }`; `.com` checks the grant (unused, unexpired, this account, person and
+   passkey), binds it to `proposalHash`, consumes it and stores everything in one transaction, and returns the receipt
+   naming the proposal pending.
 
 ## 33. Revocation and UMK rotation
 
@@ -2563,33 +3267,81 @@ rotation is needed for a credential that never held the UMK (browser, member pho
 **admin phone** offers a UMK rotation with a recommendation (owner decision O-1: recommend, do not force, for
 hardware custody; force for software custody or a reported compromise).
 
-### 33.2 `umk-rotate`
+**[R2] Ending access after delivery (finding 5).** Removing a credential (or narrowing it) stops future delivery, but
+cannot erase what it already copied. So the revocation screen lists what the credential had received (from its `use:*`
+and `wallet` permissions, §34.5) and offers, per item: the sub-roots and the vault root → a UMK rotation (§33.2, which
+re-derives them); the wallet key → `wallet.reissue` (the remaining unspent vouchers are spent and reissued under a
+fresh blinding at `.com` in one D1 transaction, so copies of the old vouchers are worthless) followed by re-sealing the
+wallet under the current key; unlock wraps and boot shares → automatic (`K_boot` rotation, §30.1); backup wraps → only
+backups made later exclude it, earlier backups stay readable by it (shown).
 
-1. A fresh random UMK on an admin phone or the recovery surface.
-2. The `umk-rotate` hop (§28.3): new `umkEpoch`, proof key, account backup recipient and recovery authority.
-3. The recovery record is rewritten (new UMK, new authority seed).
-4. Every account-recipient copy is resealed: each server's disk-key backup (keyd seals `P`, or the new `P` after a
-   keyslot change) and each kept server backup's `account` wrap (opened with the old UMK, sealed to the new
-   recipient).
-5. Purpose sub-roots and SWK/CGK derive from the new UMK and are delivered again (`keys.swk-deliver`,
-   `keys.cgk-deliver`, §34.4 re-delivery to credentials).
+### 33.2 `umk-rotate` **[R2: staged, verified, crash-safe; finding 7]**
 
-### 33.3 Migration record (`flagship/umk-migration/v1`)
+~~R1's five steps (new UMK, hop, record, reseal, re-deliver).~~ R1 could reseal backups before the keyslot changed, let
+a row for the new epoch hold the old passphrase, and replace the recovery record before every archive was reopened.
+R2 orders the work so that **at least one authorized recovery path works at every step**:
+
+1. **Stage (initiating device: an admin phone or the recovery surface, with a fresh receipt).** Make the new UMK;
+   derive the new proof key, account backup recipient and sub-roots; seal the new UMK to **every admin person's escrow
+   KEM key** (`umkSeal[P, toEpoch]`, §32.1) and stage the seals at `.com` (not active). No passphrase is needed: the
+   records themselves do not change. Write the migration journal (`flagship/umk-migration/v1`, §33.3) with
+   `migrationId`. (Each person's devices later run "Check my recovery" against the new epoch, §32.1.)
+2. **Deliver to every admin phone (authenticated).** `flagship/umk-delivery/v1`: `hybridSeal(kemBackupPub of each other
+   admin phone in the effective head, sender key id = initiator credId, context [accountId, credId, u64be(toEpoch),
+   migrationId], canonicalJson({ newUmk, oldUmk, migrationId }))`, signed by the initiator credential and deposited at
+   `.com`. Each admin phone opens it only if the signer is an admin in its effective head and the derived keys match
+   the staged hop. The old UMK is included so any admin phone can resume the migration.
+3. **Commit the state.** The `umk-rotate` hop (§28.3); `.com` appends it and activates the staged UMK seals in one
+   transaction (compare-and-set). From here the new recipient is authoritative for
+   new copies; the old UMK is still held for the migration.
+4. **Per server, through keyd (the box's journal, §33.3):** `slot-staged` (a new random `P'`, a new LUKS keyslot added
+   beside the old, `keyslotGen + 1`) → `slot-verified` (`--test-passphrase` with `P'` against that slot) →
+   `backup-sealed` (a disk backup of `P'` to the new recipient with its manifest, §31.2, deposited) →
+   `backup-verified` (a UMK holder opened it and sent `server.disk-backup-verified`) → `wraps-committed` (a new
+   `K_boot` for `P'`, the wraps and the projection deposited and acknowledged) → `old-slot-retired` (only now the old
+   keyslot is removed) → optional `reencrypt-running` → `done`. For a rotation that is **not** a compromise response the
+   keyslot may stay (`slot-*` steps skipped, `P` resealed to the new recipient with `keyslotGen` unchanged and the
+   manifest re-signed); the order of the remaining steps is the same.
+5. **Per archive:** each kept server backup's `account` wrap is opened with the old UMK and sealed to the new recipient;
+   the box records a box-signed checkpoint `{ archiveId, newRecipientKeyId, wrapDigest }` per archive. Exposure is
+   tracked apart: see §33.4.
+6. **Re-deliver** sub-roots, wallet (re-sealed under the new wallet key, compare-and-set) and SWK/CGK
+   (`keys.swk-deliver`, `keys.cgk-deliver`) to the credentials allowed them (§34.5).
+7. **Destroy old material** when every affected server's journal is `done` (or `old-slot-retired`) and every archive
+   has its checkpoint: each admin phone erases `oldUmk`; `.com` drops the old staged and delivery objects.
+
+**[R2] Consequences of re-deriving sub-roots** (test them at every rotation, not only at the cutover): visitor ids
+change (members are re-identified: each app gets a `visitor-rebind` statement signed by the old and the new per-app key
+before the old visitor root is erased), the vault root changes (vault objects rewrapped in step 6), voi.ci thread
+seeds change (old threads keep their old seeds in the thread store). See the open owner question in the packet §8.
+
+### 33.3 Migration record (`flagship/umk-migration/v1`) **[R2]**
 
 ```
-{ "v": 1, "accountId", "serverId", "fromEpoch", "toEpoch",
-  "step": "pending" | "state-advanced" | "wraps-rotated" | "backup-resealed" | "keyslot-changed" | "reencrypt-running" | "done",
-  "reencrypt": "requested" | "declined" | "not-needed", "updatedAt" }
+{ "v": 1, "accountId", "migrationId": id16, "serverId", "fromEpoch", "toEpoch", "compromise": bool,
+  "step": "staged" | "delivered" | "state-advanced" | "slot-staged" | "slot-verified" | "backup-sealed"
+        | "backup-verified" | "wraps-committed" | "old-slot-retired" | "reencrypt-running" | "done",
+  "keyslotGen", "archives": { "<archiveId>": "pending" | "rewrapped" }, "reencrypt": "requested" | "declined" | "not-needed",
+  "updatedAt" }
 ```
 
-Kept by the box (`<dataDir>/umk-migration.json`) and mirrored on `.com`. Each step is idempotent and checks its own
-postcondition before advancing (`state-advanced`: the box's head has `umkEpoch = toEpoch`; `wraps-rotated`:
-`shareGen` advanced and wraps at the new head deposited; `backup-resealed`: `.com` holds a disk backup with
-`umkEpoch = toEpoch`; `keyslot-changed`: LUKS reports the new keyslot and the old one removed; `reencrypt-running`:
-`cryptsetup reencrypt` progress; `done`). A driver on either side resumes from the recorded step after a restart.
-`keyslot-changed` and `reencrypt-running` are skipped when the rotation is not a compromise response (§33.4).
+- **The box's journal is the truth**, written through `durableFile` before and after each step, each step idempotent
+  and checking its own postcondition **against the real system** (LUKS reports the slot; the deposited manifest
+  verifies; `.com` acknowledged the wraps). `.com`'s mirror is a **hint** for the apps' progress view, never a
+  postcondition.
+- **Resume after the initiating device is lost.** Any admin phone that holds the delivery (step 2), or the recovery
+  surface after reopening the active record and the delivery, resumes the per-server and per-archive steps from the
+  box's journal; the box resumes its own steps after a restart. The gym shows a migration finished after the
+  initiating device is deleted mid-way (P27 test).
 
-### 33.4 Disk exposure
+### 33.4 Disk and archive exposure **[R2]**
+
+- **Disk.** As below (O-3): `exposed` until a keyslot change and a full re-encryption both finish. Also exposure (R-4):
+  a retained old share with its matching old `K_boot` (§30.1).
+- **Archive exposure is tracked separately** from the live LUKS key: if the old UMK and an old archive's `account` wrap
+  were both copied, that archive's content key is exposed, and rewrapping does not change it. A compromise rotation
+  marks every archive made before it `content-key-exposed` (shown per backup: "made before the key change; a copy of
+  the old key could open it"); only making a new backup clears that for the data it contains.
 
 When `P` may have leaked (a UMK compromise or the owner's report), the server's status is `exposed` until the keyslot
 change **and** a full online `cryptsetup reencrypt` both finish. Re-encryption is optional (accepted default); if the
@@ -2645,6 +3397,16 @@ Encrypted frame on the relay: `{ "t": "box", "c": base64url(ciphertext ‖ tag) 
 comparison: a relay that substitutes `ct` shares a key with D but cannot know S's `ss`, so it cannot steer D's code
 to S's. D sends no secret before the human confirms the SAS on D.
 
+**[R2] Session rules (R-6, conditionally accepted).** The comparison is private and physical (both screens side by
+side), with **one committed attempt per session**: the scanner encapsulates once and the displayer decapsulates once
+(§34.2), and the code is compared on **both** devices. A mismatch, a "No" on either device, an interrupted relay or 10
+minutes without completion ends the session on both sides; continuing needs a new QR (a new `ekPub`, `sid` and
+commitment). Six digits give about one in a million chance of accidental agreement per independent blind attempt, and
+bounded attempts keep it there. Counters: each direction's key is unique to the session (derived from `T`), delivery is
+in order, a counter never resets under a live key, and a counter at `2^64 − 1` aborts the session. Each channel
+(`enrol`, `voici-sign-in`, `call-handoff`, `remote`, `studio`) enforces the confirmation on the device that sends
+secrets.
+
 ### 34.4 Enrolment v3 (channel `enrol`; D = an admin device, S = the new device)
 
 Every message below is an encrypted frame (§34.3); its plaintext object has exactly the fields shown (`bad-encoding`
@@ -2654,31 +3416,58 @@ otherwise; `t` unknown: `unsupported-version`).
    (`requested` sorted, unique, non-empty, §28.4 grammar; `label` 1-64 UTF-8 bytes).
 2. D → S: `{ "t": "enrol-challenge", "accountId", "challenge": hex 32 B, "ctUnlock": hex, "ctBackup"?: hex }`.
    (`ctBackup` present exactly when the record has `kemBackupPub`.)
-3. S → D: `{ "t": "enrol-proof", "pop": sigObject, "popCheckpoint"?: { "ed", "mldsa" }, "kemConfirm": hex 32 B }`
-   (§27.4, `transcript = T`; `popCheckpoint` exactly when the record has a `checkpointKey`).
+3. S → D: `{ "t": "enrol-proof", "pop": sigObject, "kemConfirm": hex 32 B }` (§27.4, `transcript = T`; **[R2]**
+   ~~`popCheckpoint`~~ deleted).
 4. D shows: the device kind and label, the **fingerprint** (the first 8 bytes of `credId` as four groups of four
-   lowercase hex digits), the custody label, the SAS, and each permission with its plain-language line. The admin
-   may narrow the permissions. On confirm D signs a `change` hop adding the credential.
-5. D → S: `{ "t": "enrol-result", "genesisHash", "hops": [hop, …] (from genesis to the new head),
-   "checkpoint": wire, "subRoots"?: hex, "wallet"?: hex, "umk"?: hex }` where
-   - `subRoots = hybridSeal(kemBackupPub, purpose "flagship/enrol-subroots/v1", sender key id = D's credId padded
-     with 16 zero bytes, context [accountId(16), credId(16), u64be(umkEpoch)], canonicalJson({ visitorRoot,
-     directoryKey, householdKey, threadSeedRoot, vaultRoot }) )` (values hex 32 B), for kinds `phone`, `browser` and
-     `key-surface`; absent for `watch` and `share` (P15 may narrow the set per permission by amending this line);
-   - `wallet` (only when the confirmed permissions include `wallet`, O-9) = `hybridSeal(kemBackupPub, purpose
-     "flagship/enrol-wallet/v1", same sender and context, plaintext = the wallet key (32))`;
-   - `umk` (admin phones only: the new credential holds `admin` and kind `phone`) = `hybridSeal(kemBackupPub,
-     purpose "flagship/enrol-umk/v1", same sender and context, plaintext = UMK)`.
-   - `checkpoint` is a checkpoint (§28.7) of the new head signed by D's checkpoint key.
-   S verifies the chain from `genesisHash` to the head (§28.3 codes) and the checkpoint, then refuses with
-   `enrol-mismatch` when a seal's sender key id is not the credId (padded) of the credential that signed the last hop,
-   when the head has no unexpired entry for its `credId` with its `recordHash`, when the entry's
-   permissions are not a subset of `requested`, or when a secret is present that the entry does not allow (`umk`
-   without kind `phone` + `admin`, `wallet` without `wallet`, `subRoots` for `watch`/`share`) or absent that it does
-   allow. Opening a seal: `decrypt-failed`. D's own checks of S's proof are §27.4's.
+   lowercase hex digits; a display aid only, R-3), the custody label (disclosed, not a guarantee), the SAS, and each
+   permission with its plain-language line. The admin may narrow the permissions. On confirm D, **[R2] holding a fresh
+   receipt for its effective head (§26.7.5)**, signs a `change` hop adding the credential and publishes it by
+   compare-and-set (§28.11).
+5. D → S: `{ "t": "enrol-result", "genesisHash", "hops": [hop, …] (from genesis to the new head; at most 256, §26.8),
+   "receipt": head receipt (§26.7) [R2, replaces "checkpoint"], "secrets": [ seal, … ] [R2] }` where each seal is
+   `hybridSeal(kemBackupPub, purpose "flagship/enrol-secret/v1", sender key id = D's credId (32) [R2: no padding],
+   context [accountId(16), credId(32), u64be(umkEpoch), utf8(name)], plaintext = the secret)` and `name` is one of
+   `umk`, `visitor-root`, `directory-key`, `household-key`, `thread-seed-root`, `vault-root`, `wallet` (sorted by name;
+   §34.5 says which a credential may receive). ~~`subRoots` (one bundle), `wallet`, `umk` with
+   `flagship/enrol-subroots/v1`, `enrol-wallet/v1`, `enrol-umk/v1`~~ are replaced by this one form, so each secret
+   follows its own permission.
+   S verifies the chain from `genesisHash` to the head (§28.3 codes) and the receipt (§26.7), computes the effective
+   head, then refuses with `enrol-mismatch` when a seal's sender key id is not the credId of the credential that signed
+   the last hop, when the effective head has no unexpired entry for its `credId` with its `recordHash`, when the entry's
+   permissions are not a subset of `requested`, or when the set of secret names differs from exactly what §34.5 allows
+   for the entry (missing or extra). Opening a seal: `decrypt-failed`. D's own checks of S's proof are §27.4's. A
+   longer chain than 256 hops: the result carries `hops` from the newest hop the receipt covers back as far as fits
+   and S fetches the rest over the authenticated chain route before accepting.
 6. The admin's confirmation (step 4) happens only after the SAS matched on both screens; D sends `enrol-challenge`
    only after it received `enrol-request`, and `enrol-result` only after `verifyEnrolmentProof` (§27.4) returned `ok`
    and the admin confirmed.
+
+### 34.5 Secret-by-permission matrix **[R2, finding 5]**
+
+A credential receives a secret **only** if its entry in the effective head holds the permission in this table, and
+only through the channels named. Nothing else is ever delivered to it.
+
+| Secret | Permission that allows it | Kinds that may hold it | Delivered by |
+|---|---|---|---|
+| UMK | `admin` on kind `phone` | phone | enrolment (§34.4), rotation delivery (§33.2) |
+| visitor root | `use:apps` | phone, browser, key-surface | enrolment, re-delivery after a rotation |
+| directory key | `use:directory` | phone, browser, key-surface | same |
+| household key | `use:household` | phone, browser, key-surface | same |
+| thread-seed root | `use:calls` | phone, browser, key-surface | same |
+| vault root | `use:vault` | phone, browser, key-surface | same |
+| wallet key | `wallet` | phone, browser, key-surface | same |
+| its own unlock wrap (`S` for one server) | `unlock:<sid>`, `unlock:*`, `lease:<sid>` | phone, watch, browser, share, key-surface | `com.unlock-wraps-read` (§30.2) |
+| a server-backup content key | `backup-open:<sid>` / `*` | phone, browser, key-surface | the backup's wrap (§31.3) |
+| SWK, CGK, PBK | never delivered to a credential; derived by the UMK holders | — | — |
+
+- **An unlock-only browser** (only `unlock:<sid>`) holds its own four keys and fetches its own boot-share wraps for the
+  granted servers; it receives no sub-root, no wallet key and no UMK. It can answer start-up approvals and nothing else.
+- Narrowly scoped service keys are delivered only for features granted explicitly; an app that needs one (for example
+  a visitor key for one app) derives it on a device that holds `use:apps`, never sends the root.
+- The admin's approval screen and the browser's own permission editor list each `use:*` with a plain line ("Sign in to
+  your apps as you", "See your devices' names", …); the defaults for a new phone of the owner are all of them, for a
+  new browser `use:apps`, `use:directory` and `wallet` (as P14 shipped) plus what the admin ticks.
+- How access ends after delivery: §33.1.
 
 ## 35. Custody interface
 
@@ -2707,7 +3496,17 @@ only go up; keyd increments until equal). The premount reads it with tpm2-tools 
 `version` is below it (`unlock-below-floor`). The NV index number is fixed by P05 and written to
 `/boot/flagship-unlock-authority.tpm`.
 
+**[R2]** The counter is a version floor only: it cannot tell two hashes at one version apart (the receipt and the
+exact-agreement rule of §30.5 do that). Two more uses of the TPM: per-lease use counters for the lease verifier
+(§30.9; one NV counter per lease slot, at most 4 slots, reused after a lease expires with its base recorded the same
+way as the projection counter's) and the TPM `clock` as the box's elapsed clock (§26.7.4).
+
 ### 35.3 Devices
 
 §27.3. The approval screen (§34.4 step 4) shows the label; `policy.minCustody` can require a minimum per
-permission; the default requires none, so nothing changes for the owner.
+permission; the default requires none, so nothing changes for the owner. **[R2]** The label is a disclosed attribute,
+not a guarantee (finding 8): nothing in the protocol depends on it except the owner's own `minCustody` choice, and the
+apps never say "protected by your fingerprint at each signature". The physical-device record of P44 (model, OS, the
+exact key operation, the unlock fallback, software exposure) is what the packet reports, separated into observed
+outcomes, reference vectors and pending work. The §26.3 wording "hardware-wrapped" for the UMK on admin phones means
+the platform's key wraps the stored UMK; software-custody admin phones (O-1) hold it in software and are labelled so.
