@@ -6,6 +6,7 @@
 
 pub mod access_orders;
 pub mod authority_records;
+pub mod command;
 pub mod credential;
 mod ed25519_strict;
 pub mod entitlements;

@@ -113,6 +113,8 @@ export * from "./assurancePolicyCarry.js";
 export * from "./strictReentry.js";
 export * from "./pqHybrid.js";
 export * from "./credential.js";
+export * from "./command.js";
+export * from "./commandReplay.js";
 export * from "./pqTrust.js";
 export * from "./pqAuthorityRecords.js";
 export * from "./accountKeyRotation.js";
