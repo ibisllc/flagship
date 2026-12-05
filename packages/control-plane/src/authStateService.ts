@@ -452,7 +452,7 @@ export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId
   } catch {
     return refusal("auth-state-unknown");
   }
-  const v = verifyRecoveryCancel(base, rec, input, head, now);
+  const v = verifyRecoveryCancel(base, rec, input, head, now, { gym: deps.gym === true });
   if (!v.ok) return refusal(v.code, v.got);
   const grant = await checkGrant(deps, accountId, v.cancel.rp3, rec.proposalHash, now);
   const step = recoveryStep(rec, head, { type: "cancel", proposalHash: v.cancel.proposalHash, issuedAt: v.cancel.issuedAt, grant }, now, "com");

@@ -594,7 +594,7 @@ export class BoxAuthStateHolder {
     const x = (input ?? {}) as { cancel?: unknown; decision?: unknown };
     const base = this.stateAt(rec.baseVersion);
     if (!base || base.stateHash !== rec.baseHash) return { ok: false, code: "auth-state-unknown" };
-    const v = verifyRecoveryCancel(base, rec, x.cancel);
+    const v = verifyRecoveryCancel(base, rec, x.cancel, undefined, undefined, { gym: this.opts.gym });
     if (!v.ok) return { ok: false, code: v.code };
     const d = decisionFields(x.decision);
     if ("ok" in d) return { ok: false, code: d.code };

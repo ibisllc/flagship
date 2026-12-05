@@ -159,6 +159,8 @@ describe("keyd authority projection", () => {
       now.t += 1;
       const r = project(s, withRecovery).result as { projection: { body: { unlockers: { id: string }[] } } };
       expect(r.projection.body.unlockers.map((u) => u.id)).toEqual([x.chain.recovered.id]);
+      // The applied effect stays applied: the same chain projects again once keyd has dropped its sighting.
+      expect((project(s, withRecovery).result as { version: number }).version).toBe(2);
     } finally {
       x.cleanup();
     }

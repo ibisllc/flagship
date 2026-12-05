@@ -705,7 +705,7 @@ export function holderCheck(floor, offered, accepted) {
 }
 export const recoveryCancelBytes = (c) => te.encode([TAG_RECOVERY_CANCEL, c.accountId, c.proposalHash, c.canceller, c.baseHash, String(c.issuedAt)].join("|"));
 /** verifyRecoveryCancel of authState.ts. */
-export function verifyRecoveryCancel(base, proposal, cancelJson, head, now = Number.MAX_SAFE_INTEGER) {
+export function verifyRecoveryCancel(base, proposal, cancelJson, head, now = Number.MAX_SAFE_INTEGER, opts = {}) {
   try {
     const c = textOrObj(cancelJson);
     if (!isObj(c)) refuse("bad-encoding");
@@ -729,13 +729,13 @@ export function verifyRecoveryCancel(base, proposal, cancelJson, head, now = Num
       const r = verifyCredentialSignature(s.role === "recovery-authority" ? q.recovery : base.body.umkProofKey, TAG_RECOVERY_CANCEL, bytes, s);
       if (r !== "ok") refuse(r);
     }
-    const retire = parseHopOrThrow(c.retireHop, {});
+    const retire = parseHopOrThrow(c.retireHop, opts);
     if (retire.body.transition !== "recovery-retire") refuse("bad-encoding");
     const rs = retire.sigs.find((s) => s.role === "recovery-authority");
     if (!rs || rs.person !== c.canceller) refuse("auth-state-signers");
     let retired;
     if (head) {
-      const r = verifyHop(head, c.retireHop, undefined, now);
+      const r = verifyHop(head, c.retireHop, undefined, now, opts);
       if (!r.ok) refuse(r.code, r.got);
       retired = r.state;
       if (!personIn(head.body, proposal.person)?.recovery || personIn(retired.body, proposal.person)?.recovery) refuse("auth-state-scope");

@@ -1260,6 +1260,7 @@ export function verifyRecoveryCancel(
   cancelJson: unknown,
   head?: AuthState,
   now = Number.MAX_SAFE_INTEGER,
+  opts: AuthVerifyOptions = {},
 ): { ok: true; cancel: RecoveryCancel; retired?: AuthState } | AuthRefusal {
   try {
     const x = typeof cancelJson === "string" ? safeJson(cancelJson) : cancelJson;
@@ -1288,13 +1289,13 @@ export function verifyRecoveryCancel(
       const r = verifySig(keys, TAG_RECOVERY_CANCEL, bytes, s);
       if (r !== "ok") refuse(r as AuthStateCode);
     }
-    const retire = parseHopOrThrow(c.retireHop, {});
+    const retire = parseHopOrThrow(c.retireHop, opts);
     if (retire.body.transition !== "recovery-retire") refuse("bad-encoding");
     const rs = retire.sigs.find((s) => s.role === "recovery-authority");
     if (!rs || rs.person !== c.canceller) refuse("auth-state-signers");
     let retired: AuthState | undefined;
     if (head) {
-      const r = verifyHop(head, c.retireHop, undefined, now);
+      const r = verifyHop(head, c.retireHop, undefined, now, opts);
       if (!r.ok) refuse(r.code, r.got);
       retired = (r as { state: AuthState }).state;
       if (!personIn(head.body, proposal.person)?.recovery || personIn(retired.body, proposal.person)?.recovery) refuse("auth-state-scope");

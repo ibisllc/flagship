@@ -111,12 +111,20 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
   if (!isPosInt(args.shareGen) || typeof args.shareId !== "string" || !HEX16.test(args.shareId)) throw new AuthorityError("malformed", "bad shareGen or shareId");
   let next: AuthorityPin = { ...pin };
   // An effect entry keyd has not seen as a proposal starts keyd's own wait now (§32.3 "Boxes").
-  for (const e of args.chain) {
+  // Entry i yields version i + 1; an effect at or below the head keyd already projected passed its wait then (the
+  // fork check below confirms the chain reaches that head unchanged).
+  const applied = new Set<string>();
+  for (let i = 0; i < args.chain.length; i++) {
+    const e = args.chain[i];
     if (!isEffectEntry(e)) continue;
     const d = parseProposal((e as { delta: unknown }).delta);
     if (!d.ok) throw new AuthorityError(d.code, `effect refused: ${d.code}`);
     const h = deltaProposalHash(d.hop);
-    if (d.hop.body.baseVersion >= (pin.head?.version ?? 0) && next.proposal?.hash !== h) {
+    if (i + 1 <= (pin.head?.version ?? 0)) {
+      applied.add(h);
+      continue;
+    }
+    if (next.proposal?.hash !== h) {
       throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet", { ...pin, proposal: { hash: h, firstSeenAt: now } });
     }
   }
@@ -130,7 +138,7 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
     holder: "box",
     opts,
     verifyDecision: decisionFields,
-    waitPassed: (h) => next.proposal?.hash === h && now >= next.proposal.firstSeenAt + delayMs,
+    waitPassed: (h) => applied.has(h) || (next.proposal?.hash === h && now >= next.proposal.firstSeenAt + delayMs),
     onState: (s) => {
       genesisHash ??= s.stateHash;
       seen.set(s.body.version, s.stateHash);
