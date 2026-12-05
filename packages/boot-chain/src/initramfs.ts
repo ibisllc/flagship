@@ -158,6 +158,8 @@ copy_exec /usr/bin/openssl /bin/openssl
 copy_exec /usr/bin/curl /bin/curl
 copy_exec /usr/bin/xxd /bin/xxd
 copy_exec /bin/sed /bin/sed 2>/dev/null || copy_exec /usr/bin/sed /bin/sed
+# K_boot from the TPM reaches the helper through a pipe, never a file.
+copy_exec /usr/bin/mkfifo /bin/mkfifo 2>/dev/null || copy_exec /bin/mkfifo /bin/mkfifo 2>/dev/null || true
 copy_exec /sbin/ip /sbin/ip 2>/dev/null || copy_exec /bin/ip /sbin/ip
 # A virtio guest needs virtio_net at premount to have any interface; MODULES=most
 # does not guarantee it. Missing on this arch is a no-op.
@@ -177,7 +179,7 @@ cp /etc/ssl/certs/ca-certificates.crt "\${DESTDIR}/etc/ssl/certs/ca-certificates
 copy_exec /sbin/cryptsetup /sbin/cryptsetup 2>/dev/null || copy_exec /usr/sbin/cryptsetup /sbin/cryptsetup
 copy_exec /sbin/lvm /sbin/lvm 2>/dev/null || copy_exec /usr/sbin/lvm /sbin/lvm
 mkdir -p "\${DESTDIR}/boot"
-for _f in flagship-boot-key.pem server-domain flagship-boot-host flagship-boot-unlock-mode flagship-owner-key.pub; do
+for _f in flagship-boot-key.pem server-domain flagship-boot-host flagship-boot-unlock-mode; do
   [ -s "/boot/$_f" ] || fail "missing /boot/$_f"
   cp "/boot/$_f" "\${DESTDIR}/boot/$_f"
 done
@@ -186,15 +188,19 @@ chmod 600 "\${DESTDIR}/boot/flagship-boot-key.pem"
 # use exactly these and refuse any other FLAGSHIP_BOOT-labelled or LUKS disk.
 ${DISK_UUID_RECORD_SH}
 _uuid_err="$(flagship_record_disk_uuids /etc/fstab /etc/crypttab "\${DESTDIR}" 2>&1)" || fail "\${_uuid_err:-cannot record the disk UUIDs}"
-# Boot unlock v2 (pq-suites.md §19): the boot key's ML-DSA half, the owner's
-# hybrid key, the unlock policy and the lease key (a file, or a TPM-sealed
-# object plus the tpm2-tools and TCTI to open it). All optional: a box without
-# them unlocks as v1. The premount prefers the live /boot copies.
-for _f in flagship-boot-mldsa.key flagship-owner-pq.pub flagship-unlock-policy flagship-lease-kem.key; do
+# Boot unlock v3 (pq-suites.md §30): the boot key's ML-DSA half, the STK's hybrid
+# key and the unlock projection with its floor, K_boot and the lease key (files,
+# or TPM-sealed objects plus the tpm2-tools and TCTI to open them and read the
+# projection counter). The premount reads the live /boot partition; these copies
+# serve only when it does not mount (then no lease opens).
+for _f in flagship-boot-mldsa.key flagship-stk-hybrid.pub flagship-unlock-authority flagship-unlock-authority.floor \\
+    flagship-unlock-authority.tpm flagship-time-floor flagship-boot-share.key flagship-lease-kem.key; do
   [ ! -s "/boot/$_f" ] || { cp "/boot/$_f" "\${DESTDIR}/boot/$_f"; chmod 600 "\${DESTDIR}/boot/$_f"; }
 done
-[ ! -d /boot/flagship-lease-kem.tpm ] || cp -r /boot/flagship-lease-kem.tpm "\${DESTDIR}/boot/flagship-lease-kem.tpm"
-for _t in tpm2_createprimary tpm2_load tpm2_unseal tpm2_flushcontext; do
+for _d in flagship-lease-kem.tpm flagship-boot-share.tpm; do
+  [ ! -d "/boot/$_d" ] || cp -r "/boot/$_d" "\${DESTDIR}/boot/$_d"
+done
+for _t in tpm2_createprimary tpm2_load tpm2_unseal tpm2_flushcontext tpm2_nvread; do
   _tp="$(command -v "$_t" 2>/dev/null || true)"
   [ -z "$_tp" ] || copy_exec "$_tp" "/bin/$_t"
 done
