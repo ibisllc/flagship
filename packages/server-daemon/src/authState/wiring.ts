@@ -6,7 +6,8 @@
 import type { AuthState } from "@flagship/protocol";
 import { tpmAvailable } from "../bootPqTpm.js";
 import { BoxAuthStateHolder, type AuthStateAlert, type AuthStatePin } from "./holder.js";
-import { TpmUnlockCounter, UnlockProjectionWriter, type BootShareRef, type KeydProjector } from "./projection.js";
+import { BootShareCoordinator, FileBootShareCustody, httpDeposit, TpmBootShareCustody, type KeydBootShare } from "./bootShare.js";
+import { TpmUnlockCounter, UnlockProjectionWriter, type KeydProjector } from "./projection.js";
 import { HttpAuthStateSource } from "./source.js";
 
 export const AUTH_SYNC_INTERVAL_MS = 10 * 60_000;
@@ -19,11 +20,13 @@ export interface StartAuthStateOptions {
   controlOrigin: string;
   /** The box's read-token fetch (BoxReadToken.fetch): adds the bearer and renews it. */
   readFetch: (url: string, init?: RequestInit) => Promise<Response>;
-  /** keyd, for the projection; null on a box without keyd (no projection then). */
-  keyd: KeydProjector | null;
-  /** The boot share from unlock v3 (P17); null until it exists. */
-  bootShare: () => BootShareRef | null;
+  /** keyd, for the projection, the boot share and the unlock wraps; null on a box without keyd (none of them then). */
+  keyd: (KeydProjector & KeydBootShare) | null;
+  /** POSTs to `.com` (the deposit is authenticated by its STK signature, not by this fetch). */
+  postFetch?: (url: string, init: RequestInit) => Promise<Response>;
   note: (kind: string, detail: string, ok: boolean) => void;
+  /** O-11: a committed boot-share rotation (unattended leases need re-depositing by the apps). */
+  onShareRotated?: (shareGen: number) => void;
   gym?: boolean;
   bootDir?: string;
 }
@@ -31,6 +34,7 @@ export interface StartAuthStateOptions {
 export interface RunningAuthState {
   holder: BoxAuthStateHolder;
   writer: UnlockProjectionWriter | null;
+  shares: BootShareCoordinator | null;
   stop: () => void;
 }
 
@@ -41,24 +45,42 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
     fetchImpl: ((url: string, init?: RequestInit) => o.readFetch(url, init ?? {})) as typeof fetch,
   });
   let writer: UnlockProjectionWriter | null = null;
+  let shares: BootShareCoordinator | null = null;
+  const onHead = (s: AuthState): void => {
+    const run = shares ? shares.onHead(s) : writer?.refresh(s);
+    void run?.catch((e: Error) => console.warn(`[unlock-authority] ${e.message}`));
+  };
   const holder: BoxAuthStateHolder = new BoxAuthStateHolder({
     dataDir: o.dataDir,
     pin: o.pin,
     source,
     ...(o.gym ? { gym: true } : {}),
     alert: (a: AuthStateAlert) => o.note(a.kind, a.detail, a.ok),
-    onHead: (s: AuthState) => void writer?.refresh(s).catch((e: Error) => console.warn(`[unlock-authority] ${e.message}`)),
+    onHead,
   });
   if (o.keyd) {
-    const counter = (await tpmAvailable().catch(() => false)) ? new TpmUnlockCounter(o.bootDir ?? "/boot") : null;
-    writer = new UnlockProjectionWriter({
+    const tpm = await tpmAvailable().catch(() => false);
+    const bootDir = o.bootDir ?? "/boot";
+    const w = new UnlockProjectionWriter({
       ...(o.bootDir ? { bootDir: o.bootDir } : {}),
       keyd: o.keyd,
-      share: o.bootShare,
       chain: () => holder.chain(),
       pending: () => holder.pendingRecovery()?.hop ?? null,
       head: () => holder.head(),
-      counter,
+      onDue: onHead,
+      counter: tpm ? new TpmUnlockCounter(bootDir) : null,
+      log: (m) => console.warn(m),
+    });
+    writer = w;
+    shares = new BootShareCoordinator({
+      keyd: o.keyd,
+      custody: tpm ? new TpmBootShareCustody(bootDir) : new FileBootShareCustody(bootDir),
+      deposit: httpDeposit(o.controlOrigin, o.postFetch ?? fetch),
+      chain: () => holder.chain(),
+      pending: () => holder.pendingRecovery()?.hop ?? null,
+      project: (h) => w.refresh(h),
+      head: () => holder.head(),
+      ...(o.onShareRotated ? { onRotated: o.onShareRotated } : {}),
       log: (m) => console.warn(m),
     });
   }
@@ -67,7 +89,7 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
   const sync = () => void holder.sync().catch((e: Error) => console.warn(`[auth-state] sync failed: ${e.message}`));
   sync();
   const head = holder.head();
-  if (head) void writer?.refresh(head).catch(() => undefined);
+  if (head) onHead(head);
   const syncTimer = setInterval(sync, AUTH_SYNC_INTERVAL_MS);
   const tickTimer = setInterval(() => void holder.tick().catch(() => undefined), RECOVERY_TICK_INTERVAL_MS);
   syncTimer.unref?.();
@@ -75,10 +97,12 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
   return {
     holder,
     writer,
+    shares,
     stop: () => {
       clearInterval(syncTimer);
       clearInterval(tickTimer);
       writer?.stop();
+      shares?.stop();
     },
   };
 }

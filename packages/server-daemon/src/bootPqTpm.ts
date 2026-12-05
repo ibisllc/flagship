@@ -89,9 +89,9 @@ async function flush(r: TpmRunner): Promise<void> {
   await r.run("tpm2_flushcontext", ["-s"]).catch(() => undefined);
 }
 
-/** Seals `seedHex` under the current values of `selection` into `dir` (written whole, then renamed). */
+/** Seals `seedHex` (32 bytes, or a 64-byte boot share) under the current values of `selection` into `dir` (written whole, then renamed). */
 export async function sealToTpm(dir: string, seedHex: string, selection: string, r: TpmRunner = systemTpmRunner): Promise<void> {
-  if (!/^[0-9a-f]{64}$/.test(seedHex) || !/^sha256:\d{1,2}(,\d{1,2})*$/.test(selection)) throw new Error("bad seal input");
+  if (!/^[0-9a-f]{64}(?:[0-9a-f]{64})?$/.test(seedHex) || !/^sha256:\d{1,2}(,\d{1,2})*$/.test(selection)) throw new Error("bad seal input");
   const work = await mkdtemp(join(tmpdir(), "flagship-tpm-seal-"));
   const staged = `${dir}.new`;
   try {
@@ -119,8 +119,8 @@ export async function sealToTpm(dir: string, seedHex: string, selection: string,
   }
 }
 
-/** Unseals the seed (hex) from `dir`, or throws when the TPM refuses (a changed boot chain). */
-export async function unsealFromTpm(dir: string, r: TpmRunner = systemTpmRunner): Promise<string> {
+/** Unseals the seed (hex, `bytes` long) from `dir`, or throws when the TPM refuses (a changed boot chain). */
+export async function unsealFromTpm(dir: string, r: TpmRunner = systemTpmRunner, bytes: 32 | 64 = 32): Promise<string> {
   const selection = (await readFile(join(dir, "pcrs"), "utf8")).trim();
   if (!/^sha256:\d{1,2}(,\d{1,2})*$/.test(selection)) throw new Error("bad pcrs file");
   const work = await mkdtemp(join(tmpdir(), "flagship-tpm-unseal-"));
@@ -132,7 +132,7 @@ export async function unsealFromTpm(dir: string, r: TpmRunner = systemTpmRunner)
     // The object's context is saved in `obj`; free the slots before unseal loads it again.
     await r.run("tpm2_flushcontext", ["-t"]).catch(() => undefined);
     const seed = (await must(r, "tpm2_unseal", ["-c", obj, "-p", `pcr:${selection}`])).toString("utf8").trim();
-    if (!/^[0-9a-f]{64}$/.test(seed)) throw new Error("the sealed seed is not 32 bytes of hex");
+    if (seed.length !== bytes * 2 || !/^[0-9a-f]+$/.test(seed)) throw new Error(`the sealed seed is not ${bytes} bytes of hex`);
     return seed;
   } finally {
     await flush(r);
