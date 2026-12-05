@@ -7,7 +7,7 @@ use crate::goerr::{errno_text, path_error};
 use crate::goflag::{self, FlagError, Kind, Spec};
 use crate::gohex;
 use crate::identity;
-use crate::v3::{self, FileUseStore, ReplyCheck, V3Error};
+use crate::v3::{self, ReplyCheck, V3Error};
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -39,9 +39,19 @@ pub const SPECS: &[Spec] = &[
         usage: "the clock, epoch ms (default: the system clock)",
     },
     Spec {
-        name: "ca-time-ms",
+        name: "signed-time",
         kind: Kind::Str,
-        usage: "a CA-signed time the caller verified, epoch ms",
+        usage: ".com's POST /api/time answer to --time-nonce, checked under /boot/flagship-ca-trust.json",
+    },
+    Spec {
+        name: "time-nonce",
+        kind: Kind::Str,
+        usage: "the nonce the --signed-time answer must carry (32 bytes hex)",
+    },
+    Spec {
+        name: "signed-time-uptime-ms",
+        kind: Kind::Str,
+        usage: "the uptime, ms, when the --signed-time answer arrived",
     },
     Spec {
         name: "tpm-floor",
@@ -147,6 +157,22 @@ fn parse_u64(s: &[u8]) -> Option<u64> {
     core::str::from_utf8(s).ok()?.parse().ok()
 }
 
+/// CLOCK_BOOTTIME through `/proc/uptime` ("12345.67 ..."), as the Go helper reads it.
+fn uptime_ms() -> Option<u64> {
+    let b = std::fs::read("/proc/uptime").ok()?;
+    let first = b.split(u8::is_ascii_whitespace).next()?;
+    let mut parts = first.splitn(2, |&c| c == b'.');
+    let sec = parts.next()?;
+    let frac = parts.next().unwrap_or_default();
+    let mut ms = parse_u64(sec)?.checked_mul(1000)?;
+    if !frac.is_empty() {
+        let mut f = frac.to_vec();
+        f.extend_from_slice(b"000");
+        ms = ms.checked_add(parse_u64(f.get(..3)?)?)?;
+    }
+    Some(ms)
+}
+
 fn clock_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -176,12 +202,56 @@ impl Common<'_> {
             b"" => clock_ms(),
             n => parse_u64(n).ok_or("--now-ms is not a number")?,
         };
-        let ca = match self.v.str("ca-time-ms") {
-            b"" => 0,
-            n => parse_u64(n).ok_or("--ca-time-ms is not a number")?,
-        };
+        let ca = self.ca_time()?;
         let floor = read_decimal(&self.boot("flagship-time-floor")).unwrap_or(0);
         Ok(v3::boot_now(rtc, floor, ca))
+    }
+
+    /// The CA-signed time advanced by the uptime since it arrived; 0 (the clock raised to the floor) when the answer
+    /// is missing or fails any check.
+    fn ca_time(&self) -> Result<u64, String> {
+        if self.v.str("signed-time").is_empty() {
+            return Ok(0);
+        }
+        let nonce = self.v.str("time-nonce");
+        if nonce.len() != 64
+            || !nonce
+                .iter()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+        {
+            return Err("--time-nonce must be 32 bytes of lowercase hex".into());
+        }
+        let at = match self.v.str("signed-time-uptime-ms") {
+            b"" => None,
+            n => Some(parse_u64(n).ok_or("--signed-time-uptime-ms is not a number")?),
+        };
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(self.v.str("signed-time")));
+        let (Ok(wire), Ok(bundle)) = (
+            std::fs::read(&path),
+            std::fs::read(self.boot(flagship_crypto::ca_time::BOOT_CA_TRUST_FILE)),
+        ) else {
+            return Ok(0);
+        };
+        let (Ok(wire), Ok(bundle)) = (
+            serde_json::from_slice::<serde_json::Value>(&wire),
+            serde_json::from_slice::<serde_json::Value>(&bundle),
+        ) else {
+            return Ok(0);
+        };
+        let pin = flagship_crypto::ca_time::CaLeasePqPin::baked();
+        let Ok(t) = flagship_crypto::ca_time::verify_signed_time(
+            &wire,
+            core::str::from_utf8(nonce).unwrap_or_default(),
+            &flagship_crypto::ca_time::CaTrustBundle::from_value(&bundle),
+            flagship_crypto::maintainer_ca::MAINTAINER_PINNED_MANDATE_HASH,
+            &pin,
+        ) else {
+            return Ok(0);
+        };
+        Ok(match (at, uptime_ms()) {
+            (Some(at), Some(up)) => t.saturating_add(up.saturating_sub(at)),
+            _ => t,
+        })
     }
 
     fn floor(&self) -> Result<u64, String> {
@@ -340,9 +410,7 @@ fn lease(
         .and_then(|k| seed32(&k))
         .ok_or("the lease key: must hold a 32-byte seed as hex")?;
     let k_boot = c.k_boot(p.share_gen, stdin)?;
-    let mut store = FileUseStore {
-        dir: c.boot("flagship-lease-uses"),
-    };
+    let mut store = v3::use_store(&c.boot_dir, now);
     let x = v3::LeaseInput {
         lease: &body,
         projection: proj,
@@ -352,7 +420,7 @@ fn lease(
         lease_kem_seed: &seed,
         k_boot: &k_boot,
     };
-    let (out, _) = v3::open_lease(&x, &mut store).map_err(refusal)?;
+    let (out, _) = v3::open_lease(&x, store.as_mut()).map_err(refusal)?;
     c.emit(stdout, &out)
 }
 

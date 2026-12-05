@@ -2863,6 +2863,17 @@ file /boot/flagship-unlock-authority.floor = decimal version
   without keyd rewriting anything. Assumption, stated: with no network, `bootNow` is the RTC raised to the floor, so
   someone who can set the RTC back (physical access) can use a credential that expired after the floor was written;
   that party can already replace the premount (§28.8 "no measured boot").
+  **CA-signed time, as built (Q01 P18).** The initramfs posts a fresh 32-byte nonce to the boot host's
+  `POST /api/time` (anonymous, through the private relay when one is set) and the boot client (Go helper
+  `internal/catime`, Rust `flagship_crypto::ca_time`) checks the answer as the daemon does (`verifySignedTime`): the
+  nonce, the ca-track mandate chain from the baked `MAINTAINER_PINNED_MANDATE_HASH`, the CA leases with their PQ
+  companions gated at the answer's own time under the baked `CA_LEASE_PQ_PIN`, the CA key's `ca-key-pq` statement, and
+  both halves of the signature under the strict profile. The chain comes from `/boot/flagship-ca-trust.json`, the
+  daemon's copy of `.maintainers/` (`{v:1, mandates, endorsements, pqBindings, pqEndorsements}`); a copy someone
+  edited can only remove the CA term, never move it, since every entry is checked under the baked pins. The verified
+  time advances on the uptime since it arrived (CLOCK_BOOTTIME; the premount refetches it with each new request).
+  Any failure (no network, a refusal, a missing or damaged copy) drops only the CA term. Shared vectors:
+  `test-vectors/boot-ca-time` (TS, Go, Rust).
 
 ### 30.4 The request
 

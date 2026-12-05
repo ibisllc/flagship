@@ -516,9 +516,17 @@ fn the_rust_helper_matches_the_go_helper() {
             b"",
         ),
         (
-            "bad-ca-time",
+            "bad-time-nonce",
             &base,
-            &["projection", "--boot-dir", "boot", "--ca-time-ms", "-1"],
+            &[
+                "projection",
+                "--boot-dir",
+                "boot",
+                "--signed-time",
+                "t.json",
+                "--time-nonce",
+                "zz",
+            ],
             b"",
         ),
         (

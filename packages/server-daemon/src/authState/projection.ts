@@ -9,7 +9,7 @@
  */
 import { join } from "node:path";
 import type { AuthState, RecoveryProposalHop, UnlockProjectionBody } from "@flagship/protocol";
-import { defineUnlockCounter, raiseUnlockCounter, readUnlockBase, systemTpmRunner, UNLOCK_BASE_NV_INDEX, UNLOCK_COUNTER_FILE, UNLOCK_COUNTER_NV_INDEX, type TpmRunner, type UnlockCounterFile } from "../bootPqTpm.js";
+import { defineLeaseUseSlots, defineUnlockCounter, LEASE_USE_FILE, leaseUseSlots, raiseUnlockCounter, readUnlockBase, systemTpmRunner, UNLOCK_BASE_NV_INDEX, UNLOCK_COUNTER_FILE, UNLOCK_COUNTER_NV_INDEX, type TpmRunner, type UnlockCounterFile } from "../bootPqTpm.js";
 import { readStateFile, writeFileDurable } from "../durableFile.js";
 import { trustedNow } from "../trustedClock.js";
 
@@ -173,7 +173,22 @@ export class TpmUnlockCounter implements UnlockCounter {
     return base;
   }
 
+  private slots: Promise<void> | null = null;
+
+  /** The lease use slots, defined once beside the counter; the hint is written only after every slot reads back. */
+  private leaseSlots(): Promise<void> {
+    this.slots ??= (async () => {
+      await defineLeaseUseSlots(this.runner);
+      await writeFileDurable(join(this.bootDir, LEASE_USE_FILE), JSON.stringify({ v: 1, slots: leaseUseSlots() }), 0o644);
+    })().catch((e: unknown) => {
+      this.slots = null;
+      throw e;
+    });
+    return this.slots;
+  }
+
   async raiseTo(version: number): Promise<void> {
     await raiseUnlockCounter(version, await this.base(), this.runner);
+    await this.leaseSlots();
   }
 }

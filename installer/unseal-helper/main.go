@@ -12,9 +12,10 @@
 //
 // The /boot files come from --boot-dir: flagship-unlock-authority (the projection), flagship-unlock-authority.floor
 // (its floor; --tpm-floor adds the TPM counter's), flagship-stk-hybrid.pub (the STK hybrid key, hex),
-// flagship-time-floor, flagship-boot-key.pem and flagship-boot-mldsa.key (the boot key), flagship-boot-share.key
-// (K_boot, software custody; --k-boot-file for the TPM's) and flagship-lease-uses/ (lease use counts, software
-// custody). The live request is in --run-dir (tmpfs).
+// flagship-time-floor, flagship-ca-trust.json (the ca-track snapshot --signed-time is checked under),
+// flagship-boot-key.pem and flagship-boot-mldsa.key (the boot key), flagship-boot-share.key (K_boot, software custody;
+// --k-boot-file for the TPM's) and flagship-lease-uses/ (lease use counts, software custody; flagship-lease-uses.tpm
+// says the TPM's slot counters hold them instead). The live request is in --run-dir (tmpfs).
 //
 // On a refusal it prints the code to stderr and exits non-zero; on success P is printed as hex (or --raw bytes).
 package main
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"github.com/flagship/installer/unseal-helper/internal/bootv3"
+	"github.com/flagship/installer/unseal-helper/internal/catime"
 	"github.com/flagship/installer/unseal-helper/internal/unseal"
 )
 
@@ -60,7 +62,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 
 type common struct {
 	bootDir, runDir, nonce, kBootFile string
-	nowMs, caTimeMs, tpmFloor         string
+	nowMs, tpmFloor                   string
+	signedTime, timeNonce, timeUptime string
 	raw                               bool
 }
 
@@ -73,7 +76,9 @@ func runUnlock(cmd string, args []string, stdin io.Reader, stdout io.Writer) err
 	fs.StringVar(&c.runDir, "run-dir", "", "the live request's directory, on tmpfs (/run/flagship-boot when unset)")
 	fs.StringVar(&c.nonce, "nonce-hex", "", "the live request's nonce (32 bytes hex)")
 	fs.StringVar(&c.nowMs, "now-ms", "", "the clock, epoch ms (default: the system clock)")
-	fs.StringVar(&c.caTimeMs, "ca-time-ms", "", "a CA-signed time the caller verified, epoch ms")
+	fs.StringVar(&c.signedTime, "signed-time", "", ".com's POST /api/time answer to --time-nonce, checked under /boot/flagship-ca-trust.json")
+	fs.StringVar(&c.timeNonce, "time-nonce", "", "the nonce the --signed-time answer must carry (32 bytes hex)")
+	fs.StringVar(&c.timeUptime, "signed-time-uptime-ms", "", "the uptime, ms, when the --signed-time answer arrived")
 	fs.StringVar(&c.tpmFloor, "tpm-floor", "", "the projection floor the TPM counter holds (counter minus base)")
 	fs.StringVar(&c.kBootFile, "k-boot-file", "", "K_boot of the projection's generation, hex ('-' for stdin); default the software custody file")
 	fs.BoolVar(&c.raw, "raw", false, "write P as raw bytes instead of hex")
@@ -236,7 +241,7 @@ func runUnlock(cmd string, args []string, stdin io.Reader, stdout io.Writer) err
 		}
 		defer wipe(kBoot)
 		P, _, err := bootv3.OpenLease(bootv3.LeaseInput{Lease: body, Projection: projFile, StkPub: stk, Floor: floor, BootNow: now,
-			LeaseKemSeed: seed, KBoot: kBoot, Store: bootv3.FileUseStore{Dir: c.boot("flagship-lease-uses")}})
+			LeaseKemSeed: seed, KBoot: kBoot, Store: c.useStore(now)})
 		if err != nil {
 			return err
 		}
@@ -255,7 +260,8 @@ func (c *common) emit(stdout io.Writer, P []byte) error {
 	return err
 }
 
-// bootNow is max(clock, /boot/flagship-time-floor, --ca-time-ms).
+// bootNow is max(clock, /boot/flagship-time-floor, the CA-signed time advanced by the uptime since it arrived). An
+// answer that does not verify only loses the CA term: the clock raised to the floor is the weaker fallback.
 func (c *common) bootNow() (uint64, error) {
 	rtc := uint64(time.Now().UnixMilli())
 	if c.nowMs != "" {
@@ -265,16 +271,93 @@ func (c *common) bootNow() (uint64, error) {
 		}
 		rtc = n
 	}
-	var ca uint64
-	if c.caTimeMs != "" {
-		n, err := strconv.ParseUint(c.caTimeMs, 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("--ca-time-ms is not a number")
-		}
-		ca = n
+	ca, err := c.caTime()
+	if err != nil {
+		return 0, err
 	}
 	f, _ := readDecimal(c.boot("flagship-time-floor"))
 	return bootv3.BootNow(rtc, f, ca), nil
+}
+
+func (c *common) caTime() (uint64, error) {
+	if c.signedTime == "" {
+		return 0, nil
+	}
+	if !isHex32(c.timeNonce) {
+		return 0, fmt.Errorf("--time-nonce must be 32 bytes of lowercase hex")
+	}
+	var at uint64
+	if c.timeUptime != "" {
+		n, err := strconv.ParseUint(c.timeUptime, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("--signed-time-uptime-ms is not a number")
+		}
+		at = n
+	}
+	wire, err := os.ReadFile(c.signedTime)
+	if err != nil {
+		return 0, nil
+	}
+	bundle, err := os.ReadFile(c.boot(catime.BootCaTrustFile))
+	if err != nil {
+		return 0, nil
+	}
+	t, code := catime.VerifySignedTime(wire, bundle, c.timeNonce, catime.BakedMandatePin, catime.BakedLeasePqPin())
+	if code != "" {
+		return 0, nil
+	}
+	if up, ok := uptimeMs(); ok && c.timeUptime != "" && up > at {
+		t += up - at
+	}
+	return t, nil
+}
+
+func isHex32(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// uptimeMs reads CLOCK_BOOTTIME through /proc/uptime ("12345.67 ...").
+func uptimeMs() (uint64, bool) {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0, false
+	}
+	f := strings.Fields(string(b))
+	if len(f) == 0 {
+		return 0, false
+	}
+	sec, frac, _ := strings.Cut(f[0], ".")
+	s, err := strconv.ParseUint(sec, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	ms := s * 1000
+	if frac != "" {
+		frac = (frac + "000")[:3]
+		x, err := strconv.ParseUint(frac, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		ms += x
+	}
+	return ms, true
+}
+
+// useStore is the TPM's lease use counters when /boot says it holds them, else the count files on /boot. An
+// unreadable TPM refuses the lease; it never falls back to the files.
+func (c *common) useStore(now uint64) bootv3.UseStore {
+	if bootv3.HasLeaseUseTpm(c.bootDir) {
+		return bootv3.TpmUseStore{Tool: bootv3.ExecTpmTool, BootNow: now}
+	}
+	return bootv3.FileUseStore{Dir: c.boot("flagship-lease-uses")}
 }
 
 // floor is the larger of the floor file and the TPM counter's floor. A floor file that exists but is unreadable

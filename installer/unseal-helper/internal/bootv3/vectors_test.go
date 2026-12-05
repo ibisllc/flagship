@@ -63,8 +63,8 @@ func num(raw json.RawMessage) uint64 {
 
 type mapStore map[string]uint64
 
-func (m mapStore) Uses(id string) (uint64, error) { return m[id], nil }
-func (m mapStore) Consume(id string) error        { m[id]++; return nil }
+func (m mapStore) Uses(id string, _ uint64) (uint64, error) { return m[id], nil }
+func (m mapStore) Consume(id string, _ uint64) error        { m[id]++; return nil }
 
 func TestBootUnlockV3Vectors(t *testing.T) {
 	v := load(t)

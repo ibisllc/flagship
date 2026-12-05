@@ -28,11 +28,38 @@ class FakeTpm implements TpmRunner {
   base: Buffer | null = null;
   baseDefined = false;
   baseLocked = false;
+  /** The lease use slots (0x01000f52..59): counters and records by index. */
+  slots = new Map<string, { counter?: bigint; record?: Buffer; attrs: string }>();
   async run(cmd: string, args: readonly string[], input?: string | Uint8Array) {
     const ok = (stdout = Buffer.alloc(0)) => ({ code: 0, stdout, stderr: "" });
     const no = (stderr: string) => ({ code: 1, stdout: Buffer.alloc(0), stderr });
     const isBase = args[0] === "0x01000f51";
     if (cmd === "tpm2_flushcontext") return ok();
+    if (args[0] && Number(args[0]) >= 0x01000f52) {
+      const s = this.slots.get(args[0]);
+      if (cmd === "tpm2_nvdefine") {
+        if (s) return no("already defined");
+        this.slots.set(args[0], { attrs: args[args.indexOf("-a") + 1]! });
+        return ok();
+      }
+      if (!s) return no("not defined");
+      if (cmd === "tpm2_nvincrement") {
+        s.counter = s.counter === undefined ? 1000n + BigInt(this.slots.size) : s.counter + 1n;
+        return ok();
+      }
+      if (cmd === "tpm2_nvwrite") {
+        s.record = Buffer.from(input as Uint8Array);
+        return ok();
+      }
+      if (cmd === "tpm2_nvread") {
+        if (s.counter !== undefined) {
+          const b = Buffer.alloc(8);
+          b.writeBigUInt64BE(s.counter);
+          return ok(b);
+        }
+        return s.record ? ok(s.record) : no("not written");
+      }
+    }
     if (cmd === "tpm2_nvdefine") {
       if (isBase) {
         if (this.baseDefined) return no("already defined");
@@ -110,6 +137,14 @@ describe("unlock projection writer", () => {
     expect(tpm.baseLocked).toBe(true);
     expect(tpm.base!.readBigUInt64BE(0)).toBe(1000n);
     expect(tpm.counter! - 1000n).toBe(2n);
+    // The lease use slots: four counters (readable) and four zeroed 32-byte records, then the hint.
+    expect(JSON.parse(await readFile(join(boot, "flagship-lease-uses.tpm"), "utf8"))).toEqual({
+      v: 1,
+      slots: [0, 1, 2, 3].map((i) => ({ counter: `0x${(0x01000f52 + 2 * i).toString(16).padStart(8, "0")}`, record: `0x${(0x01000f53 + 2 * i).toString(16).padStart(8, "0")}` })),
+    });
+    expect([...tpm.slots.values()].filter((x) => x.counter !== undefined && x.attrs === "nt=counter|authread|ownerwrite")).toHaveLength(4);
+    expect([...tpm.slots.values()].filter((x) => x.record?.equals(Buffer.alloc(32)) && x.attrs === "ownerread|ownerwrite")).toHaveLength(4);
+    const counters = [...tpm.slots.values()].map((x) => x.counter);
     // A newer head: projection, floor and counter move up.
     c.change();
     chain = [...c.hops];
@@ -117,6 +152,7 @@ describe("unlock projection writer", () => {
     expect((await readProjection()).body.version).toBe(3);
     expect((await readFile(join(boot, UNLOCK_FLOOR_FILE), "utf8")).trim()).toBe("3");
     expect(tpm.counter! - 1000n).toBe(3n);
+    expect([...tpm.slots.values()].map((x) => x.counter)).toEqual(counters);
     // An older chain: keyd refuses, the files stay.
     chain = c.hops.slice(0, 2);
     expect(await w.refresh({ body: c.hops[1]!.body } as never)).toBe("refused");

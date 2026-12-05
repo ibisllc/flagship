@@ -147,7 +147,7 @@ func (s FileUseStore) path(id string) (string, error) {
 	return filepath.Join(s.Dir, id), nil
 }
 
-func (s FileUseStore) Uses(id string) (uint64, error) {
+func (s FileUseStore) Uses(id string, _ uint64) (uint64, error) {
 	p, err := s.path(id)
 	if err != nil {
 		return 0, err
@@ -167,8 +167,8 @@ func (s FileUseStore) Uses(id string) (uint64, error) {
 	return n, nil
 }
 
-func (s FileUseStore) Consume(id string) error {
-	n, err := s.Uses(id)
+func (s FileUseStore) Consume(id string, expiresAt uint64) error {
+	n, err := s.Uses(id, expiresAt)
 	if err != nil {
 		return err
 	}

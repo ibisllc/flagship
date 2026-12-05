@@ -225,3 +225,47 @@ export async function raiseUnlockCounter(version: number, base: bigint, r: TpmRu
     await flush(r);
   }
 }
+
+// ── the lease use slots (pq-suites.md §30.9 step 8, §35.2; Q01 P18) ──────────────────────────────────
+
+/**
+ * Four slots for the lease verifier's use counts, fixed with the unlock helpers (Go bootv3 tpmuse.go, Rust
+ * `flagship_boot::v3::TpmUseStore`): slot i is a counter at `LEASE_USE_NV_BASE + 2i` (`nt=counter|authread|ownerwrite`)
+ * and a 32-byte record at `+ 2i + 1` (`ownerread|ownerwrite`) that the premount fills with
+ * `leaseId(16) ‖ base(8) ‖ expiresAt(8)` when a lease first takes the slot. Whoever lacks the TPM's owner
+ * authorization can neither lower a counter nor rewrite a record, so a lease's cap holds; a TPM-less box counts in
+ * `/boot/flagship-lease-uses/`, which whoever can write `/boot` can reset (pq-suites.md §30.9 step 9).
+ */
+export const LEASE_USE_SLOTS = 4;
+export const LEASE_USE_NV_BASE = 0x01000f52;
+export const LEASE_USE_FILE = "flagship-lease-uses.tpm";
+const LEASE_RECORD_SIZE = 32;
+
+const hex8 = (n: number): string => `0x${n.toString(16).padStart(8, "0")}`;
+
+/** The slots' indices, as the hint on `/boot` lists them. */
+export function leaseUseSlots(): { counter: string; record: string }[] {
+  return Array.from({ length: LEASE_USE_SLOTS }, (_, i) => ({ counter: hex8(LEASE_USE_NV_BASE + 2 * i), record: hex8(LEASE_USE_NV_BASE + 2 * i + 1) }));
+}
+
+/**
+ * Defines every slot that is missing: the counter with its first increment (a counter cannot be read before that)
+ * and the record written as zeros (an ordinary index cannot be read before its first write). Slots already defined
+ * are left alone, so a lease's count never moves back.
+ */
+export async function defineLeaseUseSlots(r: TpmRunner = systemTpmRunner): Promise<void> {
+  try {
+    for (const { counter, record } of leaseUseSlots()) {
+      if ((await r.run("tpm2_nvread", [counter, "-C", counter, "-s", "8"])).code !== 0) {
+        await must(r, "tpm2_nvdefine", [counter, "-C", "o", "-s", "8", "-a", "nt=counter|authread|ownerwrite"]);
+        await must(r, "tpm2_nvincrement", [counter, "-C", "o"]);
+      }
+      if ((await r.run("tpm2_nvread", [record, "-C", "o", "-s", String(LEASE_RECORD_SIZE)])).code !== 0) {
+        await must(r, "tpm2_nvdefine", [record, "-C", "o", "-s", String(LEASE_RECORD_SIZE), "-a", "ownerread|ownerwrite"]);
+        await must(r, "tpm2_nvwrite", [record, "-C", "o", "-i", "-"], Buffer.alloc(LEASE_RECORD_SIZE));
+      }
+    }
+  } finally {
+    await flush(r);
+  }
+}

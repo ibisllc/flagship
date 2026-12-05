@@ -31,10 +31,10 @@ fn seed(x: &Value) -> [u8; 32] {
 struct MapStore(HashMap<String, u64>);
 
 impl UseStore for MapStore {
-    fn uses(&mut self, id: &str) -> Result<u64, V3Error> {
+    fn uses(&mut self, id: &str, _expires_at: u64) -> Result<u64, V3Error> {
         Ok(*self.0.get(id).unwrap_or(&0))
     }
-    fn consume(&mut self, id: &str) -> Result<(), V3Error> {
+    fn consume(&mut self, id: &str, _expires_at: u64) -> Result<(), V3Error> {
         *self.0.entry(id.to_owned()).or_insert(0) += 1;
         Ok(())
     }

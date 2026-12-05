@@ -759,13 +759,14 @@ pub fn canonical_lease(l: &Lease, lease_kem_key_id: &str, proj_hash: &str) -> St
 }
 
 /// The custody backend's monotonic per-lease use count (§30.9 step 8): `consume` is durable when it returns.
+/// `expires_at` is the lease's own, so a backend with a few slots can tell when one is free again.
 pub trait UseStore {
     /// # Errors
     /// An unreadable count (fails closed).
-    fn uses(&mut self, lease_id: &str) -> Result<u64, V3Error>;
+    fn uses(&mut self, lease_id: &str, expires_at: u64) -> Result<u64, V3Error>;
     /// # Errors
     /// The count could not be written durably.
-    fn consume(&mut self, lease_id: &str) -> Result<(), V3Error>;
+    fn consume(&mut self, lease_id: &str, expires_at: u64) -> Result<(), V3Error>;
 }
 
 /// Everything §30.9 checks a lease against.
@@ -828,10 +829,10 @@ pub fn open_lease(
         return Err(no("expired"));
     }
     // 8. durable consume before release
-    if store.uses(&l.lease_id)? >= l.max_uses {
+    if store.uses(&l.lease_id, l.expires_at)? >= l.max_uses {
         return Err(no("lease-exhausted"));
     }
-    store.consume(&l.lease_id)?;
+    store.consume(&l.lease_id, l.expires_at)?;
     let a = unhex(&l.account_id);
     let s = unhex(&l.server_id);
     let id = unhex(&l.lease_id);
@@ -999,7 +1000,7 @@ impl FileUseStore {
 }
 
 impl UseStore for FileUseStore {
-    fn uses(&mut self, id: &str) -> Result<u64, V3Error> {
+    fn uses(&mut self, id: &str, _expires_at: u64) -> Result<u64, V3Error> {
         let p = self.path(id)?;
         let b = match fs::read(&p) {
             Ok(b) => b,
@@ -1021,8 +1022,8 @@ impl UseStore for FileUseStore {
             .ok_or_else(|| V3Error::Io(format!("lease use count {id} is unreadable")))
     }
 
-    fn consume(&mut self, id: &str) -> Result<(), V3Error> {
-        let n = self.uses(id)?;
+    fn consume(&mut self, id: &str, expires_at: u64) -> Result<(), V3Error> {
+        let n = self.uses(id, expires_at)?;
         let p = self.path(id)?;
         fs::create_dir_all(&self.dir).map_err(|e| io("mkdir", &self.dir, &e))?;
         let tmp = self.dir.join(format!("{id}.tmp.{}", std::process::id()));
@@ -1030,6 +1031,209 @@ impl UseStore for FileUseStore {
         write_exclusive(&tmp, format!("{}\n", n.saturating_add(1)).as_bytes())?;
         fs::rename(&tmp, &p).map_err(|e| V3Error::Io(link_error("rename", &tmp, &p, &e)))?;
         sync_dir(&self.dir)
+    }
+}
+
+/// The TPM's lease use slots (§30.9 step 8, §35.2), as the Go helper's `TpmUseStore`: [`LEASE_USE_SLOTS`] slots, each
+/// an NV counter at `LEASE_USE_NV_BASE + 2i` and a 32-byte record at `+ 2i + 1` holding
+/// `leaseId(16) ‖ base(8) ‖ expiresAt(8)`. A lease counts `counter − base` of the slot naming it; a slot is free when
+/// its record is zero or names a lease expired at `boot_now`. The indices are fixed; [`LEASE_USE_TPM_FILE`] on `/boot`
+/// only says the TPM holds them. Every TPM failure refuses the lease.
+pub const LEASE_USE_SLOTS: usize = 4;
+/// The first slot's counter index.
+pub const LEASE_USE_NV_BASE: u32 = 0x0100_0f52;
+/// The `/boot` hint that the TPM holds the use counts.
+pub const LEASE_USE_TPM_FILE: &str = "flagship-lease-uses.tpm";
+const LEASE_RECORD_SIZE: usize = 32;
+
+/// One tpm2-tools command: stdin, name, arguments; its stdout or its error line.
+pub type TpmTool<'a> = dyn FnMut(Option<&[u8]>, &str, &[&str]) -> Result<Vec<u8>, String> + 'a;
+
+/// Runs tpm2-tools from `PATH`; the error is `<name>: <its last stderr line>`, as the Go helper words it.
+///
+/// # Errors
+/// The tool did not run or exited non-zero.
+pub fn exec_tpm_tool(input: Option<&[u8]>, name: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(name)
+        .args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{name}: {e}"))?;
+    if let (Some(data), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin.write_all(data).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("{name}: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let line = err
+            .trim()
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        return Err(format!("{name}: {line}"));
+    }
+    Ok(out.stdout)
+}
+
+/// The TPM custody of the lease use counts.
+pub struct TpmUseStore<'a> {
+    pub tool: Box<TpmTool<'a>>,
+    pub boot_now: u64,
+}
+
+impl std::fmt::Debug for TpmUseStore<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TpmUseStore")
+            .field("boot_now", &self.boot_now)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The slot naming a lease with its base, and the first free slot.
+type SlotFound = (Option<(usize, u64)>, Option<usize>);
+
+struct LeaseRecord {
+    id: [u8; 16],
+    base: u64,
+    expires_at: u64,
+}
+
+fn slot_index(i: usize, off: u32) -> String {
+    let n = u32::try_from(i)
+        .ok()
+        .and_then(|i| i.checked_mul(2))
+        .and_then(|d| LEASE_USE_NV_BASE.checked_add(d))
+        .and_then(|n| n.checked_add(off))
+        .unwrap_or(u32::MAX);
+    format!("0x{n:08x}")
+}
+
+fn be8(b: &[u8]) -> u64 {
+    let mut a = [0u8; 8];
+    a.copy_from_slice(b.get(..8).unwrap_or(&[0; 8]));
+    u64::from_be_bytes(a)
+}
+
+fn lease_id_bytes(id: &str) -> Result<[u8; 16], V3Error> {
+    if !lower_hex(id, Some(16)) {
+        return Err(no("bad-encoding"));
+    }
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&unhex(id));
+    if b == [0u8; 16] {
+        return Err(no("bad-encoding"));
+    }
+    Ok(b)
+}
+
+impl TpmUseStore<'_> {
+    fn counter(&mut self, i: usize) -> Result<u64, V3Error> {
+        let idx = slot_index(i, 0);
+        let out = (self.tool)(None, "tpm2_nvread", &[&idx, "-C", &idx, "-s", "8"])
+            .map_err(|e| V3Error::Io(format!("lease use counter {idx}: {e}")))?;
+        if out.len() != 8 {
+            return Err(V3Error::Io(format!("lease use counter {idx}: wrong size")));
+        }
+        Ok(be8(&out))
+    }
+
+    fn record(&mut self, i: usize) -> Result<LeaseRecord, V3Error> {
+        let idx = slot_index(i, 1);
+        let size = LEASE_RECORD_SIZE.to_string();
+        let out = (self.tool)(None, "tpm2_nvread", &[&idx, "-C", "o", "-s", &size])
+            .map_err(|e| V3Error::Io(format!("lease use record {idx}: {e}")))?;
+        if out.len() != LEASE_RECORD_SIZE {
+            return Err(V3Error::Io(format!("lease use record {idx}: wrong size")));
+        }
+        let mut id = [0u8; 16];
+        id.copy_from_slice(out.get(..16).unwrap_or(&[0; 16]));
+        Ok(LeaseRecord {
+            id,
+            base: be8(out.get(16..24).unwrap_or_default()),
+            expires_at: be8(out.get(24..32).unwrap_or_default()),
+        })
+    }
+
+    /// The slot naming `id`, else the first free slot.
+    fn slot(&mut self, id: &[u8; 16]) -> Result<SlotFound, V3Error> {
+        let mut free = None;
+        for i in 0..LEASE_USE_SLOTS {
+            let r = self.record(i)?;
+            if &r.id == id {
+                return Ok((Some((i, r.base)), free));
+            }
+            if free.is_none() && (r.id == [0u8; 16] || r.expires_at <= self.boot_now) {
+                free = Some(i);
+            }
+        }
+        Ok((None, free))
+    }
+}
+
+impl UseStore for TpmUseStore<'_> {
+    fn uses(&mut self, id: &str, _expires_at: u64) -> Result<u64, V3Error> {
+        let b = lease_id_bytes(id)?;
+        let Some((i, base)) = self.slot(&b)?.0 else {
+            return Ok(0);
+        };
+        let c = self.counter(i)?;
+        c.checked_sub(base).ok_or_else(|| {
+            V3Error::Io(format!(
+                "lease use counter {} is below its base",
+                slot_index(i, 0)
+            ))
+        })
+    }
+
+    fn consume(&mut self, id: &str, expires_at: u64) -> Result<(), V3Error> {
+        let b = lease_id_bytes(id)?;
+        let (named, free) = self.slot(&b)?;
+        let i = match named {
+            Some((i, _)) => i,
+            None => {
+                let i = free.ok_or(no("lease-no-slot"))?;
+                let c = self.counter(i)?;
+                let mut rec = Vec::with_capacity(LEASE_RECORD_SIZE);
+                rec.extend_from_slice(&b);
+                rec.extend_from_slice(&c.to_be_bytes());
+                rec.extend_from_slice(&expires_at.to_be_bytes());
+                let idx = slot_index(i, 1);
+                (self.tool)(Some(&rec), "tpm2_nvwrite", &[&idx, "-C", "o", "-i", "-"])
+                    .map_err(|e| V3Error::Io(format!("lease use record {idx}: {e}")))?;
+                i
+            }
+        };
+        let idx = slot_index(i, 0);
+        (self.tool)(None, "tpm2_nvincrement", &[&idx, "-C", "o"])
+            .map_err(|e| V3Error::Io(format!("lease use counter {idx}: {e}")))?;
+        Ok(())
+    }
+}
+
+/// The TPM's slot counters when `boot_dir` says it holds them, else the count files there. An unreadable TPM refuses
+/// the lease; it never falls back to the files.
+#[must_use]
+pub fn use_store(boot_dir: &Path, boot_now: u64) -> Box<dyn UseStore> {
+    if boot_dir.join(LEASE_USE_TPM_FILE).exists() {
+        Box::new(TpmUseStore {
+            tool: Box::new(exec_tpm_tool),
+            boot_now,
+        })
+    } else {
+        Box::new(FileUseStore {
+            dir: boot_dir.join("flagship-lease-uses"),
+        })
     }
 }
 

@@ -226,10 +226,14 @@ TPM_FLOOR_STATE=none
 nv8() {
     tpm2_nvread "$1" -C "$2" -s 8 2>/dev/null | xxd -p -c 256 | tr -d '\n'
 }
-if boot_file flagship-unlock-authority.tpm >/dev/null; then
-    TPM_FLOOR_STATE=unreadable
+# The helper counts lease uses in the TPM's slots when flagship-lease-uses.tpm is
+# on /boot (an unreadable TPM then refuses the lease, never the files).
+if boot_file flagship-unlock-authority.tpm >/dev/null || boot_file flagship-lease-uses.tpm >/dev/null; then
     for _m in tpm_crb tpm_tis; do modprobe "$_m" 2>/dev/null || true; done
     TPM2TOOLS_TCTI="\${TPM2TOOLS_TCTI:-device:/dev/tpmrm0}"; export TPM2TOOLS_TCTI
+fi
+if boot_file flagship-unlock-authority.tpm >/dev/null; then
+    TPM_FLOOR_STATE=unreadable
     _nc="$(nv8 0x01000f50 0x01000f50 || true)"
     _nb="$(nv8 0x01000f51 o || true)"
     case "$_nc$_nb" in
@@ -242,11 +246,21 @@ if boot_file flagship-unlock-authority.tpm >/dev/null; then
     esac
 fi
 
-# helper CMD ARGS...: the unseal helper on this box's /boot, run dir and floors.
-# Its refusal (one line) is in $R/run/flagship-unseal.err.
+# CA-signed time (§30.3 R2): .com's answer to TIME_NONCE, kept in SIGNED_TIME with
+# the uptime it arrived at. The helper checks it under /boot/flagship-ca-trust.json
+# and reads every expiry at max(clock, time floor, that time); without it, at the
+# clock raised to the time floor.
+SIGNED_TIME="$R/run/flagship-signed-time.json"
+TIME_NONCE=""
+TIME_UPTIME_MS=""
+
+# helper CMD ARGS...: the unseal helper on this box's /boot, run dir, floors and
+# CA-signed time. Its refusal (one line) is in $R/run/flagship-unseal.err.
 helper() {
     _hc="$1"; shift
-    "$UNSEAL_HELPER" "$_hc" --boot-dir "$HELPER_BOOT" --run-dir "$RUN_DIR" \${TPM_FLOOR:+--tpm-floor} \${TPM_FLOOR:+"$TPM_FLOOR"} "$@" 2>"$R/run/flagship-unseal.err"
+    "$UNSEAL_HELPER" "$_hc" --boot-dir "$HELPER_BOOT" --run-dir "$RUN_DIR" \${TPM_FLOOR:+--tpm-floor} \${TPM_FLOOR:+"$TPM_FLOOR"} \
+        \${TIME_NONCE:+--signed-time} \${TIME_NONCE:+"$SIGNED_TIME"} \${TIME_NONCE:+--time-nonce} \${TIME_NONCE:+"$TIME_NONCE"} \
+        \${TIME_UPTIME_MS:+--signed-time-uptime-ms} \${TIME_UPTIME_MS:+"$TIME_UPTIME_MS"} "$@" 2>"$R/run/flagship-unseal.err"
 }
 unseal_error() {
     head -c 200 "$R/run/flagship-unseal.err" 2>/dev/null || true
@@ -338,7 +352,7 @@ ohttp_call() {
 # The request carries its own hybrid signature (§30.4) and goes unsigned here;
 # every other box call is signed with the boot key, an access check only.
 box_auth() {
-    case "$1 $2" in "POST /api/boot/request") return 0;; esac
+    case "$1 $2" in "POST /api/boot/request"|"POST /api/time") return 0;; esac
     sign_box_auth_header "$1" "$2"
 }
 
@@ -457,6 +471,32 @@ wait_for() {
     sleep "$1"
 }
 
+uptime_ms() {
+    _up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
+    case "$_up" in
+        *.*) _us="\${_up%%.*}"; _uf="\${_up#*.}000"; _uf="$(printf '%.3s' "$_uf")";;
+        *) _us="$_up"; _uf=000;;
+    esac
+    case "$_us$_uf" in ''|*[!0-9]*) return 1;; esac
+    echo "$(( _us * 1000 + 1$_uf - 1000 ))"
+}
+# A fresh CA-signed time (anonymous: no box name, no key). A failure only leaves
+# the helper on the clock raised to the time floor.
+fetch_signed_time() {
+    _tn=$(head -c 32 /dev/urandom | xxd -p -c 256 | tr -d '\\n')
+    boot_http POST /api/time "$SIGNED_TIME" "{\\"nonce\\":\\"$_tn\\"}"
+    if [ "$HTTP_CODE" = "200" ]; then
+        TIME_NONCE="$_tn"
+        TIME_UPTIME_MS="$(uptime_ms || true)"
+        log_line "CA-signed time fetched"
+    else
+        rm -f "$SIGNED_TIME"
+        TIME_NONCE=""
+        TIME_UPTIME_MS=""
+        log_line "no CA-signed time (HTTP $HTTP_CODE); expiry is read on the clock raised to the time floor"
+    fi
+}
+
 # The auto path: the boot worker's lease (§30.9). The helper checks it against
 # the projection, counts the use on the boot partition, then opens it.
 unlock_via_box_lease() {
@@ -510,6 +550,7 @@ unlock_via_relay() {
     REQUESTS=0
     while [ "$(date +%s)" -lt "$RELAY_DEADLINE" ]; do
         REQUESTS=$((REQUESTS + 1))
+        [ "$REQUESTS" = 1 ] || fetch_signed_time
         NONCE=$(head -c 32 /dev/urandom | xxd -p -c 256 | tr -d '\\n')
         REQ_WIRE="$(helper request --server-domain "$SERVER_DOMAIN" --nonce-hex "$NONCE")" \\
             || fatal "cannot sign the unlock request: $(unseal_error)"
@@ -632,6 +673,7 @@ _ifaces="$(echo $(ls /sys/class/net 2>/dev/null))"
 if ip route 2>/dev/null | grep -q '^default'; then _route=up; else _route=none; fi
 log_line "net state before unlock: ifaces=[$_ifaces] route=$_route mode=$EFFECTIVE_MODE (baseline=$BOOT_UNLOCK_MODE)"
 
+fetch_signed_time
 UNLOCKED=no
 if [ "$EFFECTIVE_MODE" = "auto" ] && unlock_via_box_lease; then
     UNLOCKED=yes

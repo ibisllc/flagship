@@ -172,6 +172,10 @@ let box: Box;
 let nonces: InMemoryNonceStore;
 let requests: Array<{ method: string; path: string; via?: "direct" | "relay"; fallback?: string | null; body?: string; auth: string | null }>;
 let relayed = 0;
+/** The CA-signed time asks (POST /api/time), kept apart from the boot-worker calls. */
+let timeAsks: Array<{ via: "direct" | "relay"; auth: string | null; nonce: string }>;
+/** How the boot host answers them: a well-formed answer (no key the baked pins know) or a refusal. */
+let timeMode: "answer" | "down";
 /** What the phone answers each request with, in order (then nothing). */
 let replies: Array<"good" | "stranger">;
 let pending: Map<string, SecretRequestV3>;
@@ -257,6 +261,12 @@ beforeAll(async () => {
   certPem = readFileSync(join(certDir, "cert.pem"), "utf8");
   keyPem = readFileSync(join(certDir, "key.pem"), "utf8");
   const dispatch = async (method: string, path: string, auth: string | null, raw: string, via: "direct" | "relay", fallback: string | null) => {
+    if (method === "POST" && path === "/api/time") {
+      const nonce = String((JSON.parse(raw || "{}") as { nonce?: unknown }).nonce ?? "");
+      timeAsks.push({ via, auth, nonce });
+      if (timeMode === "down") return { status: 503, body: "{}" };
+      return { status: 200, body: JSON.stringify({ nonce, timeMs: Date.now(), keyHex: "ab".repeat(32), signature: "cd".repeat(64) }) };
+    }
     requests.push({ method, path, via, fallback, body: raw, auth });
     return bootWorker(method, path, auth, raw);
   };
@@ -485,6 +495,8 @@ function reset(unlockMode: "approve" | "lease" = "lease"): void {
   box = newBox(unlockMode);
   nonces = new InMemoryNonceStore();
   requests = [];
+  timeAsks = [];
+  timeMode = "answer";
   replies = ["good"];
   pending = new Map();
   lease = undefined;
@@ -691,6 +703,33 @@ describe("the generated premount, end to end (unlock v3)", () => {
     expect((await run(R)).code).toBe(0);
     expect(requests.map((q) => `${q.via} ${q.fallback}`)).toEqual(["direct null"]);
     expect(relayed).toBe(0);
+  }, 60_000);
+
+  it("CA-signed time: asked anonymously with a fresh nonce and handed to the helper, which falls back when it does not verify", async () => {
+    reset();
+    depositLease();
+    const R = stage({ bootFs: true });
+    const r = await run(R);
+    expect(r.code).toBe(0);
+    expect(timeAsks).toHaveLength(1);
+    expect(timeAsks[0]!.auth).toBeNull();
+    expect(timeAsks[0]!.nonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(r.out).toContain("CA-signed time fetched");
+    const lease = readFileSync(join(R, "run/helper-argv.log"), "utf8").split("\n").find((l) => l.startsWith("lease "))!;
+    expect(lease).toContain(`--time-nonce ${timeAsks[0]!.nonce}`);
+    expect(lease).toMatch(/--signed-time \S+signed-time\.json/);
+    expect(lease).toMatch(/--signed-time-uptime-ms \d+/);
+  }, 60_000);
+
+  it("CA-signed time unavailable: the helper reads expiry on the clock raised to the floor, and the box still unlocks", async () => {
+    reset();
+    depositLease();
+    timeMode = "down";
+    const R = stage({ bootFs: true });
+    const r = await run(R);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("no CA-signed time (HTTP 503)");
+    expect(readFileSync(join(R, "run/helper-argv.log"), "utf8")).not.toContain("--signed-time");
   }, 60_000);
 
   for (const mode of ["", "Approve\n", "garbage", "auto approve\n"]) {

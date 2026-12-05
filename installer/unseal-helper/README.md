@@ -7,12 +7,23 @@ Rust boot client (`rust/crates/flagship-boot`) as its twin.
 
 Every check is exact agreement with the STK-signed `/boot` projection (`flagship-unlock-authority`), verified under
 `flagship-stk-hybrid.pub` and not below its floor (the floor file, or `--tpm-floor` from the TPM counter), and every
-expiry is read at bootNow = max(clock, `flagship-time-floor`, `--ca-time-ms`).
+expiry is read at bootNow = max(clock, `flagship-time-floor`, CA time).
+
+**Clock assumption.** CA time is `.com`'s `POST /api/time` answer to a fresh nonce (`--signed-time` +
+`--time-nonce`), checked by `internal/catime` the way the daemon checks it: the ca-track mandates from the baked pin,
+CA leases with their PQ companion (gated at the answer's time), the CA key's hybrid statement, and both halves of the
+signature (`/boot/flagship-ca-trust.json` is the daemon's copy of `.maintainers/`). It is advanced by the uptime since
+it arrived (`--signed-time-uptime-ms`, against `/proc/uptime`). It is a lower bound on the true time, so it only
+makes expired things stay expired. When there is no answer, or it fails any check, the helper uses the clock raised to
+the time floor, which an attacker who sets the RTC back can push down only to the last time the daemon recorded:
+leases and requests that expired after that moment would still read as live. Blocking the network gets an attacker
+that weaker reading, never a wrong CA time.
 
 ## CLI
 
 ```
 flagship-unseal projection --boot-dir /boot [--tpm-floor N]
+# every command that reads an expiry also takes [--signed-time <file> --time-nonce <64> [--signed-time-uptime-ms N]]
 flagship-unseal request    --boot-dir /boot --run-dir /run/flagship-boot --nonce-hex <64> --server-domain <fqdn>
 flagship-unseal expire     --run-dir /run/flagship-boot --nonce-hex <64>
 flagship-unseal reply      --boot-dir /boot --run-dir /run/flagship-boot --nonce-hex <64> --response-json <file|->

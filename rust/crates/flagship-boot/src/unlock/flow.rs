@@ -27,7 +27,7 @@ use super::transport::{HttpResponse, Method, Transport};
 use crate::canonical;
 use crate::gohex;
 use crate::identity::BoxIdentity;
-use crate::v3::{self, FileUseStore, ReplyCheck};
+use crate::v3::{self, ReplyCheck};
 use core::fmt;
 use std::io::Write;
 use std::path::PathBuf;
@@ -354,19 +354,18 @@ impl Unlocker<'_> {
                 return Ok(None);
             }
         };
-        let mut store = FileUseStore {
-            dir: self.boot.boot_dir.join("flagship-lease-uses"),
-        };
+        let now = self.clock.now_ms();
+        let mut store = v3::use_store(&self.boot.boot_dir, now);
         let input = v3::LeaseInput {
             lease: &resp.body,
             projection: &self.boot.projection,
             stk_pub: &self.boot.stk_pub,
             floor: self.boot.floor,
-            boot_now: self.clock.now_ms(),
+            boot_now: now,
             lease_kem_seed: &seed,
             k_boot: &k_boot,
         };
-        match v3::open_lease(&input, &mut store) {
+        match v3::open_lease(&input, store.as_mut()) {
             Ok((key, _)) => {
                 self.line("unlocked from the unattended lease");
                 Ok(Some(key))

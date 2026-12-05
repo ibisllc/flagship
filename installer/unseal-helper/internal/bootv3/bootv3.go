@@ -595,10 +595,10 @@ func CanonicalLease(l *Lease, leaseKemKeyID, projHash string) []byte {
 }
 
 // UseStore is the custody backend's monotonic per-lease use count (§30.9 step 8): Consume must be durable when it
-// returns.
+// returns. expiresAt is the lease's own, so a backend with a few slots can tell when one is free again.
 type UseStore interface {
-	Uses(leaseID string) (uint64, error)
-	Consume(leaseID string) error
+	Uses(leaseID string, expiresAt uint64) (uint64, error)
+	Consume(leaseID string, expiresAt uint64) error
 }
 
 // LeaseInput is everything §30.9 checks a lease against.
@@ -660,14 +660,14 @@ func OpenLease(in LeaseInput) ([]byte, *Lease, error) {
 		return nil, nil, fail("expired")
 	}
 	// 8. durable consume before release
-	n, err := in.Store.Uses(l.LeaseID)
+	n, err := in.Store.Uses(l.LeaseID, l.ExpiresAt)
 	if err != nil {
 		return nil, nil, err
 	}
 	if n >= l.MaxUses {
 		return nil, nil, fail("lease-exhausted")
 	}
-	if err := in.Store.Consume(l.LeaseID); err != nil {
+	if err := in.Store.Consume(l.LeaseID, l.ExpiresAt); err != nil {
 		return nil, nil, err
 	}
 	_, share, err := unseal.HybridOpen(in.LeaseKemSeed, TagAutoUnlockLeaseV4, [][]byte{mustHex(l.AccountID), mustHex(l.ServerID), mustHex(l.LeaseID), u64be(l.ShareGen)}, l.Sealed)
