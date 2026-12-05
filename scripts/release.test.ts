@@ -589,7 +589,14 @@ describe("release.sh parsers against captured tool output", () => {
     expect(sh(`release_migrations ${dir}`, "").out).toBe("0163, 0165-0166, 0168");
     expect(sh(`release_migrations ${mkdtempSync(join(tmpdir(), "release-migrations-none-"))}`, "").out).toBe("none");
     const real = readdirSync(join(ROOT, "packages/storage/migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > "0163").map((f) => f.slice(0, 4)).sort();
-    expect(sh(`release_migrations ${join(ROOT, "packages/storage/migrations")}`, "").out).toBe(`0163-${real[real.length - 1]}`);
+    const ranges: string[] = [];
+    for (const n of real) {
+      const last = ranges[ranges.length - 1];
+      const end = last?.split("-").pop();
+      if (end && Number(n) === Number(end) + 1) ranges[ranges.length - 1] = `${last!.split("-")[0]}-${n}`;
+      else ranges.push(n);
+    }
+    expect(sh(`release_migrations ${join(ROOT, "packages/storage/migrations")}`, "").out).toBe(ranges.join(", "));
   });
 
   it("the migrations step names this release's migrations, not an older release's", () => {

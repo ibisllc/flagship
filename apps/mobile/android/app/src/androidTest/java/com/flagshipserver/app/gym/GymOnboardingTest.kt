@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.flagshipserver.app.core.ConnectInput
-import com.flagshipserver.app.core.JoinLink
 import org.junit.Test
 
 class GymOnboardingTest : GymBase() {
@@ -64,7 +63,7 @@ class GymOnboardingTest : GymBase() {
     fun pairingLinkTypedAsTheNameOpensJoin() {
         openConnectPage()
         composeRule.onNodeWithTag("connect-name-field")
-            .typeText("https://${JoinLink.HOST}/join?sid=gym123&pk=${"A".repeat(43)}")
+            .typeText(com.flagshipserver.app.core.pq.QrDisplayer("enrol").url(com.flagshipserver.app.core.Endpoints.controlHost))
         composeRule.onNodeWithTag("connect-name-continue").performClick()
         waitUntilExistsDesc("join-device")
         gymShot("connect-link-to-join")

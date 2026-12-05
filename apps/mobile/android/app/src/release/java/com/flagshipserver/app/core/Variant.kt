@@ -61,6 +61,4 @@ object Variant : AppVariant {
     override fun freeAiClient(): FreeAiClient? = null
     override fun reuseRelay(shared: QrRelayClient): QrRelayClient? = null
     override fun credentialCalls(): com.flagshipserver.app.keystore.CredentialCalls? = null
-    override fun devicePairingRelays(): DevicePairingRelays? =
-        DevicePairingRelays(LiveAdminPairingRelay(), LiveIncomingPairingRelay())
 }

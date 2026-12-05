@@ -80,7 +80,7 @@ export interface DeviceCapabilityGrantsDeps {
 const VALID_SCOPES = new Set<string>(DEVICE_SCOPES);
 /**
  * What a device added by another device gets unless it is promoted to admin
- * (packages/protocol/test-vectors/device-pairing `memberScopes`). Every app
+ * (the legacy member scopes; device pairing v2 and its vectors are gone, Q01 P08). Every app
  * signs such a grant with the account key (IRK), which every device of the
  * account can derive, so on an account that pins an admin root the account
  * key may hand out these scopes and no others: anything more is the admin

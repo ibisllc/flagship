@@ -55,20 +55,6 @@ class QrSession private constructor(
     }
 
     /**
-     * Device pairing v2 (pq-suites.md §22): the leg key and the code from the peer's X25519 key,
-     * committed to the incoming device's X-Wing pairing key [kemPublicKey].
-     */
-    fun pairV2(peerX25519: ByteArray, kemPublicKey: ByteArray): String {
-        require(peerX25519.size == 32) { "peer key must be 32 bytes (raw X25519)" }
-        val shared = X25519.computeSharedSecret(phonePrivKey, peerX25519)
-        val m = com.flagshipserver.app.core.pq.DevicePairingPq.material(shared, kemPublicKey)
-        shared.fill(0)
-        kEnc = m.kEnc
-        matchCode = m.matchCode
-        return m.matchCode
-    }
-
-    /**
      * AES-256-GCM seal of [plaintext] under the derived kEnc. Generates
      * a fresh 12-byte nonce on every call. Returns the
      * base64url-encoded (ciphertext, nonce) pair the deliver frame

@@ -3769,6 +3769,15 @@ beside the code, the change is signed on a fresh receipt and, on `409 auth-state
 won (at most three tries). The recovery window's "Add a device" also takes a `phone` request from the sealed channel
 (orchestrator decision; the browser ceiling stays on app-origin messages) and seals UMK ‖ SRK to an admin phone.
 
+**[P08, as built (2026-12-05)]** Android is the same (`core/pq/EnrolFlowsV3.kt`, `CredentialSession.kt`,
+`QrRelayV3.kt`; `keystore/PhoneCredentialStore.kt`: four OS-RNG seeds wrapped together by an AES Keystore key in StrongBox
+or the TEE, opening for a window after a strong biometric or the device credential, so the label is the probe's and
+both halves share it). **Member level by default (orchestrator decision 2026-12-05, all three approvers):** a new
+phone's request still names `admin` and `restore-unlock` (the granted set must be a subset of the requested set), but
+the review starts with both off; the approver turns on "Make this an admin phone" to grant them, and only then are the
+UMK and SRK sealed to it. iOS (`EnrolApproveV3.adminLevel`), Android (`EnrolApproveV3.ADMIN_LEVEL`) and the recovery
+window (`recovery.js` `ADMIN_LEVEL`) carry the same pair.
+
 ### 34.5 Secret-by-permission matrix **[R2, finding 5]**
 
 A credential receives a secret **only** if its entry in the effective head holds the permission in this table, and

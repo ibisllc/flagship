@@ -111,9 +111,6 @@ interface AppVariant {
      *  no Play Billing for this app). Debug: yes (Play answers BILLING_UNAVAILABLE where it can't). */
     fun storeSales(context: android.content.Context): Boolean
 
-    /** The phone-to-phone pairing relay. Null only for a variant with no
-     *  transport at all: the pairing screens then say it isn't available. */
-    fun devicePairingRelays(): DevicePairingRelays?
 }
 
 /** The retail claim's gym stand-ins: a scripted box, the key the gym's `.com` lists, its TLS check. */
@@ -172,13 +169,3 @@ class ServiceAccessFixture(
     val deviceNames: Map<String, String>,
 )
 
-class DevicePairingRelays(
-    val admin: AdminPairingRelay,
-    val incoming: IncomingPairingRelay,
-)
-
-/** Shown where device pairing would start while no live relay exists. */
-val DEVICE_PAIRING_UNAVAILABLE get() = FSStrings.get(R.string.adding_a_device_from_this_phone)
-
-/** The same, for the new phone's side. */
-val DEVICE_JOIN_UNAVAILABLE get() = FSStrings.get(R.string.joining_an_account_from_this_phone)

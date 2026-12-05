@@ -38,6 +38,75 @@ object CommandV1 {
     /** The op names of the §29.5 table (the verifiers check each op's payload, permission and window). */
     val OPS: Set<String> = FRESH_CLASSES.keys
 
+    private const val ROUTINE_WINDOW_MS = 600_000L
+    private const val DESTRUCTIVE_WINDOW_MS = 1_209_600_000L
+
+    /**
+     * Per op: the permission as §29.5 names it and the window (ms). Clients read it only to avoid asking for a signature
+     * the verifier would refuse and to pick `expiresAt`; the box and `.com` decide. Same table as iOS `CommandV1.rules`
+     * and packages/protocol/src/commandOps.ts.
+     */
+    val RULES: Map<String, Pair<String, Long>> = run {
+        val r = ROUTINE_WINDOW_MS
+        val d = DESTRUCTIVE_WINDOW_MS
+        mapOf(
+            "server.update" to ("order:lifecycle" to d), "server.decommission" to ("order:lifecycle" to d),
+            "server.migrate" to ("order:lifecycle" to d), "server.self-delete" to ("order:lifecycle" to d),
+            "server.order" to ("order:lifecycle" to d), "server.power" to ("order:lifecycle" to r),
+            "server.backup-policy" to ("order:lifecycle" to r), "server.backup-now" to ("order:lifecycle" to r),
+            "server.restore" to ("restore-to:<this sid>" to r), "server.rescue" to ("order:lifecycle" to r),
+            "server.disk-backup-verified" to ("admin or restore-unlock" to r),
+            "debug.grant" to ("order:debug" to r), "debug.revoke" to ("order:debug" to r),
+            "app.install" to ("order:apps" to r), "app.uninstall" to ("order:apps" to r), "app.env" to ("order:apps" to r),
+            "app.copy" to ("order:apps" to r), "app.egress" to ("order:apps" to r), "app.access-list" to ("order:apps" to r),
+            "app.api-key-create" to ("order:apps" to r), "app.api-key-revoke" to ("order:apps" to r), "app.db-write" to ("order:apps" to r),
+            "app.chat-approval" to ("order:apps" to r), "app.gpu-approval" to ("order:apps" to r),
+            "members.invite" to ("order:members (rank member) / admin (higher)" to r),
+            "members.invite-withdraw" to ("order:members (own invites) / admin" to r), "members.rank" to ("admin" to r),
+            "members.access-mode" to ("admin" to r), "members.remove" to ("admin" to r), "keys.swk-deliver" to ("admin" to d),
+            "keys.cgk-deliver" to ("admin" to d), "share.update" to ("order:lifecycle (share credential)" to r), "server.op-ack" to ("admin" to r),
+            "com.read-token" to ("any unexpired credential" to r), "com.server-create" to ("admin" to r), "com.rck-register" to ("admin" to r),
+            "com.lock-clear" to ("admin" to r), "com.voici-name" to ("order:apps" to r), "com.recovery-totp" to ("admin" to r),
+            "com.assurance-connector" to ("admin" to r), "com.lease-deposit" to ("lease:<server>" to r),
+            "com.unlock-wraps-read" to ("unlock:<server> or lease:<server>" to r), "com.account-rename" to ("order:lifecycle" to r),
+            "wallet.reissue" to ("wallet" to r), "com.op-ack" to ("admin" to r),
+        )
+    }
+
+    private fun payloadStr(payload: JsonObject, k: String): String? = (payload[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** The permissions of which the signer must hold one (as packages/protocol/src/command.ts); null = any credential. */
+    fun requiredPermissions(op: String, serverId: String, payload: JsonObject): List<String>? {
+        val rule = RULES[op] ?: throw PqHybridException("unsupported-version")
+        return when (op) {
+            "server.restore" -> listOf("restore-to:$serverId")
+            "members.invite" -> listOf(if (payloadStr(payload, "rank") == "member") "order:members" else "admin")
+            "members.invite-withdraw" -> listOf("order:members", "admin")
+            "share.update" -> listOf("order:lifecycle")
+            "com.read-token" -> null
+            "com.lease-deposit" -> listOf("lease:${payloadStr(payload, "server") ?: ""}")
+            "com.unlock-wraps-read" -> payloadStr(payload, "server").orEmpty().let { listOf("unlock:$it", "lease:$it") }
+            "server.disk-backup-verified" -> listOf("admin", "restore-unlock")
+            else -> listOf(rule.first)
+        }
+    }
+
+    /** A granted list covers [needed] (exact, or `<name>:*` for a server-scoped permission). */
+    fun permissionMatches(granted: List<String>, needed: String): Boolean {
+        if (needed in granted) return true
+        val i = needed.indexOf(':')
+        if (i <= 0) return false
+        val sid = needed.substring(i + 1)
+        return sid.length == 64 && PqHex.isHex(sid) && "${needed.substring(0, i)}:*" in granted
+    }
+
+    /** May a credential holding [permissions] sign [op] for [serverId] with [payload]? */
+    fun maySign(permissions: List<String>, op: String, serverId: String, payload: JsonObject): Boolean {
+        if (op !in RULES) return false
+        val need = requiredPermissions(op, serverId, payload) ?: return true
+        return need.any { permissionMatches(permissions, it) }
+    }
+
     /** The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member). */
     private val COM_SENSITIVE_OPS: Set<String> = setOf(
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
@@ -142,6 +211,15 @@ object CommandV1 {
 
     /** A fresh 16-byte nonce (§26.2). */
     fun nonce(): String = PqHex.encode(ByteArray(16).also { SecureRandom().nextBytes(it) })
+
+    /** Signs with a credential whose halves may live apart (a Keystore-wrapped seed); `signer` must be its credential id. */
+    fun sign(c: Unsigned, signer: CredentialSigner): Signed {
+        if (c.op !in OPS) throw PqHybridException("unsupported-version")
+        if ((c.payload["opId"] as? JsonPrimitive)?.isString != true) throw PqHybridException("bad-encoding")
+        val s = Credential.sign(signer, TAG, canonical(c).toByteArray(Charsets.UTF_8))
+        if (s.cred != c.signer) throw PqHybridException("signer-unknown")
+        return Signed(c, Sig(s.cred, s.ed, s.mldsa))
+    }
 
     /** Signs with this credential's two seeds (`signer` must be its credential id); [deterministic] only for vectors. */
     fun sign(c: Unsigned, edSeed: ByteArray, mldsaSeed: ByteArray, deterministic: Boolean = false): Signed {

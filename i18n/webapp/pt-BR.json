@@ -4497,5 +4497,7 @@
   "Make and receive voi.ci calls and messages": "Fazer e receber chamadas e mensagens do voi.ci",
   "Open your Vault": "Abrir seu cofre",
   "Phone \"{0}\", key {1}": "Celular “{0}”, chave {1}",
-  "Add a phone to @{0}": "Adicionar um celular a @{0}"
+  "Add a phone to @{0}": "Adicionar um celular a @{0}",
+  "Make this an admin phone": "Tornar um telefone de administrador",
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "Um dispositivo administrador pode adicionar e remover dispositivos e guarda a chave da sua conta. Permita isso apenas para um dispositivo que você controla totalmente."
 }

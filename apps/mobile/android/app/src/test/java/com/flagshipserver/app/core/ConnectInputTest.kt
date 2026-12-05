@@ -9,17 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectInputTest {
-    private val pk = "A".repeat(43)
-    private val httpsLink = "https://${JoinLink.HOST}/join?sid=abc123&pk=$pk"
-    private val legacyLink = "flagship://join?sid=abc123&pk=$pk"
-    private val bareCode = "sid=abc123&pk=$pk"
+    private val httpsLink = com.flagshipserver.app.core.pq.QrDisplayer("enrol").url(Endpoints.controlHost)
+    private val bareCode = httpsLink.substringAfter('#')
 
-    @Test fun everyPairingFormTheJoinParserReadsJoins() {
-        for (link in listOf(httpsLink, legacyLink, bareCode)) {
+    @Test fun aV3JoinLinkOrItsFragmentJoins() {
+        for (link in listOf(httpsLink, bareCode, "#$bareCode")) {
             val c = ConnectInput.classify("  $link\n")
-            assertTrue(link, c is ConnectInput.Pairing && c.link.sid == "abc123")
+            assertTrue(link, c is ConnectInput.Pairing && c.link == link)
             val r = ConnectInput.readField(link)
-            assertTrue(link, r is ConnectInput.Field.Join && r.link.sid == "abc123")
+            assertTrue(link, r is ConnectInput.Field.Join && r.link == link)
         }
     }
 
@@ -40,8 +38,9 @@ class ConnectInputTest {
     }
 
     @Test fun otherLinksAreRefusedInASentence() {
-        assertEquals(ConnectInput.Field.Error(ConnectInput.BAD_LINK), ConnectInput.readField("https://${JoinLink.HOST}/share#s=1"))
-        assertEquals(ConnectInput.Field.Error(ConnectInput.BAD_LINK), ConnectInput.readField("https://${JoinLink.HOST}/join?sid=abc"))
+        assertEquals(ConnectInput.Field.Error(ConnectInput.BAD_LINK), ConnectInput.readField("https://${Endpoints.controlHost}/share#s=1"))
+        assertEquals(ConnectInput.Field.Error(ConnectInput.BAD_LINK), ConnectInput.readField("https://${Endpoints.controlHost}/join?sid=abc"))
+        assertEquals(ConnectInput.Field.Error(ConnectInput.BAD_LINK), ConnectInput.readField("https://${Endpoints.controlHost}/join#v=3&c=enrol&s=x"))
         val msg = ConnectInput.BAD_LINK
         assertTrue(msg, msg.first().isUpperCase() && msg.endsWith("."))
     }

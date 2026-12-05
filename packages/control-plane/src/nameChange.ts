@@ -21,9 +21,9 @@
 //      usernames row and moves every account table in one transaction);
 //   7. the dead #93 route stays dead — this is a separate route.
 //
-// The envelope (`flagship/name-change/v1|aid|old|new|issuedAt`) is signed under
-// the account's admin authority (admin root when pinned, else the IRK) and is
-// bound to the stable AID, so it can't be replayed against another account.
+// The rename is a `com.account-rename` command (pq-suites.md §29.5: sensitive, permission `order:lifecycle`) by a
+// credential of the account's authorization state, judged by `.com`'s command gate on its current head and executed
+// once; it names the accountId, so it can't be replayed against another account.
 //
 // Paid with a single-use code (`voucherCode`, minted by an admin: voucher.ts), or with blind $1 vouchers
 // (`vouchers`: `priceUsd / unitUsd` of them, 10 for a name change, 20 for a dibs claim) through the same
@@ -49,7 +49,7 @@
 // An account with servers moves them in the same batch (`<server>.<old>` → `<server>.<new>`; each box follows on the
 // owner's signed order, naming doc §5 "Re-home as built"); its quantum-safe chains are carried by the renaming device.
 
-import { verifyNameChange, voiciNameProblem, type CommandReplayStore, type NameChange, type PaymentsConfig } from "@flagship/protocol";
+import { voiciNameProblem, type CommandReplayStore, type NameChange, type PaymentsConfig } from "@flagship/protocol";
 import type { AuthStateStorage } from "@flagship/storage";
 import { comAccountCommandState } from "./authStateService.js";
 import { submitComCommand } from "./commandGate.js";
@@ -59,7 +59,6 @@ import type {
   AuditEventStorage,
   BlindVoucherStorage,
   NameRegistryStorage,
-  DeviceCapabilityGrantStorage,
   NameChangeStorage,
   NameDibsClaimStorage,
   ServerStorage,
@@ -68,8 +67,6 @@ import type {
   UsernameStorage,
   VoucherStorage,
 } from "@flagship/storage";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { HEX64, HEX128, equalHex, hexToBytes } from "./hex.js";
 import { validateUserLabel } from "./labels.js";
 import { spendVouchersExactly, unspendVouchers, verifyVouchersExactly, voucherSpendRefusal, type VoucherSigningKey } from "./blindVouchers.js";
 import { checkNameGrant, returnNameGrant, spendNameGrant, takeNameGrant } from "./nameGrant.js";
@@ -110,12 +107,10 @@ export interface NameChangeDeps {
   blind?: NameChangeBlindVouchers;
   /** The spends' operation rows (0177): a retried rename's stored reply. */
   spendOps?: Pick<VoucherSpendTxnStorage, "getOp">;
-  grants?: DeviceCapabilityGrantStorage;
   auditEvents?: AuditEventStorage;
   window: DibsWindow;
   fetch: DibsFetch;
   now?: () => number;
-  freshnessMs?: number;
   /** The data apex the account's servers live under; the rename moves them to the new name. */
   apex?: string;
 }
@@ -231,8 +226,6 @@ export async function handleNameChangeQuote(
 }
 
 interface NameChangeBody {
-  request?: Partial<NameChange>;
-  signature?: unknown;
   /** A single-use name-change (or dibs-claim) code. */
   voucherCode?: unknown;
   /** Or blind $1 vouchers, exactly the price's worth. */
@@ -241,8 +234,7 @@ interface NameChangeBody {
   nameGrant?: unknown;
   /** 32 hex naming this rename: a retry after a lost reply gets the stored reply (crash-safe payment). */
   op?: unknown;
-  /** A 0.5 account: a `com.account-rename` command (pq-suites.md §29.5) by a credential of its state, in place of
-   *  `request` + `signature`. */
+  /** A `com.account-rename` command (pq-suites.md §29.5) by a credential of the account's state. */
   command?: unknown;
 }
 
@@ -260,69 +252,17 @@ export async function handleNameChange(
   deps: NameChangeDeps,
   body: NameChangeBody | undefined,
 ): Promise<HandlerResponseWithHeaders> {
+  // Q01 clean cutover: only the `com.account-rename` command (every client signs it since P07/P08/P14); the old
+  // account-key-signed `{ request, signature }` form is refused explicitly.
   if (body && typeof body === "object" && "command" in body) return handleNameChangeCommand(deps, body);
-  const now = nowOf(deps);
-  const r = body?.request;
-  if (
-    !r ||
-    typeof r.aidPubHex !== "string" ||
-    !HEX64.test(r.aidPubHex) ||
-    typeof r.oldUsername !== "string" ||
-    typeof r.newUsername !== "string" ||
-    typeof r.issuedAt !== "number" ||
-    typeof body?.signature !== "string" ||
-    !HEX128.test(body.signature)
-  ) {
-    return malformed("malformed name change");
-  }
-  if (body.op !== undefined && (typeof body.op !== "string" || !OP_RE.test(body.op))) return malformed("malformed name change");
-  const op = (body.op as string | undefined) ?? null;
-  // A retry of a rename that committed: its stored reply (the account has its new name by now).
-  if (op && deps.spendOps) {
-    const prior = await deps.spendOps.getOp(op);
-    if (prior) {
-      return prior.forWhat === NAME_CHANGE_OP && prior.username === r.newUsername.toLowerCase()
-        ? (JSON.parse(prior.result) as { status: number; body: unknown })
-        : { status: 409, body: { error: "this operation id was used for something else", code: "op-mismatch" } };
-    }
-  }
-  const code = typeof body.voucherCode === "string" && body.voucherCode.trim() !== "" ? body.voucherCode : null;
-  const blindVouchers = Array.isArray(body.vouchers) ? body.vouchers : null;
-  const hasGrant = body.nameGrant !== undefined && body.nameGrant !== null;
-  // At most one way to pay (none only with a grant that pays; checked below).
-  if (code !== null && blindVouchers !== null) return malformed("malformed name change");
-  if (code === null && blindVouchers === null && !hasGrant) return malformed("malformed name change");
-  if (Math.abs(now - r.issuedAt) > (deps.freshnessMs ?? 5 * 60_000)) return forbidden("stale request");
-
-  const oldUsername = r.oldUsername.toLowerCase();
-  const userRec = await deps.usernames.get(oldUsername);
-  if (!userRec) return notFound("unknown account");
-  if (userRec.isDemo || userRec.accountType === "demo") return { status: 403, body: { error: "a demo account can't change its name", code: "demo" } };
-  if (!userRec.aidPubHex || !equalHex(userRec.aidPubHex, r.aidPubHex)) {
-    return forbidden("the request isn't bound to this account");
-  }
-
-  const claim: NameChange = {
-    aidPubHex: r.aidPubHex.toLowerCase(),
-    oldUsername: r.oldUsername,
-    newUsername: r.newUsername,
-    issuedAt: r.issuedAt,
-  };
-  const sig = hexToBytes(body.signature);
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    { username: oldUsername, userRec, verifyWith: (pub) => verifyNameChange(claim, sig, hexToBytes(pub)) },
-  );
-  if (!authz.ok) return forbidden("invalid signature");
-
-  return renameAfterAuth(deps, { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now, signatureHex: body.signature.toLowerCase() });
+  return { status: 400, body: { error: "unsupported-version", code: "unsupported-version" } };
 }
 
 /**
  * The 0.5 form: `{ command, voucherCode | vouchers | nameGrant, op? }`. The command (`com.account-rename`, sensitive,
  * permission `order:lifecycle`) goes through `.com`'s command gate against the account's authorization state, so a
- * browser credential renames its account without any account key (Q01 P14). Payment rides beside the command as in
- * the signed-request form; `op` keeps a paid retry from paying twice.
+ * browser credential renames its account without any account key (Q01 P14). Payment rides beside the command; `op`
+ * keeps a paid retry from paying twice.
  */
 async function handleNameChangeCommand(deps: NameChangeDeps, body: NameChangeBody): Promise<HandlerResponseWithHeaders> {
   const now = nowOf(deps);
@@ -389,7 +329,7 @@ interface AuthorizedRename {
   hasGrant: boolean;
   op: string | null;
   now: number;
-  /** Kept with the rename history (the signed request's signature, or the command's Ed25519 half). */
+  /** Kept with the rename history: the command's Ed25519 half. */
   signatureHex: string;
 }
 

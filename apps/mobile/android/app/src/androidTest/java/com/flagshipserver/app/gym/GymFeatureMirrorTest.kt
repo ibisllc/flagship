@@ -198,12 +198,8 @@ class GymFeatureMirrorTest : GymBase() {
         gymShot("rotate-admin-cancelled")
     }
 
-    // NOTE — promote-to-admin (web-total-promote-admin-toggle) is NOT mirrored
-    // on Android: the toggle renders only at the ConfirmSas stage, which needs
-    // a live peer hello; the in-composable MockDevicePairingRelay has no
-    // instrumentation seam to script one (awaitPeerHello errors without it) —
-    // disproportionate fixture surgery for a render assert. iOS mirrors it
-    // (its promote card renders from the pre-peer waitingForDevice stage).
+    // NOTE: "Make this an admin phone" (Q01 P08) renders only at the review, after a new device joined over QR pipe
+    // v3; EnrolV3Test covers the flow and the member-level default. A v3 mock-gym seam is open work (P08 entry).
 
     // ─── shared navigation ────────────────────────────────────────────────────
 

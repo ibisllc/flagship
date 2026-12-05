@@ -282,6 +282,7 @@ public final class ChooseAccountNameViewModel {
     @ObservationIgnored private let finisher: AccountRenameFinisher
     @ObservationIgnored private let bindPq: (OpenedAccountKeys, String) -> Void
     @ObservationIgnored private let now: () -> Int64
+    @ObservationIgnored private let signRename: (String, String) async throws -> JSONValue
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var checkTask: Task<Void, Never>?
     /// Settings → "Change your account name" (ChangeAccountName.swift): the warning comes first and the new name is
@@ -304,7 +305,9 @@ public final class ChooseAccountNameViewModel {
                 bindPq: @escaping (OpenedAccountKeys, String) -> Void = { $0.bindPq(as: $1) },
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 debounce: Duration = .milliseconds(600),
-                settings: SettingsAccountRename? = nil) {
+                settings: SettingsAccountRename? = nil,
+                signRename: ((String, String) async throws -> JSONValue)? = nil) {
+        self.signRename = signRename ?? Self.signRenameWithCredential
         self.suggested = suggested.lowercased()
         self.grant = grant
         if let grant { name = grant.name }
@@ -321,6 +324,16 @@ public final class ChooseAccountNameViewModel {
     }
 
     public var isSettings: Bool { settings != nil }
+
+    /// The rename as a `com.account-rename` command (permission `order:lifecycle`) signed by this phone's own
+    /// credential (Q01 P08). A phone without a credential cannot rename (clean cutover: no account-key form).
+    static func signRenameWithCredential(_ from: String, _ to: String) async throws -> JSONValue {
+        guard let session = try PhoneCredentialStore.shared.session() else { throw NameChangeRefusal(status: 0, code: "needs-admin-device") }
+        let cmd = try await session.signCommand(op: "com.account-rename", payload: ["from": .string(from), "to": .string(to)],
+                                                now: { QrPipeV3.nowMs() },
+                                                signer: { try await PhoneCredentialStore.shared.signer(reason: String(localized: "Change your account name")) })
+        return cmd.wire
+    }
 
     /// Settings: go on past the warning (nothing is signed or paid before this).
     public func acceptWarning() { warningAccepted = true }
@@ -699,13 +712,8 @@ public final class ChooseAccountNameViewModel {
         store.save(rec)
 
         do {
-            guard let aidPub = ServiceInvite.deriveAccountIdPub(umkSeed: keys.umk) else { throw AccountMetadataError.invalidKey }
-            let aidPubHex = HexUtil.encode(aidPub)
-            let issuedAt = now()
-            let sig = try keys.adminRoot.signature(for: NameChangeEnvelope.canonicalBytes(
-                aidPubHex: aidPubHex, oldUsername: suggested, newUsername: wanted, issuedAt: issuedAt))
-            _ = try await client.rename(aidPubHex: aidPubHex, oldUsername: suggested, newUsername: wanted, issuedAt: issuedAt,
-                                        signatureHex: HexUtil.encode(sig), payment: payment, grant: grant)
+            let command = try await signRename(suggested, wanted)
+            _ = try await client.rename(command: command, oldUsername: suggested, newUsername: wanted, payment: payment, grant: grant)
         } catch let refusal as NameChangeRefusal {
             store.clear()
             if refusal.code == "voucher-spent", !refusal.spent.isEmpty {

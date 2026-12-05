@@ -112,8 +112,9 @@ public protocol AccountNameChangeClient: Sendable {
     /// The same quote without a username: the choose-name screen's check while typing, before any account exists.
     /// Nil when `.com` couldn't answer it (an older `.com` refuses the shape, or no network): Pay checks then.
     func precheck(newUsername: String, grant: NameGrant?) async -> NameChangeQuote?
-    /// `POST /api/account/name-change`; throws `NameChangeRefusal`.
-    func rename(aidPubHex: String, oldUsername: String, newUsername: String, issuedAt: Int64, signatureHex: String,
+    /// `POST /api/account/name-change` with a `com.account-rename` command (Q01 P08: signed by the phone's own
+    /// credential, judged on the account's authorization state); throws `NameChangeRefusal`.
+    func rename(command: JSONValue, oldUsername: String, newUsername: String,
                 payment: NameChangePayment, grant: NameGrant?) async throws -> NameChangeOutcome
     /// `POST /api/users/<u>/device-grants`, signed by the admin root.
     func mintDeviceGrant(_ grant: DeviceCapabilityGrantEnvelope, signatureHex: String) async throws
@@ -172,13 +173,9 @@ public final class LiveAccountNameChangeClient: AccountNameChangeClient, @unchec
         return NameChangeQuote.from(v)
     }
 
-    public func rename(aidPubHex: String, oldUsername: String, newUsername: String, issuedAt: Int64, signatureHex: String,
+    public func rename(command: JSONValue, oldUsername: String, newUsername: String,
                        payment: NameChangePayment, grant: NameGrant?) async throws -> NameChangeOutcome {
-        var body: [String: JSONValue] = [
-            "request": ["aidPubHex": .string(aidPubHex.lowercased()), "oldUsername": .string(oldUsername),
-                        "newUsername": .string(newUsername), "issuedAt": .int(issuedAt)],
-            "signature": .string(signatureHex),
-        ]
+        var body: [String: JSONValue] = ["command": command]
         switch payment {
         case .code(let c): body["voucherCode"] = .string(c)
         case .vouchers(let vs): body["vouchers"] = .array(vs.map(\.json))

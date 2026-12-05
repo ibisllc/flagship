@@ -60,7 +60,9 @@ sealed interface DeepLink {
      *  QR / App-Links URL (https://flagshipserver.com/join#sid=…&pk=…; before 0.5 the query).
      *  Routes into the incoming add-profile join flow. Carries the raw
      *  join params; the host re-parses them into a [JoinLink]. */
-    data class JoinDevice(val sid: String, val pk: String) : DeepLink
+    data class JoinDevice(val link: String) : DeepLink {
+        override fun toString(): String = "JoinDevice"
+    }
 
     /** #92 — friend redeem of a service-access capability invite
      *  (docs/service-access-gating.md). Carries the BOX host the `/invite` link
@@ -353,12 +355,10 @@ sealed interface DeepLink {
                     if (secret != null) RedeemInvite(server, secret, author, invite, ref) else null
                 }
                 "join" -> {
-                    // flagship://join?sid=<sid>&pk=<pkB64u>. Both params
-                    // required; a malformed link is NOT routed (returns
-                    // null so the OS falls back to the browser).
-                    val sid = params["sid"].orEmpty()
-                    val pk = params["pk"].orEmpty()
-                    if (sid.isEmpty() || pk.isEmpty()) null else JoinDevice(sid, pk)
+                    // `/join#v=3&c=enrol&s=…&k=…` (QR pipe v3, Q01 P08): the fragment moved into the query above; carried
+                    // as the bare fragment the join screen parses. Anything else is not routed.
+                    val fragment = "#" + uri.encodedQuery.orEmpty()
+                    if (com.flagshipserver.app.core.pq.EnrolJoinV3.parseLink(fragment) != null) JoinDevice(fragment) else null
                 }
                 "access" -> {
                     // flagship://access?server=<serverFqdn>&svc=<urlLabel>

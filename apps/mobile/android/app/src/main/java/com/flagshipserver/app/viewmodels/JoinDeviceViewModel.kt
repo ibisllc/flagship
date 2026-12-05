@@ -1,386 +1,173 @@
-// Phase 3b — INCOMING side of cross-device QR pairing.
-//
-// A collaborator's OWN phone joins a multi-device account by scanning the
-// admin's pairing QR (or opening the App-Links deeplink). It is the
-// doorway that receives the account keys out-of-band:
-//
-//   1. parse the JoinLink (sid + admin ephemeral X25519 pub) from the
-//      scanned QR / deeplink.
-//   2. mint a FRESH ephemeral X25519 keypair (for the SAS) AND a FRESH
-//      device Ed25519 keypair (its device identity — what the admit
-//      binds). Connect to the relay + send the hello
-//      [x25519 pub || device pub].
-//   3. derive the SAS from the two ephemeral pubkeys; show it; the USER
-//      verifies it matches the admin's screen, then calls [verifyAndJoin].
-//   4. await the sealed bundle; AEAD-open it; VERIFY the admit signature
-//      under the account's CURRENT IRK pub (resolved via
-//      getAccountIrkPub) and that it binds OUR device pubkey.
-//   5. install the recovered UMK into a NEW per-profile slot (NEVER
-//      clobbering an existing profile), register push, POST the admit to
-//      .com (lands QUARANTINED), and addProfile(setActive = true).
-//      Surface the 14-day quarantine.
-//
-// The new device is NON-ADMIN (server enforces revoke-others + admin
-// reach via the quarantine window). Both pairing windows are FLAG_SECURE
-// + carry a risk warning. Mock relay seam in tests; live Credential
-// Manager is NOT involved.
-
 package com.flagshipserver.app.viewmodels
 
-import com.flagshipserver.app.core.FSStrings
-import com.flagshipserver.app.R
-import com.flagshipserver.app.core.UserErrorText
 import androidx.lifecycle.ViewModel
-import com.flagshipserver.app.api.DeviceAdmitRequest
-import com.flagshipserver.app.api.FlagshipServerClient
-import com.flagshipserver.app.api.PushTokenRegisterRequest
-import com.flagshipserver.app.core.AccountMetadata
-import com.flagshipserver.app.core.AccountMetadataCoordinates
-import com.flagshipserver.app.core.AccountMetadataRecordType
+import com.flagshipserver.app.R
 import com.flagshipserver.app.core.AppState
-import com.flagshipserver.app.core.DeviceAdmit
-import com.flagshipserver.app.core.DeviceAdmitClaim
-import com.flagshipserver.app.core.HexUtil
-import com.flagshipserver.app.core.IncomingPairingRelay
-import com.flagshipserver.app.core.JoinLink
-import com.flagshipserver.app.core.PairingBundle
-import com.flagshipserver.app.core.DeviceCapabilityGrant
+import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.core.Profile
-import com.flagshipserver.app.core.QrSession
-import com.flagshipserver.app.core.RateLimitedException
+import com.flagshipserver.app.core.pq.AuthStateClient
+import com.flagshipserver.app.core.pq.CredentialException
+import com.flagshipserver.app.core.pq.CredentialSession
+import com.flagshipserver.app.core.pq.CredentialSessionException
+import com.flagshipserver.app.core.pq.EnrolJoinV3
+import com.flagshipserver.app.core.pq.HeadReceipt
+import com.flagshipserver.app.core.pq.HeadReceiptStore
+import com.flagshipserver.app.core.pq.QrPipeException
+import com.flagshipserver.app.core.pq.QrPipeV3
+import com.flagshipserver.app.core.pq.QrRelayV3Opener
 import com.flagshipserver.app.keystore.Keystore
-import com.google.crypto.tink.subtle.Ed25519Sign
+import com.flagshipserver.app.keystore.PhoneCredentialStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Incoming join state machine. */
 sealed interface JoinDevicePhase {
-    /** Connecting to the relay + sending hello; waiting for the SAS. */
+    data object Idle : JoinDevicePhase
     data object Connecting : JoinDevicePhase
 
-    /** SAS derived. The USER verifies it matches the admin's screen,
-     *  then calls [JoinDeviceViewModel.verifyAndJoin]. */
-    data class VerifySas(val matchCode: String) : JoinDevicePhase
+    /** The six digits to compare with the other screen; the person gives this phone's name with the answer. */
+    data class ConfirmCode(val code: String) : JoinDevicePhase
 
-    /** Receiving + opening the bundle, installing the UMK, admitting. */
-    data object Joining : JoinDevicePhase
+    /** The request went out; the admin is approving on the other device. */
+    data object WaitingForApproval : JoinDevicePhase
 
-    /** Joined — the account is open as a fresh, QUARANTINED, non-admin
-     *  device. Carries the quarantine deadline so the host surfaces the
-     *  countdown. */
-    data class Joined(val quarantineUntil: Long?) : JoinDevicePhase
-
-    /** A real failure (bad QR, MitM tag-fail, forged admit, …). */
+    /** Verifying what arrived and keeping it on this phone. */
+    data object Finishing : JoinDevicePhase
+    data class Joined(val account: String, val admin: Boolean) : JoinDevicePhase
     data class Failed(val message: String) : JoinDevicePhase
+    data class Invalidated(val message: String) : JoinDevicePhase
 }
 
 /**
- * Drives the incoming join. Construct with the parsed [joinLink], the
- * relay transport, the server client, and the AppState.
+ * Join an account from this phone (Q01 P08; pq-suites.md §34). This phone is the scanner S: an admin device (an admin
+ * phone, or the account's recovery window in a browser) shows a QR pipe v3 code; this phone makes its own credential
+ * ([PhoneCredentialStore]), checks the other device's key against the code, and both screens show the same six digits.
+ * Only after the person confirms the digits here, together with this phone's name, does the phone send its request.
+ * The admin confirms on the other device; this phone then receives the account's chain, a receipt and exactly the
+ * secrets its permissions allow (the UMK and SRK only as an admin phone), verifies and keeps them. One attempt per
+ * code: a "No" or a dropped connection ends it for both devices. Port of iOS `JoinAccountViewModel.swift`.
+ *
+ * Interim: the device's name goes only to the approver's screen; the encrypted device name in the account's directory
+ * waits for P15's profile mapping (orchestrator decision 2026-12-05).
  */
 class JoinDeviceViewModel(
-    private val joinLink: JoinLink,
-    private val relay: IncomingPairingRelay,
-    private val server: FlagshipServerClient,
-    private val app: AppState,
-    /** This phone's push token as `platform to providerToken` (FCM or UnifiedPush), or null when it has none:
-     *  the join then registers no push and the phone registers once its transport hands it a token. */
-    private val pushToken: suspend () -> Pair<String, String>? = { null },
-    private val now: () -> Long = { System.currentTimeMillis() },
+    private val app: AppState?,
+    private val open: QrRelayV3Opener = AddDeviceViewModel.LIVE_OPENER,
+    private val client: AuthStateClient = AuthStateClient(),
+    private val receiptKeys: suspend () -> List<HeadReceipt.ReceiptKey> = {
+        HeadReceiptStore.keys(runCatching { client.receiptKeyCerts() }.getOrDefault(emptyList()), QrPipeV3.nowMs())
+    },
+    private val makeCredential: () -> PhoneCredentialStore.Pending = { PhoneCredentialStore.generate() },
+    private val keep: suspend (EnrolJoinV3.Joined, PhoneCredentialStore.Pending) -> String = { j, p -> keepOnThisPhone(j, p, client, app) },
+    private val now: () -> Long = QrPipeV3::nowMs,
 ) : ViewModel() {
-
-    private val _phase = MutableStateFlow<JoinDevicePhase>(JoinDevicePhase.Connecting)
+    private val _phase = MutableStateFlow<JoinDevicePhase>(JoinDevicePhase.Idle)
     val phase: StateFlow<JoinDevicePhase> = _phase.asStateFlow()
 
-    /** Our ephemeral X25519 session (for the SAS + kEnc). */
-    private val session = QrSession.fresh()
+    private var codeAnswer: CompletableDeferred<Boolean>? = null
+    private var label = ""
+    private var cancelled = false
 
-    /** Device pairing v2: an X-Wing key for this pairing only; the account root comes back sealed to it. */
-    private val pairingKem = com.flagshipserver.app.core.pq.DevicePairingPq.freshPairingKem()
+    companion object {
+        /**
+         * What a new phone of the owner asks for (§34.5: every `use:*`, plus the orders and unlocks). It is the ceiling
+         * the approver may grant (§34.4: granted ⊆ requested); the approver's review starts at member level and adds the
+         * admin-level ones only with "Make this an admin phone".
+         */
+        val PHONE_REQUESTED = listOf(
+            "admin", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-unlock", "unlock:*",
+            "use:apps", "use:calls", "use:directory", "use:household", "use:vault", "wallet",
+        )
 
-    /** Our FRESH device identity keypair (Ed25519). The admit binds its
-     *  pubkey; we generate it independent of any profile so the join is a
-     *  genuinely new device. */
-    private val deviceKeyPair = Ed25519Sign.KeyPair.newKeyPair()
-    private val devicePubHex: String get() = HexUtil.encode(deviceKeyPair.publicKey)
-    private val deviceId = AccountMetadata.generateDeviceId()
-    private var confirmedDisplayName: String? = null
+        fun isJoinLink(raw: String): Boolean = EnrolJoinV3.parseLink(raw) != null
 
-    fun confirmDisplayName(name: String) {
-        confirmedDisplayName = AccountMetadata.validateDisplayName(name)
+        /**
+         * The default keep: the account's name from `.com` (a read token minted with the new credential), then the
+         * profile switches to it, the UMK goes into its slot only on an admin phone, and the credential and chain are kept.
+         */
+        suspend fun keepOnThisPhone(joined: EnrolJoinV3.Joined, pending: PhoneCredentialStore.Pending, client: AuthStateClient, app: AppState?): String {
+            val session = CredentialSession(joined.chain, QrPipeV3.nowMs())
+            session.readToken(client, { pending.signer }, QrPipeV3::nowMs)
+            val account = session.chain.username?.takeIf { it.isNotEmpty() } ?: throw CredentialSessionException("auth-state-unknown")
+            Keystore.setActiveProfile(account)
+            joined.secrets["umk"]?.let { Keystore.installUmk(it) }
+            PhoneCredentialStore.shared.save(pending, joined.accountId)
+            PhoneCredentialStore.shared.saveChain(session.chain)
+            app?.addProfile(Profile(cloudName = account, accountId = account, deviceId = joined.chain.credId), setActive = true)
+            return account
+        }
     }
 
-    /**
-     * Connect to the relay, send the hello (x25519 pub || device pub),
-     * derive the SAS, and surface it for the user to verify.
-     */
-    suspend fun start() {
+    /** Starts the join for [joinUrl] (a `/join#v=3…` link or its fragment). */
+    suspend fun connect(joinUrl: String) {
+        if (!isJoinLink(joinUrl)) {
+            _phase.value = JoinDevicePhase.Failed(EnrolText.refusal(QrPipeException("bad-encoding")))
+            return
+        }
+        cancelled = false
         _phase.value = JoinDevicePhase.Connecting
+        val pending = try {
+            makeCredential()
+        } catch (e: Exception) {
+            _phase.value = JoinDevicePhase.Failed(EnrolText.refusal(e))
+            return
+        }
         try {
-            val helloKey = com.flagshipserver.app.core.pq.DevicePairingPq.joinHelloKey(session.phonePubKey, pairingKem.publicKey)
-            val hello = helloKey + deviceKeyPair.publicKey + requireNotNull(HexUtil.decode(deviceId))
-            relay.attachSession(session, joinLink.adminPubKey)
-            relay.connectAndHello(joinLink.sid, hello)
-            val matchCode = session.pairV2(joinLink.adminPubKey, pairingKem.publicKey)
-            _phase.value = JoinDevicePhase.VerifySas(matchCode)
-        } catch (t: Throwable) {
-            _phase.value = JoinDevicePhase.Failed(humanize(t))
+            val joined = EnrolJoinV3.join(
+                joinUrl, "", PHONE_REQUESTED, pending.enrolCredential, open, receiptKeys(),
+                labelFor = { label },
+                onSas = { askCode(it) },
+                onStep = { if (it == EnrolJoinV3.Step.APPROVAL) _phase.value = JoinDevicePhase.WaitingForApproval },
+                now = now,
+            )
+            _phase.value = JoinDevicePhase.Finishing
+            val account = keep(joined, pending)
+            _phase.value = JoinDevicePhase.Joined(account, "admin" in joined.permissions)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            pending.discard()
+            throw e
+        } catch (e: Exception) {
+            pending.discard()
+            if (cancelled || _phase.value is JoinDevicePhase.Invalidated) return
+            _phase.value = JoinDevicePhase.Failed(EnrolText.refusal(e))
         }
     }
 
-    /**
-     * The user confirmed the SAS matches. Receive + open the sealed
-     * bundle, verify the admit, install the UMK into a NEW profile, and
-     * admit this device to .com.
-     */
-    suspend fun verifyAndJoin() {
-        _phase.value = JoinDevicePhase.Joining
-        try {
-            val deviceDisplayName = requireNotNull(confirmedDisplayName) {
-                FSStrings.get(R.string.confirm_this_devices_account_specific_name)
-            }
-            val (ct, nonce) = relay.awaitDelivery()
-            // AEAD-open under the relay kEnc. A bad tag throws — that's a
-            // MitM / wrong-peer; we surface it as a failure (NOT a join).
-            val inner = session.open(ct, nonce)
-            val plain = com.flagshipserver.app.core.pq.DevicePairingPq.openBundle(
-                kemSeed = pairingKem.secretKey,
-                adminX25519 = joinLink.adminPubKey,
-                incomingX25519 = session.phonePubKey,
-                deviceIdHex = deviceId,
-                sealed = inner,
-            )
-            pairingKem.secretKey.fill(0)
-            val bundle = PairingBundle.fromJsonBytes(plain)
+    private suspend fun askCode(code: String): Boolean {
+        if (cancelled) return false
+        _phase.value = JoinDevicePhase.ConfirmCode(code)
+        val d = CompletableDeferred<Boolean>()
+        codeAnswer = d
+        return d.await()
+    }
 
-            // 1. The admit MUST bind OUR fresh device pubkey — a captured
-            //    admit can't be re-aimed at us.
-            if (!bundle.admit.newDevicePubHex.equals(devicePubHex, ignoreCase = true) ||
-                bundle.admit.deviceId != deviceId) {
-                _phase.value = JoinDevicePhase.Failed(
-                    FSStrings.get(R.string.this_invite_was_issued_for_a),
-                )
-                return
-            }
-
-            // 2. VERIFY the admit signature under the account's CURRENT
-            //    IRK pub (the vouch). Resolve it from .com — the admin
-            //    holds that key. A forged / wrong-key admit fails closed.
-            val irkPub = HexUtil.decode(server.getAccountIrkPub(bundle.admit.username))
-                ?: throw IllegalStateException("account IRK pub is not valid hex")
-            val admitSig = HexUtil.decode(bundle.admitSig)
-                ?: throw IllegalStateException("admit signature is not valid hex")
-            val admitForVerify = DeviceAdmit(
-                username = bundle.admit.username,
-                deviceId = bundle.admit.deviceId,
-                newDevicePubHex = bundle.admit.newDevicePubHex.lowercase(),
-                issuedAt = bundle.admit.issuedAt,
-            )
-            // An admin vouches (the admin root or an admin's own device key, both named by the SAS-checked bundle),
-            // or the account key from an app that predates that.
-            val admitSigners = listOfNotNull(
-                irkPub,
-                bundle.adminRootPubHex?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }?.let(HexUtil::decode),
-                bundle.admitSignerPubHex?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }?.let(HexUtil::decode),
-            )
-            if (admitSigners.none { DeviceAdmitClaim.verify(admitForVerify, admitSig, it) }) {
-                _phase.value = JoinDevicePhase.Failed(
-                    FSStrings.get(R.string.couldnt_verify_the_invite_this_device),
-                )
-                return
-            }
-
-            val grant = bundle.grant
-            val grantSig = HexUtil.decode(bundle.grantSignature)
-                ?: throw IllegalStateException("device grant signature is not valid hex")
-            if (!grant.username.equals(bundle.admit.username, ignoreCase = true) ||
-                grant.deviceId != deviceId ||
-                !grant.devicePubHex.equals(devicePubHex, ignoreCase = true) ||
-                "view-directory" !in grant.scopes) {
-                _phase.value = JoinDevicePhase.Failed(FSStrings.get(R.string.the_device_permission_grant_was_malformed))
-                return
-            }
-            // The admin root, from the SAS-checked bundle: an old admin's sealed root, else the root's public key
-            // a current admin sends. An admin-root grant verifies under it, and this device pins it as the root it
-            // checks account-key changes under (docs/account-key-rotation.md).
-            val bundleRoot = bundle.wrappedAdminRoot?.let(HexUtil::decode)?.let {
-                Ed25519Sign.KeyPair.newKeyPairFromSeed(it).publicKey
-            } ?: bundle.adminRootPubHex?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }?.let(HexUtil::decode)
-            val grantAuthority = when (grant.signerRoot) {
-                "membership" -> irkPub
-                "admin-root" -> bundleRoot
-                else -> null
-            }
-            // Never `.com`'s word alone: a bundle from before the root's public key rode along leaves the device
-            // unpinned, and it is added again when the account key changes.
-            val pinnedRoot = bundleRoot
-            if (grantAuthority == null || !DeviceCapabilityGrant.verify(
-                    grantSig, grantAuthority, grant.grantId, grant.username,
-                    grant.deviceId, grant.devicePubHex, grant.scopes,
-                    grant.issuedAt, grant.expiresAt,
-                )) {
-                _phase.value = JoinDevicePhase.Failed(
-                    FSStrings.get(R.string.the_device_permission_grant_couldnt_be),
-                )
-                return
-            }
-
-            val umkSeed = HexUtil.decode(bundle.umkSeedHex)
-                ?: throw IllegalStateException("UMK seed is not valid hex")
-            require(umkSeed.size == 32) { "UMK seed must be 32 bytes" }
-
-            // 3. Multi-profile keystore (#9): point the Keystore at THIS
-            //    account's per-profile slot BEFORE installing the UMK, so
-            //    a phone that already holds OTHER profiles keeps them
-            //    intact. installUmk into the new slot ⇒ never clobbers.
-            val cloudName = bundle.admit.username
-            Keystore.setActiveProfile(cloudName)
-            Keystore.installUmk(umkSeed)
-            // The account's IRK is the one `.com` serves (it verified the admit
-            // above), whichever client made it: an account made on the webapp
-            // or iOS doesn't hold this app's v1. Adopt it, so this device's IRK
-            // signatures verify. Not found: keep this app's v1, as before.
-            com.flagshipserver.app.keystore.IrkLineage.findRegistered(umkSeed, HexUtil.encode(irkPub))
-                ?.let { Keystore.adoptRegisteredIrk(it) }
-            Keystore.storeAccountDeviceSeed(deviceId, deviceKeyPair.privateKey)
-            Keystore.markAccountDeviceKeyRandom()
-            pinnedRoot?.let { Keystore.setAdminRootPin(HexUtil.encode(it)) }
-
-            // 3b. Slice D (D-4) — if the admin PROMOTED this device (sealed the
-            //     admin master root into the bundle), unwrap + store it
-            //     device-local so this device becomes a bare-root admin. Mirrors
-            //     the UMK-in-bundle path above; the seal is the AEAD around the
-            //     whole bundle, so a valid decrypt here IS the proof the admin
-            //     authorized it. Absent (the default) ⇒ a plain non-admin join.
-            bundle.wrappedAdminRoot?.let { rootHex ->
-                val rootSeed = HexUtil.decode(rootHex)
-                    ?: throw IllegalStateException("admin root seed is not valid hex")
-                require(rootSeed.size == 32) { "admin root seed must be 32 bytes" }
-                Keystore.importAdminRoot(rootSeed)
-            }
-
-            // 4. Register push for the new profile, then POST the admit to
-            //    .com. The Worker verifies the admit under the account IRK
-            //    and admits us QUARANTINED. The register signature is
-            //    carried (the admit is the IRK's consent).
-            val push = Keystore.loadOrCreatePushX25519()
-            val pushPubHex = HexUtil.encode(push.publicKey)
-            val issuedAt = now()
-            val token = pushToken()?.takeIf { it.second.isNotBlank() }
-            val registration = token?.let { (platform, providerToken) ->
-                val canonical = com.flagshipserver.app.core.PushTokenRegister.canonicalBytes(
-                    username = cloudName,
-                    deviceId = deviceId,
-                    platform = platform,
-                    providerToken = providerToken,
-                    pushX25519PubHex = pushPubHex,
-                    issuedAt = issuedAt,
-                )
-                PushTokenRegisterRequest.Inner(
-                    username = cloudName,
-                    deviceId = deviceId,
-                    platform = platform,
-                    providerToken = providerToken,
-                    pushX25519Pub = pushPubHex,
-                    issuedAt = issuedAt,
-                ) to HexUtil.encode(Ed25519Sign(deviceKeyPair.privateKey).sign(canonical))
-            }
-            val profileIssuedAt = now()
-            val profileCiphertext = AccountMetadata.encrypt(
-                displayName = deviceDisplayName,
-                keyBytes = AccountMetadata.deriveDeviceDirectoryKey(umkSeed),
-                coordinates = AccountMetadataCoordinates(
-                    accountId = cloudName,
-                    deviceId = deviceId,
-                    recordType = AccountMetadataRecordType.DEVICE_SELF_PROFILE,
-                    revision = 1,
-                    keyVersion = 1,
-                ),
-            )
-            val profileSignature = Ed25519Sign(deviceKeyPair.privateKey).sign(
-                AccountMetadata.canonicalDeviceSelfProfile(
-                    cloudName, deviceId, 1, 1, profileCiphertext,
-                    profileIssuedAt, devicePubHex,
-                ),
-            )
-
-            val resp = server.admitDevice(
-                account = cloudName,
-                req = DeviceAdmitRequest(
-                    admit = DeviceAdmitRequest.AdmitEnvelope(
-                        username = bundle.admit.username,
-                        deviceId = bundle.admit.deviceId,
-                        newDevicePubHex = bundle.admit.newDevicePubHex.lowercase(),
-                        issuedAt = bundle.admit.issuedAt,
-                    ),
-                    admitSig = bundle.admitSig.lowercase(),
-                    grant = DeviceAdmitRequest.Grant(
-                        grantId = grant.grantId,
-                        username = grant.username,
-                        deviceId = grant.deviceId,
-                        devicePubHex = grant.devicePubHex,
-                        scopes = grant.scopes,
-                        issuedAt = grant.issuedAt,
-                        expiresAt = grant.expiresAt,
-                        signerRoot = grant.signerRoot,
-                    ),
-                    grantSignature = bundle.grantSignature.lowercase(),
-                    grantPqSignature = bundle.grantPqSignature,
-                    profile = com.flagshipserver.app.api.AccountBootstrapRequest.Profile(
-                        accountId = cloudName,
-                        deviceId = deviceId,
-                        revision = 1,
-                        keyVersion = 1,
-                        nonceHex = profileCiphertext.nonceHex,
-                        ciphertextHex = profileCiphertext.ciphertextHex,
-                        issuedAt = profileIssuedAt,
-                        signerPubHex = devicePubHex,
-                        signatureHex = HexUtil.encode(profileSignature),
-                    ),
-                    request = registration?.first,
-                    signature = registration?.second,
-                    platformClass = if (registration == null) "android" else null,
-                ),
-            )
-            Keystore.setPushTokenId(resp.tokenId)
-
-            // 5. Add the profile alongside any existing ones + make it
-            //    active. The new device is NON-ADMIN (no admin label);
-            //    the server enforces the quarantine.
-            app.addProfile(
-                Profile(
-                    cloudName = cloudName,
-                    accountId = cloudName,
-                    deviceId = deviceId,
-                    createdAt = now(),
-                ),
-                setActive = true,
-            )
-
-            // Bind this device's new key (and the admin root, if it came along) to ML-DSA-65.
-            com.flagshipserver.app.keystore.PqIdentityUpgrade.trigger()
-            _phase.value = JoinDevicePhase.Joined(resp.quarantineUntil)
-        } catch (t: Throwable) {
-            _phase.value = JoinDevicePhase.Failed(humanize(t))
-        } finally {
-            relay.close()
+    /** The person compared the digits: [matches] with this phone's name (1-64 bytes), or a "No". */
+    fun answerCode(matches: Boolean, name: String = "") {
+        if (matches) {
+            val n = name.trim()
+            if (n.isEmpty() || n.toByteArray(Charsets.UTF_8).size > 64) throw CredentialException("bad-encoding")
+            label = n
         }
+        codeAnswer?.complete(matches)
+        codeAnswer = null
+    }
+
+    /** Ends the session (the screen left): the other device sees it end too. */
+    fun invalidate(reason: String = FSStrings.get(R.string.for_your_security_this_pairing_was_cancelled_join)) {
+        if (_phase.value is JoinDevicePhase.Joined) return
+        _phase.value = JoinDevicePhase.Invalidated(reason)
+        codeAnswer?.complete(false)
+        codeAnswer = null
     }
 
     fun cancel() {
-        relay.close()
+        cancelled = true
+        codeAnswer?.complete(false)
+        codeAnswer = null
     }
 
-    private fun humanize(t: Throwable): String {
-        RateLimitedException.messageOf(t)?.let { return it }
-        val m = t.message?.lowercase().orEmpty()
-        return when {
-            m.contains("tag mismatch") || m.contains("aead") || m.contains("bad") && m.contains("tag") ->
-                FSStrings.get(R.string.couldnt_decrypt_the_invite_the_codes)
-            m.contains("401") || m.contains("invalid admit") ->
-                FSStrings.get(R.string.the_account_rejected_this_invite_ask)
-            else -> UserErrorText.of(t, FSStrings.get(R.string.couldnt_join_start_over))
-        }
+    override fun onCleared() {
+        cancel()
     }
 }

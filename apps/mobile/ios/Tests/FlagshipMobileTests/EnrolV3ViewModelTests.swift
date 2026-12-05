@@ -71,7 +71,9 @@ final class EnrolV3ViewModelTests: XCTestCase {
         adder.approve()
         XCTAssertNotEqual(adder.phase, .approving, "Approve waits for the codes to be confirmed")
         adder.codesMatch = true
-        adder.kept.remove("admin")
+        XCTAssertFalse(adder.kept.contains("admin"), "a new phone starts at member level")
+        XCTAssertFalse(adder.makeAdmin)
+        XCTAssertTrue(req.offersAdmin)
         adder.approve()
         await joining.value
         try await waitFor("added") { if case .added = adder.phase { return true }; return false }

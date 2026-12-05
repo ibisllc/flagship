@@ -1,22 +1,7 @@
 {
-  "note": "The /join and /remote app links. Their relay session and key ride in the fragment, which a browser never sends to the control host; links minted before 0.5 carry them in the query and still parse. Read by the webapp, iOS and Android tests.",
+  "note": "The /remote app link. Its relay session and key ride in the fragment, which a browser never sends to the control host; links minted before 0.5 carry them in the query and still parse. Read by the webapp, iOS and Android tests. (The /join link is QR pipe v3's, pinned by packages/protocol/test-vectors/qr-pipe-v3.)",
   "sid": "AQEBAQEBAQEBAQEBAQEBAQ",
   "pk": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-  "join": {
-    "build": "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-    "valid": [
-      "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-      "https://flagshipserver.com/join?sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-      "https://www.flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-      "flagship://join?sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
-    ],
-    "invalid": [
-      "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ",
-      "https://flagshipserver.com/join?sid=AQEBAQEBAQEBAQEBAQEBAQ",
-      "https://flagshipserver.com/join",
-      "https://flagshipserver.com/share#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
-    ]
-  },
   "remote": {
     "build": "https://flagshipserver.com/remote#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
     "valid": [

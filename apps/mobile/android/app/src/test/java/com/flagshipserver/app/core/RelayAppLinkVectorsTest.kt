@@ -1,4 +1,4 @@
-// test-vectors/relay-app-links.json: the /join and /remote links carry their relay
+// test-vectors/relay-app-links.json: the /remote link carries its relay
 // session in the fragment; links minted before 0.5 carry the query. Uri.parse needs
 // Robolectric.
 
@@ -28,21 +28,6 @@ class RelayAppLinkVectorsTest {
     private val sid get() = v["sid"]!!.jsonPrimitive.content
     private val pk get() = v["pk"]!!.jsonPrimitive.content
     private fun list(group: String, key: String) = v[group]!!.jsonObject[key]!!.jsonArray.map { it.jsonPrimitive.content }
-
-    @Test fun joinBuildsTheFragmentFormAndParsesBoth() {
-        val pub = Base64URL.decode(pk)!!
-        assertEquals(v["join"]!!.jsonObject["build"]!!.jsonPrimitive.content, JoinLink.build(sid, pub))
-        for (link in list("join", "valid")) {
-            val parsed = requireNotNull(JoinLink.parse(link)) { "JoinLink.parse refused $link" }
-            assertEquals(link, sid, parsed.sid)
-            assertArrayEquals(link, pub, parsed.adminPubKey)
-            assertEquals(link, DeepLink.JoinDevice(sid, pk), DeepLink.parse(Uri.parse(link)))
-        }
-        for (link in list("join", "invalid")) {
-            assertNull(link, JoinLink.parse(link))
-            assertNull(link, DeepLink.parse(Uri.parse(link)))
-        }
-    }
 
     @Test fun remoteParsesBothForms() {
         val pub = Base64URL.decode(pk)!!

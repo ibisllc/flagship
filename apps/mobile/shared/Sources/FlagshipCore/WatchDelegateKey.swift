@@ -187,12 +187,12 @@ public struct DeviceCapabilityGrantEnvelope: Equatable, Sendable {
     ]
 
     /// What a device added from another device gets unless it is promoted to
-    /// admin (packages/protocol/test-vectors/device-pairing `memberScopes`).
+    /// admin (the legacy member scopes).
     public static let memberScopes: [String] = ["browse", "install-service", "vibe-code", "view-directory"]
 
     /// Adding a device is for admin devices only (owner rule 2026-10-16); this
     /// is the sentence a device without the admin root shows in place of the
-    /// button (test-vectors/device-pairing `adminOnlyLine`).
+    /// button.
     public static let addDeviceAdminOnlyLine = String(localized: "Only an admin device of this account can add devices.")
 
     public let grantId: String

@@ -33,7 +33,8 @@ final class ChangeAccountNameTests: XCTestCase {
             now: { 1_800_000_000_000 },
             settings: SettingsAccountRename(
                 preflight: { [unowned self] _ in preflights += 1; return preflightAnswer },
-                settle: { [unowned self] rec, _ in settled.append(rec) }))
+                settle: { [unowned self] rec, _ in settled.append(rec) }),
+            signRename: { from, to in ["op": "com.account-rename", "payload": ["from": .string(from), "to": .string(to)]] })
     }
 
     func test_warningFirst_thenTypedName_beforePay() async {

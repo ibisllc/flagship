@@ -132,11 +132,17 @@ async function proofFrom(challenge) {
 
 // ── what the user confirms ────────────────────────────────────────────────
 
+/** Orchestrator decision 2026-12-05 (least privilege): a phone is added at member level; these come only with
+ * "Make this an admin phone", which starts off. */
+const ADMIN_LEVEL = ["admin", "restore-unlock"];
+
 function renderRequest(prefix, { fingerprint, label, requested, kind }) {
   $(`${prefix}-fingerprint`).textContent = kind === "phone" ? tr("Phone \"{0}\", key {1}", label, fingerprint) : tr("Browser \"{0}\", key {1}", label, fingerprint);
   const list = $(`${prefix}-perms`);
   list.replaceChildren();
-  for (const p of requested) {
+  const adminLevel = kind === "phone" ? requested.filter((p) => ADMIN_LEVEL.includes(p)) : [];
+  list.dataset.adminLevel = adminLevel.join(" ");
+  for (const p of requested.filter((x) => !adminLevel.includes(x))) {
     const li = document.createElement("li");
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -149,9 +155,30 @@ function renderRequest(prefix, { fingerprint, label, requested, kind }) {
     li.append(box, text);
     list.append(li);
   }
+  if (adminLevel.length) {
+    const li = document.createElement("li");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = false;
+    box.id = `${prefix}-make-admin`;
+    box.dataset.makeAdmin = "1";
+    const text = document.createElement("label");
+    text.htmlFor = box.id;
+    text.textContent = tr("Make this an admin phone");
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = tr("An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.");
+    li.append(box, text, note);
+    list.append(li);
+  }
 }
 
-const keptPermissions = (prefix) => Array.from($(`${prefix}-perms`).querySelectorAll("input:checked"), (b) => b.value);
+function keptPermissions(prefix) {
+  const list = $(`${prefix}-perms`);
+  const kept = Array.from(list.querySelectorAll("input:checked:not([data-make-admin])"), (b) => b.value);
+  const admin = list.querySelector("input[data-make-admin]:checked") ? (list.dataset.adminLevel ?? "").split(" ").filter(Boolean) : [];
+  return [...kept, ...admin];
+}
 
 function clicked(id) {
   return new Promise((resolve) => $(id).addEventListener("click", () => resolve(), { once: true }));

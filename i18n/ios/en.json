@@ -19155,5 +19155,9 @@
   "No, stop": {
     "en": "No, stop",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Make this an admin phone": {
+    "en": "Make this an admin phone",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AddDeviceScreen.swift"
   }
 }
