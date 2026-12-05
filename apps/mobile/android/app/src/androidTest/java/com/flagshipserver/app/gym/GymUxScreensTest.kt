@@ -135,17 +135,13 @@ class GymUxScreensTest : GymBase() {
         return v!!
     }
 
+    @org.junit.Ignore("No disk key on this phone until unlock v3 (Q01 P20/P21): `.com`'s backup is never read (P23)")
     @Test
     fun watchBootKeyPerServerOnAndOff() {
         launch(tab = "settings", adminRoot = true)
         // The switch only reads the key this phone pinned at the server's first blessing.
         com.flagshipserver.app.core.ServerKeyPins.shared.forget("home.smoketest.flagship.services")
         com.flagshipserver.app.core.ServerKeyPins.shared.recordFirstSeen("home.smoketest.flagship.services", "51".repeat(32))
-        // The disk key `.com` keeps for this phone, sealed to its account key as an install does.
-        mailboxMock.sealedLuksKeyFor = {
-            val irkPub = com.flagshipserver.app.core.HexUtil.decode(com.flagshipserver.app.keystore.Keystore.irkPubHex())!!
-            com.flagshipserver.app.core.HexUtil.encode(com.flagshipserver.app.core.SecretSeal.sealForEd25519Recipient(ByteArray(32) { 7 }, irkPub))
-        }
         tap("settings-open-account-security", 15_000)
         waitUntilExists("watch-delegate-toggle", 15_000)
         composeRule.onNodeWithTag("watch-delegate-toggle").performScrollTo().performClick2()

@@ -26,8 +26,9 @@ interface ShareKeys {
     /** Any account key `.com` accepts for reading the owner's share rows (the IRK). */
     suspend fun accountKey(reason: String): Ed25519Sign
 
-    /** The IRK seed, which opens the disk key the installer sealed to it. */
-    suspend fun irkSeed(reason: String): ByteArray
+    /** This phone's own copy of the server's disk key, or null. `.com`'s disk-key backup is the account's
+     *  (pq-suites.md §31.2) and is never read here. */
+    suspend fun diskKey(serverDomain: String, reason: String): ByteArray? = null
 
     /** True when a key can be used without prompting (background refreshes skip otherwise). */
     fun unlocked(): Boolean = true
@@ -676,20 +677,8 @@ class ServerShareClient(
             return
         }
         val reason = FSStrings.get(R.string.let_them_approve_this_servers_start)
-        // `.com` answers only the account's own devices: the read token.
-        val got = AccountReadTokens.authorize(username) { auth ->
-            call(apex, "GET", "${apexBase()}/api/server/${enc(serverDomain)}/sealed-luks-key", headers = auth)
-                .also { if (it.status == 401) throw HttpException(401, "") }
-        }
-        if (got.status == 404) throw ShareException(ShareException.Kind.NotFound, FSStrings.get(R.string.no_disk_key_is_on_file))
-        expectOk(got, "read the disk key")
-        val sealedBlob = HexUtil.decode(decode(got, SealedKeyWire.serializer()).sealedKey)
-            ?: throw ShareException(ShareException.Kind.Invalid, FSStrings.get(R.string.the_disk_key_on_file_is))
-        val diskKey = try {
-            com.flagshipserver.app.core.pq.DiskDeposit.openCopy(serverDomain, sealedBlob, keys.irkSeed(reason))
-        } catch (_: Exception) {
-            throw ShareException(ShareException.Kind.Invalid, FSStrings.get(R.string.this_phones_keys_cant_open_this))
-        }
+        val diskKey = keys.diskKey(serverDomain, reason)?.takeIf { it.isNotEmpty() }
+            ?: throw ShareException(ShareException.Kind.NotFound, FSStrings.get(R.string.no_disk_key_is_on_file))
         val memberPub = HexUtil.decode(memberPubHex)?.takeIf { it.size == 32 }
             ?: throw ShareException(ShareException.Kind.Invalid, FSStrings.get(R.string.their_key_is_malformed))
         val sealedHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(diskKey, memberPub))

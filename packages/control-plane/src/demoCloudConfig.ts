@@ -367,13 +367,9 @@ else
     echo "[flagship-bootstrap] WARNING: no signing priv at $ADMIN_ROOT_PRIV_FILE or $DEMO_IRK_PRIV_FILE; cannot mint entitlements"
 fi
 
-# 7. Seal the LUKS key for the account's devices, quantum-safe (pq-suites.md §24): to the account receive key
-#    .com keeps for the demo account, verified under the account key the recipe names.
-SEALED_LUKS_KEY_HEX="$(flagship-tsx scripts/install-helper.ts \\
-    seal-deposit \\
-    --control-plane "$CTRL_BASE" --username "$USERNAME" --irk-pub "$USER_IRK_PUB" --server-domain "$SERVER_DOMAIN" \\
-    --wait-ms 120000 \\
-    --in "$LUKS_KEY" | tr -d '\\n' || echo '')"
+# 7. Keep the LUKS key inside the encrypted root until the first-boot register step seals the account's copy
+#    (pq-suites.md §31.2): the seal needs the box's read token, so it runs after registration.
+install -m 600 "$LUKS_KEY" /var/flagship/disk-backup-pending.key
 shred -u "$LUKS_KEY" 2>/dev/null || rm -f "$LUKS_KEY"
 
 # 7b. Daemon environment. server-daemon reads its two REQUIRED inputs
@@ -494,16 +490,28 @@ curl -fsS -X POST -H "content-type: application/json" \
     --data @/run/register-payload.json \
     "$REGISTRATION_URL"
 CTRL_BASE=$(echo "$REGISTRATION_URL" | sed 's|/api/server/register$||')
-if [ -n "\${SEALED_LUKS_KEY_HEX:-}" ]; then
-    flagship-tsx scripts/install-helper.ts sign-sealed-key \
-        "\${ID_ARGS[@]/--priv-hex/--priv}" \
-        --server-id "$SERVER_DOMAIN" \
-        --sealed-hex "$SEALED_LUKS_KEY_HEX" \
-        --issued-at "$NOW" \
-        > /run/sealed-key-payload.json
-    curl -fsS -X POST -H "content-type: application/json" \
-        --data @/run/sealed-key-payload.json \
-        "$CTRL_BASE/api/server/$SERVER_DOMAIN/sealed-luks-key"
+# The account's copy of the disk key (pq-suites.md §31.2): sealed to the recipient of the account's verified
+# authorization state (the recipe pins its genesis). Best effort on a demo box: without a pinned account the box
+# keeps no copy on .com and logs why.
+if [ -s /var/flagship/disk-backup-pending.key ]; then
+    if flagship-tsx scripts/install-helper.ts seal-disk-backup "\${ID_ARGS[@]}" \
+        --control-plane "$CTRL_BASE" --username "$USERNAME" --server-domain "$SERVER_DOMAIN" \
+        --blob /var/flagship/install-blob.json --wait-ms 120000 \
+        --in /var/flagship/disk-backup-pending.key > /run/disk-backup.json && [ -s /run/disk-backup.json ]; then
+        flagship-tsx scripts/install-helper.ts sign-sealed-key \
+            "\${ID_ARGS[@]/--priv-hex/--priv}" \
+            --server-id "$SERVER_DOMAIN" \
+            --backup /run/disk-backup.json \
+            --issued-at "$NOW" \
+            > /run/sealed-key-payload.json
+        curl -fsS -X POST -H "content-type: application/json" \
+            --data @/run/sealed-key-payload.json \
+            "$CTRL_BASE/api/server/$SERVER_DOMAIN/sealed-luks-key" \
+            || echo "[register] WARNING: the disk-key backup upload failed"
+    else
+        echo "[register] WARNING: no disk-key backup sealed (the recipe pins no verifiable account state)"
+    fi
+    shred -u /var/flagship/disk-backup-pending.key 2>/dev/null || rm -f /var/flagship/disk-backup-pending.key
 fi
 date > /var/flagship/registered.flag
 echo "[register] done"
@@ -518,7 +526,6 @@ USERNAME=$USERNAME
 SERVER_NAME=$SERVER_NAME
 REGISTRATION_URL=$REGISTRATION_URL
 SERVER_IDENTITY_PRIV_HEX=$SERVER_IDENTITY_PRIV_HEX
-SEALED_LUKS_KEY_HEX=$SEALED_LUKS_KEY_HEX
 ENV
 chmod 600 /etc/flagship-bootstrap.env
 

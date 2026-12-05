@@ -73,7 +73,6 @@ fun watchResponder(app: AppState, mailbox: SecretMailboxClient, inForeground: ()
                     watchDelegate = { SessionIrkAccess.watchDelegate() },
                     ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(user, m) },
                     strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
-                    accountKemSeeds = { listOfNotNull(com.flagshipserver.app.keystore.Keystore.umkSeedIfOpen()?.let { u -> com.flagshipserver.app.core.pq.DiskDeposit.accountKemSeed(u).also { u.fill(0) } }) },
                 ).asWatchApprovalSource()
             }
         },

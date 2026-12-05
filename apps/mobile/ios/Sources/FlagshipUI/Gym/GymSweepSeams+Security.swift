@@ -39,12 +39,6 @@ extension GymSweepSeams {
             _ = try? Keystore.loadOrCreateWatchDelegateKey()
             _ = try? Keystore.loadOrCreateWatchBootKey()
             WatchBootKeyStore().delegateExpiresAt = Int64(Date().timeIntervalSince1970 * 1000) + WatchBootDelegate.maxMs
-            // The server's disk key, sealed for the account key as the installer leaves it.
-            if let irk = Keystore.gymIRK(),
-               let sealed = try? SecretSeal.sealForEd25519Recipient(plaintext: Data(repeating: 0x5a, count: 32),
-                                                                    recipientEd25519Pub: irk.publicKey.rawRepresentation) {
-                mocks.mailbox.sealedLuksKeyHex = HexUtil.encode(sealed)
-            }
         }
     }
 }

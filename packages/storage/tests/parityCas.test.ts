@@ -1044,28 +1044,20 @@ describe("D1 ↔ InMemory parity — CAS / conditional surface", () => {
   // luksKeys — idempotent sealed-blob overwrite + delete-absent no-op.
   // ────────────────────────────────────────────────────────────────────
   describe("luksKeys", () => {
-    it("putSealed overwrites; getSealed round-trips; deleteSealed is idempotent", async () => {
+    it("putSealed keeps the newest umkEpoch; getSealed round-trips; deleteSealed is idempotent", async () => {
       const r = await parityCase(async (s) => {
-        await s.luksKeys.putSealed({ serverDomain: "box.alice", sealedKeyHex: "v1", sealedAt: 1 });
-        await s.luksKeys.putSealed({ serverDomain: "box.alice", sealedKeyHex: "v2", sealedAt: 2 });
+        const rec = (umkEpoch: number, wireJson: string) => ({ serverDomain: "box.alice", serverId: "5e".repeat(32), accountId: "a1".repeat(16), umkEpoch, wireJson, storedAt: umkEpoch });
+        const first = await s.luksKeys.putSealed(rec(2, "v2"));
+        const older = await s.luksKeys.putSealed(rec(1, "v1"));
+        const same = await s.luksKeys.putSealed(rec(2, "v2b"));
         const got = await s.luksKeys.getSealed("box.alice");
         await s.luksKeys.deleteSealed("box.alice");
         await s.luksKeys.deleteSealed("box.alice"); // absent → no-op
         const afterDelete = await s.luksKeys.getSealed("box.alice");
         const missing = await s.luksKeys.getSealed("ghost.alice");
-        return {
-          sealed: got?.sealedKeyHex,
-          sealedAt: got?.sealedAt,
-          afterDeleteDefined: afterDelete !== undefined,
-          missingDefined: missing !== undefined,
-        };
+        return { first, older, same, wire: got?.wireJson, epoch: got?.umkEpoch, afterDeleteDefined: afterDelete !== undefined, missingDefined: missing !== undefined };
       });
-      expect(r).toEqual({
-        sealed: "v2",
-        sealedAt: 2,
-        afterDeleteDefined: false,
-        missingDefined: false,
-      });
+      expect(r).toEqual({ first: true, older: false, same: true, wire: "v2b", epoch: 2, afterDeleteDefined: false, missingDefined: false });
     });
   });
 

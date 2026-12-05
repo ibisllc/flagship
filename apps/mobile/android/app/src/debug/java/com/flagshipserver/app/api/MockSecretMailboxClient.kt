@@ -16,7 +16,6 @@ class MockSecretMailboxClient : SecretMailboxClient {
     /** #56 — outstanding install orders surfaced by [fetchPods] alongside
      *  the registered [directory]. */
     var pendingOrders: List<PendingPodEntry> = emptyList()
-    var sealedLuksKeyHex: String? = null
     /** What [fetchPqKeyBinding] and [fetchBoxKem] return, per lowercased domain (the box's receive key, pq-suites.md §23). */
     var boxPqKeyBindings: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
     var boxKems: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
@@ -47,9 +46,6 @@ class MockSecretMailboxClient : SecretMailboxClient {
     }
     private val answeredNonces = mutableSetOf<String>()
 
-    /** Seals a disk key for the phone on demand (the gym seals one to this device's IRK). */
-    var sealedLuksKeyFor: (suspend (String) -> String?)? = null
-
     /** What GET /api/users/:u/secret-requests returns (box-signed, read-token). */
     var signedRequests: List<SignedSecretRequest> = emptyList()
     override suspend fun readSecretRequests(username: String) = SignedSecretRequestsResponse(signedRequests)
@@ -78,11 +74,6 @@ class MockSecretMailboxClient : SecretMailboxClient {
     override suspend fun deleteWatchBootKey(serverDomain: String, bootAuth: String) {
         watchBootDeletes += serverDomain to bootAuth
         watchBootKeys.remove(serverDomain.lowercase())
-    }
-
-    override suspend fun fetchSealedLuksKey(serverDomain: String, username: String): SealedLuksKeyResponse {
-        val hex = sealedLuksKeyHex ?: sealedLuksKeyFor?.invoke(serverDomain) ?: throw HttpException(404, "no sealed key on file")
-        return SealedLuksKeyResponse(serverDomain, hex, 1L)
     }
 
     /** Make every [fetchPods] throw (tests of a service that is down). */

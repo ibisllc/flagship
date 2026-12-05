@@ -27,23 +27,9 @@ interface SecretMailboxClient {
      *  polls for it. Write-once. */
     suspend fun postResponse(response: SecretResponseBody, bootAuth: String)
 
-    /** GET /api/server/:domain/sealed-luks-key — the LUKS key sealed FOR
-     *  the phone. 404 → no sealed key on file. Stays on the identity plane. */
-    suspend fun fetchSealedLuksKey(serverDomain: String, username: String): SealedLuksKeyResponse
-
     /** POST /api/server/:host/rekey-deposit — an admin-root-signed re-key after an account-key change
      *  (docs/account-key-rotation.md "Servers"). Returns the HTTP status (0 when it never got one). */
     suspend fun postRekeyDeposit(serverDomain: String, carrier: kotlinx.serialization.json.JsonObject): Int = 0
-
-    /** POST /api/server/:host/sealed-luks-key/rekey — the disk key sealed again to the new account key. */
-    suspend fun postSealedLuksKeyRekey(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int = 0
-
-    /** POST /api/server/:host/sealed-luks-key/hybrid — a pre-0.5 X25519 copy moved to the hybrid form, once
-     *  (pq-suites.md §24). Returns the HTTP status (0 when it never got one). */
-    suspend fun postSealedLuksKeyHybrid(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int = 0
-
-    /** PUT /api/accounts/:u/account-kem — the account receive key, signed by the account key (pq-suites.md §24). */
-    suspend fun putAccountKem(username: String, binding: kotlinx.serialization.json.JsonObject): Int = 0
 
     /** GET /api/server/:host/boot-key: the STK-signed binding of the box's boot key, or null when
      *  the box has none (404). Public; the caller verifies it under the pinned STK. */
@@ -475,13 +461,6 @@ data class SignedSecretRequest(
 
 @Serializable
 data class SignedSecretRequestsResponse(val requests: List<SignedSecretRequest> = emptyList())
-
-@Serializable
-data class SealedLuksKeyResponse(
-    val serverDomain: String,
-    val sealedKey: String,        // hex — sealed FOR the phone
-    val sealedAt: Long,
-)
 
 /** The `lease` object inside a box-sealed-lease deposit body (matches
  *  handlePostBoxSealedLease). */
@@ -926,30 +905,9 @@ class LiveSecretMailboxClient(
         )
     }
 
-    // `.com` hands the IRK-sealed disk key only to the account's own devices.
-    override suspend fun fetchSealedLuksKey(serverDomain: String, username: String): SealedLuksKeyResponse {
-        val encoded = java.net.URLEncoder.encode(serverDomain, "UTF-8")
-        return AccountReadTokens.authorize(username) { auth ->
-            transport.getJson(
-                "$base/api/server/$encoded/sealed-luks-key",
-                responseSerializer = SealedLuksKeyResponse.serializer(),
-                extraHeaders = auth,
-            )
-        }
-    }
-
     override suspend fun postRekeyDeposit(serverDomain: String, carrier: kotlinx.serialization.json.JsonObject): Int =
         postStatus("$base/api/server/${java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")}/rekey-deposit",
             kotlinx.serialization.json.buildJsonObject { put("deposit", carrier) }.toString())
-
-    override suspend fun postSealedLuksKeyRekey(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int =
-        postStatus("$base/api/server/${java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")}/sealed-luks-key/rekey", body.toString())
-
-    override suspend fun postSealedLuksKeyHybrid(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int =
-        postStatus("$base/api/server/${java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")}/sealed-luks-key/hybrid", body.toString())
-
-    override suspend fun putAccountKem(username: String, binding: kotlinx.serialization.json.JsonObject): Int =
-        postStatus("$base/api/accounts/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/account-kem", binding.toString(), method = "PUT")
 
     private suspend fun postStatus(url: String, json: String, method: String = "POST"): Int = runCatching {
         transport.execute(

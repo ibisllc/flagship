@@ -45,11 +45,8 @@ final class TransferViewModelTests: XCTestCase {
     func testGiverPollResealsDiskKeyOnClaim() async {
         let giver = key(11)
         let acquirer = key(22)
-        // The box's disk key, sealed FOR the giver IRK at install time.
+        // The box's disk key, as this device holds it.
         let diskKey = Data(repeating: 0x42, count: 32)
-        let sealedForGiver = try! SecretSeal.sealForEd25519Recipient(
-            plaintext: diskKey, recipientEd25519Pub: giver.publicKey.rawRepresentation
-        )
         let client = MockServerTransferClient()
         client.scriptedPoll = TransferClaimPoll(
             newServerDomain: "home.bob.flagship.services",
@@ -57,11 +54,10 @@ final class TransferViewModelTests: XCTestCase {
             acquirerIrkPub: HexUtil.encode(acquirer.publicKey.rawRepresentation)
         )
         let mailbox = MockSecretMailboxClient()
-        mailbox.sealedLuksKeyHex = HexUtil.encode(sealedForGiver)
 
         let vm = TransferGiverViewModel(
             client: client, mailbox: mailbox, serverDomain: host, username: "alice",
-            signer: { _ in giver }, now: { 1700 }, hasAdminRoot: { false }
+            signer: { _ in giver }, now: { 1700 }, hasAdminRoot: { false }, diskKey: { _ in diskKey }
         )
         await vm.start()
         let done = await vm.pollOnce()
@@ -203,9 +199,6 @@ final class TransferViewModelTests: XCTestCase {
         let giverRoot = key(33)
         let acquirer = key(22)
         let diskKey = Data(repeating: 0x42, count: 32)
-        let sealedForGiver = try! SecretSeal.sealForEd25519Recipient(
-            plaintext: diskKey, recipientEd25519Pub: giver.publicKey.rawRepresentation
-        )
         let client = MockServerTransferClient()
         client.scriptedPoll = TransferClaimPoll(
             newServerDomain: "home.bob.flagship.services",
@@ -215,12 +208,11 @@ final class TransferViewModelTests: XCTestCase {
         )
         client.adminHandoffError = ScreensClientError.http(status: 500, message: "boom")
         let mailbox = MockSecretMailboxClient()
-        mailbox.sealedLuksKeyHex = HexUtil.encode(sealedForGiver)
 
         let vm = TransferGiverViewModel(
             client: client, mailbox: mailbox, serverDomain: host, username: "alice",
             signer: { _ in giver }, now: { 1700 },
-            hasAdminRoot: { true }, adminRootKey: { _ in giverRoot }
+            hasAdminRoot: { true }, adminRootKey: { _ in giverRoot }, diskKey: { _ in diskKey }
         )
         await vm.start()
         let done = await vm.pollOnce()

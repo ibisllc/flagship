@@ -146,7 +146,8 @@ describe("the bootstrap keeps keyd's key on a retail box", () => {
     for (const step of ["sign-server-register", "sign-boot-key-binding"]) {
       expect(bootstrap).toMatch(new RegExp(`install-helper\\.ts ${step} "\\$\\{ID_ARGS\\[@\\]\\}"`));
     }
-    expect(bootstrap).toContain('flagship-tsx scripts/install-helper.ts sign-sealed-key "${SEAL_ID_ARGS[@]}"');
+    expect(bootstrap).toContain('flagship-tsx scripts/install-helper.ts sign-sealed-key "${SIGN_ID_ARGS[@]}"');
+    expect(bootstrap).toContain('flagship-tsx scripts/install-helper.ts seal-disk-backup "${SEAL_ID_ARGS[@]}"');
     const r = run(true);
     expect(r.status, r.err).toBe(0);
     expect(r.result).toBe(`RESULT||${"ab".repeat(32)}|--keyd-socket /run/flagship-keyd/keyd.sock`);

@@ -357,20 +357,6 @@ public enum ServerTransferFlow {
         return TransferRehomeAuthBody(issuedAt: issuedAt, signatureHex: HexUtil.encode(sig))
     }
 
-    /// GIVER: open the box's install-time disk key (sealed FOR the giver IRK)
-    /// with the giver IRK seed — the first half of the re-seal step.
-    /// The copy is hybrid to the giver's account receive key (pq-suites.md §24) when `giverKemSeed` opens it, or a
-    /// pre-0.5 copy sealed for the giver IRK.
-    public static func openGiverDiskKey(serverDomain: String, sealedHex: String, giverIrk: Curve25519.Signing.PrivateKey,
-                                        giverKemSeed: [UInt8]? = nil) throws -> Data {
-        guard let blob = HexUtil.decode(sealedHex) else { throw TransferError.malformedQR }
-        if DiskDeposit.isHybrid([UInt8](blob)) {
-            guard let giverKemSeed else { throw TransferError.malformedQR }
-            return Data(try DiskDeposit.open(kemSeed: giverKemSeed, serverDomain: serverDomain, sealed: [UInt8](blob)))
-        }
-        return try SecretSeal.openWithEd25519Seed(blob: blob, recipientEd25519Seed: giverIrk.rawRepresentation)
-    }
-
     /// A fresh 32-byte random nonce.
     public static func random32() -> Data {
         var b = Data(count: 32)

@@ -5,8 +5,9 @@
  *   1. POST /api/secret-requests on `.com` with an IRK-signed mailbox claim: the account's pending requests.
  *   2. Keep only this server's, signed by the key they name (the STK, or the boot key a disk unlock is signed
  *      with; the lane's own box, so the binding to the directory STK is reported, not enforced).
- *   3. unlock-key: GET the disk key `.com` holds (`/sealed-luks-key`, read token), open it with the account
- *      receive key (pq-suites.md §24; a pre-0.5 X25519 copy with the IRK seed), answer with a v2 reply (strict from
+ *   3. unlock-key: GET the account's disk-key backup `.com` holds (`/sealed-luks-key`, read token,
+ *      `flagship/disk-backup/v3`, pq-suites.md §31.2), open it with the UMK for this server's id (keyId of the STK
+ *      and the ML-DSA key its verified binding names), answer with a v2 reply (strict from
  *      genesis, B-1: the box's v2 material verified under its STK binding, the request's v2 extension under the boot
  *      key's hybrid key, the reply hybrid-sealed to the per-boot reply key and signed by the account key's hybrid
  *      key), POST it to the boot worker under an owner-IRK `Flagship-Boot-v1` header. A request without v2 (a box
@@ -28,9 +29,7 @@ import {
   verifyBootPq,
   verifySecretRequestV2,
   type VerifiedBootPq,
-  isHybridDeposit,
-  openDiskDeposit,
-  openSealedFromEd25519Recipient,
+  openDiskBackup,
   signAutoUnlockLeaseV2,
   signBootAuth,
   signBootSuspension,
@@ -38,7 +37,6 @@ import {
   signRootEntitlement,
   verifySecretRequest,
   hybridSign,
-  signAccountKemBinding,
   type RootEntitlement,
   type SecretPurpose,
 } from "@flagship/protocol";
@@ -156,15 +154,6 @@ export class BootApprover {
     }, 20_000);
     this.accountKeyBound = r.status === 200 || r.status === 201;
     if (!this.accountKeyBound) this.log(`approver: the account key's hybrid binding ${r.status}: ${short(r.text)}`);
-    // The account receive key the installer seals the disk key's copy to (pq-suites.md §24), as the creating device
-    // publishes it before a recipe exists.
-    const kem = signAccountKemBinding({ username: this.acct.username, umkSeed: this.acct.keys.umk, irkPubHex: bytesToHex(this.acct.keys.irk.publicKey), issuedAt: Date.now(), irkSign: (m) => ed25519.sign(m, this.acct.keys.irk.privateKey) });
-    const k = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(this.acct.username)}/account-kem`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(kem),
-    }, 20_000);
-    if (k.status !== 200) this.log(`approver: the account receive key ${k.status}: ${short(k.text)}`);
     return this.accountKeyBound;
   }
 
@@ -341,12 +330,16 @@ export class BootApprover {
 
   private async diskKey(): Promise<Uint8Array> {
     const headers = await accountReadHeaders(CONTROL, this.acct.username, this.acct.keys.irk);
+    const pods = await tryHttp(`https://${CONTROL}/api/users/${encodeURIComponent(this.acct.username)}/pods`, { headers }, 20_000);
+    const stk = ((pods.json?.pods ?? []) as Array<{ serverDomain?: string; identityPubKey?: string }>).find((p) => p.serverDomain === this.serverDomain)?.identityPubKey?.toLowerCase();
+    assert(!!stk, `no STK for ${this.serverDomain} on /pods`);
+    const binding = await boxBinding(`https://${CONTROL}`, this.serverDomain, stk!);
     const r = await tryHttp(`https://${CONTROL}/api/server/${encodeURIComponent(this.serverDomain)}/sealed-luks-key`, { headers }, 20_000);
-    assert(r.status === 200 && typeof r.json?.sealedKey === "string", `sealed-luks-key ${r.status}: ${short(r.text)}`);
-    const sealed = hexToBytes(r.json.sealedKey);
-    return isHybridDeposit(sealed)
-      ? openDiskDeposit({ umkSeed: this.acct.keys.umk, serverDomain: this.serverDomain, sealed })
-      : openSealedFromEd25519Recipient(sealed, this.acct.keys.irk.privateKey);
+    assert(r.status === 200 && typeof r.json?.backup === "object", `sealed-luks-key ${r.status}: ${short(r.text)}`);
+    // The lane's own throwaway account: it has no verified authorization state of its own, so the account id is the
+    // copy's (the envelope still fails for any other server id or UMK).
+    const accountId = String((r.json.backup as { accountId?: unknown }).accountId ?? "");
+    return openDiskBackup({ umk: this.acct.keys.umk, wire: r.json.backup, expect: { accountId, serverId: binding.keyIdHex } });
   }
 
   private async post(req: PendingBootRequest, sealedHex: string): Promise<void> {

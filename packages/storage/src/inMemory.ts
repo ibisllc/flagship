@@ -673,8 +673,11 @@ export class InMemoryProvisionStatusStorage implements ProvisionStatusStorage {
 
 export class InMemoryLuksKeyStorage implements LuksKeyStorage {
   private sealed = new Map<string, SealedLuksKeyRecord>();
-  async putSealed(rec: SealedLuksKeyRecord): Promise<void> {
+  async putSealed(rec: SealedLuksKeyRecord): Promise<boolean> {
+    const cur = this.sealed.get(rec.serverDomain);
+    if (cur && cur.umkEpoch > rec.umkEpoch) return false;
     this.sealed.set(rec.serverDomain, { ...rec });
+    return true;
   }
   async getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined> {
     const r = this.sealed.get(serverDomain);

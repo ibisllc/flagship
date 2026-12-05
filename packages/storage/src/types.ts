@@ -688,21 +688,21 @@ export interface RoutingStorage {
 
 export interface SealedLuksKeyRecord {
   serverDomain: string;
-  sealedKeyHex: string;
-  sealedAt: number;
+  /** `keyId(0x0002, stk)` of the server (pq-suites.md §26.4). */
+  serverId: string;
+  accountId: string;
+  umkEpoch: number;
+  /** The `flagship/disk-backup/v3` wire (§31.2), as the server sent it. */
+  wireJson: string;
+  storedAt: number;
 }
 
+/** The disk-key backup `.com` keeps per server (pq-suites.md §31.2, D1 0190 `disk_backups`). */
 export interface LuksKeyStorage {
-  /** Server stores its sealed LUKS root key (sealed-with-BAK). Idempotent overwrite. */
-  putSealed(rec: SealedLuksKeyRecord): Promise<void>;
-  /** Public read of the sealed blob (useless without the phone). */
+  /** Keeps the copy unless the one on file has a newer umkEpoch; returns whether it was kept. */
+  putSealed(rec: SealedLuksKeyRecord): Promise<boolean>;
   getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined>;
-  /**
-   * Drop the sealed blob for a domain. Called on server release so a reused
-   * name starts clean. Idempotent — deleting an absent row is a no-op. The
-   * stale blob is harmless if left (it's sealed to the old box's STK and is
-   * overwritten on reuse), but clearing it keeps the reservation tidy.
-   */
+  /** Drops the copy (server release, revoke, account deletion). Idempotent. */
   deleteSealed(serverDomain: string): Promise<void>;
 }
 

@@ -37,7 +37,7 @@ class ServerShareClientFlowTest {
         override suspend fun umk(reason: String): ByteArray = umkSeed.also { reasons += reason }
         override suspend fun sensitive(reason: String): Ed25519Sign = Ed25519Sign(irk).also { reasons += reason }
         override suspend fun accountKey(reason: String): Ed25519Sign = Ed25519Sign(irk)
-        override suspend fun irkSeed(reason: String): ByteArray = irk
+        override suspend fun diskKey(serverDomain: String, reason: String): ByteArray = ByteArray(32) { 7 }
         override fun adminRootPubHex(): String? = adminPubHex
         override suspend fun adminRoot(reason: String): Ed25519Sign = Ed25519Sign(adminSeed!!).also { reasons += "admin: $reason" }
     }
@@ -174,8 +174,6 @@ class ServerShareClientFlowTest {
                     unlockCopyKey = sealed?.let { u.memberPubHex }
                     ok()
                 }
-                url == "$apex/api/server/$domain/sealed-luks-key" ->
-                    ok(buildJsonObject { put("sealedKey", HexUtil.encode(SecretSeal.sealForEd25519Recipient(diskKey, ownerPub))) })
                 share != null -> {
                     val row = rows[share.groupValues[1]] ?: return err(404, "no such share")
                     if (!tokenOk(row, h)) return err(404, "no such share")

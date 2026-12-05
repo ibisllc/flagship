@@ -74,10 +74,12 @@ class WatchBootOptIn(
     private val irk: IrkAccess,
     private val store: WatchBootKeyStore,
     private val pins: ServerKeyPins,
-    /** The signed-in account: `.com` hands the sealed disk key only to its own devices. */
+    /** The signed-in account. */
     private val username: () -> String?,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val nonceGen: () -> ByteArray = { SecretRequestCoordinator.randomNonce() },
+    /** This phone's own copy of the server's disk key; `.com`'s disk-key backup (pq-suites.md §31.2) is never read here. */
+    private val diskKeyFor: suspend (serverDomain: String) -> ByteArray? = { null },
 ) {
     /** Deposit a copy for [delegatePubHex], lasting no longer than the delegate. Returns its end. */
     suspend fun enable(serverDomain: String, delegatePubHex: String, delegateExpiresAt: Long, reason: String): Long {
@@ -85,14 +87,9 @@ class WatchBootOptIn(
         pins.pinnedStk(serverDomain) ?: throw ServerKeyNotPinnedException()
         val key = store.loadOrCreate()
         val material = irk.resolve(reason)
-        val user = username() ?: throw IllegalStateException(FSStrings.get(com.flagshipserver.app.R.string.sign_in_to_approve_this_server))
-        val sealed = HexUtil.decode(mailbox.fetchSealedLuksKey(serverDomain, user).sealedKey)?.takeIf { it.isNotEmpty() }
+        username() ?: throw IllegalStateException(FSStrings.get(com.flagshipserver.app.R.string.sign_in_to_approve_this_server))
+        val diskKey = diskKeyFor(serverDomain)?.takeIf { it.isNotEmpty() }
             ?: throw SecretRequestCoordinator.CoordinatorException.NoSealedLuksKey
-        val diskKey = try {
-            com.flagshipserver.app.core.pq.DiskDeposit.openCopy(serverDomain, sealed, material.seed)
-        } catch (_: Throwable) {
-            throw SecretRequestCoordinator.CoordinatorException.LuksUnsealFailed
-        }
         val issuedAt = now()
         // A minute short of the delegate's end, so the worker's "cannot outlast" check holds.
         val expiresAt = minOf(issuedAt + WatchBootDelegate.MAX_MS - 60_000, delegateExpiresAt - 60_000)

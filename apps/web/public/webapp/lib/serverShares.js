@@ -459,7 +459,7 @@ export async function cancelShareOffer(serverDomain, shareId, deps = {}) {
 
 async function defaultOpenDiskKey(d, serverDomain) {
   try {
-    return await readDiskKey(serverDomain, { umk: d.umk, username: d.username, fetch: d.fetch, comBase: d.apex });
+    return await readDiskKey(serverDomain);
   } catch (e) {
     if (e?.code === "no-disk-key") throw new ShareError(tr("This server has no disk key on file, so there's no start-up to approve."), "no-disk-key", 404);
     if (e?.code === "disk-key") throw new ShareError(tr("Couldn't read this server's disk key."), "disk-key");

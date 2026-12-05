@@ -601,7 +601,7 @@ export async function resealDiskKeyForAcquirer(args, deps = {}) {
   const diskKey =
     typeof deps.openDiskKey === "function"
       ? await deps.openDiskKey()
-      : await defaultOpenGiverDiskKey({ serverDomain, username, umk, origin, fetch: f });
+      : await defaultOpenGiverDiskKey({ serverDomain });
 
   // 2. Re-seal to the acquirer IRK (Ed25519 pub → X25519 → seal).
   const acquirerX = ed25519PubToX25519(hexFromHexString(acquirerIrkPubHex));
@@ -720,9 +720,9 @@ export async function claimResealedDiskKey(args, deps = {}) {
   return { ready: true, diskKey };
 }
 
-async function defaultOpenGiverDiskKey({ serverDomain, username, umk, origin, fetch: f }) {
-  // `.com`'s copy: hybrid, or a pre-0.5 copy moved on the way (pq-suites.md §24).
-  return readDiskKey(serverDomain, { umk, username, fetch: f, comBase: origin });
+async function defaultOpenGiverDiskKey({ serverDomain }) {
+  // Never `.com`'s backup copy (pq-suites.md §31.2).
+  return readDiskKey(serverDomain);
 }
 
 function hexFromHexString(hex) {

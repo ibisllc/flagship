@@ -679,12 +679,12 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     expect(b).toContain("head -c 64 /dev/urandom > \"$LUKS_KEY\"");
     expect(b).toContain("cryptsetup luksAddKey");
     expect(b).toContain("cryptsetup luksRemoveKey");
-    // seal-deposit + sign-sealed-key + POST to sealed-luks-key, like install.sh.
-    expect(b).toContain("install-helper.ts seal-deposit");
-    // Sealed to the account receive key the account key (userPubKey) vouches for on `.com` (pq-suites.md §24), so
-    // the binding is checked under the IRK, NOT phoneDelegatedPubKey (whose private half the phone discards).
-    expect(b).toContain('USER_PUB_HEX="$(jq -r .authCode.userPubKey "$BLOB_JSON")"');
-    expect(b).toContain('--irk-pub "$USER_PUB_HEX"');
+    // seal-disk-backup + sign-sealed-key + POST to sealed-luks-key (pq-suites.md §31.2): sealed to the recipient of
+    // the account state the helper verifies from the recipe's genesis, so it reads the recipe itself.
+    expect(b).toContain("install-helper.ts seal-disk-backup");
+    expect(b).toContain('--blob "$BLOB_JSON"');
+    expect(b).not.toContain("seal-deposit");
+    expect(b).toContain("--backup /run/disk-backup.json");
     expect(b).not.toContain("PHONE_DELEGATED_PUBKEY\" \\");
     expect(b).toContain("install-helper.ts sign-sealed-key");
     expect(b).toContain("/sealed-luks-key");
@@ -983,7 +983,7 @@ describe("install-time LUKS key — random per install, removed and verified bef
   it("orders add key < seal + upload < remove < assert < shred", () => {
     const b = encBootstrap();
     const add = b.indexOf("cryptsetup luksAddKey");
-    const seal = b.indexOf("install-helper.ts seal-deposit");
+    const seal = b.indexOf("install-helper.ts seal-disk-backup");
     const upload = b.indexOf("/sealed-luks-key");
     const preCheck = b.indexOf('cryptsetup open --test-passphrase --key-file "$LUKS_KEY"');
     const remove = b.indexOf("cryptsetup luksRemoveKey");
@@ -1345,8 +1345,8 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      // Re-pinned 2026-12-05 (Q01 P17): step C2 hands keyd the disk passphrase and puts the first boot share on /boot.
-      "c65181fead6f55afa52724ecaabbbe8d7616e95fbccf8fd91756627d7fc3301c",
+      // Re-pinned 2026-12-05 (Q01 P17, then P23): step C2 hands keyd the disk passphrase; step B seals the disk-key backup.
+      "06f1595f6ae57df30d40afd1f153859e88e213ce927efbc240d250d5cac8c1bc",
     );
   });
 

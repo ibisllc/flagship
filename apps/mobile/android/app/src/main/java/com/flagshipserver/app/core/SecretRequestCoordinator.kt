@@ -109,10 +109,10 @@ class SecretRequestCoordinator(
     /** Whether the server's policy (as this phone replays it) is strict. */
     private val strictFor: (String) -> Boolean = { false },
     /**
-     * The account receive keys' X-Wing seeds (current account root first, pq-suites.md §24): `.com`'s copy of a disk
-     * key is sealed to one of them. Empty (the default) opens only a pre-0.5 copy.
+     * This phone's own copy of a server's disk key (its unlock wrap, Q01 P20). `.com`'s disk-key backup is the
+     * account's (pq-suites.md §31.2) and a routine unlock never reads it; null fails the unlock as [CoordinatorException.NoSealedLuksKey].
      */
-    private val accountKemSeeds: suspend () -> List<ByteArray> = { emptyList() },
+    private val diskKeyFor: suspend (serverDomain: String) -> ByteArray? = { null },
 ) {
     /** The owner key's hybrid public key and a signer for it. */
     class OwnerPqSigner(val publicKey: ByteArray, val sign: BootUnlockV2.OwnerSigner)
@@ -657,45 +657,16 @@ class SecretRequestCoordinator(
 
     // ---- unlock-key ----------------------------------------------------
 
-    /** Fetch the phone-sealed LUKS key, unseal it with the phone's IRK
-     *  seed (the installer sealed it against the phone IRK pub), then
-     *  re-seal it FOR the request's signer (boot key or STK) bound to (nonce, purpose). */
+    /** This phone's copy of the disk key ([diskKeyFor]), sealed FOR the request's signer (boot key or STK) bound to
+     *  (nonce, purpose). */
     private suspend fun buildUnlockReply(
         verified: VerifiedRequest,
         stkPub: ByteArray,
         material: IrkMaterial,
         strict: Boolean = false,
     ): Pair<String, ByteArray> {
-        val sealedLuks = try {
-            mailbox.fetchSealedLuksKey(verified.serverDomain, username)
-        } catch (e: HttpException) {
-            if (e.status == 404) throw CoordinatorException.NoSealedLuksKey else throw e
-        }
-        val sealedBlob = HexUtil.decode(sealedLuks.sealedKey)?.takeIf { it.isNotEmpty() }
+        val luksKey = diskKeyFor(verified.serverDomain)?.takeIf { it.isNotEmpty() }
             ?: throw CoordinatorException.NoSealedLuksKey
-
-        // The hybrid copy (pq-suites.md §24) opens with the account receive key. A pre-0.5 X25519 copy opens with
-        // the account key's seed and is then moved to the hybrid form, once (the one migration read `.com` allows
-        // until its deadline).
-        val dd = com.flagshipserver.app.core.pq.DiskDeposit
-        val luksKey = if (dd.isHybrid(sealedBlob)) {
-            accountKemSeeds().firstNotNullOfOrNull { seed -> runCatching { dd.open(seed, verified.serverDomain, sealedBlob) }.getOrNull() }
-                ?: throw CoordinatorException.LuksUnsealFailed
-        } else {
-            val opened = try {
-                SecretSeal.openWithEd25519Seed(sealedBlob, material.seed)
-            } catch (_: Throwable) {
-                throw CoordinatorException.LuksUnsealFailed
-            }
-            accountKemSeeds().firstOrNull()?.let { kemSeed ->
-                runCatching {
-                    // The box seals its next copy (a keyslot change) to the account receive key: publish it too.
-                    mailbox.putAccountKem(username, dd.bindingJson(username, kemSeed, material.seed, now()))
-                    mailbox.postSealedLuksKeyHybrid(verified.serverDomain, dd.migrationBody(verified.serverDomain, opened, sealedBlob, kemSeed, material.seed, now()))
-                }
-            }
-            opened
-        }
 
         // Boot unlock v2 (pq-suites.md §19). Strict from genesis (0.5 PQ gate B-1): only a v2 reply leaves this
         // device; without the box's material or the owner key's ML-DSA half nothing is sent.

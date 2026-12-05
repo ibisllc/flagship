@@ -192,23 +192,7 @@ extension ActivityTab {
             // Boot unlock v2: seal hybrid and sign with the account key's PQ half when the box
             // publishes v2 material; a strict server takes nothing else.
             ownerPqProvider: { irk in await QuantumSafetyService.ownerPqSigner(irk: irk, username: username) },
-            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) },
-            // The disk key's hybrid copy on `.com` (pq-suites.md §24), and the one move of a pre-0.5 copy.
-            accountKemSeedProvider: {
-                [try await Keystore.deriveAccountKemSeed(reason: String(localized: "Unseal the disk key"))]
-            },
-            migrateClassicalCopy: { serverDomain, diskKey, classical in
-                guard let irk = try? await Keystore.deriveIRK(reason: String(localized: "Unseal the disk key")),
-                      let kemSeed = try? await Keystore.deriveAccountKemSeed(reason: String(localized: "Unseal the disk key")),
-                      let body = try? DiskDeposit.migrationBody(serverDomain: serverDomain, diskKey: diskKey, classicalSealed: classical,
-                                                                kemSeed: kemSeed, irk: irk, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)) else { return }
-                // The box seals its next copy (a keyslot change) to the account receive key: publish it too.
-                if let kemBody = try? DiskDeposit.bindingJson(username: username, kemSeed: kemSeed, irk: irk, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)) {
-                    _ = try? await server.accountKeyCall(method: "PUT", path: "/api/accounts/\(username.lowercased())/account-kem", authorization: nil, body: kemBody)
-                }
-                let path = "/api/server/\(serverDomain.lowercased())/sealed-luks-key/hybrid"
-                _ = try? await server.accountKeyCall(method: "POST", path: path, authorization: nil, body: body)
-            }
+            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) }
         )
     }
 }

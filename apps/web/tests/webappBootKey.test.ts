@@ -2,7 +2,7 @@
 // unencrypted /boot), adopted only through a binding the pinned STK signed.
 import { describe, expect, it, vi } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { deriveIRK, ed, openAutoUnlockLeaseV2, sealForEd25519Recipient, signBootKeyBinding, bootKeyBindingToWire } from "@flagship/protocol";
+import { deriveIRK, ed, openAutoUnlockLeaseV2, signBootKeyBinding, bootKeyBindingToWire } from "@flagship/protocol";
 import { enableLongLived } from "../public/webapp/lib/leases.js";
 import { bootKeyFor, sharedBootKeyFor } from "../public/webapp/lib/bootKey.js";
 import { repinBoxKey } from "../public/webapp/lib/boxKeyPins.js";
@@ -40,7 +40,6 @@ function world(bindingBody: unknown | null) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (url.endsWith("/boot-key")) return bindingBody ? json(200, bindingBody) : json(404, {});
-    if (url.endsWith("/sealed-luks-key")) return json(200, { sealedKey: hex(sealForEd25519Recipient(luksKey, irk.publicKey)) });
     if (url.endsWith("/unlock-key/lease-v2")) return json(200, { ok: true });
     return json(404, {});
   });
@@ -58,6 +57,7 @@ async function deposit(w: ReturnType<typeof world>) {
     boxStk: async () => hex(stk.publicKey),
     readSuspension: async () => ({ suspended: false, epoch: 0, seq: 0 }),
     deadMan: null,
+    readDiskKey: async () => luksKey.slice(),
     pqMaterial: pqUnlockDeps.pqMaterial,
     ownerSigner: pqUnlockDeps.ownerSigner,
   });

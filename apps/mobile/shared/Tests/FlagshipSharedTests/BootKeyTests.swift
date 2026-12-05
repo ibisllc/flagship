@@ -113,15 +113,15 @@ final class BootKeyCoordinatorTests: XCTestCase {
     private func world(_ f: Fixture) throws -> (MockSecretMailboxClient, SecretRequestCoordinator) {
         let mailbox = MockSecretMailboxClient()
         mailbox.directory = [PodDirectoryEntry(serverDomain: f.domain, identityPubKey: HexUtil.encode(f.stk.publicKey.rawRepresentation))]
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: luks, recipientEd25519Pub: unsealPub))
+        let luks = self.luks
         let coord = SecretRequestCoordinator(
             mailbox: mailbox, username: user,
             irkProvider: { try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x07, count: 32)) },
             unsealSeedProvider: { _ in [self.unsealSeed] },
             now: { 1_700_000_000_500 },
             firstContactSecrets: InMemoryFirstContactSecrets(),
-            pins: BoxKeyPins(defaults: nil))
+            pins: BoxKeyPins(defaults: nil),
+            diskKeyProvider: { _ in luks })
         return (mailbox, coord)
     }
 

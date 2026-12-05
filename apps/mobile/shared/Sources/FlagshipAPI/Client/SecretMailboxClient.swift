@@ -21,12 +21,6 @@ public protocol SecretMailboxClient: Sendable {
     /// polls for it. Write-once.
     func postResponse(response: SecretResponseBody, bootAuth: String) async throws
 
-    /// GET /api/server/:domain/sealed-luks-key — returns the LUKS key
-    /// sealed FOR the phone (the phone unseals it with its delegated /
-    /// BAK / IRK Ed25519 key). 404 → no sealed key on file. Stays on the
-    /// identity plane (owner identity-state, set at install).
-    func fetchSealedLuksKey(serverDomain: String, username: String) async throws -> SealedLuksKeyResponse
-
     /// GET /api/users/:u/pods — the directory. The phone resolves the
     /// box's STK INDEPENDENTLY of the mailbox echo from here, so a lying
     /// relay can't get the phone to seal for a box it controls. Identity
@@ -622,15 +616,6 @@ public struct SecretResponseBody: Codable, Equatable, Sendable {
     }
 }
 
-public struct SealedLuksKeyResponse: Codable, Equatable, Sendable {
-    public let serverDomain: String
-    public let sealedKey: String   // hex — sealed FOR the phone
-    public let sealedAt: Int64
-    public init(serverDomain: String, sealedKey: String, sealedAt: Int64) {
-        self.serverDomain = serverDomain; self.sealedKey = sealedKey; self.sealedAt = sealedAt
-    }
-}
-
 /// The box's STK-signed daemon-status report, relayed VERBATIM by `/pods`
 /// (cert-model A′ phase 4 — cert-fingerprint pinning). `.com` stores the
 /// exact signed tuple + signature the daemon POSTed and never re-derives it,
@@ -1157,22 +1142,6 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         try await sendBoot("POST", "/api/boot/response", body: body, bootAuth: bootAuth, acceptStatuses: [200, 201, 204])
     }
 
-    /// `.com` hands the IRK-sealed disk key only to the account's own
-    /// devices, so the read carries the account read token.
-    public func fetchSealedLuksKey(serverDomain: String, username: String) async throws -> SealedLuksKeyResponse {
-        let encoded = serverDomain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
-        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/server/\(encoded)/sealed-luks-key"))
-        req.httpMethod = "GET"
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, status) = try await sendAccountRead(req, username: username, tokens: readTokens) {
-            try await urlSession.gatedData(for: $0)
-        }
-        guard (200..<300).contains(status) else {
-            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
-        }
-        return try JSONDecoder().decode(SealedLuksKeyResponse.self, from: data)
-    }
-
     public func fetchPods(username: String) async throws -> PodsDirectoryResponse {
         let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/users/\(encoded)/pods"))
@@ -1616,7 +1585,6 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
     public var directoryPending: [PendingPodEntry] = []
     /// The `serverOrder` `fetchPods` returns.
     public var directoryServerOrder: SignedServerOrderWire?
-    public var sealedLuksKeyHex: String?
     /// What `fetchBootKeyBinding` returns, per lowercased domain.
     public var bootKeyBindings: [String: BootKeyBindingWire] = [:]
     public func fetchBootKeyBinding(serverDomain: String) async throws -> BootKeyBindingWire? {
@@ -1649,12 +1617,6 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
         pending.removeAll {
             $0.serverDomain.lowercased() == response.serverDomain.lowercased() && $0.requestNonceHex == response.requestNonceHex
         }
-    }
-    public func fetchSealedLuksKey(serverDomain: String, username: String) async throws -> SealedLuksKeyResponse {
-        guard let hex = sealedLuksKeyHex else {
-            throw ScreensClientError.http(status: 404, message: String(localized: "no sealed key on file"))
-        }
-        return SealedLuksKeyResponse(serverDomain: serverDomain, sealedKey: hex, sealedAt: 1)
     }
     /// Make every `fetchPods` throw (tests of a service that is down).
     public var podsError: Error?

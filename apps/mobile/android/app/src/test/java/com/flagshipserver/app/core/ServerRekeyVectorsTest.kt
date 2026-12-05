@@ -11,10 +11,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.MessageDigest
 
 // The Kotlin half of packages/protocol/test-vectors/server-rekey/vectors.json: the SWK commitment and
 // each re-key carrier, its canonical bytes, admin-root signature and seal, byte for byte.
@@ -89,30 +87,5 @@ class ServerRekeyVectorsTest {
         // A server without a verified receive key gets no re-key.
         assertTrue(ServerRekeys.build(listOf(ServerRekeys.Target("home.alice.flagship.services", PqHybrid.ed25519PublicKey(box))), 3, null, ByteArray(32) { 2 }, 9,
             { m -> PqHybrid.ed25519Sign(ByteArray(32) { 3 }, m) }, null).isEmpty())
-    }
-
-    @Test
-    fun resealConfirmsUnderTheNewKey() {
-        val oldIrk = ByteArray(32) { 0x61 }
-        val newIrk = ByteArray(32) { 0x62 }
-        val oldUmk = ByteArray(32) { 0x64 }
-        val newUmk = ByteArray(32) { 0x65 }
-        val diskKey = ByteArray(32) { 0x63 }
-        val dd = com.flagshipserver.app.core.pq.DiskDeposit
-        // A pre-0.5 copy and a hybrid one under the old account root both move to the new account root (pq-suites.md §24).
-        val classical = SecretSeal.sealForEd25519Recipient(diskKey, PqHybrid.ed25519PublicKey(oldIrk))
-        val hybridOld = dd.seal(dd.accountKemPublicKey(dd.accountKemSeed(oldUmk)), "home.alice.flagship.services", diskKey, 1)
-        for (onFile in listOf(classical, hybridOld)) {
-            val body = ServerRekeys.resealBody("Home.alice.flagship.services", onFile, oldIrk, oldUmk, newIrk, newUmk, 2, 99)!!
-            val again = PqHex.decode(body.s("sealedKey"))!!
-            assertTrue(dd.isHybrid(again))
-            assertEquals(PqHex.encode(diskKey), PqHex.encode(dd.open(dd.accountKemSeed(newUmk), "home.alice.flagship.services", again)))
-            val c = body.o("confirm")
-            assertEquals(PqHex.encode(MessageDigest.getInstance("SHA-256").digest(again)), c.s("sealedKeyDigestHex"))
-            val canonical = AccountKeyRotation.canonicalLuksRekeyConfirm(c.s("serverDomain"), 2, c.s("sealedKeyDigestHex"), 99)
-            assertTrue(AccountKeyRotation.verifyRekey({ canonical }, body.s("signatureHex"), PqHex.encode(PqHybrid.ed25519PublicKey(newIrk))))
-            // A copy already under the new account root is left alone.
-            assertNull(ServerRekeys.resealBody("home.alice.flagship.services", again, oldIrk, oldUmk, newIrk, newUmk, 2, 99))
-        }
     }
 }
