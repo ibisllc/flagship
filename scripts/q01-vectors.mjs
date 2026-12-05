@@ -37,7 +37,7 @@ export const REFUSALS = new Set([
   "signer-unknown", "permission-denied", "pop-bad-signature", "kem-confirm-failed", "custody-below-policy",
   "auth-state-rollback", "auth-state-fork", "auth-state-chain", "auth-state-signers", "auth-state-scope",
   "no-admin-left", "auth-state-stale", "auth-state-unknown", "recovery-pending", "recovery-not-pending",
-  "recovery-effective", "wrong-server", "signer-stale-state", "not-yet-valid", "expired", "bad-window", "replayed",
+  "recovery-effective", "recovery-final", "wrong-server", "signer-stale-state", "not-yet-valid", "expired", "bad-window", "replayed",
   "in-progress", "outcome-unknown", "unlock-below-floor", "nonce-mismatch", "reply-key-mismatch",
   "share-gen-mismatch", "qr-commit-mismatch", "decrypt-failed",
 ]);

@@ -21,6 +21,7 @@ import { isReservedName } from "./labels.js";
 import { conflict, forbidden, malformed, ok, type HandlerResponseWithHeaders } from "./types.js";
 import { USERNAME_TAKEN, orgHoldsName } from "./usernameClaim.js";
 import { badEd25519Key } from "./edKey.js";
+import { storeGenesis, verifyGenesis, type AuthStateServiceDeps } from "./authStateService.js";
 
 const DEVICE_ID = /^[0-9a-f]{32}$/;
 const PLATFORM_CLASSES = new Set(["ios", "android", "web", "macos", "windows", "linux", "other"]);
@@ -40,6 +41,8 @@ export interface AccountBootstrapBody {
   grant?: unknown;
   accountProfile?: unknown;
   deviceProfile?: unknown;
+  /** The account's auth-state/v1 genesis hop (pq-suites.md §28.3); required, stored as version 1. */
+  authState?: unknown;
 }
 
 export interface AccountBootstrapDeps {
@@ -51,6 +54,8 @@ export interface AccountBootstrapDeps {
   now?: () => number;
   /** A name an org holds answers `taken` (usernames and org names are one namespace). */
   orgs?: OrgStorage;
+  /** The authorization-state service the genesis is stored in. Unset ⇒ every bootstrap is refused. */
+  authState?: AuthStateServiceDeps;
 }
 
 export async function handleAccountBootstrap(
@@ -121,6 +126,9 @@ export async function handleAccountBootstrap(
       !verifyDeviceSelfProfile(deviceProfile, hexToBytes(device.devicePubHex))) {
     return forbidden("invalid device profile");
   }
+  if (!deps.authState) return { status: 503, body: { error: "authorization state isn't configured" } };
+  const genesis = verifyGenesis(deps.authState, body.authState);
+  if (!genesis.ok) return { status: 400, body: { error: genesis.code, code: genesis.code, ...(genesis.got === undefined ? {} : { got: genesis.got }) } };
 
   if (deps.offers) {
     const offered = await deps.offers.isOffered(username, now - (deps.offerTtlMs ?? 60 * 60_000));
@@ -173,6 +181,14 @@ export async function handleAccountBootstrap(
     return initialized.reason === "username-unavailable" ? { ...USERNAME_TAKEN } : conflict(initialized.reason.replaceAll("-", " "));
   }
   if (initialized.created && deps.offers) await deps.offers.consume(username);
+  // A retried bootstrap finds its own genesis already stored; any other binding of the name or the id is a conflict.
+  const bound = await deps.authState.store.accountIdFor(username);
+  if (bound === undefined) {
+    const stored = await storeGenesis(deps.authState, username, body.authState);
+    if (!stored.ok) return conflict(stored.code.replaceAll("-", " "));
+  } else if (bound !== genesis.accountId || (await deps.authState.store.head(bound))?.stateHash !== genesis.stateHash) {
+    return conflict("auth state differs");
+  }
   return ok({ ok: true, username, accountId: username, deviceId: device.deviceId, created: initialized.created }, {
     "cache-control": "private, no-store",
   });

@@ -1,0 +1,95 @@
+/**
+ * The authorization-state routes (pq-suites.md §28, §29.5; Q01 P04) over a real D1-over-sqlite binding: the head is
+ * public, the chain needs a credential read token, hops are verified on intake (a forged state, a withheld signature
+ * and an account-key-signed hop are refused), and the account key (IRK) can no longer mint a read token.
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
+import { D1AuthStateStorage, D1Storage, type D1Database } from "@flagship/storage";
+import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
+import { ACCOUNT_READ_TOKEN_LABEL, deriveIRK, signDeviceEndpointClaim } from "@flagship/protocol";
+import { FIXTURE_ACCOUNT_ID, fixtureCommand, seedCredentialAccount } from "../../../packages/control-plane/tests/support/credentialAccount.js";
+
+const V = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/auth-state/vectors.json"), "utf8"));
+const ORIGIN = "https://flagshipserver.com";
+const irk = deriveIRK({ seed: new Uint8Array(32).fill(5) });
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+async function setup() {
+  const sqlite = createSqliteD1();
+  const db = sqlite as unknown as D1Database;
+  await new D1Storage(db).usernames.put({ username: "alice", irkPubHex: hex(irk.publicKey), claimedAt: 1 });
+  await seedCredentialAccount(new D1AuthStateStorage(db), "alice");
+  const env: ControlPlaneEnv = { DB: db, ACCOUNT_READ_TOKEN_SECRET: "route-secret" };
+  const call = (path: string, init?: { method?: string; body?: unknown; token?: string }) =>
+    tryControlPlane(
+      new Request(`${ORIGIN}${path}`, {
+        method: init?.method ?? (init?.body === undefined ? "GET" : "POST"),
+        headers: { "content-type": "application/json", ...(init?.token ? { authorization: `Bearer ${init.token}` } : {}) },
+        ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      }),
+      env,
+    );
+  return { call, close: () => sqlite.close() };
+}
+
+describe("authorization-state routes", () => {
+  it("serves the head publicly, the chain only with a credential's read token", async () => {
+    const { call, close } = await setup();
+    try {
+      const head = (await call(`/api/accounts/alice/auth-state/head`))!;
+      expect(head.status).toBe(200);
+      expect(await head.json()).toMatchObject({ accountId: FIXTURE_ACCOUNT_ID, version: 1 });
+      expect((await call(`/api/accounts/alice/auth-state`))!.status).toBe(401);
+      const minted = (await call(`/api/accounts/alice/read-token`, { body: { command: fixtureCommand("com.read-token", { scope: "account" }) } }))!;
+      expect(minted.status).toBe(200);
+      const { token } = (await minted.json()) as { token: string };
+      const chain = (await call(`/api/accounts/${FIXTURE_ACCOUNT_ID}/auth-state`, { token }))!;
+      expect(chain.status).toBe(200);
+      expect(((await chain.json()) as { hops: unknown[] }).hops).toHaveLength(1);
+      expect((await call(`/api/accounts/nobody/auth-state/head`))!.status).toBe(404);
+    } finally {
+      close();
+    }
+  });
+
+  it("refuses a forged state, a withheld signature and an account-key-signed request", async () => {
+    const { call, close } = await setup();
+    try {
+      const forged = clone(V.fixtures.hops.g2);
+      forged.body.recoveryDelaySec = 60;
+      expect((await call(`/api/accounts/alice/auth-state`, { body: { hops: [forged] } }))!.status).toBeGreaterThanOrEqual(400);
+      const withheld = clone(V.fixtures.hops.g2);
+      withheld.sigs = withheld.sigs.map((s: Record<string, string>) => ({ ...s, mldsa: "" }));
+      expect((await call(`/api/accounts/alice/auth-state`, { body: { hops: [withheld] } }))!.status).toBeGreaterThanOrEqual(400);
+
+      const now = Date.now();
+      const claim = { username: "alice", endpointLabel: ACCOUNT_READ_TOKEN_LABEL, phoneIrkPub: irk.publicKey, issuedAt: now, expiresAt: now + 60_000, nonce: new Uint8Array(32).fill(3) };
+      const irkMint = (await call(`/api/accounts/alice/read-token`, {
+        body: { auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) }, authSignature: hex(signDeviceEndpointClaim(claim, irk)) },
+      }))!;
+      expect(irkMint.status).toBe(403);
+      expect((await call(`/api/secret-requests`, { body: { auth: { username: "alice" }, authSignature: "00".repeat(64) } }))!.status).toBe(401);
+
+      expect((await call(`/api/accounts/alice/auth-state`, { body: { hops: [V.fixtures.hops.g2] } }))!.status).toBe(200);
+      expect(await (await call(`/api/accounts/alice/auth-state/head`))!.json()).toMatchObject({ version: 2 });
+    } finally {
+      close();
+    }
+  });
+
+  it("no longer serves the device-grant, device-admit or account pq-key-binding writes", async () => {
+    const { call, close } = await setup();
+    try {
+      for (const path of ["/api/users/alice/device-grants", "/api/users/alice/device-grants/revoke", "/api/users/alice/devices/admit", "/api/accounts/alice/pq-key-bindings"]) {
+        const r = await call(path, { body: {} });
+        expect(r === null || r.status >= 400, path).toBe(true);
+      }
+    } finally {
+      close();
+    }
+  });
+});

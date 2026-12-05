@@ -94,13 +94,23 @@ describe("rateLimit — endpoint detection", () => {
   it("limits the PQ binding writes and policy changes per source and per server or account", () => {
     expect(endpointFor("PUT", "/api/server/home.alice.flagship.services/pq-key-binding")).toBe("pq-binding-put");
     expect(endpointFor("PUT", "/api/server/home.alice.flagship.services/boot-key")).toBe("pq-binding-put");
-    expect(endpointFor("PUT", "/api/accounts/alice/pq-key-bindings")).toBe("pq-binding-put");
+    expect(endpointFor("PUT", "/api/accounts/alice/pq-key-bindings")).toBeNull();
     expect(endpointFor("POST", "/api/accounts/alice/assurance-policy")).toBe("assurance-policy-post");
     expect(endpointFor("GET", "/api/server/home.alice.flagship.services/pq-key-binding")).toBeNull();
-    expect(endpointFor("GET", "/api/accounts/alice/pq-key-bindings")).toBeNull();
     expect(bindingSubject("pq-binding-put", "/api/server/Home.Alice.flagship.services/pq-key-binding")).toBe("server:home.alice.flagship.services");
     expect(bindingSubject("assurance-policy-post", "/api/accounts/alice/assurance-policy")).toBe("accounts:alice");
     expect(bindingSubject("free-ai", "/api/accounts/alice/assurance-policy")).toBeUndefined();
+  });
+
+  it("limits authorization-state hops, recovery cancels and checkpoints per source", () => {
+    expect(endpointFor("POST", "/api/accounts/alice/auth-state")).toBe("auth-state-post");
+    expect(endpointFor("POST", "/api/accounts/alice/recovery-cancel")).toBe("auth-state-post");
+    expect(endpointFor("POST", "/api/accounts/alice/checkpoint")).toBe("auth-checkpoint-post");
+    expect(endpointFor("GET", "/api/accounts/alice/auth-state")).toBeNull();
+    expect(endpointFor("GET", "/api/accounts/alice/auth-state/head")).toBeNull();
+    expect(endpointFor("POST", "/api/users/alice/device-grants")).toBeNull();
+    expect(LIMITS["auth-state-post"].every((a) => a.axis === "ip")).toBe(true);
+    expect(LIMITS["auth-checkpoint-post"].every((a) => a.axis === "ip")).toBe(true);
   });
 
   it("rate-limits the monetization voucher-redeem + allowance reads per-IP", () => {

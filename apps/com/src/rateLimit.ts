@@ -122,8 +122,11 @@ export type RateLimitEndpoint =
   // otherwise hammer the boot service. The counter inside an epoch moves one step a write and the
   // owner's resume is a separate epoch, so this only bounds the noise (SECURITY-HARDENING-PLAN 18.10).
   | "boot-suspension-box"
-  | "device-grants-revoke"
-  | "device-grants-mint"
+  // The authorization state (pq-suites.md §28, Q01 P04): new hops, checkpoints and recovery cancels. Each is
+  // hybrid-signed and verified with ML-DSA; an honest account sends a hop on each admin change and a checkpoint at
+  // most hourly per phone.
+  | "auth-state-post"
+  | "auth-checkpoint-post"
   // Watch delegate keys (Phase 2c) — same shape as device grants:
   //   list is a public read (per-IP); mint + revoke are IRK-signed but the
   //   wire shape doesn't expose the IRK pub at edge speed, so per-IP only.
@@ -205,7 +208,7 @@ export type RateLimitEndpoint =
   | "adapter-submit"
   | "adapter-complain"
   // Architecture v2 key bindings (PUT /api/server/<host>/pq-key-binding, /boot-key and
-  // PUT /api/accounts/<u>/pq-key-bindings) and owner-signed assurance policy changes
+  // the server half only: the account roles went with Q01 P04) and owner-signed assurance policy changes
   // (POST /api/accounts/<u>/assurance-policy). Each is signed and verified with ML-DSA, the
   // costliest check `.com` runs, and an honest box or device sends one a few times a year;
   // per source and per server or account (the path names it).
@@ -457,14 +460,8 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
     { axis: "usernameHash", limit: 5, windowSec: 900 },
   ],
   "boot-suspension-box": [{ axis: "ip", limit: 30, windowSec: 3600 }],
-  "device-grants-revoke": [
-    { axis: "ip", limit: 10, windowSec: 60 },
-    { axis: "irk", limit: 20, windowSec: 3600 },
-  ],
-  "device-grants-mint": [
-    { axis: "ip", limit: 10, windowSec: 60 },
-    { axis: "irk", limit: 50, windowSec: 3600 },
-  ],
+  "auth-state-post": [{ axis: "ip", limit: 20, windowSec: 60 }],
+  "auth-checkpoint-post": [{ axis: "ip", limit: 30, windowSec: 60 }],
   "watch-delegates-list": [{ axis: "ip", limit: 60, windowSec: 60 }],
   "watch-delegates-revoke": [
     { axis: "ip", limit: 10, windowSec: 60 },
@@ -1002,8 +999,8 @@ export function bindingSubject(endpoint: RateLimitEndpoint, pathname: string): s
 export function endpointFor(method: string, pathname: string): RateLimitEndpoint | null {
   const m = method.toUpperCase();
   if (m === "PUT" && /^\/api\/server\/[^/]+\/(?:pq-key-binding|boot-key)$/.test(pathname)) return "pq-binding-put";
-  if (m === "PUT" && /^\/api\/accounts\/[^/]+\/pq-key-bindings$/.test(pathname)) return "pq-binding-put";
-  if (m === "POST" && /^\/api\/accounts\/[^/]+\/device-grants\/[^/]+\/pq-signature$/.test(pathname)) return "pq-binding-put";
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:auth-state|recovery-cancel)$/.test(pathname)) return "auth-state-post";
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/checkpoint$/.test(pathname)) return "auth-checkpoint-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/assurance-policy$/.test(pathname)) return "assurance-policy-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/serving-leases$/.test(pathname)) return "serving-lease";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:serving-policy|renewal-delegations)$/.test(pathname)) return "serving-signed";
@@ -1080,17 +1077,6 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
     /^\/api\/recovery\/by-username\/[^/]+\/fetch$/.test(pathname)
   ) {
     return "recovery-by-username";
-  }
-  // v2 device-addressing (S3.3). Order matters: the longer `/revoke`
-  // suffix must hit BEFORE the bare `/device-grants` literal.
-  if (
-    m === "POST" &&
-    /^\/api\/users\/[^/]+\/device-grants\/revoke$/.test(pathname)
-  ) {
-    return "device-grants-revoke";
-  }
-  if (m === "POST" && /^\/api\/users\/[^/]+\/device-grants$/.test(pathname)) {
-    return "device-grants-mint";
   }
   // Watch delegate keys (Phase 2c). Same ordering: `/revoke` before the bare.
   if (
@@ -1244,20 +1230,7 @@ export function extractIrkPub(endpoint: RateLimitEndpoint, body: unknown): strin
   if (endpoint === "username-claim") candidate = b.request?.irkPub;
   else if (endpoint === "auth-code-issue") candidate = b.code?.userPubKey;
   else if (endpoint === "server-register") candidate = b.request?.authCode?.userPubKey;
-  else if (endpoint === "device-grants-mint") {
-    // The grant body itself doesn't carry the user IRK pub directly —
-    // the signer IS the user IRK, but the wire shape exposes the
-    // grant's devicePubKey, not the IRK. Per-IRK throttling here
-    // would need a username→IRK lookup we don't want at edge speed.
-    // We fall back to per-IP (the bucket's first axis); the per-IRK
-    // axis effectively no-ops when extractIrkPub returns undefined.
-    candidate = undefined;
-  } else if (endpoint === "device-grants-revoke") {
-    // Same shape — the revoke envelope identifies the user by
-    // `request.username`, not by IRK pub. Per-IP suffices at the
-    // edge; the handler does the full IRK signature check.
-    candidate = undefined;
-  } else if (
+  else if (
     endpoint === "watch-delegates-mint" ||
     endpoint === "watch-delegates-revoke"
   ) {

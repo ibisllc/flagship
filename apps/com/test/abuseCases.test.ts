@@ -5,18 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { D1Storage, type D1Database } from "@flagship/storage";
-import {
-  ACCOUNT_READ_TOKEN_LABEL,
-  deriveIRK,
-  ed,
-  signAbuseNoticeDone,
-  signBoxReadTokenRequest,
-  signDeviceEndpointClaim,
-} from "@flagship/protocol";
+import { deriveIRK, ed, signAbuseNoticeDone, signBoxReadTokenRequest } from "@flagship/protocol";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
 import { handleAbuseRoute, hostOf, pruneAbuseCases, suspensionGuard, suspensionOf, voiciNameOf, type AbusePushForward } from "../src/abuseCases.js";
 import { endpointFor, LIMITS } from "../src/rateLimit.js";
+import { credentialToken } from "./support/credentialToken.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const ADMIN = "admin-secret-for-tests";
@@ -67,19 +61,7 @@ async function world(opts: { adminRoot?: boolean } = {}) {
   const report = (kind: string, subject: string, extra: Record<string, unknown> = {}) =>
     call("POST", "/api/abuse/reports", { kind, subject, reason: "phishing", note: "fake bank login", contact: null, ...extra });
   const cpEnv: ControlPlaneEnv = { DB: db, ACCOUNT_READ_TOKEN_SECRET: "route-secret" };
-  const irkToken = async () => {
-    const t = Date.now();
-    const claim = { username: "alice", endpointLabel: ACCOUNT_READ_TOKEN_LABEL, phoneIrkPub: irk.publicKey, issuedAt: t, expiresAt: t + 60_000, nonce: crypto.getRandomValues(new Uint8Array(32)) };
-    const res = await tryControlPlane(
-      new Request(`${ORIGIN}/api/accounts/alice/read-token`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) }, authSignature: hex(signDeviceEndpointClaim(claim, irk)) }),
-      }),
-      cpEnv,
-    );
-    return ((await res!.json()) as { token: string }).token;
-  };
+  const accountToken = () => credentialToken(cpEnv, "alice");
   const boxToken = async () => {
     const r = { username: "alice", serverDomain: "home.alice.flagship.services", stkPubHex: stk, issuedAt: Date.now(), nonceHex: "12".repeat(16) };
     const res = await tryControlPlane(
@@ -98,7 +80,7 @@ async function world(opts: { adminRoot?: boolean } = {}) {
     const done = { username: "alice", noticeId, note, issuedAt };
     return call("POST", `/api/users/alice/abuse-notices/${noticeId}/done`, { request: done, signature: hex(signAbuseNoticeDone(done, seed)) });
   };
-  return { db, storage, pushes, call, admin, report, irkToken, boxToken, issueNotice, markDone, setNow: (t: number) => (now = t), close: () => sqlite.close() };
+  return { db, storage, pushes, call, admin, report, accountToken, boxToken, issueNotice, markDone, setNow: (t: number) => (now = t), close: () => sqlite.close() };
 }
 
 describe("parsing what a reporter typed", () => {
@@ -186,7 +168,7 @@ describe("notices", () => {
       const path = "/api/users/alice/abuse-notices";
       expect((await w.call("GET", path)).status).toBe(401);
       expect((await w.call("GET", path, undefined, { authorization: `Bearer ${await w.boxToken()}` })).status).toBe(401);
-      const read = await w.call("GET", path, undefined, { authorization: `Bearer ${await w.irkToken()}` });
+      const read = await w.call("GET", path, undefined, { authorization: `Bearer ${await w.accountToken()}` });
       expect(read.status).toBe(200);
       expect(read.body!.suspension).toBeNull();
       expect(read.body!.notices).toEqual([
@@ -288,7 +270,7 @@ describe("suspension", () => {
       expect(await w.db.prepare("SELECT reason FROM voici_takedowns WHERE username = 'alice'").first()).toEqual({ reason: "illegal" });
       expect((await w.admin("POST", "suspend", { account: "alice", category: "phishing", reason: "again" })).body!.code).toBe("already-suspended");
 
-      const read = await w.call("GET", "/api/users/alice/abuse-notices", undefined, { authorization: `Bearer ${await w.irkToken()}` });
+      const read = await w.call("GET", "/api/users/alice/abuse-notices", undefined, { authorization: `Bearer ${await w.accountToken()}` });
       expect(read.body!.suspension).toMatchObject({ category: "phishing", reason: "The fake bank login is still up.", appealEmail: "abuse@flagship.services" });
 
       const held = (path: string, body: unknown) =>

@@ -139,12 +139,9 @@ import {
   handlePutPqKeyBinding,
   handleGetBoxKem,
   handlePutBoxKem,
-  handleGetAccountPqKeyBindings,
-  handlePutAccountPqKeyBinding,
   handleGetAssurancePolicy,
   handleGetAssurancePolicyCarries,
   handlePostAssurancePolicyChange,
-  handlePostDeviceGrantPq,
   handlePutSealedLuksKey,
   handleRekeySealedLuksKey,
   handleMigrateSealedLuksKey,
@@ -239,7 +236,6 @@ import {
   handleMarketplaceScanQueue,
   buildPushForwarder,
   buildDeviceRemovedNotifier,
-  buildDeviceSignedInNotifier,
   buildAccountKeyRotatedNotifier,
   handleApplyAccountKeyRotation,
   handleListAccountKeyRotations,
@@ -317,7 +313,6 @@ import {
   handleAdminGrantPurchase,
   handleDeveloperSales,
   parseCutBps,
-  handleVouchedDeviceAdmit,
   handleLlmPromoIssue,
   handleLlmPromoStatus,
   handleLlmPromoUsage,
@@ -349,9 +344,6 @@ import {
   handlePairDemoUser,
   demoShareKeyAttestationRequest,
   handleGymProvision,
-  handleMintDeviceGrant,
-  handleListAccountDeviceGrants,
-  handleRevokeDeviceGrant,
   handleApplyAdminRootRotation,
   handleListAdminRootRotations,
   handlePutAdminRootAttestation,
@@ -404,8 +396,16 @@ import {
   handleOrgSeatsGet,
   handleOrgVeto,
   voiciIndexKey,
+  buildAuthStateNotifier,
+  handleGetAuthState,
+  handleGetAuthStateHead,
+  handlePostAuthState,
+  handlePostCheckpoint,
+  handleRecoveryCancel,
+  resolveAccountId,
+  type AuthStateServiceDeps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, RequestD1, type D1Database } from "@flagship/storage";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -783,6 +783,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * is unavailable rather than unauthenticated.
    */
   FLAGSHIP_RECOVERY_PROOF_SECRET?: string;
+  /** "1" only in the gym: auth-state genesis may carry a recoveryDelaySec other than 3 days (pq-suites.md §28.1). */
+  AUTH_STATE_GYM?: string;
 
   /** Worker-only KEK for deterministic demo key custody. Demo accounts use
    * the standard encrypted profile and account-scoped device protocols. */
@@ -941,9 +943,7 @@ const ROUTE_RE = {
   BOX_KEM: /^\/api\/server\/([^/]+)\/box-kem$/,
   // Architecture v2 milestone 2: the account's phone-held identities' key bindings and its
   // owner-signed assurance policy chain per scope (docs/architecture-v2/pq-suites.md §11).
-  ACCOUNT_PQ_KEY_BINDINGS: /^\/api\/accounts\/([^/]+)\/pq-key-bindings$/,
   ASSURANCE_POLICY: /^\/api\/accounts\/([^/]+)\/assurance-policy$/,
-  DEVICE_GRANT_PQ: /^\/api\/accounts\/([^/]+)\/device-grants\/([0-9a-zA-Z-]{8,64})\/pq-signature$/,
   ASSURANCE_POLICY_SCOPE: /^\/api\/accounts\/([^/]+)\/assurance-policy\/([a-z]+)\/([^/]+)$/,
   // After a rename: the scopes whose chain the renaming device carries to the new name (assurancePolicyCarry.ts).
   ASSURANCE_POLICY_CARRIES: /^\/api\/accounts\/([^/]+)\/assurance-policy-carries$/,
@@ -1071,7 +1071,6 @@ const ROUTE_RE = {
   // fresh pubkey; the incoming device presents it here on register and
   // is admitted QUARANTINED. The `/admit` literal can't collide with
   // the disconnect matcher (which requires a trailing `/disconnect`).
-  USER_DEVICE_ADMIT: /^\/api\/users\/([^/]+)\/devices\/admit$/,
   // v1.2 Phase 2 — IRK-signed disconnect-a-sibling. Quarantine-gated
   // on the caller's push_token row.
   USER_AUDIT: /^\/api\/users\/([^/]+)\/audit$/,
@@ -1174,8 +1173,11 @@ const ROUTE_RE = {
   GYM_PROVISION: /^\/api\/gym\/provision$/,
   GYM_TEARDOWN: /^\/api\/gym\/teardown$/,
   // v2 device-addressing public endpoints (S3.3).
-  DEVICE_GRANTS_LIST: /^\/api\/users\/([^/]+)\/device-grants$/,
-  DEVICE_GRANTS_REVOKE: /^\/api\/users\/([^/]+)\/device-grants\/revoke$/,
+  // The authorization state (pq-suites.md §28, Q01 P04); `:id` is the accountId or the account's name.
+  AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
+  AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
+  AUTH_CHECKPOINT: /^\/api\/accounts\/([^/]+)\/checkpoint$/,
+  AUTH_RECOVERY_CANCEL: /^\/api\/accounts\/([^/]+)\/recovery-cancel$/,
   ACCOUNT_PROFILE: /^\/api\/accounts\/([^/]+)\/profile$/,
   ACCOUNT_READ_TOKEN: /^\/api\/accounts\/([^/]+)\/read-token$/,
   // The owner's server order (docs/server-order.md): POST the signed order.
@@ -1242,11 +1244,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.VOICI_NAME_SET },
   { re: ROUTE_RE.VOICI_NAME_CHECK },
   { re: ROUTE_RE.VOICI_NAMES_LIST },
-  { re: ROUTE_RE.DEVICE_GRANTS_LIST },
-  { re: ROUTE_RE.DEVICE_GRANTS_REVOKE },
-  { re: ROUTE_RE.ACCOUNT_PQ_KEY_BINDINGS },
   { re: ROUTE_RE.ASSURANCE_POLICY },
-  { re: ROUTE_RE.DEVICE_GRANT_PQ },
   { re: ROUTE_RE.ASSURANCE_POLICY_SCOPE, methods: ["GET"] },
   { re: ROUTE_RE.ASSURANCE_POLICY_CARRIES, methods: ["GET"] },
   { re: ROUTE_RE.ACCOUNT_READ_TOKEN },
@@ -1623,6 +1621,7 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           offers: storage.usernameOffers,
           orgs: storage.orgs,
+          authState: authStateDeps(storage, env),
         },
         await readJson(request),
       ),
@@ -2052,7 +2051,7 @@ export async function tryControlPlane(
           pushTokens: storage.pushTokens,
           serverOrders: storage.serverOrders,
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
-          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) },
+          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database),
           // §5 box-side delivery: deposit the content-wipe order for each owned
           // server so an online box consumes it on its heartbeat and wipes.
           secretMailbox: storage.secretMailbox,
@@ -2101,7 +2100,7 @@ export async function tryControlPlane(
           serverOrders: storage.serverOrders,
           // The name is claimable again later: the account's voi.ci links, page, mailbox and state go first.
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
-          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) },
+          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database),
           ...(reclaimDns ? { dns: reclaimDns } : {}),
         },
         decodeURIComponent(m[1]!),
@@ -2474,18 +2473,6 @@ export async function tryControlPlane(
       recovery: storage.webauthnRecovery,
       nameChanges: storage.nameChanges,
     });
-    if (method === "PUT" && (m = path.match(ROUTE_RE.ACCOUNT_PQ_KEY_BINDINGS))) {
-      return finishPlain(await handlePutAccountPqKeyBinding(accountPqDeps(), decodeURIComponent(m[1]!), await readJson(request)));
-    }
-    if (method === "GET" && (m = path.match(ROUTE_RE.ACCOUNT_PQ_KEY_BINDINGS))) {
-      const username = decodeURIComponent(m[1]!).toLowerCase();
-      const refused = await gateAccountRead(storage, env, request, username);
-      if (refused) return refused;
-      return finishPlain(await handleGetAccountPqKeyBindings(accountPqDeps(), username));
-    }
-    if (method === "POST" && (m = path.match(ROUTE_RE.DEVICE_GRANT_PQ))) {
-      return finishPlain(await handlePostDeviceGrantPq(accountPqDeps(), decodeURIComponent(m[1]!), m[2]!, await readJson(request)));
-    }
     if (method === "POST" && (m = path.match(ROUTE_RE.ASSURANCE_POLICY))) {
       return finishPlain(await handlePostAssurancePolicyChange(accountPqDeps(), decodeURIComponent(m[1]!), await readJson(request)));
     }
@@ -2525,6 +2512,7 @@ export async function tryControlPlane(
         boxSealedLeases: storage.boxSealedLeases,
         serverBootKeys: storage.serverBootKeys,
         grants: storage.deviceCapabilityGrants,
+        readTokens: accountReadTokenDeps(storage, env),
         ...(storage.pqTrust ? { pqTrust: storage.pqTrust } : {}),
         ...(forwarder
           ? { pushUserDevices: buildPushUserDevices(storage.pushTokens, forwarder, env.CONTROL_APEX) }
@@ -3365,8 +3353,34 @@ export async function tryControlPlane(
     return finish(await handleMintAccountReadToken(
       accountReadTokenDeps(storage, env),
       accountId,
-      { device: directoryAuthorization(request, accountId, path), body: await readJson(request) },
+      { body: await readJson(request) },
     ));
+  }
+  // The account's authorization state (pq-suites.md §28, §32): head public, chain behind the read token, writes
+  // verified hop by hop; checkpoints and recovery cancels go through the same holder.
+  if ((m = path.match(ROUTE_RE.AUTH_STATE_HEAD)) && method === "GET") {
+    const deps = authStateDeps(storage, env);
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    return finish(await handleGetAuthStateHead(deps, id));
+  }
+  if ((m = path.match(ROUTE_RE.AUTH_STATE)) || (m = path.match(ROUTE_RE.AUTH_CHECKPOINT)) || (m = path.match(ROUTE_RE.AUTH_RECOVERY_CANCEL))) {
+    const deps = authStateDeps(storage, env);
+    const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
+    if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+    if (ROUTE_RE.AUTH_STATE.test(path)) {
+      if (method === "GET") {
+        const username = await deps.store.usernameFor(id);
+        if (!username) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
+        const gate = await gateAccountRead(storage, env, request, username);
+        if (gate) return gate;
+        return finish(await handleGetAuthState(deps, id, new URL(request.url).searchParams.get("after")));
+      }
+      if (method === "POST") return finish(await handlePostAuthState(deps, id, await readJson(request)));
+    } else if (method === "POST") {
+      const body = await readJson(request);
+      return finish(ROUTE_RE.AUTH_CHECKPOINT.test(path) ? await handlePostCheckpoint(deps, id, body) : await handleRecoveryCancel(deps, id, body));
+    }
   }
   // Live sync's write lease (docs/app-sync-and-failover.md §10): the box's signed hello on the channel `crown`.
   if (path === "/api/app-sync/crown" && method === "POST") {
@@ -3508,57 +3522,6 @@ export async function tryControlPlane(
       decodeURIComponent(m[2]!),
       directoryAuthorization(request, accountId, path),
     ));
-  }
-  // Device capability mutation endpoints. The revoke route's
-  // `/revoke` suffix must hit BEFORE the bare DEVICE_GRANTS_LIST match
-  // for the same path prefix.
-  if (method === "POST" && (m = path.match(ROUTE_RE.DEVICE_GRANTS_REVOKE))) {
-    return finish(
-      await handleRevokeDeviceGrant(
-        {
-          storage: storage.deviceCapabilityGrants,
-          identities: storage.deviceIdentities,
-          usernames: storage.usernames,
-          callKeys: storage.voiciCalls,
-        },
-        await readJson(request),
-      ),
-    );
-  }
-  // The account's device book for its own servers (docs/service-access-gating.md,
-  // "Account members"): the box verifies every grant under the keys it pins.
-  if (method === "GET" && (m = path.match(ROUTE_RE.DEVICE_GRANTS_LIST))) {
-    const username = decodeURIComponent(m[1]!).toLowerCase();
-    const refused = await gateAccountRead(storage, env, request, username);
-    if (refused) return refused;
-    return finishRead(
-      await handleListAccountDeviceGrants(
-        {
-          storage: storage.deviceCapabilityGrants,
-          identities: storage.deviceIdentities,
-          usernames: storage.usernames,
-          pqTrust: storage.pqTrust,
-          ca,
-        },
-        username,
-      ),
-    );
-  }
-  if (method === "POST" && (m = path.match(ROUTE_RE.DEVICE_GRANTS_LIST))) {
-    const forwarder = buildOptionalPushForwarder(env);
-    return finish(
-      await handleMintDeviceGrant(
-        {
-          storage: storage.deviceCapabilityGrants,
-          identities: storage.deviceIdentities,
-          usernames: storage.usernames,
-          auditEvents: storage.auditEvents,
-          pushTokens: storage.pushTokens,
-          ...(forwarder ? { notifyDeviceSignedIn: buildDeviceSignedInNotifier(forwarder, env.CONTROL_APEX) } : {}),
-        },
-        await readJson(request),
-      ),
-    );
   }
   // Slice D §5 — admin master-root recovery rotation. The apply endpoint
   // verifies the OLD-root-signed proof against the account's STORED admin root
@@ -4849,26 +4812,6 @@ export async function tryControlPlane(
       body: { key: env.WEBPUSH_VAPID_PUBLIC_KEY_B64URL },
     });
   }
-  if (method === "POST" && (m = path.match(ROUTE_RE.USER_DEVICE_ADMIT))) {
-    // Phase 3b — vouched cross-device admit. Verifies the DeviceAdmit
-    // envelope under the account's registered IRK, then admits the
-    // incoming device QUARANTINED + fires a device-added audit row.
-    return finish(
-      await handleVouchedDeviceAdmit(
-        {
-          pushTokens: storage.pushTokens,
-          deviceIdentities: storage.deviceIdentities,
-          deviceCapabilityGrants: storage.deviceCapabilityGrants,
-          deviceSelfProfiles: storage.deviceSelfProfiles,
-          usernames: storage.usernames,
-          auditEvents: storage.auditEvents,
-          ...pushEndpointDeps(env),
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-      ),
-    );
-  }
   if (method === "POST" && ROUTE_RE.PUSH_REGISTER.test(path)) {
     return finish(
       await handlePushRegister(
@@ -5577,10 +5520,34 @@ function accountReadTokenDeps(storage: D1Storage, env: ControlPlaneEnv) {
   return {
     secret: env.ACCOUNT_READ_TOKEN_SECRET,
     usernames: storage.usernames,
-    identities: storage.deviceIdentities,
     servers: storage.servers,
     demoUsers: storage.demoUsers,
     nonces: new D1NonceStore(env.DB),
+    authStates: new D1AuthStateStorage(env.DB as D1Database),
+    commandReplay: (accountId: string) => new D1CommandReplayStore(env.DB as D1Database, accountId),
+  };
+}
+
+/** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
+export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
+  const store = new D1AuthStateStorage(env.DB as D1Database);
+  const forwarder = buildOptionalPushForwarder(env);
+  const push = forwarder ? buildAuthStateNotifier(forwarder) : null;
+  return {
+    store,
+    replay: (accountId) => new D1CommandReplayStore(env.DB as D1Database, accountId),
+    ...(env.AUTH_STATE_GYM === "1" ? { gym: true } : {}),
+    ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+    ...(push
+      ? {
+          notify: async (accountId: string) => {
+            const username = await store.usernameFor(accountId);
+            if (!username) return;
+            const tokens = await storage.pushTokens.listByUser(username);
+            await push(tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })));
+          },
+        }
+      : {}),
   };
 }
 
@@ -5640,7 +5607,7 @@ async function warmAccountReads(
     reads.push(storage.deviceIdentities.get(a, deviceId.toLowerCase()));
     reads.push(storage.deviceCapabilityGrants.getByDevicePub(devicePub.toLowerCase()));
   } else if (claims && claims.u === a) {
-    if (claims.sub.startsWith("d:")) reads.push(storage.deviceIdentities.get(claims.u, claims.sub.slice(2)));
+    if (claims.sub.startsWith("c:")) reads.push(new D1AuthStateStorage(env.DB as D1Database).headForName(claims.u));
     else if (claims.sub.startsWith("s:")) reads.push(storage.servers.get(claims.sub.slice(2)));
   }
   await Promise.all(reads.map((r) => r.catch(() => undefined)));

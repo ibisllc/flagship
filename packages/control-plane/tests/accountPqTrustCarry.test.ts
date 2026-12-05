@@ -1,7 +1,7 @@
 /**
  * Carrying the quantum-safe state across an account rename on `.com` (assurancePolicyCarry.ts; naming doc §5): the
  * chain moves with the server's scope, goes on only through a carry that names the old head and the rename order
- * `.com` holds, and the account-irk / admin-root bindings under the new name keep the ML-DSA key bound before.
+ * `.com` holds.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -27,12 +27,7 @@ import {
   type PqBindingRole,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import {
-  handleGetAssurancePolicy,
-  handleGetAssurancePolicyCarries,
-  handlePostAssurancePolicyChange,
-  handlePutAccountPqKeyBinding,
-} from "../src/accountPqTrust.js";
+import { handleGetAssurancePolicy, handleGetAssurancePolicyCarries, handlePostAssurancePolicyChange } from "../src/accountPqTrust.js";
 import { handlePutBootKey } from "../src/bootKeys.js";
 import { handlePutPqKeyBinding } from "../src/pqKeyBindings.js";
 
@@ -66,6 +61,19 @@ function binding(id: ReturnType<typeof identity>, role: PqBindingRole, subjectId
   return { v: 1 as const, ...st, signature: id.hybrid(canonicalPqKeyBinding(st)) };
 }
 
+async function seedBinding(storage: InMemoryStorage, b: ReturnType<typeof binding>, storedAt: number): Promise<void> {
+  const put = await storage.pqTrust.putBinding({
+    role: b.role,
+    subjectId: b.subjectId,
+    ed25519PubHex: b.ed25519PubHex,
+    mldsaPubHex: b.mldsaPubHex,
+    issuedAt: b.issuedAt,
+    signatureHex: b.signature,
+    storedAt,
+  });
+  expect(put.ok).toBe(true);
+}
+
 async function world() {
   const storage = new InMemoryStorage();
   await storage.usernames.put({ username: OLD, irkPubHex: irk.pub, claimedAt: T, adminRootPubHex: admin.pub, aidPubHex: AID });
@@ -82,9 +90,9 @@ async function world() {
   const b = { serverDomain: S_OLD, bootPubHex: hex(ed.getPublicKey(seed(9))), issuedAt: T };
   const boot = bootKeyBindingToWire(b, signBootKeyBinding(b, stk.edSign), signBootKeyBindingV2(b, (m) => Buffer.from(stk.hybrid(m), "hex")));
   expect((await handlePutBootKey({ servers: storage.servers, serverBootKeys: storage.serverBootKeys, pqTrust: storage.pqTrust, now }, S_OLD, boot)).status).toBe(200);
-  expect((await handlePutAccountPqKeyBinding(deps, OLD, binding(dev, "device", DEVICE_ID))).status).toBe(200);
-  expect((await handlePutAccountPqKeyBinding(deps, OLD, binding(admin, "admin-root", OLD))).status).toBe(200);
-  expect((await handlePutAccountPqKeyBinding(deps, OLD, binding(irk, "account-irk", OLD))).status).toBe(200);
+  await seedBinding(storage, binding(dev, "device", DEVICE_ID), now());
+  await seedBinding(storage, binding(admin, "admin-root", OLD), now());
+  await seedBinding(storage, binding(irk, "account-irk", OLD), now());
   await storage.webauthnRecovery.upsert({
     username: OLD, credentialIdHex: "ab", wrappedUmkB64: "x", irkPubHex: irk.pub, createdAt: T, updatedAt: T,
     signed: { digestHex: "cd".repeat(32), generation: 1, signedClaimJson: "{}", signatureHex: "ef".repeat(64) },
@@ -120,7 +128,7 @@ describe("carrying the policy chain across a rename", () => {
     const w = await world();
     const order = await rename(w);
     // The admin root binds again under the new name, with the key it bound before.
-    expect((await handlePutAccountPqKeyBinding(w.deps, NEW, binding(admin, "admin-root", NEW, T + 40_000))).status).toBe(200);
+    await seedBinding(w.storage, binding(admin, "admin-root", NEW, T + 40_000), T + 60_000);
 
     const listed = (await handleGetAssurancePolicyCarries(w.deps, NEW)).body as { carries: Array<{ state: PolicyState; renameOrder: typeof order }> };
     expect(listed.carries).toHaveLength(1);
@@ -176,11 +184,4 @@ describe("carrying the policy chain across a rename", () => {
     expect(((await handleGetAssurancePolicyCarries(w.deps, NEW)).body as { carries: unknown[] }).carries).toEqual([]);
   });
 
-  it("keeps the first ML-DSA key per Ed25519 key across the rename", async () => {
-    const w = await world();
-    await rename(w);
-    const other = identity(1, 77);
-    expect(await handlePutAccountPqKeyBinding(w.deps, NEW, binding(other, "account-irk", NEW, T + 40_000))).toEqual({ status: 409, body: { error: "pq-key-changed" } });
-    expect((await handlePutAccountPqKeyBinding(w.deps, NEW, binding(irk, "account-irk", NEW, T + 40_000))).status).toBe(200);
-  });
 });

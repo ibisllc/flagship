@@ -14,7 +14,6 @@ import {
   type ServerRevocation,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import { handleMintDeviceGrant } from "../src/deviceCapabilityGrants.js";
 import { handleRevokeServer, handleUnrevokeServer } from "../src/serverRevocation.js";
 import { handleUsernameClaim } from "../src/usernameClaim.js";
 
@@ -465,9 +464,8 @@ function depsWithGrants(storage: InMemoryStorage) {
   };
 }
 
-/** Mint a DeviceCapabilityGrant for `device` under USERNAME via the real
- *  mint handler (same storage `requireDeviceScope` reads), so revocation +
- *  expiry behave exactly as in production. */
+/** Stores a DeviceCapabilityGrant for `device` under USERNAME, signed by the
+ *  account key, in the storage `requireDeviceScope` reads. */
 async function mintDeviceGrant(
   storage: InMemoryStorage,
   device: Keypair,
@@ -502,26 +500,19 @@ async function mintDeviceGrant(
     expiresAt,
   };
   const sig = signDeviceCapabilityGrant(grant, harryIrk);
-  const r = await handleMintDeviceGrant(
-    {
-      storage: storage.deviceCapabilityGrants,
-      identities: storage.deviceIdentities,
-      usernames: storage.usernames,
-    },
-    {
-      grant: {
-        grantId,
-        username: USERNAME,
-        deviceId: grant.deviceId,
-        devicePubKey: bytesToHex(device.publicKey),
-        scopes: opts.scopes,
-        issuedAt,
-        expiresAt,
-      },
-      signature: bytesToHex(sig),
-    },
-  );
-  expect(r.status).toBe(200);
+  const r = await storage.deviceCapabilityGrants.put({
+    grantId,
+    username: USERNAME,
+    deviceId,
+    devicePubHex: bytesToHex(device.publicKey),
+    scopesJson: JSON.stringify(opts.scopes),
+    issuedAt,
+    expiresAt,
+    signatureHex: bytesToHex(sig),
+    revokedAt: null,
+    signerRoot: "membership",
+  });
+  expect(r.ok).toBe(true);
   return grantId;
 }
 
@@ -631,7 +622,7 @@ describe("POST /api/server-registry/revoke — device-authorized path (signerPub
     const grantId = await mintDeviceGrant(storage, device, {
       scopes: ["revoke-others"],
     });
-    // Revoke the grant (mirrors handleRevokeDeviceGrant's effect on the row).
+    // Revoke the grant's row.
     await storage.deviceCapabilityGrants.revoke(grantId, Date.now());
 
     const body = deviceRevokeBody(device);
@@ -645,8 +636,7 @@ describe("POST /api/server-registry/revoke — device-authorized path (signerPub
     await seedServer(storage);
     const device = makeKey();
     const mintAt = Date.now();
-    // Mint a grant that is valid NOW (the mint handler rejects an
-    // already-expired grant) but expires shortly after.
+    // A grant that is valid NOW but expires shortly after.
     await mintDeviceGrant(storage, device, {
       scopes: ["revoke-others"],
       issuedAt: mintAt,
@@ -762,25 +752,27 @@ describe("POST /api/server-registry/revoke — device-authorized path (signerPub
       issuedAt: Date.now(),
       expiresAt: Date.now() + 90 * 24 * 3_600_000,
     };
-    await handleMintDeviceGrant(
-      {
-        storage: storage.deviceCapabilityGrants,
-        identities: storage.deviceIdentities,
-        usernames: storage.usernames,
-      },
-      {
-        grant: {
-          grantId: grant.grantId,
-          username: "bob",
-          deviceId: grant.deviceId,
-          devicePubKey: bytesToHex(bobDevice.publicKey),
-          scopes: ["revoke-others"],
-          issuedAt: grant.issuedAt,
-          expiresAt: grant.expiresAt,
-        },
-        signature: bytesToHex(signDeviceCapabilityGrant(grant, bobIrk)),
-      },
-    );
+    await storage.deviceIdentities.put({
+      accountId: "bob",
+      deviceId: grant.deviceId,
+      devicePubHex: bytesToHex(bobDevice.publicKey),
+      platformClass: null,
+      createdAt: grant.issuedAt,
+      lastSeenAt: grant.issuedAt,
+      revokedAt: null,
+    });
+    await storage.deviceCapabilityGrants.put({
+      grantId: grant.grantId,
+      username: "bob",
+      deviceId: grant.deviceId,
+      devicePubHex: bytesToHex(bobDevice.publicKey),
+      scopesJson: JSON.stringify(grant.scopes),
+      issuedAt: grant.issuedAt,
+      expiresAt: grant.expiresAt,
+      signatureHex: bytesToHex(signDeviceCapabilityGrant(grant, bobIrk)),
+      revokedAt: null,
+      signerRoot: "membership",
+    });
 
     // bob's device signs a revocation of harry's server (userId=harry).
     const body = deviceRevokeBody(bobDevice);

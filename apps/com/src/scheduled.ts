@@ -15,7 +15,8 @@
  *     33 ms): .github/workflows/model-capabilities.yml.
  */
 
-import { paymentsConfigFromEnv, runVoucherRateAlarm } from "@flagship/control-plane";
+import { paymentsConfigFromEnv, runRecoveryTick, runVoucherRateAlarm } from "@flagship/control-plane";
+import { authStateDeps, type ControlPlaneEnv } from "./controlPlaneRoutes.js";
 import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
 import { D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
@@ -200,6 +201,8 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return runVaultSweepCron(env, env.DB, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), now);
     case "voucher-rate-alarm":
       return env.DB ? runVoucherRateAlarm(new D1VoucherSupplyStorage(env.DB), now.getTime()) : null;
+    case "recovery-tick":
+      return env.DB ? runRecoveryTick({ ...authStateDeps(new D1Storage(env.DB), env as unknown as ControlPlaneEnv), now: () => now.getTime() }) : null;
   }
 }
 

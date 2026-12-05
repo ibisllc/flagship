@@ -102,6 +102,8 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
 
   ["webauthn_recovery_records", "username"],
   ["recovery_totp", "username"],
+  // The name → Q01 accountId binding (D1 0185): the name moves, the id stays.
+  ["account_ids", "username"],
 ];
 
 /** Username-like columns a rename leaves alone, and why. */
@@ -149,6 +151,12 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["app_sales", "creator_account", "app ids embed the creator and are immutable"],
   // pq-suites.md §26.2: the Q01 accountId is random and never changes, a rename keeps it.
   ["command_nonces", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["account_ids", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["auth_state", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["auth_records", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["auth_checkpoints", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["recovery_pending", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["unlock_wraps", "account_id", "the random Q01 accountId, which a rename keeps"],
 ];
 
 /** (table, column) pairs a rename DELETES for the old account, inside the rename transaction: each row is signed over

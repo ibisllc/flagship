@@ -1,6 +1,6 @@
 /**
- * Architecture v2 milestone 2 on `.com`: the phone-held identities' key bindings (account IRK,
- * admin root, device), their place in the device-grant book, and the owner-signed assurance
+ * Architecture v2 milestone 2 on `.com`: the phone-held identities' stored key bindings (account
+ * IRK, admin root, device) in the device-grant book, and the owner-signed assurance
  * policy chain, including the test-only strict path that proves enforcement end to end: once the
  * owner's hybrid-signed change turns an installation strict, the box's classical-only
  * daemon-status report is refused.
@@ -27,13 +27,7 @@ import {
   type PqBindingRole,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import {
-  handleGetAccountPqKeyBindings,
-  handleGetAssurancePolicy,
-  handlePostAssurancePolicyChange,
-  handlePostDeviceGrantPq,
-  handlePutAccountPqKeyBinding,
-} from "../src/accountPqTrust.js";
+import { handleGetAssurancePolicy, handlePostAssurancePolicyChange } from "../src/accountPqTrust.js";
 import { handleListAccountDeviceGrants } from "../src/deviceCapabilityGrants.js";
 import { handlePutBootKey } from "../src/bootKeys.js";
 import { handlePutPqKeyBinding } from "../src/pqKeyBindings.js";
@@ -81,54 +75,45 @@ async function world() {
   return { storage, deps, now };
 }
 
+async function seedBinding(w: Awaited<ReturnType<typeof world>>, b: ReturnType<typeof binding>): Promise<void> {
+  const put = await w.storage.pqTrust.putBinding({
+    role: b.role,
+    subjectId: b.subjectId,
+    ed25519PubHex: b.ed25519PubHex,
+    mldsaPubHex: b.mldsaPubHex,
+    issuedAt: b.issuedAt,
+    signatureHex: b.signature,
+    storedAt: T,
+  });
+  expect(put.ok).toBe(true);
+}
+
 describe("account identity bindings", () => {
-  it("stores each identity's binding only under the key .com already trusts for it", async () => {
-    const w = await world();
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(irk, "account-irk", U))).status).toBe(200);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(admin, "admin-root", U))).status).toBe(200);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(dev, "device", DEVICE_ID))).status).toBe(200);
-    // Another key under a trusted identity, an unknown device, the box role, another account.
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(dev, "account-irk", U))).body).toEqual({ error: "binding-key-mismatch" });
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(dev, "device", "e2".repeat(16)))).status).toBe(404);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(stk, "box-stk", S))).status).toBe(403);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(irk, "account-irk", "bob"))).status).toBe(403);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, { junk: true })).status).toBe(400);
-  });
-
-  it("keeps the first ML-DSA key per Ed25519 key, so a recovered root cannot rebind", async () => {
-    const w = await world();
-    await handlePutAccountPqKeyBinding(w.deps, U, binding(irk, "account-irk", U));
-    const other = identity(1, 99);
-    expect(await handlePutAccountPqKeyBinding(w.deps, U, binding(other, "account-irk", U, T + 1))).toEqual({ status: 409, body: { error: "pq-key-changed" } });
-    expect(await handlePutAccountPqKeyBinding(w.deps, U, binding(irk, "account-irk", U))).toEqual({ status: 409, body: { error: "stale" } });
-  });
-
-  it("accepts a re-paired IRK's binding only once the re-pair has swapped the IRK", async () => {
-    const w = await world();
-    await handlePutAccountPqKeyBinding(w.deps, U, binding(irk, "account-irk", U));
-    const next = identity(5, 105);
-    // Pending re-pair: the account's current IRK is still the old one.
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(next, "account-irk", U, T + 5))).body).toEqual({ error: "binding-key-mismatch" });
-    expect(await w.storage.usernames.swapIrkPub(U, irk.pub, next.pub, T)).toBe(true);
-    const before = (await handleGetAccountPqKeyBindings(w.deps, U)).body as { accountIrk: unknown };
-    expect(before.accountIrk).toBeNull();
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(next, "account-irk", U, T + 5))).status).toBe(200);
-  });
-
-  it("serves current bindings, and puts them in the device-grant book", async () => {
+  it("puts current bindings in the device-grant book", async () => {
     const w = await world();
     const [bi, ba, bd] = [binding(irk, "account-irk", U), binding(admin, "admin-root", U), binding(dev, "device", DEVICE_ID)];
-    for (const b of [bi, ba, bd]) await handlePutAccountPqKeyBinding(w.deps, U, b);
-    const got = (await handleGetAccountPqKeyBindings(w.deps, U)).body as Record<string, unknown>;
-    expect(got).toEqual({ username: U, accountIrk: bi, adminRoot: ba, devices: [bd] });
-    const book = (await handleListAccountDeviceGrants({ storage: w.storage.deviceCapabilityGrants, identities: w.storage.deviceIdentities, usernames: w.storage.usernames, pqTrust: w.storage.pqTrust }, U)).body as {
-      grants: Array<Record<string, unknown>>;
-      pqKeyBindings: Record<string, unknown>;
-    };
-    expect(book.grants[0]!.pqKeyBinding).toEqual(bd);
-    expect(book.pqKeyBindings).toEqual({ accountIrk: bi, adminRoot: ba });
+    for (const b of [bi, ba, bd]) await seedBinding(w, b);
+    const book = async () =>
+      (await handleListAccountDeviceGrants({ storage: w.storage.deviceCapabilityGrants, identities: w.storage.deviceIdentities, usernames: w.storage.usernames, pqTrust: w.storage.pqTrust }, U)).body as {
+        grants: Array<Record<string, unknown>>;
+        pqKeyBindings: Record<string, unknown>;
+      };
+    const before = await book();
+    expect(before.grants[0]!.pqKeyBinding).toEqual(bd);
+    expect(before.pqKeyBindings).toEqual({ accountIrk: bi, adminRoot: ba });
     await w.storage.deviceIdentities.revoke(U, DEVICE_ID, T);
-    expect(((await handleGetAccountPqKeyBindings(w.deps, U)).body as { devices: unknown[] }).devices).toEqual([]);
+    expect((await book()).grants).toEqual([]);
+  });
+
+  it("leaves out a binding the account no longer trusts the key of", async () => {
+    const w = await world();
+    await seedBinding(w, binding(irk, "account-irk", U));
+    const next = identity(5, 105);
+    expect(await w.storage.usernames.swapIrkPub(U, irk.pub, next.pub, T)).toBe(true);
+    const book = (await handleListAccountDeviceGrants({ storage: w.storage.deviceCapabilityGrants, identities: w.storage.deviceIdentities, usernames: w.storage.usernames, pqTrust: w.storage.pqTrust }, U)).body as {
+      pqKeyBindings: { accountIrk: unknown };
+    };
+    expect(book.pqKeyBindings.accountIrk).toBeNull();
   });
 });
 
@@ -164,7 +149,7 @@ async function prepare(w: Awaited<ReturnType<typeof world>>) {
   const b = { serverDomain: S, bootPubHex: hex(ed.getPublicKey(seed(9))), issuedAt: T };
   const boot = bootKeyBindingToWire(b, signBootKeyBinding(b, stk.edSign), signBootKeyBindingV2(b, (m) => Buffer.from(stk.hybrid(m), "hex")));
   expect((await handlePutBootKey({ servers: w.storage.servers, serverBootKeys: w.storage.serverBootKeys, pqTrust: w.storage.pqTrust, now: w.now }, S, boot)).status).toBe(200);
-  await handlePutAccountPqKeyBinding(w.deps, U, binding(dev, "device", DEVICE_ID));
+  await seedBinding(w, binding(dev, "device", DEVICE_ID));
   await w.storage.webauthnRecovery.upsert({
     username: U, credentialIdHex: "ab", wrappedUmkB64: "x", irkPubHex: irk.pub, createdAt: T, updatedAt: T,
     signed: { digestHex: "cd".repeat(32), generation: 1, signedClaimJson: "{}", signatureHex: "ef".repeat(64) },
@@ -229,32 +214,17 @@ describe("owner-signed assurance policy", () => {
   });
 });
 
-describe("a device grant's companion added later (pq-suites.md §21.2)", () => {
+describe("a device grant's stored companion (pq-suites.md §21.2)", () => {
   const GID = "11111111-1111-4111-8111-111111111111";
   const grant = () => ({ grantId: GID, username: U, deviceId: DEVICE_ID, devicePubKey: ed.getPublicKey(seed(3)), scopes: ["admin", "browse"] as ("admin" | "browse")[], issuedAt: T - 1000, expiresAt: T + 90 * 86_400_000 });
   const adminSk = Uint8Array.from([...seed(2), ...seed(102)]);
 
-  it("stores a companion that verifies under the signing root's binding, once", async () => {
-    const w = await world();
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(admin, "admin-root", U))).status).toBe(200);
-    const pq = signDeviceGrantPq(grant(), adminSk);
-    expect((await handlePostDeviceGrantPq(w.deps, U, GID, { pqSignature: pq })).status).toBe(200);
-    expect((await w.storage.deviceCapabilityGrants.get(GID))?.pqSignatureJson).toBe(JSON.stringify(pq));
-    expect((await handlePostDeviceGrantPq(w.deps, U, GID, { pqSignature: pq })).status).toBe(409);
-    const book = (await handleListAccountDeviceGrants({ storage: w.storage.deviceCapabilityGrants, usernames: w.storage.usernames, identities: w.storage.deviceIdentities, pqTrust: w.storage.pqTrust } as never, U)) as { body: unknown };
-    expect((book.body as unknown as { grants: Array<{ pqSignature?: unknown }> }).grants[0]!.pqSignature).toEqual(pq);
-  });
-
-  it("refuses a companion by another key, a missing binding, another account's grant and a bad shape", async () => {
+  it("is carried in the device-grant book", async () => {
     const w = await world();
     const pq = signDeviceGrantPq(grant(), adminSk);
-    expect((await handlePostDeviceGrantPq(w.deps, U, GID, { pqSignature: pq })).status).toBe(403);
-    expect((await handlePutAccountPqKeyBinding(w.deps, U, binding(admin, "admin-root", U))).status).toBe(200);
-    const forged = signDeviceGrantPq(grant(), Uint8Array.from([...seed(2), ...seed(77)]));
-    expect((await handlePostDeviceGrantPq(w.deps, U, GID, { pqSignature: forged })).status).toBe(403);
-    expect((await handlePostDeviceGrantPq(w.deps, U, GID, { pqSignature: { ...pq, signature: "zz" } })).status).toBe(400);
-    expect((await handlePostDeviceGrantPq(w.deps, "bob", GID, { pqSignature: pq })).status).toBe(404);
-    expect((await w.storage.deviceCapabilityGrants.get(GID))?.pqSignatureJson).toBeUndefined();
+    expect(await w.storage.deviceCapabilityGrants.setPqSignature!(GID, JSON.stringify(pq))).toBe(true);
+    const book = await handleListAccountDeviceGrants({ storage: w.storage.deviceCapabilityGrants, usernames: w.storage.usernames, identities: w.storage.deviceIdentities, pqTrust: w.storage.pqTrust }, U);
+    expect((book.body as { grants: Array<{ pqSignature?: unknown }> }).grants[0]!.pqSignature).toEqual(pq);
   });
 });
 

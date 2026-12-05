@@ -13,6 +13,12 @@ import {
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleAccountBootstrap } from "../src/accountBootstrap.js";
+import { InMemoryCommandReplayStore } from "@flagship/protocol";
+import { InMemoryAuthStateStorage } from "@flagship/storage";
+import type { AuthStateServiceDeps } from "../src/authStateService.js";
+import { FIXTURE_ACCOUNT_ID, GENESIS_HOP, GENESIS_STATE_HASH } from "./support/credentialAccount.js";
+
+const authStateDeps = (): AuthStateServiceDeps => ({ store: new InMemoryAuthStateStorage(), replay: () => new InMemoryCommandReplayStore(), now: () => now });
 
 const now = 1_900_000_000_000;
 const username = "jolly-ranger";
@@ -58,6 +64,7 @@ function body() {
     grant: { ...grant, devicePubHex: hex(device.publicKey), signatureHex: hex(signDeviceCapabilityGrant(grant, admin)), devicePubKey: undefined },
     accountProfile: { ...accountUnsigned, signatureHex: signAccountProfile(accountUnsigned, admin) },
     deviceProfile: { ...deviceUnsigned, signatureHex: signDeviceSelfProfile(deviceUnsigned, device) },
+    authState: GENESIS_HOP as unknown,
   };
 }
 
@@ -70,6 +77,7 @@ describe("account bootstrap", () => {
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, body());
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ username, deviceId, created: true });
@@ -88,6 +96,7 @@ describe("account bootstrap", () => {
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     };
     expect((await handleAccountBootstrap(deps, body())).body).toMatchObject({ created: true });
     expect((await handleAccountBootstrap(deps, body())).body).toMatchObject({ created: false });
@@ -104,6 +113,7 @@ describe("account bootstrap", () => {
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, tampered);
     expect(response.status).toBe(400);
     expect(await storage.usernames.get(username)).toBeUndefined();
@@ -145,6 +155,7 @@ describe("account bootstrap — no plaintext name anywhere in storage", () => {
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, body());
     expect(response.status).toBe(200);
 
@@ -185,6 +196,7 @@ describe("account bootstrap — re-establishing a device layer the cutover dropp
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, body());
 
     expect(response.status).toBe(200);
@@ -209,6 +221,7 @@ describe("account bootstrap — re-establishing a device layer the cutover dropp
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, body());
 
     // The offer gate rejects it before provisioning is even consulted.
@@ -231,11 +244,54 @@ describe("account bootstrap — re-establishing a device layer the cutover dropp
       usernames: storage.usernames,
       offers: storage.usernameOffers,
       now: () => now,
+      authState: authStateDeps(),
     }, body());
 
     // The offer gate passes (the IRK matches) — provisioning is what
     // refuses, proving the admin-root half of the check is load-bearing.
     expect(response.status).toBe(409);
     expect(await storage.deviceIdentities.listForAccount(username)).toEqual([]);
+  });
+});
+
+describe("account bootstrap — the authorization state's genesis (pq-suites.md §28.3)", () => {
+  async function run(mutate: (b: ReturnType<typeof body>) => void) {
+    const storage = new InMemoryStorage();
+    await storage.usernameOffers.record(username, "signup-device", now);
+    const authState = authStateDeps();
+    const b = body();
+    mutate(b);
+    const response = await handleAccountBootstrap({ provisioning: storage.accountProvisioning, usernames: storage.usernames, offers: storage.usernameOffers, now: () => now, authState }, b);
+    return { response, storage, authState };
+  }
+
+  it("stores the genesis as version 1 and binds the name to its account id", async () => {
+    const { response, authState } = await run(() => {});
+    expect(response.status).toBe(200);
+    expect(await authState.store.accountIdFor(username)).toBe(FIXTURE_ACCOUNT_ID);
+    expect(await authState.store.head(FIXTURE_ACCOUNT_ID)).toMatchObject({ version: 1, stateHash: GENESIS_STATE_HASH, transition: "genesis" });
+  });
+
+  it("refuses a bootstrap without a genesis, with a forged one or a non-genesis hop, and creates nothing", async () => {
+    const forged = JSON.parse(JSON.stringify(GENESIS_HOP));
+    forged.body.recoveryDelaySec = 60;
+    const cases: Array<(b: Record<string, unknown>) => void> = [
+      (b) => { delete b.authState; },
+      (b) => { b.authState = forged; },
+      (b) => { const h = JSON.parse(JSON.stringify(GENESIS_HOP)); h.sigs = []; b.authState = h; },
+    ];
+    for (const mutate of cases) {
+      const { response, storage, authState } = await run(mutate as (b: ReturnType<typeof body>) => void);
+      expect(response.status).toBe(400);
+      expect(await storage.usernames.get(username)).toBeUndefined();
+      expect(await authState.store.accountIdFor(username)).toBeUndefined();
+    }
+  });
+
+  it("is refused when the service is not configured", async () => {
+    const storage = new InMemoryStorage();
+    await storage.usernameOffers.record(username, "signup-device", now);
+    const r = await handleAccountBootstrap({ provisioning: storage.accountProvisioning, usernames: storage.usernames, offers: storage.usernameOffers, now: () => now }, body());
+    expect(r.status).toBe(503);
   });
 });

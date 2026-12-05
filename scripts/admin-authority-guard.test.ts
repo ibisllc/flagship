@@ -176,7 +176,6 @@ describe("admin-authority-guard.sh — the allowlist matches the §2 sensitive .
       "serviceInvites.ts|handleRevokeServiceInvite",
       "serverOrder.ts|handlePostServerOrder",
       "secretMailbox.ts|handlePostUpdateDeposit",
-      "deviceCapabilityGrants.ts|handleMintDeviceGrant",
       "routing.ts|handleRegisterRck",
       "authCode.ts|handleAuthCodeIssue",
       "directAccess.ts|authorizeDirectOrder",

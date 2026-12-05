@@ -32,9 +32,8 @@ const BUDGETS: Record<string, Budget> = {
   directory: { d1: 4, ratio: DEFAULT_RATIO },
   "directory-member": { d1: 4, ratio: DEFAULT_RATIO },
   profile: { d1: 4, ratio: DEFAULT_RATIO },
-  "device-grants": { d1: 2, ratio: DEFAULT_RATIO },
-  "read-token-device": { d1: 2, ratio: DEFAULT_RATIO },
-  "read-token-irk": { d1: 2, ratio: DEFAULT_RATIO },
+  // A com.read-token command: the head, its records and checkpoints, the replay row; the hybrid verify is the CPU.
+  "read-token-credential": { d1: 6, ratio: 4 },
   "read-token-box": { d1: 3, ratio: DEFAULT_RATIO },
   pods: { d1: 3, ratio: DEFAULT_RATIO },
   "stream-first": { d1: 3, ratio: DEFAULT_RATIO },

@@ -1658,6 +1658,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `recovery-pending` | another `recovery-replace` is already pending | §32.3 |
 | `recovery-not-pending` | a cancel names no pending proposal | §32.3 |
 | `recovery-effective` | a cancel arrived after the proposal took effect at this verifier | §32.3 |
+| `recovery-final` | a cancel names a retried proposal the retry rule made final | §32.3.1 |
 | `wrong-server` | the target `serverId` is not this server | §29, §30 |
 | `signer-stale-state` | a command signed under a state version below the verifier's | §29.3 |
 | `not-yet-valid` | `issuedAt` more than `SKEW` in the future | §29, §28.7 |
@@ -2384,6 +2385,19 @@ Pure transition function `recoveryStep(record | null, head, event, now)`:
 - Residual: a cancel that reaches a box only after `.com`'s effect but before the box's own effect is honoured by
   the box, which then reports `auth-state-fork` against `.com`'s newer head; this needs the owner's attention and is
   alerted (owner question O-12, 0.5-RESUME §10).
+
+#### 32.3.1 Who may cancel, and retries (owner decisions 2026-12-05)
+
+- A `recovery.cancel` signer must hold `admin` **and** keep its keys in hardware (`custody` `hardware` or
+  `hardware-wrapped`); a `software` credential (a browser, a key surface) is refused `custody-below-policy`. The owner
+  also requires user verification at the moment of the cancel; a holder cannot check that from the command, so it is
+  the signing client's duty (biometric or device passcode before signing).
+- The record gains `cancellable` (boolean) and `lastCancelledAt` (time of the holder's last honoured cancel, or null),
+  and `.com` keeps the honoured cancel command (`cancel`) so boxes can replay it.
+- A new pending record whose `firstSeenAt` is within 30 days after `lastCancelledAt` waits
+  `max(effectAt, firstSeenAt + 7 days)` and has `cancellable = false`. A cancel of it is refused `recovery-final`
+  (checked after the `recoveryStep` cancel conditions). Outside the window: the normal delay, `cancellable = true`.
+- Shared helper: `recoveryRetryTerms`, `recoveryCancelCustodyOk` (`packages/protocol/src/recoveryRetry.ts`).
 
 ### 32.4 Documented limits
 

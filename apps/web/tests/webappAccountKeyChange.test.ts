@@ -396,35 +396,9 @@ describe("the receive key and the device-key move", () => {
   });
 });
 
-describe("a device back through cloud recovery", () => {
-  it("registers itself under a member grant the account key signs, then counts as self in the key change", async () => {
-    const { InMemoryStorage } = await import("@flagship/storage");
-    const { handleMintDeviceGrant } = await import("../../../packages/control-plane/src/deviceCapabilityGrants.js");
-    const storage = new InMemoryStorage();
-    const IRK = seed(9);
-    await storage.usernames.put({ username: U, irkPubHex: pub(IRK), adminRootPubHex: pub(ROOT), claimedAt: 1 } as never);
+describe("the key change and the device running it", () => {
+  it("refuses while this device is on its derived key or missing from the directory", () => {
     const derivedSeed = derivedSeedOf(OLD_UMK, SELF_ID);
-    const deps = {
-      deriveAccountDeviceSeed: async () => derivedSeed,
-      signWithIrk: async (bytes: Uint8Array) => ed25519.sign(bytes, IRK),
-      baseUrl: "https://com.test",
-      fetch: async (_url: string, init: any) => {
-        const r = await handleMintDeviceGrant(
-          { storage: storage.deviceCapabilityGrants, identities: storage.deviceIdentities, usernames: storage.usernames },
-          JSON.parse(init.body),
-        );
-        return new Response(JSON.stringify(r.body), { status: r.status });
-      },
-    };
-    const args = { session: { umk: OLD_UMK }, profile: { accountId: U, deviceId: SELF_ID } };
-    expect(await C.registerSelfDevice(args, deps)).toBe("registered");
-    const identity = await storage.deviceIdentities.get(U, SELF_ID);
-    expect(identity?.devicePubHex).toBe(pub(derivedSeed));
-    expect(identity?.revokedAt).toBeNull();
-    // A second try finds its live grant and changes nothing.
-    expect(await C.registerSelfDevice(args, deps)).toBe("present");
-    expect((await storage.deviceCapabilityGrants.listForUser(U)).filter((g) => g.revokedAt === null)).toHaveLength(1);
-    // Now in the directory, the key change sees itself (and first moves it off the derived key).
     const directory = {
       devices: [
         { deviceId: SELF_ID, devicePubHex: pub(derivedSeed), revokedAt: null, grant: null },

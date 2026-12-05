@@ -629,7 +629,7 @@ describe("crossDevicePairing — runIncomingJoin (verify + persist under NEW pro
     expect(Array.from(await k.unlockUmk(PASS, "harry"))).toEqual(Array.from(HARRY_SEED));
     expect(Array.from(await k.unlockUmk(PASS, "alice"))).toEqual(Array.from(seedA));
 
-    // The body is exactly what `.com`'s handleVouchedDeviceAdmit requires.
+    // The join posts the admit, grant, profile and push registration in one body.
     expect(f.registerPush).toHaveBeenCalledTimes(1);
     expect(f.fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = f.fetchMock.mock.calls[0]!;

@@ -10,16 +10,14 @@
  * admin master root); and the new-box attach checks (same account, directory-
  * bound STK, single box).
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   ed,
-  signDeviceEndpointClaim,
   signServerDecommission,
   signServerMigrationAck,
   signServerMigrationAttach,
   signServerMigrationControl,
   signServerMigrationOrder,
-  type DeviceEndpointClaim,
   type Keypair,
   type ServerDecommission,
   type ServerMigrationAck,
@@ -41,6 +39,7 @@ import {
   handlePostMigrationTakeOver,
   type ServerMigrationDeps,
 } from "../src/serverMigration.js";
+import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const NEW_POD = "attic.alice.flagship.services";
@@ -61,6 +60,29 @@ function rand(n: number): Uint8Array {
   crypto.getRandomValues(b);
   return b;
 }
+
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+
+function readDeps() {
+  const s = new InMemoryStorage();
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+}
+
+const READS = readDeps();
+const MALLORY_READS = readDeps();
+let readToken = "";
+let malloryToken = "";
+beforeAll(async () => {
+  readToken = await credentialReadToken(READS, USERNAME);
+  malloryToken = await credentialReadToken(MALLORY_READS, "mallory");
+});
 
 interface World {
   storage: InMemoryStorage;
@@ -97,7 +119,7 @@ async function setup(opts?: { adminRoot?: Keypair; skipNewPod?: boolean }): Prom
   return { storage, irk, oldStk, newStk };
 }
 
-function deps(w: World): ServerMigrationDeps {
+function deps(w: World, readTokens: ReturnType<typeof readDeps> = READS): ServerMigrationDeps {
   return {
     servers: w.storage.servers,
     usernames: w.storage.usernames,
@@ -109,6 +131,7 @@ function deps(w: World): ServerMigrationDeps {
       usernames: w.storage.usernames,
       secretMailbox: w.storage.secretMailbox,
       boxSealedLeases: w.storage.boxSealedLeases,
+      readTokens,
     },
   };
 }
@@ -117,33 +140,11 @@ function freezeDeps(w: World) {
   return { ...deps(w), decommission: { ...deps(w), mailbox: deps(w).mailbox } };
 }
 
-function mailboxAuth(irk: Keypair, opts?: { username?: string }) {
-  const issuedAt = Date.now();
-  const expiresAt = issuedAt + 120_000;
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: opts?.username ?? USERNAME,
-    endpointLabel: "phone",
-    phoneIrkPub: irk.publicKey,
-    issuedAt,
-    expiresAt,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: claim.username,
-      endpointLabel: claim.endpointLabel,
-      phoneIrkPub: hex(claim.phoneIrkPub),
-      issuedAt,
-      expiresAt,
-      nonce: hex(nonce),
-    },
-    authSignature: hex(sig),
-  };
+function mailboxAuth(token = readToken) {
+  return { readToken: token };
 }
 
-function startBody(w: World, over?: Partial<ServerMigrationOrder> & { signWith?: Keypair; authIrk?: Keypair }) {
+function startBody(w: World, over?: Partial<ServerMigrationOrder> & { signWith?: Keypair }) {
   const order: ServerMigrationOrder = {
     serverDomain: over?.serverDomain ?? HOST,
     oldStkPubHex: over?.oldStkPubHex ?? hex(w.oldStk.publicKey),
@@ -152,7 +153,7 @@ function startBody(w: World, over?: Partial<ServerMigrationOrder> & { signWith?:
     issuedAt: over?.issuedAt ?? Date.now(),
   };
   const sig = signServerMigrationOrder(order, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(over?.authIrk ?? w.irk), order, signature: hex(sig) };
+  return { ...mailboxAuth(), order, signature: hex(sig) };
 }
 
 function attachBody(w: World, over?: Partial<ServerMigrationAttach> & { signWith?: Keypair }) {
@@ -177,7 +178,7 @@ function ackBody(w: World, phase: ServerMigrationAck["phase"], over?: Partial<Se
   return { ack, signatureHex: hex(sig) };
 }
 
-function controlBody(w: World, action: ServerMigrationControl["action"], over?: { signWith?: Keypair; authIrk?: Keypair }) {
+function controlBody(w: World, action: ServerMigrationControl["action"], over?: { signWith?: Keypair }) {
   const control: ServerMigrationControl = {
     serverDomain: HOST,
     action,
@@ -185,7 +186,7 @@ function controlBody(w: World, action: ServerMigrationControl["action"], over?: 
     issuedAt: Date.now(),
   };
   const sig = signServerMigrationControl(control, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(over?.authIrk ?? w.irk), control, signature: hex(sig) };
+  return { ...mailboxAuth(), control, signature: hex(sig) };
 }
 
 function freezeBody(w: World, over?: Partial<ServerDecommission> & { signWith?: Keypair }) {
@@ -199,7 +200,7 @@ function freezeBody(w: World, over?: Partial<ServerDecommission> & { signWith?: 
     issuedAt: over?.issuedAt ?? Date.now(),
   };
   const sig = signServerDecommission(order, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(w.irk), order, signature: hex(sig) };
+  return { ...mailboxAuth(), order, signature: hex(sig) };
 }
 
 /** Drive a world to the given phase along the happy path. */
@@ -434,11 +435,18 @@ describe("server-migration auth", () => {
 
   it("rejects a deposit whose mailbox-auth is not the owning account", async () => {
     const w = await setup();
-    const mallory = makeKey();
-    await w.storage.usernames.put({ username: "mallory", irkPubHex: hex(mallory.publicKey), claimedAt: 1 });
-    const body = { ...startBody(w), ...mailboxAuth(mallory, { username: "mallory" }) };
-    const res = await handlePostMigrationStart(deps(w), HOST, body);
+    const body = { ...startBody(w), ...mailboxAuth(malloryToken) };
+    const res = await handlePostMigrationStart(deps(w, MALLORY_READS), HOST, body);
     expect(res.status).toBe(403);
+  });
+
+  it("rejects a deposit with a missing, tampered or unbound read token (401)", async () => {
+    const w = await setup();
+    const tampered = readToken.slice(0, -1) + (readToken.endsWith("A") ? "B" : "A");
+    for (const auth of [{ readToken: undefined }, mailboxAuth(tampered), mailboxAuth(malloryToken)]) {
+      const res = await handlePostMigrationStart(deps(w), HOST, { ...startBody(w), ...auth });
+      expect(res.status).toBe(401);
+    }
   });
 
   it("rejects an order that does not name the CURRENT instance (replay against a new tenant)", async () => {

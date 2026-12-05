@@ -1,14 +1,9 @@
 /**
  * v2 device-addressing — public + per-device handlers (S3.3).
  *
- * Two pure handlers (mint / revoke) for the
- * `device_capability_grants` table, plus the `requireDeviceScope`
- * helper every downstream "is this device allowed to do X?" call site
- * is meant to consume.
- *
- * Wire contract:
- *   POST /api/users/:u/device-grants          → handleMintDeviceGrant
- *   POST /api/users/:u/device-grants/revoke   → handleRevokeDeviceGrant
+ * The `requireDeviceScope` helper the remaining legacy call sites consume, and the device-grant book the box
+ * doorbell digests. The mint and revoke routes are gone (0.5, pq-suites.md §26: credentials live in the
+ * account's authorization state); the table goes with its last reader (P43).
  *
  * `requireDeviceScope` answers the central question every
  * privileged-op call site needs:
@@ -26,21 +21,14 @@
 import { selectCurrentBindings } from "./accountPqTrust.js";
 import {
   DEVICE_SCOPES,
-  isSensitiveScope,
-  RELAY_LOG_GRANT_ID,
   REVOCATION_LIST_MAX_IDS,
   signDeviceRevocationList,
-  verifyDeviceCapabilityGrant,
   verifyDeviceCapabilityGrantFast,
-  verifyRevokeDeviceCapabilityGrant,
   type DeviceCapabilityGrant,
   type DeviceScope,
-  type RevokeDeviceCapabilityGrant,
-  type RevokeDeviceCapabilityGrantReason,
 } from "@flagship/protocol";
 import type {
   AuditEventStorage,
-  DeviceCapabilityGrantRecord,
   DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
   PqTrustStorage,
@@ -49,21 +37,14 @@ import type {
   UsernameRecord,
   UsernameStorage,
 } from "@flagship/storage";
-import { HEX64, HEX128, hexToBytes, bytesToHex } from "./hex.js";
+import { hexToBytes } from "./hex.js";
 import type { CaIssuer } from "./pubkeyCert.js";
-import { dropVoiciCallKeysOfRevokedDevices } from "./voiciCallKeyCleanup.js";
 import type { VoiciCallStorage } from "@flagship/storage";
 import {
-  conflict,
-  forbidden,
-  malformed,
   notFound,
   ok,
   type HandlerResponseWithHeaders,
 } from "./types.js";
-import { badEd25519Key } from "./edKey.js";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { recordAuditEvent } from "./auditEvents.js";
 
 export interface DeviceCapabilityGrantsDeps {
   storage: DeviceCapabilityGrantStorage;
@@ -96,38 +77,7 @@ export interface DeviceCapabilityGrantsDeps {
 // Body shapes (mirrors the on-the-wire JSON the phone / CLI POSTs)
 // ──────────────────────────────────────────────────────────────────────
 
-interface MintBody {
-  grant?: {
-    grantId?: string;
-    username?: string;
-    deviceId?: string;
-    devicePubKey?: string;
-    scopes?: unknown;
-    issuedAt?: number;
-    expiresAt?: number;
-  };
-  signature?: string;
-}
-
-interface RevokeBody {
-  request?: {
-    grantId?: string;
-    username?: string;
-    reason?: string;
-    issuedAt?: number;
-  };
-  signature?: string;
-}
-
 const VALID_SCOPES = new Set<string>(DEVICE_SCOPES);
-const VALID_REVOKE_REASONS: ReadonlySet<RevokeDeviceCapabilityGrantReason> =
-  new Set<RevokeDeviceCapabilityGrantReason>([
-    "lost",
-    "stolen",
-    "decommissioned",
-    "replaced",
-  ]);
-
 /**
  * What a device added by another device gets unless it is promoted to admin
  * (packages/protocol/test-vectors/device-pairing `memberScopes`). Every app
@@ -165,313 +115,6 @@ export function parseScopes(raw: unknown): DeviceScope[] | null {
     out.push(s as DeviceScope);
   }
   return out;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// POST /api/users/:u/device-grants
-// ──────────────────────────────────────────────────────────────────────
-
-export async function handleMintDeviceGrant(
-  deps: DeviceCapabilityGrantsDeps,
-  body: MintBody | undefined,
-): Promise<HandlerResponseWithHeaders> {
-  const now = (deps.now ?? (() => Date.now()))();
-  const g = body?.grant;
-  if (
-    !g ||
-    typeof g.grantId !== "string" ||
-    g.grantId.length === 0 ||
-    typeof g.username !== "string" ||
-    g.username.length === 0 ||
-    typeof g.deviceId !== "string" ||
-    typeof g.devicePubKey !== "string" ||
-    !HEX64.test(g.devicePubKey) ||
-    typeof g.issuedAt !== "number" ||
-    typeof g.expiresAt !== "number" ||
-    typeof body?.signature !== "string" ||
-    !HEX128.test(body.signature)
-  ) {
-    return malformed("malformed body");
-  }
-  const badDeviceKey = badEd25519Key(g.devicePubKey);
-  if (badDeviceKey) return badDeviceKey;
-  // The relay log carries a revocation only for an id of this shape (hex digits and dashes, as the apps' UUIDs): a
-  // grant it could not carry would never be revoked on the relays (security review 2026-11-02).
-  if (!RELAY_LOG_GRANT_ID.test(g.grantId.toLowerCase())) {
-    return malformed("grantId must be a UUID or hex (hex digits and dashes, at most 64)");
-  }
-  const scopes = parseScopes(g.scopes);
-  if (!scopes || scopes.length === 0) {
-    return malformed("scopes must be a non-empty array of known DeviceScope strings");
-  }
-
-  const usernameNorm = g.username.toLowerCase();
-  const userRec = await deps.usernames.get(usernameNorm);
-  if (!userRec) return notFound("username not registered");
-
-  // Slice D §3.3 — the grant-signer discriminator, GATED by the clean-slate
-  // transition. When the account has pinned an ADMIN MASTER ROOT, an
-  // `admin`-scope (SENSITIVE) grant MUST be signed by that admin root (not the
-  // membership IRK — otherwise a UMK holder or a compromised `.com` could forge
-  // admin authority); it is verified under `admin_root_pub_hex` and stamped
-  // `signer_root='admin-root'`. A legacy account with NO admin root keeps the
-  // pre-D behavior unchanged (IRK-verified, stamped `'membership'`) so existing
-  // flows don't break — the authority split only exists once a root is pinned.
-  const wantsSensitive = scopes.some((s) => isSensitiveScope(s));
-  const useAdminRoot = wantsSensitive && userRec.adminRootPubHex != null;
-  const signerRoot: "membership" | "admin-root" = useAdminRoot ? "admin-root" : "membership";
-  const authorityHex = useAdminRoot ? userRec.adminRootPubHex! : userRec.irkPubHex;
-
-  if (signerRoot === "membership" && accountKeyScopesRefused(userRec, scopes)) {
-    return {
-      status: 403,
-      body: { error: "these scopes need the admin root", code: ADMIN_KEY_REQUIRED_CODE },
-    };
-  }
-
-  let authorityPub: Uint8Array;
-  let devicePub: Uint8Array;
-  let sig: Uint8Array;
-  try {
-    authorityPub = hexToBytes(authorityHex);
-    devicePub = hexToBytes(g.devicePubKey);
-    sig = hexToBytes(body.signature);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  const grant: DeviceCapabilityGrant = {
-    grantId: g.grantId,
-    username: usernameNorm,
-    deviceId: g.deviceId,
-    devicePubKey: devicePub,
-    scopes,
-    issuedAt: g.issuedAt,
-    expiresAt: g.expiresAt,
-  };
-
-  // The protocol's verify rejects malformed envelopes (bad label, '|',
-  // out-of-range expiry) by throwing inside the canonical-bytes pass;
-  // the public `verifyDeviceCapabilityGrant` catches that into `false`.
-  // We surface a single 403 either way (the caller doesn't get to
-  // distinguish "bad signature" from "bad envelope"). An `admin`-scope grant
-  // is verified under the ADMIN MASTER ROOT here (§3.3).
-  if (!verifyDeviceCapabilityGrant(grant, sig, authorityPub)) {
-    return forbidden("invalid signature");
-  }
-
-  if (grant.expiresAt <= now) return malformed("grant already expired");
-
-  const devicePubHex = bytesToHex(devicePub).toLowerCase();
-  const identity = await deps.identities.get(usernameNorm, grant.deviceId);
-  // The account key signs and `.com` never held this device: it added itself with the key (a key file or cloud
-  // recovery). Every other admission is vouched for (Add a device, an admin root grant) or keeps a known device.
-  const selfAdded = !identity && signerRoot === "membership";
-  if (identity) {
-    if (identity.revokedAt !== null || identity.devicePubHex !== devicePubHex) {
-      return forbidden("invalid device identity");
-    }
-  } else {
-    const bound = await deps.identities.put({
-      accountId: usernameNorm,
-      deviceId: grant.deviceId,
-      devicePubHex,
-      platformClass: null,
-      createdAt: now,
-      lastSeenAt: now,
-      revokedAt: null,
-    });
-    if (!bound.ok) return conflict(bound.reason);
-  }
-
-  // The admin root replacing a device's grant for the SAME device key retires the old one first: an account rename
-  // moves the active grant to the new name, where its signed bytes still name the old one, and the apps then mint a
-  // replacement before revoking it. Without this, one-active-grant-per-device (idx_dcg_username_device_active)
-  // refuses the replacement (live gym, choose-name, 2026-11-23). Only the admin root, only the same key: a member
-  // grant for a device that already has one is still refused, and a different key never gets this far.
-  if (signerRoot === "admin-root") {
-    const prior = await deps.storage.getActiveForUserDevice(usernameNorm, grant.deviceId);
-    if (prior && prior.grantId !== grant.grantId && prior.devicePubHex.toLowerCase() === devicePubHex) {
-      await deps.storage.revoke(prior.grantId, now);
-    }
-  }
-
-  const putResult = await deps.storage.put({
-    grantId: grant.grantId,
-    username: usernameNorm,
-    deviceId: grant.deviceId,
-    devicePubHex,
-    scopesJson: JSON.stringify(scopes),
-    issuedAt: grant.issuedAt,
-    expiresAt: grant.expiresAt,
-    signatureHex: bytesToHex(sig),
-    revokedAt: null,
-    signerRoot,
-  });
-  if (!putResult.ok) {
-    return conflict(putResult.reason);
-  }
-  if (selfAdded) await alertDeviceSignedIn(deps, usernameNorm, grant.deviceId, now);
-
-  return ok({
-    ok: true,
-    grantId: grant.grantId,
-    username: usernameNorm,
-    deviceId: grant.deviceId,
-    devicePubKey: bytesToHex(devicePub).toLowerCase(),
-    scopes,
-    issuedAt: grant.issuedAt,
-    expiresAt: grant.expiresAt,
-  });
-}
-
-/**
- * A new device signed in with the account key: the Activity row every device reads, and a content-free push to the
- * account's other devices (the new one has no push token yet; its own id is left out all the same). Best effort: the
- * device is admitted either way, and a failed alert never refuses it.
- */
-async function alertDeviceSignedIn(
-  deps: DeviceCapabilityGrantsDeps,
-  username: string,
-  deviceId: string,
-  now: number,
-): Promise<void> {
-  const id = deviceId.toLowerCase();
-  if (deps.auditEvents) {
-    try {
-      await recordAuditEvent(
-        { auditEvents: deps.auditEvents },
-        {
-          username,
-          eventKind: "device-signed-in",
-          // The apps show the kind in the device's language; the row names no device beyond its id prefix.
-          detail: "",
-          devicePrefix: id.slice(0, 8),
-          postedAt: now,
-        },
-      );
-    } catch {
-      // The grant stands; the row is lost.
-    }
-  }
-  if (!deps.pushTokens || !deps.notifyDeviceSignedIn) return;
-  try {
-    const targets = (await deps.pushTokens.listByUser(username)).filter((t) => t.deviceId.toLowerCase() !== id);
-    if (targets.length > 0) await deps.notifyDeviceSignedIn(targets);
-  } catch {
-    // A push that fails changes nothing: the Activity row stays.
-  }
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// POST /api/users/:u/device-grants/revoke
-// ──────────────────────────────────────────────────────────────────────
-
-// NOTE (task #39): revoking a grant is now operationally meaningful —
-// `serverRevocation.ts` authorizes the device-signed server-revoke path
-// via `requireDeviceScope`, which re-checks `revokedAt` (and expiry) on
-// every call. Flipping a grant's `revokedAt` here therefore immediately
-// stops that device from revoking servers. The pinning test in
-// `deviceCapabilityGrants.test.ts` ("requireDeviceScope production
-// consumers") asserts the EXACT known-consumer set, so a NEW
-// grant-accepting handler still fails the pin and forces the author to
-// either prove the revocation path is covered or consciously update the
-// list.
-function existingGrantIsAdmin(rec: DeviceCapabilityGrantRecord): boolean {
-  try {
-    const scopes: unknown = JSON.parse(rec.scopesJson);
-    return !Array.isArray(scopes) || scopes.includes("admin");
-  } catch {
-    return true;
-  }
-}
-
-export async function handleRevokeDeviceGrant(
-  deps: DeviceCapabilityGrantsDeps,
-  body: RevokeBody | undefined,
-): Promise<HandlerResponseWithHeaders> {
-  const now = (deps.now ?? (() => Date.now()))();
-  const r = body?.request;
-  if (
-    !r ||
-    typeof r.grantId !== "string" ||
-    r.grantId.length === 0 ||
-    typeof r.username !== "string" ||
-    r.username.length === 0 ||
-    typeof r.reason !== "string" ||
-    !VALID_REVOKE_REASONS.has(r.reason as RevokeDeviceCapabilityGrantReason) ||
-    typeof r.issuedAt !== "number" ||
-    typeof body?.signature !== "string" ||
-    !HEX128.test(body.signature)
-  ) {
-    return malformed("malformed body");
-  }
-
-  const usernameNorm = r.username.toLowerCase();
-  const userRec = await deps.usernames.get(usernameNorm);
-  if (!userRec) return notFound("username not registered");
-
-  const existing = await deps.storage.get(r.grantId);
-  if (!existing) return notFound("unknown grantId");
-  if (existing.username.toLowerCase() !== usernameNorm) {
-    return malformed("username does not match grant");
-  }
-
-  let irkPub: Uint8Array;
-  let sig: Uint8Array;
-  try {
-    irkPub = hexToBytes(userRec.irkPubHex);
-    sig = hexToBytes(body.signature);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  const envelope: RevokeDeviceCapabilityGrant = {
-    grantId: r.grantId,
-    username: usernameNorm,
-    reason: r.reason as RevokeDeviceCapabilityGrantReason,
-    issuedAt: r.issuedAt,
-  };
-  // The admin root may revoke any grant; the account key, see below.
-  let byAdminRoot = false;
-  if (!verifyRevokeDeviceCapabilityGrant(envelope, sig, irkPub)) {
-    try {
-      byAdminRoot = !!userRec.adminRootPubHex &&
-        verifyRevokeDeviceCapabilityGrant(envelope, sig, hexToBytes(userRec.adminRootPubHex));
-    } catch {
-      byAdminRoot = false;
-    }
-    if (!byAdminRoot) {
-      // An admin promoted by grant revokes with its own key, but never a grant that carries `admin`: who the
-      // admins are changes only under the bare root (docs/account-key-rotation.md "Bare admin root only").
-      const byAdminGrant = !!userRec.adminRootPubHex && !existingGrantIsAdmin(existing) &&
-        (await authorizeSensitiveComOp(
-          { grants: deps.storage, now: () => now },
-          { username: usernameNorm, userRec, verifyWith: (pub) => pub !== userRec.adminRootPubHex!.toLowerCase() &&
-            verifyRevokeDeviceCapabilityGrant(envelope, sig, hexToBytes(pub)) },
-        )).ok;
-      if (!byAdminGrant) return forbidden("invalid signature");
-      byAdminRoot = true;
-    }
-  }
-
-  if (existing.revokedAt !== null) {
-    return ok({ ok: true, grantId: r.grantId, revokedAt: existing.revokedAt });
-  }
-
-  // The account key signs this revoke, and every device can derive it: on an account that pins an admin root it
-  // does not take an admin-root grant away. The apps' rename revokes the old grant only after the admin root minted
-  // its replacement, which retires the old one first, so that revoke is answered above.
-  if (!byAdminRoot && existing.signerRoot === "admin-root" && userRec.adminRootPubHex && !userRec.isDemo) {
-    return {
-      status: 403,
-      body: { error: "revoking an admin grant needs the admin root", code: ADMIN_KEY_REQUIRED_CODE },
-    };
-  }
-
-  await deps.storage.revoke(r.grantId, now);
-  await dropVoiciCallKeysOfRevokedDevices({ grants: deps.storage, callKeys: deps.callKeys }, usernameNorm, [existing.deviceId]);
-  return ok({ ok: true, grantId: r.grantId, revokedAt: now });
 }
 
 // ──────────────────────────────────────────────────────────────────────

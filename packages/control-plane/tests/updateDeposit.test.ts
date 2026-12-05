@@ -1,9 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   ed,
-  signDeviceEndpointClaim,
   signUpdateOrder,
-  type DeviceEndpointClaim,
   type Keypair,
   type UpdateOrder,
 } from "@flagship/protocol";
@@ -12,6 +10,7 @@ import {
   handleConsumeUpdateDeposit,
   handlePostUpdateDeposit,
 } from "../src/secretMailbox.js";
+import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
 
 // Admin-authorized in-place server-update order delivery
 // (docs/server-update-mechanism.md). The phone deposits an admin-signed UpdateOrder
@@ -68,35 +67,34 @@ function deps(storage: InMemoryStorage) {
     usernames: storage.usernames,
     secretMailbox: storage.secretMailbox,
     boxSealedLeases: storage.boxSealedLeases,
+    readTokens: READS,
     grants: storage.deviceCapabilityGrants,
   };
 }
 
-// Mailbox-auth is always the account's REGISTERED membership IRK (proves an account
-// device is presenting). The sensitive-op authorization of the ORDER is separate.
-function mailboxAuth(irk: Keypair) {
-  const issuedAt = Date.now();
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: USERNAME,
-    endpointLabel: "device",
-    phoneIrkPub: irk.publicKey,
-    issuedAt,
-    expiresAt: issuedAt + 120_000,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: claim.username,
-      endpointLabel: claim.endpointLabel,
-      phoneIrkPub: bytesToHex(claim.phoneIrkPub),
-      issuedAt,
-      expiresAt: claim.expiresAt,
-      nonce: bytesToHex(nonce),
-    },
-    authSignature: bytesToHex(sig),
-  };
+// Mailbox auth is the account's credential read token; the sensitive-op authorization of the ORDER is separate.
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+
+function readDeps() {
+  const s = new InMemoryStorage();
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+}
+
+const READS = readDeps();
+let readToken = "";
+beforeAll(async () => {
+  readToken = await credentialReadToken(READS, USERNAME);
+});
+
+function mailboxAuth() {
+  return { readToken };
 }
 
 function orderBody(opts: {
@@ -114,7 +112,7 @@ function orderBody(opts: {
   };
   const sig = signUpdateOrder(order, opts.signWith);
   return {
-    ...mailboxAuth(opts.irk),
+    ...mailboxAuth(),
     deposit: { serverDomain: HOST, requestNonceHex: bytesToHex(rand(32)) },
     order,
     signature: bytesToHex(sig),

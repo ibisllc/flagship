@@ -7,34 +7,12 @@ import { describe, expect, it } from "vitest";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
-import {
-  ACCOUNT_READ_TOKEN_LABEL,
-  deriveIRK,
-  ed,
-  parsePlanAttestation,
-  signDeviceEndpointClaim,
-  verifyCaSignedPlanAttestation,
-} from "@flagship/protocol";
+import { deriveIRK, ed, parsePlanAttestation, verifyCaSignedPlanAttestation } from "@flagship/protocol";
+import { credentialToken } from "./support/credentialToken.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const irk = deriveIRK({ seed: new Uint8Array(32).fill(5) });
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-
-function irkBody() {
-  const now = Date.now();
-  const claim = {
-    username: "alice",
-    endpointLabel: ACCOUNT_READ_TOKEN_LABEL,
-    phoneIrkPub: irk.publicKey,
-    issuedAt: now,
-    expiresAt: now + 60_000,
-    nonce: crypto.getRandomValues(new Uint8Array(32)),
-  };
-  return {
-    auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) },
-    authSignature: hex(signDeviceEndpointClaim(claim, irk)),
-  };
-}
 
 describe("GET /api/users/<u>/allowance and /purchases", () => {
   it("refuses without the account's read token and answers with it", async () => {
@@ -47,15 +25,7 @@ describe("GET /api/users/<u>/allowance and /purchases", () => {
       const bare = await tryControlPlane(new Request(`${ORIGIN}/api/users/alice/allowance`), env);
       expect(bare!.status).toBe(401);
 
-      const minted = await tryControlPlane(
-        new Request(`${ORIGIN}/api/accounts/alice/read-token`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(irkBody()),
-        }),
-        env,
-      );
-      const { token } = (await minted!.json()) as { token: string };
+      const token = await credentialToken(env, "alice");
       const r = await tryControlPlane(
         new Request(`${ORIGIN}/api/users/alice/allowance`, { headers: { authorization: `Bearer ${token}` } }),
         env,
@@ -88,15 +58,7 @@ describe("GET /api/users/<u>/allowance and /purchases", () => {
         FLAGSHIP_CA_PRIV_HEX: hex(caSk),
       };
       expect((await tryControlPlane(new Request(`${ORIGIN}/api/users/alice/plan-attestation`), env))!.status).toBe(401);
-      const minted = await tryControlPlane(
-        new Request(`${ORIGIN}/api/accounts/alice/read-token`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(irkBody()),
-        }),
-        env,
-      );
-      const { token } = (await minted!.json()) as { token: string };
+      const token = await credentialToken(env, "alice");
       const r = await tryControlPlane(
         new Request(`${ORIGIN}/api/users/alice/plan-attestation`, { headers: { authorization: `Bearer ${token}` } }),
         env,

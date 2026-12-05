@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_READ_TOKEN_LABEL,
-  accountReadTokenPath,
   ed,
-  signAccountDirectoryRequest,
   signBoxReadTokenRequest,
-  signDeviceEndpointClaim,
   signPutSealedLuksKey,
   accountKemPublicKey,
   buildDiskDepositMigration,
@@ -16,8 +12,9 @@ import {
   type Keypair,
 } from "@flagship/protocol";
 import { InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
-import { handleMintAccountReadToken, type AccountReadTokenDeps } from "../src/accountReadToken.js";
+import { handleMintAccountReadToken } from "../src/accountReadToken.js";
 import { handleGetAccountKem, handleGetSealedLuksKey, handleMigrateSealedLuksKey, handlePutAccountKem, handlePutSealedLuksKey } from "../src/luksKeys.js";
+import { credentialReadToken, fixtureCredential, withCredentialReads } from "./support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const USERNAME = "alice";
@@ -71,7 +68,7 @@ describe("LUKS sealed key", () => {
     const got = await handleGetSealedLuksKey(
       readDeps(storage),
       HOST,
-      `Bearer ${await irkToken(storage, irk)}`,
+      `Bearer ${await ownerToken(storage)}`,
     );
     expect(got.status).toBe(200);
     expect((got.body as { sealedKey: string }).sealedKey).toBe(bytesToHex(sealedKey));
@@ -124,18 +121,15 @@ class Nonces {
   }
 }
 
-const tokenDeps = new WeakMap<InMemoryStorage, AccountReadTokenDeps>();
-function readTokenDeps(storage: InMemoryStorage): AccountReadTokenDeps {
+function credentialDeps(storage: InMemoryStorage) {
+  return withCredentialReads({ usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces() });
+}
+
+const tokenDeps = new WeakMap<InMemoryStorage, ReturnType<typeof credentialDeps>>();
+function readTokenDeps(storage: InMemoryStorage) {
   let d = tokenDeps.get(storage);
   if (!d) {
-    d = {
-      secret: "s3cret",
-      usernames: storage.usernames,
-      identities: storage.deviceIdentities,
-      servers: storage.servers,
-      demoUsers: storage.demoUsers,
-      nonces: new Nonces(),
-    };
+    d = credentialDeps(storage);
     tokenDeps.set(storage, d);
   }
   return d;
@@ -152,23 +146,8 @@ async function minted(storage: InMemoryStorage, input: Parameters<typeof handleM
   return (r.body as { token: string }).token;
 }
 
-async function irkToken(storage: InMemoryStorage, irk: Keypair, user = USERNAME): Promise<string> {
-  const nonce = new Uint8Array(32);
-  crypto.getRandomValues(nonce);
-  const claim = {
-    username: user,
-    endpointLabel: ACCOUNT_READ_TOKEN_LABEL,
-    phoneIrkPub: irk.publicKey,
-    issuedAt: Date.now(),
-    expiresAt: Date.now() + 60_000,
-    nonce,
-  };
-  return minted(storage, {
-    body: {
-      auth: { ...claim, phoneIrkPub: bytesToHex(irk.publicKey), nonce: bytesToHex(nonce) },
-      authSignature: bytesToHex(signDeviceEndpointClaim(claim, irk)),
-    },
-  }, user);
+async function ownerToken(storage: InMemoryStorage, cred?: string): Promise<string> {
+  return credentialReadToken(readTokenDeps(storage), USERNAME, cred ? { cred: fixtureCredential(cred) } : {});
 }
 
 async function deposit(storage: InMemoryStorage): Promise<string> {
@@ -193,42 +172,15 @@ describe("downloading the sealed disk key", () => {
     expect(anon.headers?.["cache-control"]).toBe("private, no-store");
   });
 
-  it("answers the owner's device token (a phone or browser, also a new one after recovery)", async () => {
+  it("answers the owner's credential tokens (a phone or browser, also a second admin phone after recovery)", async () => {
     const irk = makeKey();
-    const device = makeKey();
     const storage = await setup({ irk, identity: makeKey() });
     const sealed = await deposit(storage);
-    const deviceId = "00112233445566778899aabbccddeeff";
-    await storage.deviceIdentities.put({
-      accountId: USERNAME,
-      deviceId,
-      devicePubHex: bytesToHex(device.publicKey),
-      platformClass: "ios",
-      createdAt: 1,
-      lastSeenAt: 1,
-      revokedAt: null,
-    });
-    const request = {
-      accountId: USERNAME,
-      deviceId,
-      signerPubHex: bytesToHex(device.publicKey),
-      method: "POST",
-      path: accountReadTokenPath(USERNAME),
-      requestId: "aa".repeat(16),
-      issuedAt: Date.now(),
-    };
-    const token = await minted(storage, { device: { request, signature: signAccountDirectoryRequest(request, device) } });
-    const r = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${token}`);
-    expect(r.status).toBe(200);
-    expect((r.body as { sealedKey: string }).sealedKey).toBe(sealed);
-  });
-
-  it("answers the account's IRK token, the path a recovered account uses before any device key", async () => {
-    const irk = makeKey();
-    const storage = await setup({ irk, identity: makeKey() });
-    await deposit(storage);
-    const r = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await irkToken(storage, irk)}`);
-    expect(r.status).toBe(200);
+    for (const cred of ["admin-phone", "admin-phone-2", "browser"]) {
+      const r = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await ownerToken(storage, cred)}`);
+      expect(r.status).toBe(200);
+      expect((r.body as { sealedKey: string }).sealedKey).toBe(sealed);
+    }
   });
 
   it("refuses a box's own read token: no server reads the account's disk deposit", async () => {
@@ -246,9 +198,7 @@ describe("downloading the sealed disk key", () => {
     const irk = makeKey();
     const storage = await setup({ irk, identity: makeKey() });
     await deposit(storage);
-    const mallory = makeKey();
-    await storage.usernames.put({ username: "mallory", irkPubHex: bytesToHex(mallory.publicKey), claimedAt: 1 });
-    const token = await irkToken(storage, mallory, "mallory");
+    const token = await credentialReadToken(credentialDeps(storage), "mallory");
     expect((await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${token}`)).status).toBe(401);
   });
 
@@ -287,7 +237,7 @@ describe("the disk key's copy is quantum-safe (pq-suites.md §24)", () => {
     const storage = await setup({ irk, identity });
     const classical = sealForEd25519Recipient(DISK, irk.publicKey);
     await storage.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: bytesToHex(classical), sealedAt: 1 });
-    const token = `Bearer ${await irkToken(storage, irk)}`;
+    const token = `Bearer ${await ownerToken(storage)}`;
     const got = await handleGetSealedLuksKey(readDeps(storage), HOST, token);
     expect(got.status).toBe(200);
     expect((got.body as { form: string }).form).toBe("classical");

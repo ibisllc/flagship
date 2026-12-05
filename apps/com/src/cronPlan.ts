@@ -63,7 +63,8 @@ export type CronJobId =
   | "ohttp-community"
   | "direct-names"
   | "vault-sweep"
-  | "voucher-rate-alarm";
+  | "voucher-rate-alarm"
+  | "recovery-tick";
 
 export interface CronPlan {
   jobs: CronJobId[];
@@ -90,8 +91,10 @@ const MINOR_GROUPS: CronJobId[][] = [
   // eviction-gc is two D1 calls; issuance-sweep a few D1 reads per certificate it re-checks, and CA calls only for one
   // it revokes (capped per run). Both moved here from the suggestions group, which the queue refill alone nearly fills.
   ["repair-alerts", "quarantine-alerts", "dns-gc", "legacy-dns-sweep", "direct-names", "eviction-gc", "issuance-sweep"],
-  // The suggestion queue refill: SUGGESTION_ATTEMPTS_PER_TICK candidates, a few D1 calls and fetches each.
-  ["suggestions"],
+  // The suggestion queue refill: SUGGESTION_ATTEMPTS_PER_TICK candidates, a few D1 calls and fetches each. recovery-tick
+  // applies or voids up to RECOVERY_TICK_LIMIT pending recoveries past their delay (authStateService.ts; none due is one
+  // D1 read): the delay is days, so an hour late is fine.
+  ["suggestions", "recovery-tick"],
   // voici-names reads each name's account servers and their heartbeats; voici-gc is a few D1 batches and one R2 delete:
   // pieces no index has listed for 30 days, mail past 180 days, old drafts and revocations, abuse counters, and the
   // calls' expired rows (voiciRoutes.ts; the calls' seven deletes are one batch).

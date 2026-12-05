@@ -1,5 +1,5 @@
-// The renaming browser's quantum-safe step (lib/renameQuantumSafe.js) against `.com`'s own handlers: it binds the
-// admin root again under the new name with the same ML-DSA key and carries a strict server's chain, hybrid-signed.
+// The renaming browser's quantum-safe step (lib/renameQuantumSafe.js) against `.com`'s own handlers: it carries a
+// strict server's chain, hybrid-signed, under the admin root's stored binding.
 import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,6 @@ import {
   handleGetAssurancePolicy,
   handleGetAssurancePolicyCarries,
   handlePostAssurancePolicyChange,
-  handlePutAccountPqKeyBinding,
 } from "../../../packages/control-plane/src/accountPqTrust.js";
 import { handlePutBootKey } from "../../../packages/control-plane/src/bootKeys.js";
 import { handlePutPqKeyBinding } from "../../../packages/control-plane/src/pqKeyBindings.js";
@@ -56,10 +55,23 @@ const binding = (id: ReturnType<typeof identity>, role: "admin-root" | "box-stk"
   return { v: 1 as const, ...st, signature: id.hybrid(canonicalPqKeyBinding(st)) };
 };
 
+async function seedBinding(storage: InMemoryStorage, b: ReturnType<typeof binding>): Promise<void> {
+  const put = await storage.pqTrust.putBinding({
+    role: b.role,
+    subjectId: b.subjectId,
+    ed25519PubHex: b.ed25519PubHex,
+    mldsaPubHex: b.mldsaPubHex,
+    issuedAt: b.issuedAt,
+    signatureHex: b.signature,
+    storedAt: T,
+  });
+  expect(put.ok).toBe(true);
+}
+
 describe("the renaming browser carries the quantum-safe state", () => {
   beforeAll(() => setMldsaWasmBytesForTests(new Uint8Array(WASM)));
 
-  it("binds the admin root under the new name and carries a strict chain", async () => {
+  it("carries a strict chain under the new name", async () => {
     const storage = new InMemoryStorage();
     await storage.usernames.put({ username: OLD, irkPubHex: irk.pub, claimedAt: T, adminRootPubHex: admin.pub, aidPubHex: AID });
     await storage.servers.put({ serverDomain: S_OLD, username: OLD, identityPubKeyHex: stk.pub, registeredAt: T });
@@ -69,7 +81,7 @@ describe("the renaming browser carries the quantum-safe state", () => {
     const b = { serverDomain: S_OLD, bootPubHex: hex(ed.getPublicKey(seed(9))), issuedAt: T };
     const boot = bootKeyBindingToWire(b, signBootKeyBinding(b, stk.edSign), signBootKeyBindingV2(b, (m) => Buffer.from(stk.hybrid(m), "hex")));
     expect((await handlePutBootKey({ servers: storage.servers, serverBootKeys: storage.serverBootKeys, pqTrust: storage.pqTrust, now }, S_OLD, boot)).status).toBe(200);
-    expect((await handlePutAccountPqKeyBinding(deps, OLD, binding(admin, "admin-root", OLD))).status).toBe(200);
+    await seedBinding(storage, binding(admin, "admin-root", OLD));
     await storage.webauthnRecovery.upsert({
       username: OLD, credentialIdHex: "ab", wrappedUmkB64: "x", irkPubHex: irk.pub, createdAt: T, updatedAt: T,
       signed: { digestHex: "cd".repeat(32), generation: 1, signedClaimJson: "{}", signatureHex: "ef".repeat(64) },
@@ -86,28 +98,25 @@ describe("the renaming browser carries the quantum-safe state", () => {
     await storage.nameChanges.renameAccount({ aidPubHex: AID, oldUsername: OLD, newUsername: NEW, at: T, requestJson: JSON.stringify(request), signatureHex: hex(admin.edSign(canonicalNameChange(request))) });
     await storage.servers.put({ serverDomain: S_NEW, username: NEW, identityPubKeyHex: stk.pub, registeredAt: T });
     storage.pqTrust.moveServerScopes(S_OLD, S_NEW);
+    await seedBinding(storage, binding(admin, "admin-root", NEW));
 
     const base = "https://flagshipserver.example";
     const route = async (url: string, init: RequestInit = {}) => {
       const path = url.slice(base.length);
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
-      const m = path.match(/^\/api\/accounts\/([^/]+)\/(pq-key-bindings|assurance-policy-carries|assurance-policy)$/)!;
+      const m = path.match(/^\/api\/accounts\/([^/]+)\/(assurance-policy-carries|assurance-policy)$/);
+      if (!m) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
       const r =
-        m[2] === "pq-key-bindings"
-          ? await handlePutAccountPqKeyBinding(deps, m[1]!, body)
-          : m[2] === "assurance-policy"
-            ? await handlePostAssurancePolicyChange(deps, m[1]!, body)
-            : await handleGetAssurancePolicyCarries(deps, m[1]!);
+        m[2] === "assurance-policy"
+          ? await handlePostAssurancePolicyChange(deps, m[1]!, body)
+          : await handleGetAssurancePolicyCarries(deps, m[1]!);
       return new Response(JSON.stringify(r.body), { status: r.status });
     };
     const out = await carryQuantumSafeToNewName({ newName: NEW, edSeed: seed(2), mldsaSeed: seed(102) }, { fetch: route, readFetch: route, apex: base, now: () => T + 1 });
-    expect(out).toMatchObject({ bound: true, carried: 1, left: 0, pq: true });
+    expect(out).toMatchObject({ carried: 1, left: 0, pq: true });
     const got = (await handleGetAssurancePolicy(deps, NEW, "installation", S_NEW)).body as { state: { profile: string; generation: number }; chain: Array<{ carry?: unknown }> };
     expect(got.state).toMatchObject({ profile: "strict", generation: 2 });
     expect(got.chain[1]!.carry).toBeTruthy();
 
-    // A browser whose ML-DSA half is not the bound one keeps the strict chain for an admin phone.
-    const other = await carryQuantumSafeToNewName({ newName: NEW, edSeed: seed(2), mldsaSeed: seed(77) }, { fetch: route, readFetch: route, apex: base, now: () => T + 2 });
-    expect(other).toMatchObject({ bound: false, pq: false, carried: 0, left: 0 });
   });
 });
