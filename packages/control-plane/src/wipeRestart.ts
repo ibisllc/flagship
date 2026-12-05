@@ -48,7 +48,7 @@ import { appUpdateRequired } from "./clientUpdate.js";
 import { ADMIN_KEY_REQUIRED_CODE } from "./deviceCapabilityGrants.js";
 import { computeDevicesEtag } from "./deviceDirectoryEtag.js";
 import { recoveryPasskeyPolicy, type PasskeyPolicy } from "./passkeyAssertion.js";
-import { passkeyFromAttestation } from "./webauthnRecovery.js";
+import { passkeyFromAttestation, recoveryPasskeyRequired } from "./webauthnRecovery.js";
 import {
   conflict,
   forbidden,
@@ -287,14 +287,14 @@ export async function handleWipeRestart(
     if (!adminOk) return appUpdateRequired(403, "wipeRestart", ADMIN_KEY_REQUIRED_CODE);
   }
   // SEC-REPAIR-001: the new passkey's public key rides beside the signed request, bound to it by the
-  // credential id the old IRK signed, so the new record keeps `.com`'s passkey check.
-  let passkey: { coseHex: string; alg: number } | undefined;
+  // credential id the old IRK signed, so the new record keeps `.com`'s passkey check. Required (P11):
+  // a record without it could never be released, and the only clients that left it out wrapped the
+  // new key under the fixed `flagship/recovery/v1` PRF salt, which needs no passphrase.
   const att = (b as { newPasskeyAttestationObject?: unknown }).newPasskeyAttestationObject;
-  if (att !== undefined) {
-    const read = await passkeyFromAttestation(att, r.newCredentialId, deps.passkeyPolicy ?? recoveryPasskeyPolicy());
-    if ("response" in read) return read.response;
-    passkey = read.passkey;
-  }
+  if (att === undefined) return recoveryPasskeyRequired();
+  const read = await passkeyFromAttestation(att, r.newCredentialId, deps.passkeyPolicy ?? recoveryPasskeyPolicy());
+  if ("response" in read) return read.response;
+  const passkey = read.passkey;
 
   // Mutation sequence. We do these as four ordered writes rather than
   // a true single transaction because D1's transaction primitive
@@ -318,7 +318,7 @@ export async function handleWipeRestart(
     credentialIdHex: r.newCredentialId,
     wrappedUmkB64: r.newWrappedUmk,
     irkPubHex: r.newIrkPub,
-    ...(passkey ? { passkey } : {}),
+    passkey,
     createdAt: t,
     updatedAt: t,
   });

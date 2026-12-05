@@ -57,7 +57,7 @@ const edCose = cbor(new Map([[1, 1], [3, -8], [-1, 6], [-2, ed.getPublicKey(seed
 const cases = [
   { name: "es256-web", alg: -7, rpId: "recovery.flagshipserver.com", origin: "https://recovery.flagshipserver.com", credentialId: Buffer.alloc(16, 0xc1), cose: esCose,
     sign: (m) => nodeSign("sha256", m, ecPriv) },
-  { name: "eddsa-android", alg: -8, rpId: "flagshipserver.com", origin: policy.origins.find((o) => o.startsWith("android:")), credentialId: Buffer.alloc(20, 0xc2), cose: edCose,
+  { name: "eddsa-android", alg: -8, rpId: "recovery.flagshipserver.com", origin: policy.origins.find((o) => o.startsWith("android:")), credentialId: Buffer.alloc(20, 0xc2), cose: edCose,
     sign: (m) => ed.sign(m, seed) },
 ];
 
@@ -86,6 +86,11 @@ const invalid = [
   bad("another challenge", assertionParts(e0.rpId, e0.origin, 0x05, b64url(Buffer.alloc(56, 1)))),
   bad("another credential", assertionParts(e0.rpId, e0.origin), { credentialId: b64url(Buffer.alloc(16, 0xee)) }),
   bad("a signature from another key", assertionParts(e0.rpId, e0.origin), { signature: entries[1].assertion.signature }),
+  // P11: the apex is no relying party and no origin of a recovery passkey any more.
+  bad("the apex origin", assertionParts(e0.rpId, "https://flagshipserver.com")),
+  bad("the apex rpId", assertionParts("flagshipserver.com", e0.origin)),
+  bad("the apex rpId from the Android app", assertionParts("flagshipserver.com", policy.origins.find((o) => o.startsWith("android:")))),
+  bad("the webapp origin", assertionParts(e0.rpId, "https://webapp.flagshipserver.com")),
 ];
 
 writeFileSync("packages/protocol/test-vectors/recovery-passkey/vectors.json", JSON.stringify({

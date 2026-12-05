@@ -91,9 +91,4 @@ public struct Recovery {
             throw RecoveryError.decryptionFailed(String(describing: error))
         }
     }
-
-    /// Fixed PRF input salt — `hmac-secret` is keyed by salt, so the
-    /// daemon side and recovery side must agree. Mirrors the constant
-    /// in `packages/server-daemon/src/recovery/prf.ts`.
-    public static let prfSalt: Data = Data("flagship/recovery/v1".utf8)
 }

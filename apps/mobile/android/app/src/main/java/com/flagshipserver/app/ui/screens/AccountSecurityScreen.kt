@@ -763,6 +763,9 @@ private fun ResetAccountKeysCard(
     var confirm by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
+    // The new account key is escrowed for cloud recovery under the recovery passkey AND this
+    // passphrase (Q01 P11: no fixed PRF salt any more).
+    var resetPassphrase by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
         FSSectionHeader(stringResource(R.string.reset_account_keys))
@@ -785,16 +788,31 @@ private fun ResetAccountKeysCard(
 
     if (confirm) {
         AlertDialog(
-            onDismissRequest = { confirm = false },
+            onDismissRequest = { confirm = false; resetPassphrase = "" },
             title = { Text(stringResource(R.string.reset_your_account_keys)) },
-            text = { Text(stringResource(R.string.reset_account_keys_confirm_message)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                    Text(stringResource(R.string.reset_account_keys_confirm_message))
+                    OutlinedTextField(
+                        value = resetPassphrase,
+                        onValueChange = { resetPassphrase = it },
+                        label = { Text(stringResource(R.string.recovery_passphrase)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "account-security-reset-keys-passphrase" },
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = resetPassphrase.length >= com.flagshipserver.app.keystore.CloudRecoveryEnrollment.MIN_PASSPHRASE, onClick = {
                     confirm = false
                     running = true
+                    val passphrase = resetPassphrase
+                    resetPassphrase = ""
                     scope.launch {
                         // The devices-list ETag fence is optional: the rate limit and the signature gate still apply.
-                        wipeVm.run(currentEtag = null)
+                        wipeVm.run(currentEtag = null, passphrase = passphrase)
                         running = false
                         when (val phase = wipeVm.phase.value) {
                             com.flagshipserver.app.viewmodels.WipeRestartPhase.Completed -> {
@@ -810,7 +828,7 @@ private fun ResetAccountKeysCard(
                     Text(stringResource(R.string.reset_account_keys), color = FS.colors.danger)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { confirm = false; resetPassphrase = "" }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

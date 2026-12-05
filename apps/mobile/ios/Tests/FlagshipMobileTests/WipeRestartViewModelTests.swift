@@ -36,7 +36,7 @@ final class WipeRestartViewModelTests: XCTestCase {
             webAuthn: MockWebAuthnProvider(),
             username: { "alice" }
         )
-        await vm.run(currentEtag: "W/\"snap\"")
+        await vm.run(currentEtag: "W/\"snap\"", passphrase: "correct horse battery")
 
         XCTAssertEqual(vm.phase, .completed)
         let last = try XCTUnwrap(server.lastWipeRestart)
@@ -74,7 +74,7 @@ final class WipeRestartViewModelTests: XCTestCase {
             webAuthn: MockWebAuthnProvider(),
             username: { "alice" }
         )
-        await vm.run(currentEtag: nil)
+        await vm.run(currentEtag: nil, passphrase: "correct horse battery")
 
         if case .failed(let msg) = vm.phase {
             XCTAssertTrue(msg.lowercased().contains("once an hour"), msg)
@@ -97,7 +97,7 @@ final class WipeRestartViewModelTests: XCTestCase {
             webAuthn: MockWebAuthnProvider(),
             username: { "alice" }
         )
-        await vm.run(currentEtag: "W/\"stale\"")
+        await vm.run(currentEtag: "W/\"stale\"", passphrase: "correct horse battery")
 
         if case .failed = vm.phase {} else {
             XCTFail("expected .failed, got \(vm.phase)")
@@ -114,7 +114,7 @@ final class WipeRestartViewModelTests: XCTestCase {
             webAuthn: MockWebAuthnProvider(),
             username: { "alice" }
         )
-        await vm.run(currentEtag: nil)
+        await vm.run(currentEtag: nil, passphrase: "correct horse battery")
 
         if case .failed(let msg) = vm.phase {
             XCTAssertTrue(msg.lowercased().contains("rotation"))
@@ -130,10 +130,41 @@ final class WipeRestartViewModelTests: XCTestCase {
             webAuthn: MockWebAuthnProvider(),
             username: { nil }
         )
-        await vm.run(currentEtag: nil)
+        await vm.run(currentEtag: nil, passphrase: "correct horse battery")
         if case .failed = vm.phase {} else {
             XCTFail("expected .failed, got \(vm.phase)")
         }
+    }
+
+    /// Q01 P11: the new record is salted with the recovery passphrase, not the old fixed
+    /// `flagship/recovery/v1` salt, so the passkey alone no longer opens it.
+    func test_newRecord_isSaltedWithThePassphrase_notAFixedSalt() async throws {
+        try await makeUMK()
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        server.wipeRestartBehavior = .ok
+        let webAuthn = MockWebAuthnProvider()
+        let vm = WipeRestartViewModel(server: server, webAuthn: webAuthn, username: { "alice" })
+        await vm.run(currentEtag: nil, passphrase: "correct horse battery")
+        XCTAssertEqual(vm.phase, .completed)
+        let body = try XCTUnwrap(server.lastWipeRestart?.body)
+        let salt = try RecoveryDerivation.derivePassphraseSecrets("correct horse battery", "alice").prfSalt
+        let good = try await webAuthn.prfAssert(credentialId: body.request.newCredentialId, prfSalt: salt)
+        XCTAssertNoThrow(try Recovery.unwrap(wrappedUmkBase64: body.request.newWrappedUmk, prfSecret: good))
+        let fixed = try await webAuthn.prfAssert(credentialId: body.request.newCredentialId, prfSalt: Data("flagship/recovery/v1".utf8))
+        XCTAssertThrowsError(try Recovery.unwrap(wrappedUmkBase64: body.request.newWrappedUmk, prfSecret: fixed))
+        XCTAssertNotNil(body.newPasskeyAttestationObject)
+    }
+
+    func test_shortPassphrase_failsBeforeAnyPasskeyOrPost() async throws {
+        try await makeUMK()
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        server.wipeRestartBehavior = .ok
+        let vm = WipeRestartViewModel(server: server, webAuthn: MockWebAuthnProvider(), username: { "alice" })
+        await vm.run(currentEtag: nil, passphrase: "short")
+        if case .failed = vm.phase {} else { XCTFail("expected .failed, got \(vm.phase)") }
+        XCTAssertNil(server.lastWipeRestart)
     }
 
     func test_canonicalBytes_matchProtocolFieldOrder() {

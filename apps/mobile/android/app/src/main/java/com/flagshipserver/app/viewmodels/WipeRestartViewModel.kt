@@ -12,11 +12,15 @@ import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.api.WipeRestartRequest
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.WipeRestartClaim
+import com.flagshipserver.app.keystore.CloudRecoveryEnrollment
 import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.keystore.Recovery
+import com.flagshipserver.app.keystore.RecoveryDerivation
 import com.flagshipserver.app.keystore.WebAuthnProvider
 import com.google.crypto.tink.subtle.Ed25519Sign
 import com.google.crypto.tink.subtle.Hkdf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,10 +53,17 @@ class WipeRestartViewModel(
     private val _phase = MutableStateFlow<WipeRestartPhase>(WipeRestartPhase.Idle)
     val phase: StateFlow<WipeRestartPhase> = _phase.asStateFlow()
 
-    suspend fun run(currentEtag: String?) {
+    /** [passphrase] is the recovery passphrase: the new cloud-recovery record's PRF salt derives
+     *  from it (RecoveryDerivation), as at cloud-recovery setup. Q01 P11 removed the fixed salt,
+     *  whose PRF output any holder of the passkey could get without a passphrase. */
+    suspend fun run(currentEtag: String?, passphrase: String) {
         val user = username()
         if (user.isNullOrEmpty()) {
             _phase.value = WipeRestartPhase.Failed(FSStrings.get(R.string.no_active_account_on_this_device))
+            return
+        }
+        if (passphrase.length < CloudRecoveryEnrollment.MIN_PASSPHRASE) {
+            _phase.value = WipeRestartPhase.Failed(FSStrings.get(R.string.passphrase_must_be_at_least_characters, CloudRecoveryEnrollment.MIN_PASSPHRASE))
             return
         }
         _phase.value = WipeRestartPhase.PreparingKeys
@@ -78,16 +89,17 @@ class WipeRestartViewModel(
         // 2 — Fresh UMK + passkey register.
         val newUmk = ByteArray(32).also(rng::nextBytes)
         _phase.value = WipeRestartPhase.RegisteringPasskey
+        val prfSalt = withContext(Dispatchers.Default) { RecoveryDerivation.derivePassphraseSecrets(passphrase, user).prfSalt }
         val credentialId: String
         try {
-            credentialId = webAuthn.register()
+            credentialId = webAuthn.register(prfSalt)
         } catch (e: Throwable) {
             _phase.value = WipeRestartPhase.Failed(FSStrings.get(R.string.passkey_registration_failed, e.message))
             return
         }
         val prfSecret: ByteArray
         try {
-            prfSecret = webAuthn.prfAssert(credentialId)
+            prfSecret = webAuthn.prfAssertWithSalt(credentialId, prfSalt)
         } catch (e: Throwable) {
             _phase.value = WipeRestartPhase.Failed(FSStrings.get(R.string.prf_assertion_failed, e.message))
             return

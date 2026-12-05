@@ -103,6 +103,11 @@ object Endpoints {
     val recoveryBaseUrl: String
         get() = subOrigin("recovery")
 
+    /** The recovery surface's host (`recovery.<apex>`): the WebAuthn RP ID of every recovery
+     *  passkey (pq-suites.md §32.5, Q01 P11). `.com` refuses a recovery assertion for any other. */
+    val recoveryHost: String
+        get() = "recovery.$controlHost"
+
     /** The owner webapp origin (`https://webapp.<apex>/`) — companion-ticket
      *  receiver. */
     val webappOrigin: String

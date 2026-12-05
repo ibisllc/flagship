@@ -1,7 +1,7 @@
 // Cloud recovery: wrap the UMK seed under a passkey-PRF-derived key,
 // upload a SINGLE self-contained `wrappedUmk` blob to flagshipserver.com.
-// Mirrors apps/mobile/ios/Sources/Flagship/Recovery.swift +
-// packages/server-daemon/src/recovery/prf.ts.
+// Mirrors apps/mobile/ios/Sources/Flagship/Recovery.swift. The PRF input is
+// always the passphrase-derived salt (RecoveryDerivation); there is no fixed salt.
 //
 // The Worker's handleUploadWebauthnRecovery treats `wrappedUmk` as one
 // opaque base64 blob — it base64-decodes it and hashes the whole thing.
@@ -23,11 +23,6 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 object Recovery {
-    /** Fixed PRF input salt — `hmac-secret` is keyed by salt, so the
-     *  daemon side, iOS, and Android must all agree. Mirrors the
-     *  constant in packages/server-daemon/src/recovery/prf.ts. */
-    val PRF_SALT: ByteArray = "flagship/recovery/v1".toByteArray()
-
     /** HKDF salt for the UMK wrap key. Domain-separated from the ACME
      *  escrow salt (AcmeAccountKey.ESCROW_WRAP_SALT) so the same PRF secret
      *  yields independent wrap keys. */

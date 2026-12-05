@@ -13,12 +13,12 @@
 // production call sites inject the same real provider Recovery uses, while
 // the Mock stays the default for previews + unit tests.
 //
-// SEAM BRIDGE: the interface splits register() (mint → return credentialId)
-// from prfAssert(credentialId) (re-derive the secret), but
+// SEAM BRIDGE: the interface splits register(prfSalt) (mint → return credentialId)
+// from prfAssertWithSalt(credentialId, prfSalt) (re-derive the secret), but
 // PasskeyRecoveryManager.createPasskey() does BOTH in one ceremony (it
 // harvests the PRF secret immediately on create). To avoid a second
 // biometric prompt during Wipe, register() stashes the harvested secret
-// keyed by credentialId; the paired prfAssert() returns it. A prfAssert()
+// keyed by credentialId; the paired prfAssertWithSalt() returns it. One
 // for a credential we didn't just mint (the login-takeover path, asserting
 // against an existing cloud credential) falls through to a real assertion.
 //
@@ -48,29 +48,20 @@ class PlatformWebAuthnProvider(
     private val freshSecrets = HashMap<String, ByteArray>()
     private val attestations = HashMap<String, String>()
 
-    override suspend fun register(): String {
+    override suspend fun register(prfSalt: ByteArray): String {
         val act = activity()
             ?: throw IllegalStateException(FSStrings.get(R.string.open_this_screen_from_the_foreground))
-        val created = manager.createPasskey(act, username() ?: "you")
+        val created = manager.createPasskey(act, username() ?: "you", prfSalt)
         freshSecrets[created.credentialId] = created.prfSecret
         created.attestationObject?.let { attestations[created.credentialId] = it }
         return created.credentialId
     }
 
-    override suspend fun prfAssert(credentialId: String): ByteArray {
-        // Reuse the secret captured during register() for this credential
-        // (Wipe path) so we don't re-prompt; otherwise assert for real
-        // (login-takeover path against an existing cloud credential).
-        freshSecrets.remove(credentialId)?.let { return it }
-        val act = activity()
-            ?: throw IllegalStateException(FSStrings.get(R.string.open_this_screen_from_the_foreground))
-        return manager.assertPrf(act, credentialId)
-    }
-
     override suspend fun prfAssertWithSalt(credentialId: String, prfSalt: ByteArray): ByteArray {
-        // Passphrase-gated login-takeover: assert against the existing cloud
-        // credential with the passphrase-derived prfSalt as the PRF input.
-        // (No fresh-secret reuse here — this path never mints the credential.)
+        // Reuse the secret captured during register() for this credential (Wipe path: created
+        // with the same salt a moment ago) so we don't re-prompt; otherwise assert for real
+        // (login-takeover against an existing cloud credential).
+        freshSecrets.remove(credentialId)?.let { return it }
         val act = activity()
             ?: throw IllegalStateException(FSStrings.get(R.string.open_this_screen_from_the_foreground))
         return manager.assertPrf(act, credentialId, prfSalt)

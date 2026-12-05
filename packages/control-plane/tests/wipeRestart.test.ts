@@ -65,8 +65,14 @@ async function setup(oldIrk: Keypair): Promise<InMemoryStorage> {
   return s;
 }
 
+const PASSKEY_VECTORS = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/recovery-passkey/vectors.json", import.meta.url), "utf8"));
+const PK = PASSKEY_VECTORS.entries[0];
+const PK_ATT = Buffer.from(PK.attestationObject, "base64url").toString("base64");
+
 interface BodyArgs {
   oldIrk: Keypair;
+  /** Leave out the new passkey's attestation object (refused since P11). */
+  noPasskey?: boolean;
   newIrk: Keypair;
   newCredentialId?: string;
   newWrappedUmk?: Uint8Array;
@@ -75,7 +81,7 @@ interface BodyArgs {
 }
 async function makeBody(args: BodyArgs) {
   const issuedAt = args.issuedAt ?? Date.now();
-  const newCredId = args.newCredentialId ?? makeCredentialId();
+  const newCredId = args.newCredentialId ?? PK.credentialIdHex;
   const wrapped = args.newWrappedUmk ?? new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
   const wrappedHashHex = await sha256Hex(wrapped);
   const sig = signWipeRestart(
@@ -100,6 +106,7 @@ async function makeBody(args: BodyArgs) {
     },
     signature: bytesToHex(sig),
     idempotencyKey: args.idempotencyKey ?? makeIdemKey(),
+    ...(args.noPasskey ? {} : { newPasskeyAttestationObject: PK_ATT }),
   };
 }
 
@@ -529,9 +536,37 @@ describe("handleWipeRestart — the new recovery passkey's key", () => {
     const oldIrk = makeKey();
     const newIrk = makeKey();
     const s = await setup(oldIrk);
-    const body = { ...(await makeBody({ oldIrk, newIrk })), newPasskeyAttestationObject: att };
+    const body = { ...(await makeBody({ oldIrk, newIrk, newCredentialId: makeCredentialId() })), newPasskeyAttestationObject: att };
     const res = await handleWipeRestart(deps(s), USERNAME, body);
     expect(res.status).toBe(403);
+    expect((await s.usernames.get(USERNAME))?.irkPubHex).toBe(bytesToHex(oldIrk.publicKey));
+  });
+
+  it("refuses a wipe that names no passkey (the fixed-salt record is gone), and changes nothing", async () => {
+    const oldIrk = makeKey();
+    const newIrk = makeKey();
+    const s = await setup(oldIrk);
+    const res = await handleWipeRestart(deps(s), USERNAME, await makeBody({ oldIrk, newIrk, noPasskey: true }));
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "passkey-attestation-required" });
+    expect((await s.usernames.get(USERNAME))?.irkPubHex).toBe(bytesToHex(oldIrk.publicKey));
+  });
+
+  it("refuses a passkey scoped to the apex (pre-P11 phones), and changes nothing", async () => {
+    const oldIrk = makeKey();
+    const newIrk = makeKey();
+    const s = await setup(oldIrk);
+    // The same attestation with the apex's rpIdHash in place of the recovery host's (same length,
+    // so the CBOR stays valid): what an apex-scoped phone passkey hands back.
+    const { createHash } = await import("node:crypto");
+    const raw = Buffer.from(PK.attestationObject, "base64url");
+    const rec = createHash("sha256").update("recovery.flagshipserver.com").digest();
+    const at = raw.indexOf(rec);
+    expect(at).toBeGreaterThan(0);
+    createHash("sha256").update("flagshipserver.com").digest().copy(raw, at);
+    const body = { ...(await makeBody({ oldIrk, newIrk })), newPasskeyAttestationObject: raw.toString("base64") };
+    const okUnderApex = await handleWipeRestart(deps(s), USERNAME, body);
+    expect(okUnderApex.status).toBe(403);
     expect((await s.usernames.get(USERNAME))?.irkPubHex).toBe(bytesToHex(oldIrk.publicKey));
   });
 });

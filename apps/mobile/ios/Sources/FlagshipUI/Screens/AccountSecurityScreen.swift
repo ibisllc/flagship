@@ -32,13 +32,15 @@ public struct AccountSecurityScreen: View {
     var canSignAdminOrders: Bool = true
     /// "Reset account keys" (the account-wide Wipe & restart ceremony): nil once done, else the sentence to show
     /// ("" says nothing). Nil hides the section.
-    var onResetAccountKeys: (() async -> String?)?
+    /// Runs Wipe & restart with the recovery passphrase the new cloud-recovery record is salted with.
+    var onResetAccountKeys: ((String) async -> String?)?
     @State private var showResetConfirm = false
+    @State private var resetPassphrase = ""
     @State private var resetting = false
     @State private var resetFailure: String?
 
     public init(viewModel: AccountSecurityViewModel, canSignAdminOrders: Bool = true,
-                onResetAccountKeys: (() async -> String?)? = nil) {
+                onResetAccountKeys: ((String) async -> String?)? = nil) {
         self.viewModel = viewModel
         self.canSignAdminOrders = canSignAdminOrders
         self.onResetAccountKeys = onResetAccountKeys
@@ -130,10 +132,16 @@ public struct AccountSecurityScreen: View {
             Text(RecoveryCodeCheckCopy.offMessage)
         }
         .alert(ResetAccountKeysCopy.confirmTitle, isPresented: $showResetConfirm) {
+            // The new account key is escrowed for cloud recovery under the recovery passkey AND this
+            // passphrase (Q01 P11: no fixed PRF salt any more).
+            SecureField(String(localized: "Recovery passphrase"), text: $resetPassphrase)
+                .textContentType(.password)
+                .accessibilityIdentifier("reset-keys-passphrase")
             Button(ResetAccountKeysCopy.action, role: .destructive) {
                 Task { await reset() }
             }
-            Button("Cancel", role: .cancel) { }
+            .disabled(resetPassphrase.count < 8)
+            Button("Cancel", role: .cancel) { resetPassphrase = "" }
         } message: {
             Text(ResetAccountKeysCopy.confirmMessage)
         }
@@ -303,7 +311,9 @@ public struct AccountSecurityScreen: View {
         guard let onResetAccountKeys else { return }
         resetFailure = nil
         resetting = true
-        let failure = await onResetAccountKeys()
+        let passphrase = resetPassphrase
+        resetPassphrase = ""
+        let failure = await onResetAccountKeys(passphrase)
         resetting = false
         if let failure, !failure.isEmpty { resetFailure = failure }
     }

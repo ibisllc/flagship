@@ -219,7 +219,7 @@ targets:
         com.apple.developer.devicecheck.appattest-environment: $(APPATTEST_ENVIRONMENT)
         com.apple.developer.associated-domains:
           - applinks:flagshipserver.com
-          - webcredentials:flagshipserver.com
+          - webcredentials:recovery.flagshipserver.com
         # App Group lets the widget extension read pod status without
         # round-tripping through the main app. The group ID must
         # match PodStatusSnapshot.appGroupId.

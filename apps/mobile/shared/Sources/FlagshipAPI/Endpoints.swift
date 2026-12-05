@@ -91,6 +91,10 @@ public enum Endpoints {
     /// The cloud-recovery sub-origin (`recovery.<apex>`).
     public static var recoveryBaseUrl: URL { subOrigin("recovery") }
 
+    /// The recovery surface's host (`recovery.<apex>`): the WebAuthn RP ID of every recovery
+    /// passkey (pq-suites.md §32.5, Q01 P11). `.com` refuses a recovery assertion for any other.
+    public static var recoveryHost: String { "recovery.\(controlHost)" }
+
     /// The owner webapp host (`webapp.<apex>`) — the companion-ticket
     /// receiver host.
     public static var webappHost: String { "webapp.\(controlHost)" }

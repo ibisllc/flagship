@@ -279,7 +279,7 @@ class RecoveryPasskeyFlowTest {
     @Test fun wipeRestartHasTheNewPasskeysAttestation() = runTest {
         val activity = Robolectric.buildActivity(android.app.Activity::class.java).get()
         val provider = PlatformWebAuthnProvider({ activity }, { username }, PasskeyRecoveryManager(FakePasskeyApp(), retryDelayMs = 0))
-        val id = provider.register()
+        val id = provider.register(ByteArray(32) { 0x33 })
         val att = provider.attestationFor(id)
         assertNotNull(att)
         assertNull(provider.attestationFor("00".repeat(16)))

@@ -10,13 +10,14 @@ import UIKit
 /// Production WebAuthnProvider built on AuthenticationServices.
 ///
 /// `register` / `assertAny` / `prfAssert` drive
-/// `ASAuthorizationPlatformPublicKeyCredentialProvider` against the APEX
-/// relying party `flagshipserver.com` — the same rpId the Android
-/// `PasskeyRecoveryManager` uses, the same value in the app's
-/// `webcredentials:flagshipserver.com` entitlement, and the apex the
-/// served AASA lists (`8G8RHBU9BN.com.flagshipserver.app`). The rpId MUST
-/// stay the apex; an mismatch makes every passkey silently un-findable on
-/// the next device.
+/// `ASAuthorizationPlatformPublicKeyCredentialProvider` against the
+/// recovery surface's relying party `recovery.<apex>` (`Endpoints.recoveryHost`,
+/// pq-suites.md §32.5, Q01 P11): the same RP ID the recovery web page and the
+/// Android `PasskeyRecoveryManager` use, the host in the app's
+/// `webcredentials:recovery.flagshipserver.com` entitlement, and the host whose
+/// AASA (served by the separate `flagship-recovery` Worker) lists
+/// `8G8RHBU9BN.com.flagshipserver.app`. `.com` accepts recovery assertions only
+/// for this RP ID; the apex is no relying party any more.
 ///
 /// The WebAuthn PRF extension (CTAP2 `hmac-secret`) supplies the 32-byte
 /// secret that wraps the recovery UMK. PRF input is the passphrase-derived
@@ -35,7 +36,8 @@ import UIKit
 /// secret as truly hardware-bound.
 @MainActor
 public final class PlatformWebAuthnProvider: NSObject, WebAuthnProvider {
-    private let relyingPartyId: String
+    /// The WebAuthn RP ID every ceremony uses (`recovery.<apex>`).
+    public let relyingPartyId: String
     private let displayName: String
     /// Stable account handle used as the WebAuthn `userID` + credential
     /// name. When nil, a per-install handle is derived from
@@ -46,7 +48,7 @@ public final class PlatformWebAuthnProvider: NSObject, WebAuthnProvider {
     public private(set) var prfAvailable: Bool = false
 
     public init(
-        relyingPartyId: String = Endpoints.controlHost,
+        relyingPartyId: String = Endpoints.recoveryHost,
         displayName: String = "Flagship",
         username: String? = nil
     ) {

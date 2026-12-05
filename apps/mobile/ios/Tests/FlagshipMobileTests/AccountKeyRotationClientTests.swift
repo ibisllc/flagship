@@ -388,7 +388,7 @@ final class AccountKeyRotationClientTests: XCTestCase {
         server.wipeRestartBehavior = .ok
         let model = WipeRestartViewModel(server: server, webAuthn: MockWebAuthnProvider(), username: { "alice" },
                                          hasAdminRoot: { true }, adminRoot: { _ in root })
-        await model.run(currentEtag: nil)
+        await model.run(currentEtag: nil, passphrase: "correct horse battery")
         XCTAssertEqual(model.phase, .completed)
         let body = try XCTUnwrap(server.lastWipeRestart?.body)
         let sig = try XCTUnwrap(body.adminRootSignature.flatMap(HexUtil.decode))

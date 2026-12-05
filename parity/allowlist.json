@@ -178,11 +178,6 @@
     },
     {
       "check": "signed-tags",
-      "key": "web:flagship/recovery/v1",
-      "reason": "The native default PRF salt; the webapp's passkey recovery derives its PRF salt from the user's passphrase (Argon2id in the recovery sub-origin)."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/swk/v1",
       "reason": "iOS's slash-form app-backup SWK (Keystore.deriveSWK) is not used by any other client; Android and the webapp derive the dotted protocol SWK (ServerKeys.deriveSwk)."
     },

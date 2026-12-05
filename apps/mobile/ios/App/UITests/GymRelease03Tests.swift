@@ -194,8 +194,14 @@ final class GymRelease03Tests: GymSweepCase {
         let reset = app.buttons["reset-account-keys"]
         XCTAssertTrue(reveal(app, reset, tries: 8))
         reset.tap()
-        let go = app.alerts["Reset your account keys?"].buttons["Reset account keys"]
+        let alert = app.alerts["Reset your account keys?"]
+        let go = alert.buttons["Reset account keys"]
         XCTAssertTrue(go.waitForExistence(timeout: 5))
+        // Q01 P11: the new record is salted with the recovery passphrase (no fixed salt).
+        let passphrase = alert.secureTextFields["reset-keys-passphrase"]
+        XCTAssertTrue(passphrase.waitForExistence(timeout: 5))
+        passphrase.tap()
+        passphrase.typeText("correct horse battery")
         go.tap()
         expectProbe(app, "wipe-restart new passkey attested", timeout: 30)
         shot(app, "wipe-restart-passkey")

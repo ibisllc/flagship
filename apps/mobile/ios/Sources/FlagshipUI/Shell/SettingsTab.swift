@@ -906,7 +906,7 @@ struct AccountSecurityContainer: View {
                 AccountSecurityScreen(
                     viewModel: vm,
                     canSignAdminOrders: AdminOrderGate.allows(app),
-                    onResetAccountKeys: app.isDemoAccount ? nil : { await resetAccountKeys() }
+                    onResetAccountKeys: app.isDemoAccount ? nil : { passphrase in await resetAccountKeys(passphrase: passphrase) }
                 )
             } else { ProgressView() }
         }
@@ -927,7 +927,7 @@ extension AccountSecurityContainer {
     /// menu before. The new account key is wrapped under a REAL platform passkey: a mock PRF would upload an
     /// envelope cloud recovery can never unwrap. The mock gym keeps the mock.
     @MainActor
-    fileprivate func resetAccountKeys() async -> String? {
+    fileprivate func resetAccountKeys(passphrase: String) async -> String? {
         if wipeVm == nil {
             #if DEBUG
             let webAuthn: WebAuthnProvider = GymLaunch.usesMocks ? MockWebAuthnProvider() : PlatformWebAuthnProvider()
@@ -936,7 +936,7 @@ extension AccountSecurityContainer {
             #endif
             wipeVm = WipeRestartViewModel(server: server, webAuthn: webAuthn, username: { [app] in app.currentUser })
         }
-        await wipeVm?.run(currentEtag: nil)
+        await wipeVm?.run(currentEtag: nil, passphrase: passphrase)
         switch wipeVm?.phase {
         case .completed:
             toasts.success(ResetAccountKeysCopy.done)

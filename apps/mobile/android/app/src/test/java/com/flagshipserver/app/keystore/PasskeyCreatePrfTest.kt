@@ -35,6 +35,7 @@ class PasskeyCreatePrfTest {
     private val activity: Activity = Robolectric.buildActivity(Activity::class.java).get()
     private val secret = ByteArray(32) { 7 }
     private val credId = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+    private val salt = ByteArray(32) { 9 }
     private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
 
     private fun authData(aaguidHex: String): ByteArray {
@@ -51,7 +52,10 @@ class PasskeyCreatePrfTest {
         val aaguid: String? = null,
     ) : CredentialCalls {
         var getCalls = 0
+        var lastCreateJson: String? = null
+        var lastGetJson: String? = null
         override suspend fun create(activity: Activity, request: CreatePublicKeyCredentialRequest): CreateCredentialResponse {
+            lastCreateJson = request.requestJson
             val json = JSONObject().apply {
                 put("id", b64(credId))
                 put("response", JSONObject().apply {
@@ -69,6 +73,7 @@ class PasskeyCreatePrfTest {
 
         override suspend fun get(activity: Activity, request: GetCredentialRequest): GetCredentialResponse {
             getCalls++
+            lastGetJson = (request.credentialOptions.first() as androidx.credentials.GetPublicKeyCredentialOption).requestJson
             return gets.removeAt(0)()
         }
     }
@@ -83,10 +88,23 @@ class PasskeyCreatePrfTest {
         GetCredentialResponse(PublicKeyCredential(json.toString()))
     }
 
+    /** Q01 P11: the passkey is created and asserted at the recovery surface's RP ID, never the
+     *  apex, and its PRF is evaluated with the passphrase salt it was given. */
+    @Test fun createAndAssertUseTheRecoveryRpIdAndTheGivenSalt() = runTest {
+        val app = FakePasskeyApp(prfOnCreate = false, gets = mutableListOf(assertion(withPrf = true)))
+        PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt)
+        val create = JSONObject(app.lastCreateJson!!)
+        assertEquals("recovery.flagshipserver.com", create.getJSONObject("rp").getString("id"))
+        assertEquals(b64(salt), create.getJSONObject("extensions").getJSONObject("prf").getJSONObject("eval").getString("first"))
+        val get = JSONObject(app.lastGetJson!!)
+        assertEquals("recovery.flagshipserver.com", get.getString("rpId"))
+        assertEquals(b64(salt), get.getJSONObject("extensions").getJSONObject("prf").getJSONObject("eval").getString("first"))
+    }
+
     @Test fun prfOnCreateNeedsNoSecondPrompt() = runTest {
         val app = FakePasskeyApp(prfOnCreate = true, gets = mutableListOf())
         var prompted = 0
-        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", onSecondPrompt = { prompted++ })
+        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt, onSecondPrompt = { prompted++ })
         assertArrayEquals(secret, created.prfSecret)
         assertEquals(0, app.getCalls)
         assertEquals(0, prompted)
@@ -95,7 +113,7 @@ class PasskeyCreatePrfTest {
     @Test fun noPrfOnCreateAsksOnceMoreAndSucceeds() = runTest {
         val app = FakePasskeyApp(prfOnCreate = false, gets = mutableListOf(assertion(true)))
         var prompted = 0
-        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", onSecondPrompt = { prompted++ })
+        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt, onSecondPrompt = { prompted++ })
         assertArrayEquals(secret, created.prfSecret)
         assertEquals("0102030405060708090a", created.credentialId)
         assertEquals(1, prompted)
@@ -106,7 +124,7 @@ class PasskeyCreatePrfTest {
             prfOnCreate = false,
             gets = mutableListOf({ throw NoCredentialException() }, assertion(true)),
         )
-        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry")
+        val created = PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt)
         assertArrayEquals(secret, created.prfSecret)
         assertEquals(2, app.getCalls)
     }
@@ -117,7 +135,7 @@ class PasskeyCreatePrfTest {
             gets = MutableList(PasskeyRecoveryManager.CREATE_ASSERT_ATTEMPTS) { assertion(false) },
         )
         try {
-            PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry")
+            PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt)
             fail("expected KeyNotReturned")
         } catch (e: PasskeyRecoveryManager.RecoveryError.KeyNotReturned) {
             assertEquals(NetworkErrorHumanizer.PASSKEY_NO_KEY, NetworkErrorHumanizer.humanize(e))
@@ -128,7 +146,7 @@ class PasskeyCreatePrfTest {
     @Test fun cancellingTheSecondPromptStopsAtOnce() = runTest {
         val app = FakePasskeyApp(prfOnCreate = false, gets = mutableListOf({ throw GetCredentialCancellationException() }))
         try {
-            PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry")
+            PasskeyRecoveryManager(app, retryDelayMs = 0).createPasskey(activity, "harry", salt)
             fail("expected GetFailed")
         } catch (e: PasskeyRecoveryManager.RecoveryError.GetFailed) {
             assertEquals(1, app.getCalls)
@@ -138,8 +156,8 @@ class PasskeyCreatePrfTest {
 
     @Test fun theProviderIsNamedFromItsAaguid() = runTest {
         val samsung = FakePasskeyApp(prfOnCreate = true, gets = mutableListOf(), aaguid = "53414d53554e47000000000000000000")
-        assertEquals("Samsung Pass", PasskeyRecoveryManager(samsung).createPasskey(activity, "harry").provider)
+        assertEquals("Samsung Pass", PasskeyRecoveryManager(samsung).createPasskey(activity, "harry", salt).provider)
         val unknown = FakePasskeyApp(prfOnCreate = true, gets = mutableListOf(), aaguid = "00000000000000000000000000000000")
-        assertNull(PasskeyRecoveryManager(unknown).createPasskey(activity, "harry").provider)
+        assertNull(PasskeyRecoveryManager(unknown).createPasskey(activity, "harry", salt).provider)
     }
 }

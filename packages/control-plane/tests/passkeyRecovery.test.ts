@@ -53,8 +53,8 @@ describe("recovery passkey: the shared vectors", () => {
     expect(await checkRecoveryChallenge(SECRET, v.username, v.challenge, v.challengeExpiresAt)).toBe(false);
   });
 
-  it("trusts exactly the Android signing certificates published in assetlinks.json", () => {
-    const links = JSON.parse(readFileSync(new URL("../../../apps/web/public/.well-known/assetlinks.json", import.meta.url), "utf8")) as Array<{ target: { sha256_cert_fingerprints: string[] } }>;
+  it("trusts exactly the Android signing certificates the recovery host publishes in assetlinks.json", () => {
+    const links = JSON.parse(readFileSync(new URL("../../../apps/web/public/recovery/.well-known/assetlinks.json", import.meta.url), "utf8")) as Array<{ target: { sha256_cert_fingerprints: string[] } }>;
     expect([...ANDROID_CERT_SHA256]).toEqual(links[0]!.target.sha256_cert_fingerprints);
     expect(policy.origins).toEqual(v.origins);
   });

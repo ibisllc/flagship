@@ -95,15 +95,18 @@ class PasskeyRecoveryManager(
      * extension request so the same passkey can derive a stable
      * 32-byte secret on assertion.
      *
-     * @param prfEvalInput the WebAuthn `prf.eval.first` input. Pass the
-     *   passphrase-derived `prfSalt` (RecoveryDerivation) for the gated
-     *   cloud-recovery flow; defaults to the legacy fixed [Recovery.PRF_SALT]
-     *   for callers that haven't adopted the passphrase gate yet.
+     * The passkey's relying party is the recovery surface, `recovery.<apex>`
+     * ([com.flagshipserver.app.core.Endpoints.recoveryHost]; pq-suites.md §32.5, Q01 P11),
+     * proven by the assetlinks.json that host serves. `.com` accepts no other RP ID.
+     *
+     * @param prfEvalInput the WebAuthn `prf.eval.first` input: the
+     *   passphrase-derived `prfSalt` (RecoveryDerivation). No default: the old
+     *   fixed salt needed no passphrase.
      */
     suspend fun createPasskey(
         activity: Activity,
         username: String,
-        prfEvalInput: ByteArray = Recovery.PRF_SALT,
+        prfEvalInput: ByteArray,
         /** Called just before the second passkey prompt, when the passkey app
          *  didn't return the key on create, so the screen can say why. */
         onSecondPrompt: () -> Unit = {},
@@ -167,13 +170,12 @@ class PasskeyRecoveryManager(
      *   stored + carried on the wire). Re-encoded to base64url internally
      *   for the WebAuthn `allowCredentials[].id` field.
      * @param prfEvalInput the WebAuthn `prf.eval.first` input — must match
-     *   the value used at create time (passphrase `prfSalt` or the legacy
-     *   fixed salt).
+     *   the passphrase `prfSalt` used at create time.
      */
     suspend fun assertPrf(
         activity: Activity,
         credentialId: String,
-        prfEvalInput: ByteArray = Recovery.PRF_SALT,
+        prfEvalInput: ByteArray,
     ): ByteArray {
         val challenge = ByteArray(32).also(rng::nextBytes)
         return getAssertion(activity, credentialId, prfEvalInput, b64u(challenge)).prfSecret
@@ -263,15 +265,14 @@ class PasskeyRecoveryManager(
     ): CreatePublicKeyCredentialRequest {
         val challengeB64u = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(challenge)
         val userIdB64u = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(userId)
-        // PRF eval input is per-credential. For the passphrase-gated flow
-        // this is the Argon2id-derived prfSalt (matching the webapp's
-        // prf.eval.first); legacy callers pass the fixed Recovery.PRF_SALT.
+        // PRF eval input is per-credential: the Argon2id-derived prfSalt
+        // (matching the recovery page's prf.eval.first).
         val prfEvalB64u = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString(prfEvalInput)
         val json = JSONObject().apply {
             put("rp", JSONObject().apply {
                 put("name", "Flagship")
-                put("id", com.flagshipserver.app.core.Endpoints.controlHost)
+                put("id", com.flagshipserver.app.core.Endpoints.recoveryHost)
             })
             put("user", JSONObject().apply {
                 put("id", userIdB64u)
@@ -313,7 +314,7 @@ class PasskeyRecoveryManager(
         val allowedIdB64u = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(idBytes)
         val json = JSONObject().apply {
             put("challenge", challengeB64u)
-            put("rpId", com.flagshipserver.app.core.Endpoints.controlHost)
+            put("rpId", com.flagshipserver.app.core.Endpoints.recoveryHost)
             put("userVerification", "required")
             put("allowCredentials", org.json.JSONArray().apply {
                 put(JSONObject().apply {

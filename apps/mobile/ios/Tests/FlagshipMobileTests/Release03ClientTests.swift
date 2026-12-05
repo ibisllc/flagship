@@ -229,7 +229,7 @@ final class Release03ClientTests: XCTestCase {
         let s = server()
         s.wipeRestartBehavior = .ok
         let vm = WipeRestartViewModel(server: s, webAuthn: MockWebAuthnProvider(), username: { "alice" })
-        await vm.run(currentEtag: nil)
+        await vm.run(currentEtag: nil, passphrase: "correct horse battery")
         XCTAssertEqual(vm.phase, .completed)
         let last = try XCTUnwrap(s.lastWipeRestart)
         XCTAssertEqual(last.body.newPasskeyAttestationObject, RecoveryPasskey.attestationField(Data("mock-attestation".utf8)))

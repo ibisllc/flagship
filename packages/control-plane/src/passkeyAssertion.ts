@@ -23,7 +23,8 @@ const CHALLENGE_TAG = "flagship/recovery-challenge/v1";
 
 /**
  * SHA-256 fingerprints of the Android app's signing certificates, as published in
- * apps/web/public/.well-known/assetlinks.json (a test keeps the two equal). A native Android
+ * apps/web/public/recovery/.well-known/assetlinks.json, served on the recovery host (a test keeps
+ * the two equal). A native Android
  * assertion names its origin as `android:apk-key-hash:<base64url of one of these>`.
  */
 export const ANDROID_CERT_SHA256 = [
@@ -42,14 +43,17 @@ export interface PasskeyPolicy {
 }
 
 /**
- * Where recovery passkeys live: the webapp's dedicated sub-origin (`recovery.<apex>`, its own rpId
- * so an XSS elsewhere cannot use it) and the native apps, whose rpId is the control apex (iOS
- * reports `https://<apex>` as the origin, Android its signing-certificate hash).
+ * Where recovery passkeys live: ONE relying party, the recovery surface `recovery.<apex>`
+ * (pq-suites.md §32.5, q01-plan-v2 P11). The browser page there reports its own origin; iOS, whose
+ * passkey is scoped to the same RP ID through `webcredentials:recovery.<apex>`, reports
+ * `https://recovery.<apex>`; Android reports its signing-certificate hash (the app proves the RP ID
+ * through `recovery.<apex>/.well-known/assetlinks.json`). The apex and every other origin are refused,
+ * so a script on the marketing site or the webapp cannot use a recovery passkey's assertion.
  */
 export function recoveryPasskeyPolicy(controlApex = "flagshipserver.com"): PasskeyPolicy {
-  const apex = controlApex.toLowerCase();
+  const recovery = `recovery.${controlApex.toLowerCase()}`;
   const android = ANDROID_CERT_SHA256.map((fp) => `android:apk-key-hash:${b64url(hexBytes(fp.replace(/:/g, "")))}`);
-  return { rpIds: [apex, `recovery.${apex}`], origins: [`https://${apex}`, `https://recovery.${apex}`, ...android] };
+  return { rpIds: [recovery], origins: [`https://${recovery}`, ...android] };
 }
 
 // ── encoding ─────────────────────────────────────────────────────────────

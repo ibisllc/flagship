@@ -386,9 +386,9 @@ public final class RecoveryViewModel {
 ///
 /// The `prfSalt:` parameters carry the passphrase-derived PRF salt (Task
 /// #4) into WebAuthn's `prf.eval.first`, binding the PRF output to the
-/// user's passphrase exactly as recovery.js does. Callers that don't run
-/// the passphrase flow (the Mock-only takeover VMs) use the no-salt
-/// convenience shims below, which default the salt to a fixed value.
+/// user's passphrase exactly as recovery.js does. There is no default:
+/// the old fixed PRF salt (a PRF output any holder of the
+/// passkey could get without the passphrase) is gone (Q01 P11).
 public protocol WebAuthnProvider: Sendable {
     func register(prfSalt: Data) async throws -> WebAuthnRegistration
     func assertAny() async throws -> WebAuthnRegistration
@@ -396,22 +396,6 @@ public protocol WebAuthnProvider: Sendable {
     /// SEC-REPAIR-001: ONE passkey sheet that both evaluates the PRF (input = `prfSalt`) and signs
     /// `.com`'s `challenge`, so recovery asks for the passkey once.
     func recoveryAssert(credentialId: String, prfSalt: Data, challenge: Data) async throws -> WebAuthnRecoveryAssertion
-}
-
-/// The default PRF salt used by the no-salt convenience overloads — keeps
-/// the legacy takeover flows (RealAccountLogin / WipeRestart) deriving a
-/// stable secret without threading a passphrase through them.
-public let defaultWebAuthnPrfSalt = Data("flagship/recovery/v1".utf8)
-
-public extension WebAuthnProvider {
-    /// Back-compat shim: register without an explicit PRF salt.
-    func register() async throws -> WebAuthnRegistration {
-        try await register(prfSalt: defaultWebAuthnPrfSalt)
-    }
-    /// Back-compat shim: PRF-assert with the default salt.
-    func prfAssert(credentialId: String) async throws -> Data {
-        try await prfAssert(credentialId: credentialId, prfSalt: defaultWebAuthnPrfSalt)
-    }
 }
 
 public struct WebAuthnRegistration: Sendable {

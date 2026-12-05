@@ -11,20 +11,14 @@ import java.security.SecureRandom
 import java.util.UUID
 
 interface WebAuthnProvider {
-    /** Register a new platform passkey. Returns the new credentialId
-     *  (hex-encoded). */
-    suspend fun register(): String
+    /** Register a new platform passkey (RP ID `recovery.<apex>`) whose PRF is evaluated with
+     *  [prfSalt], the passphrase-derived salt. Returns the new credentialId (hex-encoded). */
+    suspend fun register(prfSalt: ByteArray): String
 
-    /** PRF-assert against the given credentialId with the LEGACY fixed
-     *  salt (Recovery.PRF_SALT). Returns the 32-byte hmac-secret output. */
-    suspend fun prfAssert(credentialId: String): ByteArray
-
-    /** PRF-assert against [credentialId] with an explicit [prfSalt] as the
-     *  WebAuthn `prf.eval.first` input — the passphrase-derived salt for
-     *  the gated cloud-recovery flow. Defaults to [prfAssert] (the fixed
-     *  salt) so existing impls + the Wipe/register seam keep working. */
-    suspend fun prfAssertWithSalt(credentialId: String, prfSalt: ByteArray): ByteArray =
-        prfAssert(credentialId)
+    /** PRF-assert against [credentialId] with [prfSalt] as the WebAuthn `prf.eval.first` input
+     *  (the passphrase-derived salt; Q01 P11 removed the fixed one). Returns the 32-byte
+     *  hmac-secret output. */
+    suspend fun prfAssertWithSalt(credentialId: String, prfSalt: ByteArray): ByteArray
 
     /** SEC-REPAIR-001: one assertion that evaluates the PRF with [prfSalt] and signs `.com`'s
      *  [challenge]. Returns the PRF output and the authentication response JSON (null from a

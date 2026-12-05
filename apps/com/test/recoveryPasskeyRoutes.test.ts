@@ -34,9 +34,10 @@ const call = async (env: ControlPlaneEnv, method: string, path: string, body?: u
   return { status: r!.status, body: (await r!.json()) as Record<string, unknown> };
 };
 
-function assertion(challenge: string) {
-  const authenticatorData = Buffer.concat([sha("flagshipserver.com"), Buffer.from([0x05, 0, 0, 0, 9])]);
-  const origin = recoveryPasskeyPolicy().origins.find((o) => o.startsWith("android:"))!;
+const ANDROID_ORIGIN = recoveryPasskeyPolicy().origins.find((o) => o.startsWith("android:"))!;
+
+function assertion(challenge: string, rpId = "recovery.flagshipserver.com", origin = ANDROID_ORIGIN) {
+  const authenticatorData = Buffer.concat([sha(rpId), Buffer.from([0x05, 0, 0, 0, 9])]);
   const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin }));
   const signature = ed.sign(Buffer.concat([authenticatorData, sha(clientDataJSON)]), SEED);
   return { credentialId: Buffer.from(ED.credentialIdHex, "hex").toString("base64url"), authenticatorData: authenticatorData.toString("base64url"), clientDataJSON: clientDataJSON.toString("base64url"), signature: Buffer.from(signature).toString("base64url") };
@@ -66,6 +67,18 @@ describe("recovery passkey through the routes and D1", () => {
       const challenge = ch.body.challenge as string;
       const fetchBody = { issuedAt: Date.now() };
       expect((await call(w.env, "POST", "/api/recovery/by-username/alice/fetch", fetchBody)).body).toMatchObject({ code: "passkey-required" });
+      // P11: the apex is no relying party or origin of a recovery passkey: a script on the marketing
+      // site (or the old apex-scoped phone passkeys) gets nothing.
+      for (const [rp, origin] of [
+        ["recovery.flagshipserver.com", "https://flagshipserver.com"],
+        ["flagshipserver.com", "https://flagshipserver.com"],
+        ["flagshipserver.com", ANDROID_ORIGIN],
+        ["recovery.flagshipserver.com", "https://webapp.flagshipserver.com"],
+      ] as const) {
+        const refused = await call(w.env, "POST", "/api/recovery/by-username/alice/fetch", { ...fetchBody, passkey: { challenge, assertion: assertion(challenge, rp, origin) } });
+        expect(refused.status, `${rp} ${origin}`).not.toBe(200);
+        expect(refused.body.wrappedUmk, `${rp} ${origin}`).toBeUndefined();
+      }
       const ok = await call(w.env, "POST", "/api/recovery/by-username/alice/fetch", { ...fetchBody, passkey: { challenge, assertion: assertion(challenge) } });
       expect(ok).toMatchObject({ status: 200, body: { passkeyChecked: true, wrappedUmk: Buffer.from(wrapped).toString("base64") } });
     } finally {

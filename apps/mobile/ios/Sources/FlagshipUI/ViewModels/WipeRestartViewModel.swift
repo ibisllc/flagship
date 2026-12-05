@@ -9,8 +9,10 @@ import FlagshipCore
 /// rotate, in one atomic ceremony:
 ///
 ///   1. Generate a fresh UMK seed locally.
-///   2. Run WebAuthn passkey REGISTER → new credentialID.
-///   3. PRF-assert against the new credential → 32-byte secret.
+///   2. Run WebAuthn passkey REGISTER (RP ID `recovery.<apex>`) → new credentialID.
+///   3. PRF-assert against the new credential with the PRF salt the
+///      recovery passphrase derives (RecoveryDerivation, as cloud-recovery
+///      setup does; Q01 P11 removed the fixed salt) → 32-byte secret.
 ///   4. AES-GCM wrap the NEW UMK under the new PRF secret →
 ///      new wrappedUmk + nonce.
 ///   5. Compute SHA-256 of the new wrappedUmk so the canonical bytes
@@ -77,9 +79,13 @@ public final class WipeRestartViewModel {
     /// captured from its most recent `listDevices` call — passed as
     /// `If-Match` to fence the device-list-shifted race. Pass nil
     /// to skip the fence (the rate limit + signature gate still apply).
-    public func run(currentEtag: String?) async {
+    public func run(currentEtag: String?, passphrase: String) async {
         guard let user = username(), !user.isEmpty else {
             phase = .failed(String(localized: "No active account on this device."))
+            return
+        }
+        guard passphrase.count >= 8 else {
+            phase = .failed(String(localized: "Enter your recovery passphrase (at least 8 characters)."))
             return
         }
 
@@ -95,12 +101,19 @@ public final class WipeRestartViewModel {
             return
         }
         let newUmk = SymmetricKey(size: .bits256)
+        let prfSalt: Data
+        do {
+            prfSalt = try RecoveryDerivation.derivePassphraseSecrets(passphrase, user).prfSalt
+        } catch {
+            phase = .failed(UserErrorText.of(error))
+            return
+        }
 
         // 2 — Register a fresh passkey.
         phase = .registeringPasskey
         let registration: WebAuthnRegistration
         do {
-            registration = try await webAuthn.register()
+            registration = try await webAuthn.register(prfSalt: prfSalt)
         } catch {
             phase = .failed(String(localized: "Passkey registration failed: \(UserErrorText.of(error))"))
             return
@@ -111,7 +124,7 @@ public final class WipeRestartViewModel {
             if let fromCreation = registration.prfSecret {
                 prfSecret = fromCreation
             } else {
-                prfSecret = try await webAuthn.prfAssert(credentialId: registration.credentialId)
+                prfSecret = try await webAuthn.prfAssert(credentialId: registration.credentialId, prfSalt: prfSalt)
             }
         } catch {
             phase = .failed(String(localized: "PRF assertion failed: \(UserErrorText.of(error))"))
