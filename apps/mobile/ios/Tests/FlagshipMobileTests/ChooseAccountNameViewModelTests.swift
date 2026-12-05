@@ -22,7 +22,7 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
         var renameGrants: [NameGrant?] = []
         var minted: [DeviceCapabilityGrantEnvelope] = []
         var revoked: [(username: String, grantId: String)] = []
-        var renameSignature: (bytes: Data, sig: String)?
+        var renameCommand: JSONValue?
         /// The precheck's answer (nil: `.com` couldn't answer, as an older `.com`), and the grants it was sent.
         var precheckAnswer: ((String, NameGrant?) -> NameChangeQuote?)?
         var prechecks: [(String, NameGrant?)] = []
@@ -37,12 +37,12 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
             quoteGrants.append(grant)
             return quote
         }
-        func rename(aidPubHex: String, oldUsername: String, newUsername: String, issuedAt: Int64, signatureHex: String,
+        func rename(command: JSONValue, oldUsername: String, newUsername: String,
                     payment: NameChangePayment, grant: NameGrant?) async throws -> NameChangeOutcome {
             log.append("rename \(oldUsername)->\(newUsername)")
             payments.append(payment)
             renameGrants.append(grant)
-            renameSignature = (NameChangeEnvelope.canonicalBytes(aidPubHex: aidPubHex, oldUsername: oldUsername, newUsername: newUsername, issuedAt: issuedAt), signatureHex)
+            renameCommand = command
             if let renameError { throw renameError }
             return NameChangeOutcome(newUsername: newUsername, oldNameReleased: true)
         }
@@ -118,7 +118,7 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
             local: .init(moveSlot: { [unowned self] in moves.append(($0, $1)) },
                          keepDeviceKey: { [unowned self] old, new, _, _ in keptKeys.append((old, new)) }),
             bindPq: { [unowned self] _, name in bound.append(name) },
-            now: { now }, debounce: debounce)
+            now: { now }, debounce: debounce, signRename: { from, to in ["op": "com.account-rename", "payload": ["from": .string(from), "to": .string(to)]] })
     }
 
     // MARK: success
@@ -135,9 +135,11 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
         guard case .vouchers(let vs)? = client.payments.first else { return XCTFail("paid with vouchers") }
         XCTAssertEqual(vs.count, 10)
         XCTAssertEqual(client.log, ["quote plucky-avocet->harry", "rename plucky-avocet->harry", "mint harry", "revoke \(keys.grantId)"])
-        // The rename is signed by the admin root over the name-change bytes.
-        let sig = try! XCTUnwrap(client.renameSignature)
-        XCTAssertTrue(keys.adminRoot.publicKey.isValidSignature(HexUtil.decode(sig.sig)!, for: sig.bytes))
+        // The rename is a `com.account-rename` command naming both names (Q01 P08).
+        let cmd = try! XCTUnwrap(client.renameCommand)
+        XCTAssertEqual(cmd["op"]?.string, "com.account-rename")
+        XCTAssertEqual(cmd["payload"]?["from"]?.string, "plucky-avocet")
+        XCTAssertEqual(cmd["payload"]?["to"]?.string, "harry")
         // The new grant: same device and key, the founding scopes, under the new name; signed by the admin root.
         let g = try! XCTUnwrap(client.minted.first)
         XCTAssertEqual(g.username, "harry")

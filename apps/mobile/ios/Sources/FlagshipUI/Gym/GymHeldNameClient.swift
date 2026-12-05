@@ -37,7 +37,7 @@ struct GymHeldNameClient: AccountNameChangeClient {
 
     func precheck(newUsername: String, grant: NameGrant?) async -> NameChangeQuote? { answer(newUsername) }
     func quote(username: String, newUsername: String, grant: NameGrant?) async throws -> NameChangeQuote { answer(newUsername) }
-    func rename(aidPubHex: String, oldUsername: String, newUsername: String, issuedAt: Int64, signatureHex: String,
+    func rename(command: JSONValue, oldUsername: String, newUsername: String,
                 payment: NameChangePayment, grant: NameGrant?) async throws -> NameChangeOutcome {
         throw NameChangeRefusal(status: 503, code: "gym-no-rename")
     }

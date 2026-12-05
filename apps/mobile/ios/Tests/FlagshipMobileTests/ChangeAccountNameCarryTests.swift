@@ -150,7 +150,7 @@ final class ChangeAccountNameCarryTests: XCTestCase {
         let vm = ChooseAccountNameViewModel(
             suggested: old, grant: NameGrant(name: new, code: "abc", expiresAt: 1_900_000_000_000, free: true),
             openAccount: { [unowned self] in keys }, client: client, dibs: nil, server: server, wallet: Base.FakeWallet(), store: store,
-            bindPq: { _, _ in XCTFail("Settings never binds through the sign-up path") }, now: { [now] in now }, settings: settings)
+            bindPq: { _, _ in XCTFail("Settings never binds through the sign-up path") }, now: { [now] in now }, settings: settings, signRename: { from, to in ["op": "com.account-rename", "payload": ["from": .string(from), "to": .string(to)]] })
         vm.name = new
         vm.acceptWarning()
         vm.confirmName = new
