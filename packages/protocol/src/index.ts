@@ -181,6 +181,7 @@ export * from "./clusterBackup.js";
 export * from "./authState.js";
 export * from "./diskUnlockWrap.js";
 export * from "./headReceipt.js";
+export * from "./bootUnlockV3.js";
 export * from "./qrPipeV3.js";
 export * from "./enrolmentV3.js";
 export * from "./recoveryRecordV4.js";
