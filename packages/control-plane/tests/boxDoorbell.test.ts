@@ -221,3 +221,24 @@ describe("stamps: a list a box reads changes its stamp when its contents change"
     expect((await ring()).stamps.rotations).not.toBe(a);
   });
 });
+
+describe("the account's head receipt (pq-suites.md §28.7 R2)", () => {
+  it("rides the doorbell when .com holds one, and its absence or failure costs nothing else", async () => {
+    const w = await world();
+    expect((await w.ring()).receipt).toBeUndefined();
+    const fake = { v: 1, accountId: "aa".repeat(16) } as unknown as NonNullable<Awaited<ReturnType<NonNullable<BoxDoorbellDeps["headReceipt"]>>>>;
+    const asked: string[] = [];
+    w.deps.headReceipt = async (u) => {
+      asked.push(u);
+      return fake;
+    };
+    expect((await w.ring()).receipt).toEqual(fake);
+    expect(asked).toEqual([U.toLowerCase()]);
+    w.deps.headReceipt = async () => {
+      throw new Error("D1 down");
+    };
+    const r = await w.ring();
+    expect(r.receipt).toBeUndefined();
+    expect(r.lanes).toEqual([]);
+  });
+});

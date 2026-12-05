@@ -1,5 +1,7 @@
 // Account creation from the recovery surface (pq-suites.md §28.3, §32.1, §32.5; owner decision D1; Q01 P12).
 import { afterAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   InMemoryCommandReplayStore,
   compareRecoveryWithState,
@@ -20,13 +22,17 @@ import {
   type AuthStateStorage,
   type RecoveryRecordV4Storage,
 } from "@flagship/storage";
+import { receiptKeysFrom, verifyHeadReceipt } from "@flagship/protocol";
 import { handleGetAuthStateHead } from "../src/authStateService.js";
+import { clearReceiptCache } from "../src/headReceiptService.js";
 import { recoveryPasskeyPolicy } from "../src/passkeyAssertion.js";
 import { handleRecoverySignup, noAccountKeyMarker, grantRecipientV4, type RecoverySignupDeps } from "../src/recoverySignup.js";
 import { createSqliteD1, type SqliteD1 } from "../../storage/tests/support/sqliteD1.js";
 import { SIGNUP_PASSKEY, signupBody } from "./support/signupBody.js";
 
 const NOW = 1_790_000_000_000;
+const RV = JSON.parse(readFileSync(resolve(__dirname, "../../protocol/test-vectors/head-receipt/vectors.json"), "utf8"));
+const RECEIPT_SECRET = new Uint8Array([...Buffer.from(RV.fixtures.receiptKey.edSeed, "hex"), ...Buffer.from(RV.fixtures.receiptKey.mldsaXi, "hex")]);
 const handles: SqliteD1[] = [];
 afterAll(() => {
   for (const h of handles) h.close();
@@ -62,6 +68,17 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     return { storage, deps, store, records };
   }
 
+  it("answers with the head receipt when .com holds the receipt key", async () => {
+    clearReceiptCache();
+    const w = await world();
+    w.deps.authState.receiptSecret = RECEIPT_SECRET;
+    const s = signupBody("quiet-harbour", NOW);
+    const r = await handleRecoverySignup(w.deps, s.body);
+    expect(r.status).toBe(200);
+    const v = verifyHeadReceipt((r.body as { receipt?: unknown }).receipt, receiptKeysFrom(RV.fixtures.certs, RV.fixtures.caPin, NOW));
+    expect(v.ok && v.receipt).toMatchObject({ accountId: s.accountId, version: 2, stateHash: stateHash(s.change), pending: "none" });
+  });
+
   it("creates the account: name, chain to the enrolled browser and the founder's record and UMK seal", async () => {
     const w = await world();
     const s = signupBody("quiet-harbour", NOW);
@@ -77,7 +94,8 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
       passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, blob: s.body.recovery.blob, umkSeal: s.body.recovery.umkSeal, umkEpoch: 1,
       state: "active", escrowDigest: recoveryEscrowDigest(s.body.recovery.blob),
     });
-    expect(r.body).toMatchObject({ personId: s.personId, receipt: null });
+    expect(r.body).toMatchObject({ personId: s.personId });
+    expect((r.body as { receipt?: unknown }).receipt).toBeUndefined();
     expect(await grantRecipientV4(w.records, async () => false, s.accountId, s.personId)).toEqual({ recipientKeyId: rec!.recipientKeyId, totpRequired: false });
     expect(await grantRecipientV4(w.records, async () => false, s.accountId, "0".repeat(32))).toBeUndefined();
     expect(await w.storage.usernameOffers.isOffered("quiet-harbour", 0)).toBe(false);

@@ -40,6 +40,7 @@ import type {
   UsernameStorage,
   AccountKeyRotationStorage,
 } from "@flagship/storage";
+import type { HeadReceiptWire } from "@flagship/protocol";
 import { bytesToHex } from "./hex.js";
 import { handleListAdminRootRotations } from "./adminRootRotation.js";
 import { accountKeyLaneStamp, buildAccountKeyLane } from "./accountKeyRotation.js";
@@ -60,6 +61,11 @@ export interface BoxDoorbell {
    * hop itself, so a lying `.com` can delay a box, never move it.
    */
   keyEpoch?: number;
+  /**
+   * The account's head receipt (pq-suites.md §26.7, §28.7 R2): what keeps the box's held head fresh without a
+   * chain fetch. The box verifies it under the receipt key certificate itself; absent without a receipt key.
+   */
+  receipt?: HeadReceiptWire;
 }
 
 export interface BoxDoorbellDeps {
@@ -74,6 +80,8 @@ export interface BoxDoorbellDeps {
   rotations: AdminRootRotationStorage;
   /** Account master-key rotation lane; absent, the doorbell carries no key epoch or stamp. */
   accountKeyRotations?: AccountKeyRotationStorage;
+  /** The account's current head receipt by username; absent or null, the doorbell carries none. */
+  headReceipt?: (username: string) => Promise<HeadReceiptWire | null>;
   now?: () => number;
 }
 
@@ -93,7 +101,7 @@ export async function buildBoxDoorbell(
   const keyLaneP = deps.accountKeyRotations
     ? buildAccountKeyLane({ usernames: deps.usernames, rotations: deps.accountKeyRotations, adminRootRotations: deps.rotations }, user)
     : Promise.resolve(null);
-  const [purposes, sessions, transfer, eviction, aliases, grants, rotations, keyLane] = await Promise.all([
+  const [purposes, sessions, transfer, eviction, aliases, grants, rotations, keyLane, receipt] = await Promise.all([
     deps.secretMailbox.pendingDepositPurposes(server.serverDomain, now),
     deps.serverMigrations.listForUser(server.username),
     deps.serverTransfers.getOffer(server.serverDomain, now),
@@ -102,6 +110,7 @@ export async function buildBoxDoorbell(
     handleListAccountDeviceGrants({ storage: deps.grants, identities: deps.identities, usernames: deps.usernames }, user),
     handleListAdminRootRotations({ usernames: deps.usernames, rotations: deps.rotations }, user),
     keyLaneP,
+    deps.headReceipt ? deps.headReceipt(user).catch(() => null) : Promise.resolve(null),
   ]);
   const lanes = new Set<string>(purposes);
   if (findMigrationAssignment(sessions, host)) lanes.add("migration");
@@ -117,5 +126,6 @@ export async function buildBoxDoorbell(
       ...(keyLane ? { keyRotations: accountKeyLaneStamp(keyLane.lane) } : {}),
     },
     ...(keyLane ? { keyEpoch: keyLane.keyEpoch } : {}),
+    ...(receipt ? { receipt } : {}),
   };
 }
