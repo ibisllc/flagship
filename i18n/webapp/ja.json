@@ -4499,5 +4499,9 @@
   "Phone \"{0}\", key {1}": "スマートフォン「{0}」、鍵 {1}",
   "Add a phone to @{0}": "@{0} にスマートフォンを追加",
   "Make this an admin phone": "管理者用の電話にする",
-  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "管理者デバイスはデバイスの追加と削除ができ、アカウントの鍵を保持します。完全に管理しているデバイスにだけ許可してください。"
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "管理者デバイスはデバイスの追加と削除ができ、アカウントの鍵を保持します。完全に管理しているデバイスにだけ許可してください。",
+  "Phone": "スマートフォン",
+  "Browser": "ブラウザ",
+  "Recovery window": "復元ウィンドウ",
+  "Couldn't save this ({0}). Try again.": "保存できませんでした（{0}）。もう一度お試しください。"
 }

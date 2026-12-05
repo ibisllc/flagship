@@ -6,6 +6,7 @@ import { adminGrantKey } from "../lib/adminByGrant.js";
 import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
+import { holds, maySign } from "../lib/browserSession.js";
 import { isAdminDevice } from "../lib/memberRoles.js";
 import { ADD_DEVICE_ADMIN_ONLY } from "./add-device.js";
 import { escapeHtml } from "../lib/util.js";
@@ -137,7 +138,27 @@ function quarantineMessage(device) {
   return tr("Quarantined until {0}. Use another device.", formatWhen(until));
 }
 
+/** A 0.5 credential of the verified head (Q01 P15): its name (sealed label), kind and fingerprint. */
+function renderCredentialCard(device) {
+  const kind = { phone: tr("Phone"), browser: tr("Browser"), "key-surface": tr("Recovery window"), watch: tr("Watch") }[device.kind] ?? device.kind;
+  const fingerprint = [0, 4, 8, 12].map((i) => device.credId.slice(i, i + 4)).join(" ");
+  return `
+    <div class="card" data-device-id="${escapeHtml(device.credId)}">
+      <div class="row">
+        <div class="weight-600">
+          ${escapeHtml(device.displayName ?? tr("{0} · Device {1}", kind, fingerprint))}
+          ${device.isCurrent ? `<span class="pill">${tr("This device")}</span>` : ""}
+          ${device.permissions.includes("admin") ? `<span class="pill">${tr("Administrator")}</span>` : ""}
+        </div>
+      </div>
+      <div class="note small">${escapeHtml(kind)} · <span class="mono">${escapeHtml(fingerprint)}</span></div>
+      ${device.isCurrent && holds(getSession(), "use:directory") ? `<div class="row mt-2"><button class="secondary" data-self-rename="${escapeHtml(device.credId)}">${tr("Rename this device")}</button></div>` : ""}
+    </div>
+  `;
+}
+
 function renderDeviceCard(device) {
+  if (device.credId) return renderCredentialCard(device);
   const quarantined = isQuarantined(device);
   const quarantineMsg = quarantined ? quarantineMessage(device) : "";
   return `
@@ -215,7 +236,7 @@ async function renderTrustedDevices() {
       <div class="card">
         <div class="weight-600">${escapeHtml(state.accountDisplayName ?? `@${state.username}`)}</div>
         <div class="note small">${tr("@{0} · public routing address", escapeHtml(state.username))}</div>
-        ${getSession().adminRootSeed ? `<button class="secondary mt-2" id="edit-account-display-name">${tr("Edit account name")}</button>` : ""}
+        ${getSession().adminRootSeed || (maySign(getSession(), "com.profile-write") && holds(getSession(), "use:directory")) ? `<button class="secondary mt-2" id="edit-account-display-name">${tr("Edit account name")}</button>` : ""}
       </div>`;
     const keyChange = await import("./rotateAccountKey.js");
     const progressCard = await keyChange.renderAccountKeyProgress().catch(() => "");

@@ -15,6 +15,7 @@ import { rememberVisitedPage } from "../lib/voiciReplies.js";
 import { VOICI_RULES_TEXT, VOICI_RULES_TITLE, VOICI_SIGN_IN_PRIVATE, voiciErrorText } from "../lib/voiciCopy.js";
 
 import { tr } from "../lib/i18n.js";
+import { threadSeed } from "../lib/sessionRoots.js";
 
 registerView("view-voici-sign-in", { tab: "messages" });
 
@@ -70,7 +71,7 @@ export async function enterVoiciSignIn(link, deps = {}) {
   } catch (e) {
     return failed(e);
   }
-  const code = voiciPseudonymCode(hex(pagePseudonym(getSession().umk, link.pageId).p.publicKey));
+  const code = voiciPseudonymCode(hex(pagePseudonym(await threadSeed(getSession()), link.pageId).p.publicKey));
   const name = page.profile.displayName;
   const avatar = page.profile.avatar ? page.pieces.get(page.profile.avatar) : null;
   setState(`

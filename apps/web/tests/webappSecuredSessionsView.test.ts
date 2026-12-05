@@ -22,7 +22,7 @@ describe("web-experience gating — Process-URL authorize view", () => {
     // The signing key (this device's account device key on our own servers,
     // the share key on a shared one, the per-app id on an invited box) comes
     // from lib/knockIdentity.js, gated behind the in-memory UMK.
-    expect(r.body).toContain("authorizeKnockFor(pendingLink, session.umk, { ownServers, device, sharedServers })");
+    expect(r.body).toContain("authorizeKnockFor(pendingLink, await visitorSeed(session), { ownServers, device, sharedServers, accountKey: demoAccountKey(session) })");
     expect(r.body).toContain("ownServerHosts");
     expect(r.body).toContain("listSharedWithMe()");
     expect(r.body).toContain("NO_DEVICE_KEY");

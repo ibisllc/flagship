@@ -44,5 +44,9 @@
   "Done. The other browser is now part of @{0}.": "d0137924930f",
   "I forgot my current passphrase (this browser's recovery key and your passkey are enough)": "e6788eb259af",
   "Code on the other screen:": "f39020976b33",
-  "The other screen shows the same code": "706fc4ac4665"
+  "The other screen shows the same code": "706fc4ac4665",
+  "Phone": "f56ae98ab9a4",
+  "Browser": "2ccb86d2511a",
+  "Recovery window": "143111b2e48a",
+  "Couldn't save this ({0}). Try again.": "dfffa0b111bf"
 }

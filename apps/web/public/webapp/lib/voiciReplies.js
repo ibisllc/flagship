@@ -26,6 +26,7 @@ import { controlApex } from "./apex.js";
 import { getSession } from "./state.js";
 import { fetchAccountKeys, voiciWebOrigin } from "./voiciOwner.js";
 import { getAttestation, pagePseudonym } from "./voiciSignIn.js";
+import { hasSessionRoots, threadSeed } from "./sessionRoots.js";
 
 export const TAG_VOICI_THREAD_FETCH = "flagship/voici-thread-fetch/v1";
 const DELEGATION_TTL_MS = 10 * 60_000;
@@ -90,7 +91,7 @@ export function markReplySeen(pageId, at, deps = {}) {
 export async function threadFetchBody(pageId, deps = {}) {
   const session = deps.session ?? getSession();
   const now = (deps.now ?? Date.now)();
-  const { p, t } = pagePseudonym(session.umk, pageId);
+  const { p, t } = pagePseudonym(await threadSeed(session), pageId);
   const pseudonymPub = hex(p.publicKey);
   const attestation = await getAttestation(pageId, pseudonymPub, deps);
   const sk = deps.p256Key ?? p256.utils.randomSecretKey();
@@ -145,7 +146,7 @@ export async function newestReplyAt(page, deps = {}) {
 
 /** Every remembered page with a reply newer than the last one seen here: [{pageId, username, at}]. Each page fails alone. */
 export async function checkReplies(deps = {}) {
-  if (!((deps.session ?? getSession())?.umk instanceof Uint8Array)) return [];
+  if (!hasSessionRoots(deps.session ?? getSession())) return [];
   const pages = visitedPages(String((deps.session ?? getSession()).username ?? "").toLowerCase(), deps.storage);
   const out = [];
   for (const page of pages) {

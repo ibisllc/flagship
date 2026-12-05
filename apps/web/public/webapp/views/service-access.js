@@ -27,6 +27,7 @@
 
 import { $, registerView, show } from "../lib/router.js";
 import { getSession } from "../lib/state.js";
+import { hasSessionRoots, householdKey, visitorSeed } from "../lib/sessionRoots.js";
 import { boxClient, currentPodFqdn, getPodBaseUrl, screensFetch } from "../lib/api.js";
 import {
   LIST_SCOPE_NOTE,
@@ -52,7 +53,6 @@ import {
   bytesToHex,
   deriveAccountDeviceKeyFromSeed,
   deriveAccountIdFromSeed,
-  deriveHouseholdKeyFromSeed,
   signWithAccountDeviceKey,
   signWithAccountId,
 } from "../keystore.js";
@@ -232,7 +232,7 @@ export async function renderServiceAccess(service) {
   root.innerHTML = skeletonCards(2);
   const serviceRef = service.serviceId;
   const session = getSession();
-  if (!session.username || !session.umk) {
+  if (!session.username || !hasSessionRoots(session)) {
     root.innerHTML = `<div class="card"><p class="err-text">${tr("Unlock the webapp first.")}</p></div>`;
     return;
   }
@@ -663,9 +663,9 @@ async function onAdd(serviceRef) {
     goBtn.textContent = tr("Creating…");
   }
   try {
-    const [aid, householdKey] = await Promise.all([
-      deriveAccountIdFromSeed(session.umk),
-      deriveHouseholdKeyFromSeed(session.umk),
+    const [aid, household] = await Promise.all([
+      visitorSeed(session).then(deriveAccountIdFromSeed),
+      householdKey(session),
     ]);
     const bundle = !isGroup && pickedPhotoDataUri ? { name, photo: pickedPhotoDataUri } : { name };
     const r = await createInvite({
@@ -675,7 +675,7 @@ async function onAdd(serviceRef) {
       authorAID: aid.publicKey,
       serviceRef,
       bundle,
-      householdKey,
+      householdKey: household,
       // Manual approval is off until an author-signed finalize exists (security report F4).
       approvalMode: "auto",
       ...(maxRedemptions !== undefined ? { maxRedemptions } : {}),
@@ -763,17 +763,17 @@ function inviteSigner() {
 
 async function loadInvites(serviceRef) {
   const session = getSession();
-  const [aid, householdKey] = await Promise.all([
-    deriveAccountIdFromSeed(session.umk),
-    deriveHouseholdKeyFromSeed(session.umk),
+  const [aid, household] = await Promise.all([
+    visitorSeed(session).then(deriveAccountIdFromSeed),
+    householdKey(session),
   ]);
   const invites = await listInvites({
     comBase: controlApex(),
     username: session.username,
     authorAID: aid.publicKey,
-    householdKey,
+    householdKey: household,
     serviceRef,
-    umk: session.umk,
+    umk: await visitorSeed(session),
     signWithAccountId,
   });
   return invites.filter((i) => !i.revokedAt);

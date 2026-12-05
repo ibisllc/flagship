@@ -61,8 +61,8 @@ export function notificationPermission() {
  */
 export async function subscribeToWebPush() {
   const session = getSession();
-  if (!session.umk) throw new Error("unlock first");
-  if (!session.username) throw new Error("username required");
+  if (!session.credential && !session.umk) throw new Error("unlock first");
+  if (!session.credential && !session.username) throw new Error("username required");
   return registerWithCom({ session, providerToken: await webPushProviderToken() });
 }
 
@@ -149,6 +149,14 @@ export async function unsubscribeFromWebPush() {
   const sub = await reg.pushManager.getSubscription();
   if (sub) await sub.unsubscribe();
   const tokenId = profileGet("pushTokenId");
+  const credentialToken = profileGet("pushProviderToken");
+  if (getSession().credential && credentialToken) {
+    const { setPushToken } = await import("./credentialDirectory.js");
+    await setPushToken(getSession(), { change: "revoke", platform: "webpush", providerToken: credentialToken }).catch(() => { /* best-effort */ });
+    profileRemove("pushProviderToken");
+    profileRemove("pushTokenId");
+    return;
+  }
   if (tokenId) {
     const session = getSession();
     if (session.umk) {
@@ -171,6 +179,14 @@ export async function unsubscribeFromWebPush() {
 // ---- internals ----
 
 async function registerWithCom({ session, providerToken }) {
+  // A 0.5 credential registers its own token by command (`com.push-token`, Q01 P15); demo keys keep the old form.
+  if (session.credential) {
+    const { setPushToken } = await import("./credentialDirectory.js");
+    const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(randBytes(32)) });
+    profileSet("pushProviderToken", providerToken);
+    if (typeof body.tokenId === "string") profileSet("pushTokenId", body.tokenId);
+    return { tokenId: body.tokenId };
+  }
   const issuedAt = Date.now();
   // The /api/push/register handler expects an X25519 pubkey for
   // future sealed-payload routing. For empty-payload v1 we still

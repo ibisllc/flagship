@@ -15,6 +15,8 @@ import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCr
 import { credentialIn, verifyHop } from "./authState.js";
 import { commandNeedsReceipt, commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
 import { interimReceiptFor, isFresh, receiptKeys, receiptRecord } from "./receiptStore.js";
+import { openStoredEnrolSecrets } from "./enrolmentV3.js";
+import { heldSubRoots, SUB_ROOT_PERMISSION } from "./subRoots.js";
 import { controlApex } from "./apex.js";
 import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
@@ -104,6 +106,59 @@ export async function saveEnrolment(enrolled, kv) {
   });
 }
 
+/**
+ * §31.5 (P15): the secrets an admin delivered to this credential, re-verified against its own chain (the state that
+ * added it and the approver's record in the state before) and opened with its kemBackup seed.
+ */
+export async function openSessionEnrolSecrets(session, { kv, now = Date.now } = {}) {
+  if (!session?.credential) throw coded("no-credential");
+  const chain = await (await kvOf(kv)).get(chainRecordKey(session.accountId));
+  const stored = chain?.enrolSecrets;
+  if (!stored) return {};
+  let prev = null;
+  let at = null;
+  for (const hop of chain.hops) {
+    const r = verifyHop(prev, hop, undefined, now());
+    if (!r.ok) throw coded(r.code);
+    if (r.state.body.version === stored.version) {
+      at = r.state;
+      break;
+    }
+    prev = r.state;
+  }
+  const e = prev?.body.credentials.find((c) => c.id === stored.approver);
+  const rec = e ? prev.records.get(e.recordHash) : null;
+  if (!at || !rec) throw coded("enrol-mismatch");
+  const seeds = await openBrowserCredential(session.credential);
+  try {
+    return openStoredEnrolSecrets(stored, {
+      accountId: session.accountId, credId: session.credId, version: stored.version, stateHash: at.stateHash, umkEpoch: at.body.umkEpoch,
+      approver: { credId: stored.approver, edPub: rec.edPub, mldsaPub: rec.mldsaPub },
+    }, seeds.kemBackupSeed);
+  } finally {
+    wipeSecrets(seeds);
+  }
+}
+
+/** The sub-roots and wallet key this session holds (P15), opened once and kept in memory until the session locks. */
+export async function sessionSubRoots(session, opts = {}) {
+  if (session?.subRoots) return session.subRoots;
+  const held = heldSubRoots(await openSessionEnrolSecrets(session, opts));
+  if (session) session.subRoots = held;
+  return held;
+}
+
+/**
+ * One sub-root (`visitor-root`, `directory-key`, `household-key`, `thread-seed-root`, `vault-root`) or `wallet`, or
+ * the needs-approval sentence when this credential was not granted its `use:*` permission (§34.5).
+ */
+export async function sessionSubRoot(session, name, opts = {}) {
+  if (!session?.credential) throw coded("no-credential");
+  const v = (await sessionSubRoots(session, opts))[name];
+  if (!v) throw needsApprovalError(`use:${name}`, [SUB_ROOT_PERMISSION[name]]);
+  return v;
+}
+
 /** True when this browser keeps a credential for `accountId`. */
 export async function hasCredential(accountId, kv) {
   if (!accountId) return false;
@@ -132,7 +187,14 @@ export async function openCredentialSession({ accountId, username, stored = null
   if (state.body.accountId !== accountId) throw coded("enrol-mismatch");
   const entry = ownEntry(state, cred.credId, cred.record, now());
   if (!entry) throw coded("credential-revoked");
-  return { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions], receipt: chain.receipt ?? null };
+  const opened = { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions], receipt: chain.receipt ?? null };
+  // P15: the delivered sub-roots are opened once here, so every derivation reads them synchronously for the session.
+  try {
+    opened.subRoots = await sessionSubRoots(opened, { kv: k, now });
+  } catch {
+    opened.subRoots = {};
+  }
+  return opened;
 }
 
 /** Does the session's credential hold `permission` (exact, or `name:*` for a server-scoped one)? */

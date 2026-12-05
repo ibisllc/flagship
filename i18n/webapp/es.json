@@ -4499,5 +4499,9 @@
   "Phone \"{0}\", key {1}": "Teléfono «{0}», clave {1}",
   "Add a phone to @{0}": "Añadir un teléfono a @{0}",
   "Make this an admin phone": "Convertir en teléfono de administración",
-  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "Un dispositivo administrador puede añadir y quitar dispositivos y guarda la clave de tu cuenta. Permítelo solo para un dispositivo que controles por completo."
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "Un dispositivo administrador puede añadir y quitar dispositivos y guarda la clave de tu cuenta. Permítelo solo para un dispositivo que controles por completo.",
+  "Phone": "Teléfono",
+  "Browser": "Navegador",
+  "Recovery window": "Ventana de recuperación",
+  "Couldn't save this ({0}). Try again.": "No se pudo guardar ({0}). Inténtalo de nuevo."
 }
