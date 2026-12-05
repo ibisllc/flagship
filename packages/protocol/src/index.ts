@@ -186,3 +186,4 @@ export * from "./enrolmentV3.js";
 export * from "./recoveryRecordV4.js";
 export * from "./subRoots.js";
 export * from "./revocation.js";
+export * from "./umkRotation.js";
