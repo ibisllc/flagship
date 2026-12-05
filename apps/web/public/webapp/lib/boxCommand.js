@@ -42,6 +42,9 @@ export function commandRefusalText(code) {
   }
 }
 
+/** Refusals whose `detail` is the box's own sentence for the person (how much space, what to do instead). */
+const BOX_SENTENCE = new Set(["over-backup-limit", "peer-backup-not-available", "backup-busy", "no-keys"]);
+
 async function refusalOf(r) {
   let body = null;
   try {
@@ -51,6 +54,7 @@ async function refusalOf(r) {
   }
   const code = typeof body?.code === "string" ? body.code : null;
   if (code === "permission-denied") return needsApprovalError(body?.op ?? "server", []);
+  if (BOX_SENTENCE.has(code) && typeof body?.detail === "string") return userError(body.detail, { status: r.status, code });
   return userError(commandRefusalText(code ?? `HTTP ${r.status}`), { status: r.status, code });
 }
 
@@ -93,6 +97,16 @@ export async function depositBoxCommand(session, command, { attachment, fetchImp
   });
   if (!r.ok) throw await refusalOf(r);
   return r.json();
+}
+
+/**
+ * An order that only makes sense now (window R): signs it for the server at `domain` and hands it to that box.
+ * Resolves the box's answer.
+ */
+export async function commandServer(session, domain, op, payload = {}, { send = sendBoxCommand } = {}) {
+  const serverId = serverIdOf(session, domain);
+  if (!serverId) throw userError(tr("This server isn't in the account yet. Try again in a minute."), { status: 400 });
+  return (await send(session, { op, serverId, payload, fqdn: domain, lane: false })).answer;
 }
 
 /**

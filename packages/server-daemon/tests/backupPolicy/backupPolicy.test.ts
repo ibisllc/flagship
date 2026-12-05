@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { deriveIRK, signBackupPolicy, verifyBackupPolicy, type BackupPolicyOrder } from "@flagship/protocol";
+import type { Command } from "@flagship/protocol";
 import { BackupPolicyStore } from "../../src/backupPolicy/policy.js";
 import { BackupCap, limitFor, splitBudget } from "../../src/backupPolicy/cap.js";
 import { buildBackupPolicyHttp } from "../../src/backupPolicy/http.js";
@@ -146,9 +147,8 @@ describe("backup policy limit", () => {
     const cap = new BackupCap({ policy: s, measure: async () => new Map([["a", app(40 * GB, 0)]]), diskBytes: async () => 90 * GB });
     await cap.refresh();
     const http = buildBackupPolicyHttp({ policy: s, cap });
-    const r = await http.handle("/api/screens/backup-policy", "POST", req("POST", signed({ policy: "peer", phoneReserveBytes: 0 })), { companion: false });
-    expect(r!.status).toBe(409);
-    expect(JSON.parse(String(r!.body)).error).toMatch(/more than a third of its disk \(30 GB\)/);
+    const asked = { op: "server.backup-policy", issuedAt: 1000, payload: { policy: "peer", limitBytes: 0, vault: false } } as unknown as Command;
+    await expect(http.apply(asked)).rejects.toMatchObject({ code: "over-backup-limit", message: expect.stringMatching(/more than a third of its disk \(30 GB\)/) });
     expect(s.current().policy).toBe("unset");
   });
 
@@ -174,52 +174,44 @@ describe("backup policy limit", () => {
   });
 });
 
-describe("GET/POST /api/screens/backup-policy", () => {
-  it("shows the policy, the limit and usage; changes it with a signed order; refuses companions", async () => {
-    const s = store();
+const command = (policy: string, issuedAt: number, over: { limitBytes?: number; vault?: boolean } = {}) =>
+  ({ op: "server.backup-policy", issuedAt, payload: { policy, limitBytes: 0, vault: false, ...over } }) as unknown as Command;
+
+describe("server.backup-policy and GET /api/screens/backup-policy", () => {
+  it("applies a verified command, keeps it across restarts, and shows it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "backup-policy-"));
+    const s = store(dir);
     const cap = new BackupCap({ policy: s, measure: async () => new Map([["a", app(GB, 0)]]), diskBytes: async () => 30 * GB });
     await cap.refresh();
     const notes: string[] = [];
     const http = buildBackupPolicyHttp({ policy: s, cap, note: (_k, d) => void notes.push(d) });
     const get = JSON.parse(String((await http.handle("/api/screens/backup-policy", "GET", req("GET"), { companion: false }))!.body));
     expect(get).toMatchObject({ policy: { policy: "unset" }, cap: { limitBytes: null, usedBytes: GB }, peer: null });
-    const p = signed({ policy: "peer", phoneReserveBytes: 0 });
-    http.setPeerStatus(async () => ({ state: "placing", healthyBricks: 3, totalBricks: 5 }));
-    const post = await http.handle("/api/screens/backup-policy", "POST", req("POST", p), { companion: false });
-    expect(post!.status).toBe(200);
-    const v = JSON.parse(String(post!.body));
-    expect(v).toMatchObject({ policy: { policy: "peer" }, cap: { limitBytes: 10 * GB, reservedForPeersBytes: 20 * GB }, peer: { state: "placing" } });
-    expect(notes).toEqual(["Backup policy: Peer-distributed backups."]);
-    const bad = await http.handle("/api/screens/backup-policy", "POST", req("POST", signed({ issuedAt: 3000 }, stranger)), { companion: false });
-    expect(bad!.status).toBe(403);
-    expect(JSON.parse(String(bad!.body)).error).toMatch(/admin device/);
+    expect(await http.apply(command("cluster", 3000, { vault: true }))).toEqual({ policy: "cluster", vault: true });
+    expect(notes).toEqual(["Backup policy: Your servers back each other up.", "Off-site copies go to Flagship Vault."]);
+    await expect(http.apply(command("none", 2000))).rejects.toMatchObject({ code: "stale-backup-policy" });
+    const again = store(dir);
+    await again.load();
+    expect(again.current()).toEqual({ policy: "cluster", phoneReserveBytes: 0, issuedAt: 3000, vault: true });
+    // The page's route is read-only now; companions are refused.
+    expect((await http.handle("/api/screens/backup-policy", "POST", req("POST", {}), { companion: false }))!.status).toBe(405);
     expect((await http.handle("/api/screens/backup-policy", "GET", req("GET"), { companion: true }))!.status).toBe(403);
-    // A limit the server is already over can't be chosen: 1 GB held, a 0.5 GB phone reserve.
-    const tooSmall = await http.handle("/api/screens/backup-policy", "POST", req("POST", signed({ phoneReserveBytes: GB / 2, issuedAt: 4000 })), { companion: false });
-    expect(tooSmall!.status).toBe(409);
-    expect(JSON.parse(String(tooSmall!.body))).toMatchObject({ code: "over-backup-limit", error: expect.stringMatching(/Reserve at least 1\.0 GB on that device/) });
-    expect(s.current().policy).toBe("peer");
     expect(await http.handle("/api/screens/other", "GET", req("GET"), { companion: false })).toBeNull();
+    // A limit the server is already over can't be chosen: 1 GB held, a 0.5 GB phone reserve.
+    await expect(http.apply(command("phone", 4000, { limitBytes: GB / 2 }))).rejects.toMatchObject({
+      code: "over-backup-limit",
+      message: expect.stringMatching(/Reserve at least 1\.0 GB on that device/),
+    });
+    expect(s.current().policy).toBe("cluster");
   });
 
-  it("refuses the Peer policy while peer backup is off, but leaves a server already on it alone", async () => {
+  it("refuses the Peer policy while peer backup is off", async () => {
     const s = store();
     const cap = new BackupCap({ policy: s, measure: async () => new Map([["a", app(GB, 0)]]), diskBytes: async () => 90 * GB });
     await cap.refresh();
     const off = buildBackupPolicyHttp({ policy: s, cap, peerAllowed: () => false });
-    const asked = await off.handle("/api/screens/backup-policy", "POST", req("POST", signed({ policy: "peer", phoneReserveBytes: 0 })), { companion: false });
-    expect(asked!.status).toBe(409);
-    expect(JSON.parse(String(asked!.body))).toMatchObject({ code: "peer-backup-not-available" });
+    await expect(off.apply(command("peer", 1000))).rejects.toMatchObject({ code: "peer-backup-not-available" });
     expect(s.current().policy).toBe("unset");
-    const phone = await off.handle("/api/screens/backup-policy", "POST", req("POST", signed()), { companion: false });
-    expect(phone!.status).toBe(200);
-    // Already on Peer (chosen before the gate): changing within it, or away, still works.
-    const s2 = store();
-    const p = signed({ policy: "peer", phoneReserveBytes: 0 });
-    await s2.adopt(p.order, p.signatureHex);
-    const cap2 = new BackupCap({ policy: s2, measure: async () => new Map([["a", app(GB, 0)]]), diskBytes: async () => 90 * GB });
-    await cap2.refresh();
-    const stay = await buildBackupPolicyHttp({ policy: s2, cap: cap2, peerAllowed: () => false }).handle("/api/screens/backup-policy", "POST", req("POST", signed({ policy: "peer", phoneReserveBytes: 0, issuedAt: 5000 })), { companion: false });
-    expect(stay!.status).toBe(200);
+    expect(await off.apply(command("phone", 2000, { limitBytes: 4 * GB }))).toMatchObject({ policy: "phone" });
   });
 });

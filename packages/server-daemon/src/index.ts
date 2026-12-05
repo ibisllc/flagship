@@ -4812,6 +4812,7 @@ async function wireRuntimeSurfaces(deps: {
         })
       : null;
   deps.peerCapRef.current = backupCap;
+  if (backupPolicyHttp) commandRouterRef.current?.register("server.backup-policy", async (cmd) => ({ outcome: await backupPolicyHttp.apply(cmd) }));
   const peerEngine = deps.peerEngine;
   if (peerEngine) backupPolicyHttp?.setPeerStatus(() => peerEngine.policyStatus());
   // Per-app disk limits (docs/app-runtimes.md §5.3): an app that fills up
@@ -5275,6 +5276,14 @@ async function wireRuntimeSurfaces(deps: {
     setInterval(() => void svc.expireUndo().catch(() => {}), 60 * 60_000).unref();
     return svc;
   })();
+  if (serverArchiveService) {
+    commandRouterRef.current?.register("server.backup-now", async () => {
+      const r = await serverArchiveService.backupNow();
+      const body = JSON.parse(String(r.body)) as { error?: string; code?: string };
+      if (r.status >= 300) throw new CommandEffectError(body.code ?? "backup-busy", body.error ?? "the backup didn't start");
+      return { outcome: { started: true } };
+    });
+  }
   if (peerEngine && serverArchiveService) {
     serverArchiveService.setSavedHooks({
       onArchiveSaved: (meta, files) => peerEngine.onArchiveSaved(meta, files),

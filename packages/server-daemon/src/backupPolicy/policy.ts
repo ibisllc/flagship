@@ -1,17 +1,21 @@
 /**
  * The server's backup policy (docs/server-backup-and-clone.md, "Backup
  * policy"): phone, peer, cluster or none, and the Vault flag
- * (docs/plans-and-backup-offer.md §10.2), chosen when the server is created (it rides
- * the pairing order, like a restore order) and changed from the server page.
- * Only an order signed under the box's sensitive-order authority is taken,
- * and only one newer than the policy it holds, so an old order can't be
- * replayed over a newer choice. `<dataDir>/backup-policy.json`.
+ * (docs/plans-and-backup-offer.md §10.2). Chosen when the server is created (a
+ * signed order riding the pairing order: the box is not yet in the account's
+ * state) and changed from the server page with a `server.backup-policy`
+ * command (pq-suites.md §29.5), which the box command gate verifies first.
+ * Only a choice newer than the one held is taken, so an old one can't be
+ * replayed over it. `<dataDir>/backup-policy.json`.
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseBackupPolicy, type BackupPolicyKind, type BackupPolicyOrder } from "@flagship/protocol";
 
 export type BackupPolicyState = "unset" | BackupPolicyKind;
+
+/** What is on disk: the create-time signed order, or a choice the command gate already verified. */
+type HeldPolicy = { order: BackupPolicyOrder; signatureHex: string } | { order: BackupPolicyOrder; command: true };
 
 export interface CurrentPolicy {
   policy: BackupPolicyState;
@@ -34,16 +38,18 @@ export interface BackupPolicyStoreOptions {
 }
 
 export class BackupPolicyStore {
-  private held: { order: BackupPolicyOrder; signatureHex: string } | null = null;
+  private held: HeldPolicy | null = null;
   private readonly listeners = new Set<(p: CurrentPolicy) => void>();
 
   constructor(private readonly opts: BackupPolicyStoreOptions) {}
 
   async load(): Promise<void> {
     try {
-      const raw = JSON.parse(await readFile(this.opts.path, "utf8")) as { order?: unknown; signatureHex?: unknown };
+      const raw = JSON.parse(await readFile(this.opts.path, "utf8")) as { order?: unknown; signatureHex?: unknown; command?: unknown };
       const order = parseBackupPolicy(raw.order);
-      if (order && typeof raw.signatureHex === "string" && this.verify(order, raw.signatureHex)) {
+      if (order && raw.command === true && order.serverDomain === this.opts.serverDomain) {
+        this.held = { order, command: true };
+      } else if (order && typeof raw.signatureHex === "string" && this.verify(order, raw.signatureHex)) {
         this.held = { order, signatureHex: raw.signatureHex };
       }
     } catch {
@@ -69,19 +75,31 @@ export class BackupPolicyStore {
     return this.opts.authorize(order, Buffer.from(signatureHex, "hex"));
   }
 
-  /** Take a signed order. A sentence on refusal; null when taken (or already held). */
+  /** Take the create-time signed order. A sentence on refusal; null when taken (or already held). */
   async adopt(rawOrder: unknown, signatureHex: unknown): Promise<string | null> {
     const order = parseBackupPolicy(rawOrder);
     if (!order) return "that backup policy is malformed";
     if (order.serverDomain !== this.opts.serverDomain) return "that backup policy is for a different server";
     if (typeof signatureHex !== "string" || !this.verify(order, signatureHex)) return "only an admin device of this account can set the backup policy";
+    return this.take({ order, signatureHex });
+  }
+
+  /** Take a choice from a verified `server.backup-policy` command. A sentence on refusal; null when taken. */
+  async adoptVerified(choice: { policy: BackupPolicyKind; phoneReserveBytes: number; vault: boolean; issuedAt: number }): Promise<string | null> {
+    const order = parseBackupPolicy({ serverDomain: this.opts.serverDomain, v: 2, ...choice });
+    if (!order) return "that backup policy is malformed";
+    return this.take({ order, command: true });
+  }
+
+  private async take(next: HeldPolicy): Promise<string | null> {
+    const order = next.order;
     if (order.policy === "peer" && this.held?.order.policy !== "peer" && this.opts.peerAllowed && !this.opts.peerAllowed()) {
       return "Backups on other servers aren't available yet. Choose another policy.";
     }
     if (this.held && order.issuedAt <= this.held.order.issuedAt) {
       return order.issuedAt === this.held.order.issuedAt ? null : "a newer backup policy is already set on this server";
     }
-    this.held = { order, signatureHex };
+    this.held = next;
     await mkdir(dirname(this.opts.path), { recursive: true });
     const tmp = `${this.opts.path}.tmp`;
     await writeFile(tmp, JSON.stringify(this.held), { mode: 0o600 });
