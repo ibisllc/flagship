@@ -129,7 +129,7 @@ describe.each(adapters)("unlock wraps (%s)", (_n, make) => {
     let now = c.head.body.issuedAt + 1000;
     expect((await handlePostUnlockWraps({ store, now: () => now }, c.server.entry.serverId, deposit(c, stateOf(c), now).dep)).status).toBe(200);
     // Revoke the member.
-    const hop = c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"])] });
+    const hop = c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"])] });
     await append(store, hop);
     now = hop.body.issuedAt + 1000;
     expect((await handlePostUnlockWraps({ store, now: () => now }, c.server.entry.serverId, deposit(c, stateOf(c), now, 2).dep)).status).toBe(200);
@@ -139,5 +139,24 @@ describe.each(adapters)("unlock wraps (%s)", (_n, make) => {
     expect(back.body).toMatchObject({ code: "auth-state-rollback" });
     const g = await handleReadUnlockWrap({ ...deps, now: () => now }, c.accountId, readCmd(c, c.member, c.server.entry.serverId, now));
     expect(g.status).toBeGreaterThanOrEqual(400);
+  });
+  it("a lease:<server> holder gets a wrap and reads it; lease for another server gives neither (R2 §30.2)", async () => {
+    const { store, c, deps } = await world();
+    const sid = c.server.entry.serverId;
+    const other = "ab".repeat(32);
+    const hop = c.change({
+      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, [`lease:${other}`]), c.entry(c.softAdmin, [`lease:${sid}`])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    });
+    await append(store, hop);
+    const now = hop.body.issuedAt + 1000;
+    const { dep, P, kBoot } = deposit(c, stateOf(c), now);
+    expect(dep.body.wraps.map((w) => w.credId).sort()).toEqual([c.admin.id, c.softAdmin.id].sort());
+    expect((await handlePostUnlockWraps({ store, now: () => now }, sid, dep)).status).toBe(200);
+    const g = await handleReadUnlockWrap({ ...deps, now: () => now }, c.accountId, readCmd(c, c.softAdmin, sid, now));
+    expect(g.status).toBe(200);
+    const { share } = openUnlockWrap(c.softAdmin.kemUnlockSeed, (g.body as { wrap: unknown }).wrap, { accountId: c.accountId, serverId: sid, credId: c.softAdmin.id });
+    expect(Buffer.from(share).equals(Buffer.from(xorShare(P, kBoot)))).toBe(true);
+    const denied = await handleReadUnlockWrap({ ...deps, now: () => now }, c.accountId, readCmd(c, c.member, sid, now));
+    expect(denied.body).toMatchObject({ code: "permission-denied" });
   });
 });
