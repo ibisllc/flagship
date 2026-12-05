@@ -65,7 +65,6 @@ fn records(v: &Value) -> BTreeMap<String, RecordKeys> {
                 RecordKeys {
                     ed_pub: s(&c["record"]["edPub"]),
                     mldsa_pub: s(&c["record"]["mldsaPub"]),
-                    uv: s(&c["record"]["uv"]),
                 },
             )
         })

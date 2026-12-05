@@ -61,7 +61,8 @@ class AuthStateVectorsTest {
                     val prev = chain(input["chain"])
                     var out: JsonObject? = null
                     val got = code {
-                        val st = AuthState.verifyHop(prev, hop(input["hop"]), now = now)
+                        val text = input["hopJson"]?.jsonPrimitive?.content
+                        val st = if (text != null) AuthState.verifyHopText(prev, text, now = now) else AuthState.verifyHop(prev, hop(input["hop"]), now = now)
                         out = buildJsonObject { put("version", st.body["version"]!!.jsonPrimitive.long); put("stateHash", st.stateHash) }
                     }
                     assertEquals(name, expect, got)

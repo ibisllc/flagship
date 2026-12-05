@@ -61,12 +61,15 @@ class EnrolmentV3VectorsTest {
                 "proof" -> {
                     val rec = Credential.parseRecord(i["record"])
                     val sec = i["secret"]!!.jsonObject
-                    val secret = EnrolmentV3.ChallengeSecret(i.s("accountId"), sec.s("challenge"), h(sec.s("ssU")), sec.hOpt("ssB"))
+                    val ch = i["challenge"]!!.jsonObject
+                    val secret = EnrolmentV3.ChallengeSecret(
+                        i.s("accountId"), sec.s("challenge"), h(sec.s("ssU")), h(ch.s("ctUnlock")),
+                        sec.hOpt("ssB"), if (sec["ssB"] == null) null else h(ch.s("ctBackup")),
+                    )
                     assertEquals(name, expect, EnrolmentV3.verifyProof(rec, secret, i.s("transcript"), i["proof"]!!))
                     if (expect == "ok") {
                         val f = creds[i.s("credential")]!!.jsonObject
-                        val ckpt = f.hOpt("ckptEdSeed")?.let { DeterministicSigner(it, h(f.s("ckptMldsaXi"))) }
-                        val again = EnrolmentV3.prove(DeterministicSigner(h(f.s("edSeed")), h(f.s("mldsaXi"))), ckpt, h(f.s("kemUnlockSeed")),
+                        val again = EnrolmentV3.prove(DeterministicSigner(h(f.s("edSeed")), h(f.s("mldsaXi"))), h(f.s("kemUnlockSeed")),
                             if (rec.kemBackupPub == null) null else h(f.s("kemBackupSeed")), rec, i["challenge"]!!, i.s("transcript"))
                         assertEquals(name, i["proof"], again)
                     }
@@ -97,7 +100,7 @@ class EnrolmentV3VectorsTest {
     @Test
     fun freshEnrolmentRoundTrip() {
         val s = SoftwareCredentialSecrets.generate("phone")
-        val rec = s.record("phone", CredentialCustody.SOFTWARE, CredentialUv.NONE, 1)
+        val rec = s.record("phone", CredentialCustody.SOFTWARE, 1)
         val transcript = x(ByteArray(32).also(QrPipeV3.rng::nextBytes))
         val (msg, secret) = EnrolmentV3.challenge(x(ByteArray(16).also(QrPipeV3.rng::nextBytes)), rec)
         val proof = EnrolmentV3.prove(s, rec, msg, transcript)

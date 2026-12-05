@@ -9,6 +9,7 @@
 
 import { ed25519, ml_dsa65, sha256 } from "../vendor/noble-post-quantum/pq-verify.js";
 import { canonicalJson, canonicalJsonBytes, hex, hexToBytes, isLowerHex, parseHybridSealPublicKey, pqKeyId } from "./voiciCore.js";
+import { parseJsonStrict } from "./credential.js";
 
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
 export const TAG_AUTH_CHECKPOINT = "flagship/auth-checkpoint/v1";
@@ -25,9 +26,11 @@ const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate"];
 const ROLES = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"];
 const KINDS = ["phone", "watch", "browser", "key-surface", "share"];
 const CUSTODY = ["software", "hardware-wrapped", "hardware"];
-const UV = ["per-use", "none"];
-const CHECKPOINT_KEY_KINDS = ["phone", "key-surface"];
-const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint|wallet)$/;
+const ADMIN_KINDS = ["phone", "key-surface"];
+const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet)$/;
+/** §26.8 caps (bad-encoding above them). */
+export const AUTH_CAPS = { credentials: 128, servers: 64, permissions: 64, records: 16, sigs: 3, bodyBytes: 262_144 };
+const HEX_DIGITS = /^[0-9a-f]*$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -80,7 +83,7 @@ export function credentialId(edPub, mldsaPub) {
   m.set(t, 0);
   m.set(edPub, t.length);
   m.set(mldsaPub, t.length + edPub.length);
-  return hex(sha256(m).subarray(0, 16));
+  return hex(sha256(m));
 }
 export const recordHash = (record) => lpTagHash("flagship/credential-record/v1", canonicalJsonBytes(record));
 export const stateHash = (body) => lpTagHash(TAG_AUTH_STATE, canonicalJsonBytes(body));
@@ -110,6 +113,7 @@ function hybridMessage(pk, purpose, payload) {
 /** §27.2 steps 1, 3-5 for keys `{ edPub, mldsaPub }` (hex). */
 export function verifyCredentialSignature(keys, purpose, payload, sig) {
   if (!sig || typeof sig.ed !== "string" || sig.ed === "" || typeof sig.mldsa !== "string" || sig.mldsa === "") return "signature-missing";
+  if (!HEX_DIGITS.test(sig.ed) || !HEX_DIGITS.test(sig.mldsa)) return "bad-encoding";
   if (!isLowerHex(sig.ed, 64) || !isLowerHex(sig.mldsa, 3309)) return "bad-signature";
   const ed = hexToBytes(keys.edPub);
   const ml = hexToBytes(keys.mldsaPub);
@@ -153,7 +157,7 @@ export function credentialIn(body, credId, now) {
 function parseSignerKey(o) {
   if (!isObj(o)) refuse("bad-encoding");
   exactKeys(o, ["id", "edPub", "mldsaPub"]);
-  if (!isLowerHex(o.id, 16) || !isLowerHex(o.edPub, 32) || !isLowerHex(o.mldsaPub, 1952)) refuse("bad-encoding");
+  if (!isLowerHex(o.id, 32) || !isLowerHex(o.edPub, 32) || !isLowerHex(o.mldsaPub, 1952)) refuse("bad-encoding");
   if (credentialId(hexToBytes(o.edPub), hexToBytes(o.mldsaPub)) !== o.id) refuse("bad-encoding");
 }
 function parseBody(b, opts) {
@@ -170,7 +174,7 @@ function parseBody(b, opts) {
   exactKeys(r, ["keyId", "xwingPub"]);
   if (!isLowerHex(r.keyId, 32) || !isLowerHex(r.xwingPub, 1216) || hex(pqKeyId(0x0001, hexToBytes(r.xwingPub))) !== r.keyId) refuse("bad-encoding");
   if (opts.gym ? !isPosInt(b.recoveryDelaySec) : b.recoveryDelaySec !== RECOVERY_DELAY_SEC) refuse("bad-encoding");
-  if (!Array.isArray(b.servers)) refuse("bad-encoding");
+  if (!Array.isArray(b.servers) || b.servers.length > AUTH_CAPS.servers) refuse("bad-encoding");
   const domains = new Set();
   for (const e of b.servers) {
     if (!isObj(e)) refuse("bad-encoding");
@@ -182,7 +186,7 @@ function parseBody(b, opts) {
     domains.add(e.domain);
   }
   if (!sorted(b.servers.map((s) => s.serverId))) refuse("bad-encoding");
-  if (!Array.isArray(b.credentials)) refuse("bad-encoding");
+  if (!Array.isArray(b.credentials) || b.credentials.length > AUTH_CAPS.credentials) refuse("bad-encoding");
   for (const e of b.credentials) {
     if (!isObj(e)) refuse("bad-encoding");
     if (!KINDS.includes(e.kind)) refuse("unsupported-version", String(e.kind));
@@ -191,12 +195,13 @@ function parseBody(b, opts) {
       const sv = e.servers;
       if (!Array.isArray(sv) || sv.length === 0 || !sv.every((x) => isLowerHex(x, 32)) || !sorted(sv)) refuse("bad-encoding");
     }
-    if (!isLowerHex(e.id, 16) || !isLowerHex(e.recordHash, 32) || !CUSTODY.includes(e.custody)) refuse("bad-encoding");
-    if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.some((p) => !parsePermission(p)) || !sorted(e.permissions)) refuse("bad-encoding");
+    if (!isLowerHex(e.id, 32) || !isLowerHex(e.recordHash, 32) || !CUSTODY.includes(e.custody)) refuse("bad-encoding");
+    if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.length > AUTH_CAPS.permissions || e.permissions.some((p) => !parsePermission(p)) || !sorted(e.permissions)) refuse("bad-encoding");
     if (e.label !== undefined && !(isLowerHex(e.label) && e.label.length >= 56)) refuse("bad-encoding");
     if (e.expiresAt !== undefined && !isTime(e.expiresAt)) refuse("bad-encoding");
   }
   if (!sorted(b.credentials.map((c) => c.id))) refuse("bad-encoding");
+  if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
   if (b.policy !== undefined) {
     if (!isObj(b.policy)) refuse("bad-encoding");
     exactKeys(b.policy, ["minCustody"]);
@@ -209,12 +214,12 @@ function parseSig(s) {
   if (!isObj(s) || !ROLES.includes(s.role)) refuse("bad-encoding");
   if (s.role === "credential") {
     exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
-    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
+    if (!isLowerHex(s.cred, 32)) refuse("bad-encoding");
   } else exactKeys(s, ["role"], ["ed", "mldsa"]);
-  for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
+  for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !(typeof s[k] === "string" && HEX_DIGITS.test(s[k]))) refuse("bad-encoding");
   return s;
 }
-const RECORD_KEYS = ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "kemBackupPub", "custody", "uv", "checkpointKey", "createdAt"];
+const RECORD_KEYS = ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "kemBackupPub", "custody", "createdAt"];
 function parseRecord(r) {
   if (!isObj(r)) refuse("bad-encoding");
   if (r.v !== 1) refuse("unsupported-version", String(r.v));
@@ -222,13 +227,8 @@ function parseRecord(r) {
   for (const k of Object.keys(r)) if (!RECORD_KEYS.includes(k)) refuse("bad-encoding");
   if (!isLowerHex(r.edPub, 32) || !isLowerHex(r.mldsaPub, 1952) || !isLowerHex(r.kemUnlockPub, 1216)) refuse("bad-encoding");
   if (r.kind === "watch" ? r.kemBackupPub !== undefined && !isLowerHex(r.kemBackupPub, 1216) : !isLowerHex(r.kemBackupPub, 1216)) refuse("bad-encoding");
-  if (!CUSTODY.includes(r.custody) || !UV.includes(r.uv) || !isTime(r.createdAt)) refuse("bad-encoding");
-  const ck = r.checkpointKey;
-  if (CHECKPOINT_KEY_KINDS.includes(r.kind)) {
-    if (!isObj(ck)) refuse("bad-encoding");
-    exactKeys(ck, ["edPub", "mldsaPub"]);
-    if (!isLowerHex(ck.edPub, 32) || !isLowerHex(ck.mldsaPub, 1952)) refuse("bad-encoding");
-  } else if (ck !== undefined) refuse("bad-encoding");
+  if (!CUSTODY.includes(r.custody) || !isTime(r.createdAt)) refuse("bad-encoding");
+  for (const k of ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "createdAt"]) if (!(k in r)) refuse("bad-encoding");
   return r;
 }
 const recordId = (r) => credentialId(hexToBytes(r.edPub), hexToBytes(r.mldsaPub));
@@ -239,6 +239,7 @@ function parseHopOrThrow(h, opts) {
   exactKeys(h, ["body", "sigs", "records"], ["rp3"]);
   if (h.rp3 !== undefined && (body.transition !== "recovery-replace" || typeof h.rp3 !== "string" || !RP3.test(h.rp3))) refuse("bad-encoding");
   if (!Array.isArray(h.sigs) || !Array.isArray(h.records)) refuse("bad-encoding");
+  if (h.sigs.length > AUTH_CAPS.sigs || h.records.length > AUTH_CAPS.records) refuse("bad-encoding");
   const sigs = h.sigs.map(parseSig);
   if (!sorted(sigs.map((s) => `${s.role}\u0000${s.cred ?? ""}`))) refuse("bad-encoding");
   const records = h.records.map(parseRecord);
@@ -247,7 +248,7 @@ function parseHopOrThrow(h, opts) {
 }
 export function parseHop(json, opts = {}) {
   try {
-    return { ok: true, hop: parseHopOrThrow(typeof json === "string" ? JSON.parse(json) : json, opts) };
+    return { ok: true, hop: parseHopOrThrow(typeof json === "string" ? parseJsonStrict(json) : json, opts) };
   } catch (e) {
     if (e instanceof SyntaxError) return { ok: false, code: "bad-encoding" };
     return asRefusal(e);
@@ -261,7 +262,15 @@ function sigKeyOk(edHex, mlHex) {
 /** §28.3, in order. `prev` is an accepted state `{ body, stateHash, records: Map }` or null for a genesis. */
 export function verifyHop(prev, hopJson, records, now, opts = {}) {
   try {
-    return { ok: true, state: verifyHopOrThrow(prev, hopJson, records ?? prev?.records ?? new Map(), now, opts) };
+    let h = hopJson;
+    if (typeof h === "string") {
+      try {
+        h = parseJsonStrict(h);
+      } catch {
+        refuse("bad-encoding");
+      }
+    }
+    return { ok: true, state: verifyHopOrThrow(prev, h, records ?? prev?.records ?? new Map(), now, opts) };
   } catch (e) {
     return asRefusal(e);
   }
@@ -270,12 +279,15 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
   const hop = parseHopOrThrow(hopJson, opts);
   const body = hop.body;
   const fresh = new Map(hop.records.map((r) => [recordId(r), r]));
+  // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
+  const carried = new Set((prev?.body.credentials ?? []).map((c) => c.recordHash));
   const used = new Set();
   const merged = new Map();
   for (const c of body.credentials) {
-    let rec = store.get(c.recordHash);
-    if (rec) {
-      if (recordId(rec) !== c.id) refuse("bad-encoding");
+    let rec;
+    if (carried.has(c.recordHash)) {
+      rec = store.get(c.recordHash);
+      if (!rec || recordId(rec) !== c.id) refuse("bad-encoding");
     } else {
       rec = fresh.get(c.id);
       if (!rec || recordHash(rec) !== c.recordHash) refuse("bad-encoding");
@@ -293,10 +305,9 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
     for (const id of used) {
       const r = fresh.get(id);
       if (!sigKeyOk(r.edPub, r.mldsaPub)) refuse("bad-public-key");
-      const ck = r.checkpointKey;
-      if (ck && (!sigKeyOk(ck.edPub, ck.mldsaPub) || ck.edPub === r.edPub || ck.mldsaPub === r.mldsaPub)) refuse("bad-public-key");
       parseHybridSealPublicKey(hexToBytes(r.kemUnlockPub));
       if (r.kemBackupPub !== undefined) parseHybridSealPublicKey(hexToBytes(r.kemBackupPub));
+      if (r.kemBackupPub === r.kemUnlockPub) refuse("bad-public-key");
     }
   } catch {
     refuse("bad-public-key");
@@ -320,7 +331,7 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
     let keys;
     let entry;
     if (s.role === "credential") {
-      entry = credentialIn(keyState, s.cred, now);
+      entry = credentialIn(keyState, s.cred, body.issuedAt); // §28.11: unexpired at the hop's own issuedAt
       keys = entry && keyRecords.get(entry.recordHash);
       if (!keys) refuse("signer-unknown");
     } else if (s.role === "recovery-authority") keys = keyState.recoveryAuthority;
@@ -331,7 +342,7 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
     if (entry && !entry.permissions.includes("admin")) refuse("auth-state-signers");
   }
   checkScope(prev ? prev.body : null, body);
-  if (!body.credentials.some((c) => activeAt(c, now) && c.permissions.includes("admin"))) refuse("no-admin-left");
+  if (!body.credentials.some((c) => activeAt(c, body.issuedAt) && c.permissions.includes("admin"))) refuse("no-admin-left");
   const min = body.policy?.minCustody ?? {};
   for (const c of body.credentials) {
     for (const p of c.permissions) if (min[p] && CUSTODY.indexOf(c.custody) < CUSTODY.indexOf(min[p])) refuse("custody-below-policy");
@@ -344,11 +355,11 @@ function checkScope(prev, b) {
     for (const p of c.permissions) {
       const q = parsePermission(p);
       if (q.server && q.server !== "*" && !ids.has(q.server)) refuse("auth-state-scope");
-      if (c.kind === "browser" && ["admin", "restore-unlock", "checkpoint"].includes(q.name)) refuse("auth-state-scope");
+      if (c.kind === "browser" && ["admin", "restore-unlock"].includes(q.name)) refuse("auth-state-scope");
       if (c.kind === "watch" && q.name !== "unlock") refuse("auth-state-scope");
       if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*" && (c.servers ?? []).includes(q.server)) &&
         !["order:apps", "order:members", "order:lifecycle"].includes(q.name)) refuse("auth-state-scope");
-      if ((q.name === "admin" || q.name === "checkpoint") && !CHECKPOINT_KEY_KINDS.includes(c.kind)) refuse("auth-state-scope");
+      if (q.name === "admin" && !ADMIN_KINDS.includes(c.kind)) refuse("auth-state-scope");
       if (q.name === "wallet" && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
     }
     for (const sv of c.servers ?? []) if (!ids.has(sv)) refuse("auth-state-scope");
@@ -371,7 +382,7 @@ function checkScope(prev, b) {
   }
 }
 
-// ── checkpoints (§28.7) ───────────────────────────────────────────────────
+// ── checkpoints (§28.7): interim until P02R/P46, signed by an admin credential's own pair (R2 deletes them) ──
 
 export function checkpointBytes(c) {
   return te.encode([TAG_AUTH_CHECKPOINT, c.accountId, String(c.version), c.stateHash, String(c.issuedAt)].join("|"));
@@ -383,10 +394,10 @@ export function verifyCheckpoint(head, c, now) {
     exactKeys(c, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"]);
     if (!isLowerHex(c.accountId, 16) || !isPosInt(c.version) || !isLowerHex(c.stateHash, 32) || !isTime(c.issuedAt)) refuse("bad-encoding");
     const s = c.sig;
-    if (!isObj(s) || s.role !== "checkpoint-key") refuse("bad-encoding");
+    if (!isObj(s) || s.role !== "credential") refuse("bad-encoding");
     exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
-    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
-    for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
+    if (!isLowerHex(s.cred, 32)) refuse("bad-encoding");
+    for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !(typeof s[k] === "string" && HEX_DIGITS.test(s[k]))) refuse("bad-encoding");
   } catch (e) {
     return asRefusal(e).code;
   }
@@ -400,10 +411,9 @@ export function verifyCheckpoint(head, c, now) {
   const entry = credentialIn(head.body, s.cred, now);
   const rec = entry && head.records.get(entry.recordHash);
   if (!rec) return "signer-unknown";
-  if (!rec.checkpointKey) return "permission-denied";
-  const r = verifyCredentialSignature(rec.checkpointKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), s);
+  const r = verifyCredentialSignature(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(c), s);
   if (r !== "ok") return r;
-  return entry.permissions.includes("admin") || entry.permissions.includes("checkpoint") ? "ok" : "permission-denied";
+  return entry.permissions.includes("admin") ? "ok" : "permission-denied";
 }
 /** freshnessDetail of authState.ts: "fresh", "needs-fetch", or the first checkpoint's refusal / auth-state-stale. */
 export function freshnessDetail(head, checkpoints, now, command) {
@@ -429,9 +439,9 @@ export function holderCheck(floor, offered, accepted) {
   const known = accepted?.get(offered.version);
   return known !== undefined && known !== offered.stateHash ? { ok: false, code: "auth-state-fork" } : { ok: false, code: "auth-state-rollback" };
 }
-/** §28.4 (O-12): `admin`, custody hardware-wrapped or hardware, and a record with `uv: "per-use"`. */
-export function canCancelRecovery(entry, record) {
-  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware") && record?.uv === "per-use";
+/** Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware. */
+export function canCancelRecovery(entry) {
+  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware");
 }
 export function canCancelRecoveryIn(head, credId, now) {
   const e = credentialIn(head.body, credId, now);

@@ -27,7 +27,7 @@ object EnrolmentV3 {
     }
 
     /** What D keeps between the challenge and the proof (never sent). */
-    class ChallengeSecret(val accountId: String, val challenge: String, val ssU: ByteArray, val ssB: ByteArray?)
+    class ChallengeSecret(val accountId: String, val challenge: String, val ssU: ByteArray, val ctU: ByteArray, val ssB: ByteArray?, val ctB: ByteArray?)
 
     data class SecretsAllowed(val subRoots: Boolean, val wallet: Boolean, val umk: Boolean)
 
@@ -55,7 +55,7 @@ object EnrolmentV3 {
 
     /** §34.4 step 4: the first 8 bytes of credId as four groups of four lowercase hex digits. */
     fun fingerprint(credId: String): String {
-        if (!isHex(credId, 16)) bad()
+        if (!isHex(credId, 32)) bad()
         return (0 until 16 step 4).joinToString(" ") { credId.substring(it, it + 4) }
     }
 
@@ -97,15 +97,12 @@ object EnrolmentV3 {
         }
         val m = linkedMapOf<String, JsonElement>("t" to s("enrol-challenge"), "accountId" to s(accountId), "challenge" to s(ch), "ctUnlock" to s(PqHex.encode(k.ctU)))
         k.ctB?.let { m["ctBackup"] = s(PqHex.encode(it)) }
-        return JsonObject(m) to ChallengeSecret(accountId, ch, k.ssU, k.ssB)
+        return JsonObject(m) to ChallengeSecret(accountId, ch, k.ssU, k.ctU, k.ssB, k.ctB)
     }
 
-    /**
-     * S, step 3. [signer] signs the PoP, [checkpoint] (for `phone` and `key-surface`) the `popCheckpoint`;
-     * [transcript] = the channel's T (hex).
-     */
+    /** S, step 3. [signer] signs the PoP; [transcript] = the channel's T (hex). */
     fun prove(
-        signer: CredentialSigner, checkpoint: CredentialSigner?, kemUnlockSeed: ByteArray, kemBackupSeed: ByteArray?,
+        signer: CredentialSigner, kemUnlockSeed: ByteArray, kemBackupSeed: ByteArray?,
         record: CredentialRecord, challengeMsg: JsonElement, transcript: String,
     ): JsonObject {
         val m = challengeMsg as? JsonObject ?: bad()
@@ -125,32 +122,27 @@ object EnrolmentV3 {
             throw EnrolException("decrypt-failed")
         }
         val pop = Credential.sign(signer, Credential.TAG_ENROL_POP, PqHybrid.utf8(statement))
-        val proof = linkedMapOf<String, JsonElement>("t" to s("enrol-proof"), "pop" to pop.json(), "kemConfirm" to s(PqHex.encode(confirm)))
-        if (record.kind in Credential.CHECKPOINT_KEY_KINDS) {
-            val ck = checkpoint ?: throw EnrolException("signature-missing")
-            proof["popCheckpoint"] = Credential.signWithCheckpointKey(ck, Credential.TAG_ENROL_POP, PqHybrid.utf8(statement))
-        }
-        return JsonObject(proof)
+        return JsonObject(linkedMapOf("t" to s("enrol-proof"), "pop" to pop.json(), "kemConfirm" to s(PqHex.encode(confirm))))
     }
 
     /** S, step 3, with software-held seeds. */
     fun prove(secrets: SoftwareCredentialSecrets, record: CredentialRecord, challengeMsg: JsonElement, transcript: String): JsonObject =
-        prove(secrets, secrets.checkpoint, secrets.kemUnlockSeed, secrets.kemBackupSeed, record, challengeMsg, transcript)
+        prove(secrets, secrets.kemUnlockSeed, secrets.kemBackupSeed, record, challengeMsg, transcript)
 
     /** D, after step 3: §27.4's checks against the challenge it sent ("ok" or the refusal code). */
     fun verifyProof(record: CredentialRecord, secret: ChallengeSecret, transcript: String, proofMsg: JsonElement): String {
         val o = proofMsg as? JsonObject ?: return "bad-encoding"
         if (o["t"].str() != "enrol-proof") return if (o["t"].str() != null) "unsupported-version" else "bad-encoding"
         try {
-            exactKeys(o, listOf("t", "pop", "kemConfirm"), listOf("popCheckpoint"))
+            exactKeys(o, listOf("t", "pop", "kemConfirm"))
         } catch (e: EnrolException) {
             return e.code
         }
         if (!isHex(secret.accountId, 16) || !isHex(secret.challenge, 32) || !isHex(transcript, 32)) return "bad-encoding"
         val kc = o["kemConfirm"].str()?.takeIf { isHex(it, 32) }?.let(::unhex) ?: ByteArray(0)
         return try {
-            Credential.verifyEnrolmentProof(record, unhex(secret.accountId), unhex(secret.challenge), unhex(transcript), secret.ssU, secret.ssB,
-                o["pop"], o["popCheckpoint"], kc)
+            Credential.verifyEnrolmentProof(record, unhex(secret.accountId), unhex(secret.challenge), unhex(transcript),
+                secret.ssU, secret.ctU, secret.ssB, secret.ctB, o["pop"], kc)
             "ok"
         } catch (e: CredentialException) {
             e.code
@@ -169,7 +161,8 @@ object EnrolmentV3 {
     private fun sealContext(accountId: String, credId: String, umkEpoch: Long): List<ByteArray> =
         listOf(unhex(accountId), unhex(credId), ByteBuffer.allocate(8).putLong(umkEpoch).array())
 
-    private fun senderOf(approverCredId: String): ByteArray = unhex(approverCredId).copyOf(32)
+    /** The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding). */
+    private fun senderOf(approverCredId: String): ByteArray = unhex(approverCredId)
 
     private fun perms(entry: JsonObject): List<String> = (entry["permissions"] as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
     private fun long(e: JsonElement?): Long = (e as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull() ?: 0L

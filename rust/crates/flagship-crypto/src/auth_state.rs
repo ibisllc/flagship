@@ -30,7 +30,14 @@ pub const RECOVERY_DELAY_SEC: u64 = 259_200;
 pub const RECOVERY_RETRY_DELAY_MS: u64 = 604_800_000;
 pub const RECOVERY_RETRY_WINDOW_MS: u64 = 2_592_000_000;
 const COMMAND_WINDOW_R: u64 = 600_000;
-const CHECKPOINT_KEY_KINDS: [&str; 2] = ["phone", "key-surface"];
+const ADMIN_KINDS: [&str; 2] = ["phone", "key-surface"];
+/// §26.8 caps (`bad-encoding` above them).
+pub const CAP_CREDENTIALS: usize = 128;
+pub const CAP_SERVERS: usize = 64;
+pub const CAP_PERMISSIONS: usize = 64;
+pub const CAP_RECORDS: usize = 16;
+pub const CAP_SIGS: usize = 3;
+pub const CAP_BODY_BYTES: usize = 256 * 1024;
 const SUITE_TAG: &str = "flagship/hybrid-sig/ed25519-mldsa65/v1";
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const TRANSITIONS: [&str; 4] = ["genesis", "change", "recovery-replace", "umk-rotate"];
@@ -93,6 +100,11 @@ fn is_lower_hex(v: Option<&Value>, bytes: Option<usize>) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
         && bytes.is_none_or(|n| s.len() == n.saturating_mul(2))
+}
+
+/// Lowercase hex digits, any length: a malformed signature half is `bad-encoding`; a wrong length `bad-signature`.
+fn is_hex_digits(v: Option<&Value>) -> bool {
+    matches!(v, Some(Value::String(s)) if s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -210,7 +222,7 @@ pub fn credential_id(ed_pub: &[u8], mldsa_pub: &[u8]) -> String {
     h.update(b"flagship/credential-id/v1");
     h.update(ed_pub);
     h.update(mldsa_pub);
-    hex(h.finalize().get(..16).unwrap_or(&[]))
+    hex(&h.finalize())
 }
 
 /// `recordHash` of §27.1.
@@ -251,6 +263,9 @@ pub fn verify_credential_signature(
     if ed.is_empty() || ml.is_empty() {
         return Err("signature-missing");
     }
+    if !is_hex_digits(sig.get("ed")) || !is_hex_digits(sig.get("mldsa")) {
+        return Err("bad-encoding");
+    }
     if !is_lower_hex(sig.get("ed"), Some(64)) || !is_lower_hex(sig.get("mldsa"), Some(3309)) {
         return Err("bad-signature");
     }
@@ -281,14 +296,13 @@ pub fn verify_credential_signature(
 /// Permission grammar (§28.4): `(name, server)`.
 #[must_use]
 pub fn parse_permission(p: &str) -> Option<(&str, Option<&str>)> {
-    const FIXED: [&str; 8] = [
+    const FIXED: [&str; 7] = [
         "admin",
         "order:lifecycle",
         "order:apps",
         "order:members",
         "order:debug",
         "restore-unlock",
-        "checkpoint",
         "wallet",
     ];
     if FIXED.contains(&p) {
@@ -374,7 +388,7 @@ fn parse_signer_key(v: Option<&Value>) -> Result<(), Refusal> {
     let o = obj(v)?;
     exact(o, &["id", "edPub", "mldsaPub"], &[])?;
     check(
-        is_lower_hex(o.get("id"), Some(16))
+        is_lower_hex(o.get("id"), Some(32))
             && is_lower_hex(o.get("edPub"), Some(32))
             && is_lower_hex(o.get("mldsaPub"), Some(1952)),
     )?;
@@ -448,6 +462,7 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
         .get("servers")
         .and_then(Value::as_array)
         .ok_or_else(|| no("bad-encoding"))?;
+    check(servers.len() <= CAP_SERVERS)?;
     let mut domains = BTreeSet::new();
     for e in servers {
         let m = obj(Some(e))?;
@@ -492,6 +507,7 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
         .get("credentials")
         .and_then(Value::as_array)
         .ok_or_else(|| no("bad-encoding"))?;
+    check(creds.len() <= CAP_CREDENTIALS)?;
     for e in creds {
         let m = obj(Some(e))?;
         if !KINDS.contains(&s(e, "kind")) {
@@ -528,7 +544,7 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
             )?;
         }
         check(
-            is_lower_hex(m.get("id"), Some(16))
+            is_lower_hex(m.get("id"), Some(32))
                 && is_lower_hex(m.get("recordHash"), Some(32))
                 && CUSTODY.contains(&s(e, "custody")),
         )?;
@@ -538,6 +554,7 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
             .ok_or_else(|| no("bad-encoding"))?;
         check(
             !ps.is_empty()
+                && ps.len() <= CAP_PERMISSIONS
                 && ps
                     .iter()
                     .all(|p| p.as_str().and_then(parse_permission).is_some()),
@@ -561,6 +578,7 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
             .map(|x| s(x, "id").to_owned())
             .collect::<Vec<_>>(),
     ))?;
+    check(canonical_json(b)?.len() <= CAP_BODY_BYTES)?;
     if let Some(p) = o.get("policy") {
         let pm = obj(Some(p))?;
         exact(pm, &["minCustody"], &[])?;
@@ -580,13 +598,13 @@ fn parse_sig(v: &Value) -> Result<(), Refusal> {
     check(ROLES.contains(&role))?;
     if role == "credential" {
         exact(o, &["role", "cred"], &["ed", "mldsa"])?;
-        check(is_lower_hex(o.get("cred"), Some(16)))?;
+        check(is_lower_hex(o.get("cred"), Some(32)))?;
     } else {
         exact(o, &["role"], &["ed", "mldsa"])?;
     }
     for k in ["ed", "mldsa"] {
         if let Some(x) = o.get(k) {
-            check(is_lower_hex(Some(x), None))?;
+            check(is_hex_digits(Some(x)))?;
         }
     }
     Ok(())
@@ -640,6 +658,7 @@ pub fn parse_hop(h: &Value, gym: bool) -> Result<(), Refusal> {
         .get("records")
         .and_then(Value::as_array)
         .ok_or_else(|| no("bad-encoding"))?;
+    check(sigs.len() <= CAP_SIGS && records.len() <= CAP_RECORDS)?;
     for x in sigs {
         parse_sig(x)?;
     }
@@ -694,11 +713,18 @@ pub fn verify_hop(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
+    let carried: BTreeSet<&str> = prev
+        .and_then(|p| p.body.get("credentials"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(|c| s(c, "recordHash")).collect())
+        .unwrap_or_default();
     let mut used = BTreeSet::new();
     let mut merged: BTreeMap<String, Value> = BTreeMap::new();
     for c in &creds {
         let rh = s(c, "recordHash");
-        let rec = if let Some(r) = store.get(rh) {
+        let rec = if carried.contains(rh) {
+            let r = store.get(rh).ok_or_else(|| no("bad-encoding"))?;
             check(record_id(r) == s(c, "id"))?;
             r.clone()
         } else {
@@ -801,7 +827,8 @@ pub fn verify_hop(
         let role = s(x, "role");
         let (keys, entry): (&Value, Option<&Value>) = match role {
             "credential" => {
-                let e = credential_in(key_state, s(x, "cred"), now)
+                // §28.11 historical validation: unexpired at the hop's own issuedAt.
+                let e = credential_in(key_state, s(x, "cred"), n(body, "issuedAt"))
                     .ok_or_else(|| no("signer-unknown"))?;
                 let r = key_records
                     .get(s(e, "recordHash"))
@@ -835,7 +862,7 @@ pub fn verify_hop(
     check_scope(prev.map(|p| &p.body), body)?;
     if !creds
         .iter()
-        .any(|c| active(c, now) && perms(c).contains(&"admin"))
+        .any(|c| active(c, n(body, "issuedAt")) && perms(c).contains(&"admin"))
     {
         return Err(no("no-admin-left"));
     }
@@ -865,6 +892,21 @@ pub fn verify_hop(
     })
 }
 
+/// [`verify_hop`] of a hop's wire text, read with the duplicate-member-safe parser (§26.8).
+///
+/// # Errors
+/// `bad-encoding` for invalid JSON or a duplicate member, else as [`verify_hop`].
+pub fn verify_hop_text(
+    prev: Option<&AuthState>,
+    text: &str,
+    records: Option<&BTreeMap<String, Value>>,
+    now: u64,
+    gym: bool,
+) -> Result<AuthState, Refusal> {
+    let v = crate::credential::parse_json_strict(text).map_err(|_| no("bad-encoding"))?;
+    verify_hop(prev, &v, records, now, gym)
+}
+
 fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
     let scope = || no("auth-state-scope");
     let ids: BTreeSet<&str> = b
@@ -892,7 +934,7 @@ fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
                 return Err(scope());
             }
             let bad = match kind {
-                "browser" => ["admin", "restore-unlock", "checkpoint"].contains(&name),
+                "browser" => ["admin", "restore-unlock"].contains(&name),
                 "watch" => name != "unlock",
                 "share" => {
                     !(name == "unlock"
@@ -902,8 +944,7 @@ fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
                 _ => false,
             };
             if bad
-                || (["admin", "checkpoint"].contains(&name)
-                    && !CHECKPOINT_KEY_KINDS.contains(&kind))
+                || (name == "admin" && !ADMIN_KINDS.contains(&kind))
                 || (name == "wallet" && (kind == "watch" || kind == "share"))
             {
                 return Err(scope());
@@ -951,7 +992,7 @@ fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
     if ok { Ok(()) } else { Err(scope()) }
 }
 
-// ── checkpoints (§28.7) ──────────────────────────────────────────────────
+// ── checkpoints (§28.7): interim until P02R/P46 (R2 deletes them), signed by an admin credential's own pair ──
 
 /// One checkpoint against the head: "ok", "needs-fetch" or a refusal code
 /// (order as `verifyCheckpoint` in authState.ts).
@@ -976,12 +1017,12 @@ pub fn verify_checkpoint(head: &AuthState, c: &Value, now: u64) -> &'static str 
                 && time(o.get("issuedAt")),
         )?;
         let sg = obj(o.get("sig"))?;
-        check(sg.get("role").and_then(Value::as_str) == Some("checkpoint-key"))?;
+        check(sg.get("role").and_then(Value::as_str) == Some("credential"))?;
         exact(sg, &["role", "cred"], &["ed", "mldsa"])?;
-        check(is_lower_hex(sg.get("cred"), Some(16)))?;
+        check(is_lower_hex(sg.get("cred"), Some(32)))?;
         for k in ["ed", "mldsa"] {
             if let Some(x) = sg.get(k) {
-                check(is_lower_hex(Some(x), None))?;
+                check(is_hex_digits(Some(x)))?;
             }
         }
         Ok(())
@@ -1017,25 +1058,21 @@ pub fn verify_checkpoint(head: &AuthState, c: &Value, now: u64) -> &'static str 
     let Some(rec) = head.records.get(s(entry, "recordHash")) else {
         return "signer-unknown";
     };
-    let Some(ck) = rec.get("checkpointKey") else {
-        return "permission-denied";
-    };
     let bytes = format!(
         "{TAG_AUTH_CHECKPOINT}|{}|{version}|{}|{issued}",
         s(c, "accountId"),
         s(c, "stateHash")
     );
     if let Err(code) = verify_credential_signature(
-        s(ck, "edPub"),
-        s(ck, "mldsaPub"),
+        s(rec, "edPub"),
+        s(rec, "mldsaPub"),
         TAG_AUTH_CHECKPOINT,
         bytes.as_bytes(),
         sg,
     ) {
         return code;
     }
-    let p = perms(entry);
-    if p.contains(&"admin") || p.contains(&"checkpoint") {
+    if perms(entry).contains(&"admin") {
         "ok"
     } else {
         "permission-denied"
@@ -1155,13 +1192,12 @@ pub enum RecoveryEvent {
     Tick { com_head: bool },
 }
 
-/// §28.4 `canCancelRecovery` (O-12): the entry holds `admin`, its custody is `hardware-wrapped` or `hardware`, and
-/// its record says `uv: "per-use"`.
+/// Interim until P02R (R2 deletes `uv` and makes cancels factor-proved): the entry holds `admin` and its custody is
+/// `hardware-wrapped` or `hardware`. `_record` is kept so callers keep their shape.
 #[must_use]
-pub fn can_cancel_recovery(entry: &Value, record: Option<&Value>) -> bool {
+pub fn can_cancel_recovery(entry: &Value, _record: Option<&Value>) -> bool {
     perms(entry).contains(&"admin")
         && ["hardware-wrapped", "hardware"].contains(&s(entry, "custody"))
-        && record.is_some_and(|r| s(r, "uv") == "per-use")
 }
 
 /// [`can_cancel_recovery`] for the unexpired credential `cred` of `head`.
@@ -1426,7 +1462,7 @@ pub fn verify_unlock_projection(
         let ro = obj(Some(r))?;
         exact(ro, &["id", "edPub", "mldsaPub", "perm"], &[])?;
         check(
-            is_lower_hex(ro.get("id"), Some(16))
+            is_lower_hex(ro.get("id"), Some(32))
                 && is_lower_hex(ro.get("edPub"), Some(32))
                 && is_lower_hex(ro.get("mldsaPub"), Some(1952))
                 && ["lease", "restore-unlock", "unlock"].contains(&s(r, "perm"))

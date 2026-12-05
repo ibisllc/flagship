@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/flagship/installer/unseal-helper/internal/credential"
 	"github.com/flagship/installer/unseal-helper/internal/unseal"
 )
 
@@ -212,7 +213,7 @@ func CredentialID(edPub, mldsaPub []byte) string {
 	h.Write([]byte("flagship/credential-id/v1"))
 	h.Write(edPub)
 	h.Write(mldsaPub)
-	return hex.EncodeToString(h.Sum(nil)[:16])
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func keyRow(v any, withPerm bool) (Unlocker, bool) {
@@ -233,7 +234,7 @@ func keyRow(v any, withPerm bool) (Unlocker, bool) {
 	} else if !exactKeys(o, "id", "edPub", "mldsaPub") {
 		return u, false
 	}
-	id, ok1 := lowerHex(o["id"], 16)
+	id, ok1 := lowerHex(o["id"], 32)
 	ed, ok2 := lowerHex(o["edPub"], 32)
 	ml, ok3 := lowerHex(o["mldsaPub"], 1952)
 	if !ok1 || !ok2 || !ok3 {
@@ -251,6 +252,9 @@ func keyRow(v any, withPerm bool) (Unlocker, bool) {
 // VerifyUnlockProjection checks /boot/flagship-unlock-authority (JSON bytes)
 // under the STK hybrid public key (1984 bytes) and the floor.
 func VerifyUnlockProjection(file []byte, stkPub []byte, floor uint64) (*Projection, error) {
+	if credential.HasDuplicateMember(file) {
+		return nil, refuse("bad-encoding")
+	}
 	v, err := decode(file)
 	if err != nil {
 		return nil, err

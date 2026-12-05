@@ -25,9 +25,11 @@ public enum EnrolmentV3 {
         public let accountId: String
         public let challenge: String
         public let ssU: [UInt8]
+        public let ctU: [UInt8]
         public let ssB: [UInt8]?
-        public init(accountId: String, challenge: String, ssU: [UInt8], ssB: [UInt8]?) {
-            self.accountId = accountId; self.challenge = challenge; self.ssU = ssU; self.ssB = ssB
+        public let ctB: [UInt8]?
+        public init(accountId: String, challenge: String, ssU: [UInt8], ctU: [UInt8], ssB: [UInt8]?, ctB: [UInt8]?) {
+            self.accountId = accountId; self.challenge = challenge; self.ssU = ssU; self.ctU = ctU; self.ssB = ssB; self.ctB = ctB
         }
     }
 
@@ -83,7 +85,7 @@ extension EnrolmentV3 {
 
     /// §34.4 step 4: the first 8 bytes of credId as four groups of four lowercase hex digits.
     public static func fingerprint(credId: String) throws -> String {
-        guard CanonicalJson.isLowerHex(credId, bytes: 16) else { throw EnrolError("bad-encoding") }
+        guard CanonicalJson.isLowerHex(credId, bytes: 32) else { throw EnrolError("bad-encoding") }
         let c = Array(credId)
         return stride(from: 0, to: 16, by: 4).map { String(c[$0..<($0 + 4)]) }.joined(separator: " ")
     }
@@ -116,12 +118,11 @@ extension EnrolmentV3 {
         do { k = try Credential.kemConfirmChallenge(r, eseeds: eseeds) } catch let e as CredentialError { throw EnrolError(e.code) }
         var m: [String: JSONValue] = ["t": "enrol-challenge", "accountId": .string(accountId), "challenge": .string(ch), "ctUnlock": .string(PqBin.hex(k.ctU))]
         if let ctB = k.ctB { m["ctBackup"] = .string(PqBin.hex(ctB)) }
-        return (.object(m), ChallengeSecret(accountId: accountId, challenge: ch, ssU: k.ssU, ssB: k.ssB))
+        return (.object(m), ChallengeSecret(accountId: accountId, challenge: ch, ssU: k.ssU, ctU: k.ctU, ssB: k.ssB, ctB: k.ctB))
     }
 
-    /// S, step 3. `signer` signs the PoP, `checkpoint` (for `phone` and `key-surface`) the `popCheckpoint`;
-    /// `transcript` = the channel's T (hex).
-    public static func prove(signer: CredentialSigner, checkpoint: CredentialSigner?, kemUnlockSeed: [UInt8], kemBackupSeed: [UInt8]?,
+    /// S, step 3. `signer` signs the PoP; `transcript` = the channel's T (hex).
+    public static func prove(signer: CredentialSigner, kemUnlockSeed: [UInt8], kemBackupSeed: [UInt8]?,
                              record r: CredentialRecord, challenge challengeMsg: JSONValue, transcript: String) throws -> JSONValue {
         guard let m = challengeMsg.object, m["t"]?.string == "enrol-challenge" else { throw EnrolError("bad-encoding") }
         let hasB = r.kemBackupPub != nil
@@ -140,22 +141,17 @@ extension EnrolmentV3 {
                                                        ctU: hexBytes(ctU), ctB: hasB ? hexBytes(m["ctBackup"]!.string!) : nil)
         } catch { throw EnrolError("decrypt-failed") }
         let pop = try Credential.sign(signer, purpose: Credential.tagEnrolPop, payload: PqBin.utf8(statement))
-        var proof: [String: JSONValue] = [
+        let proof: [String: JSONValue] = [
             "t": "enrol-proof",
             "pop": ["cred": .string(pop.cred), "ed": .string(pop.ed), "mldsa": .string(pop.mldsa)],
             "kemConfirm": .string(PqBin.hex(confirm)),
         ]
-        if Credential.checkpointKeyKinds.contains(r.kind) {
-            guard let checkpoint else { throw EnrolError("signature-missing") }
-            let s = try Credential.signWithCheckpointKey(checkpoint, purpose: Credential.tagEnrolPop, payload: PqBin.utf8(statement))
-            proof["popCheckpoint"] = ["ed": .string(s["ed"]!), "mldsa": .string(s["mldsa"]!)]
-        }
         return .object(proof)
     }
 
     /// S, step 3, with software-held seeds.
     public static func prove(secrets s: SoftwareCredentialSecrets, record r: CredentialRecord, challenge: JSONValue, transcript: String) throws -> JSONValue {
-        try prove(signer: s, checkpoint: s.checkpoint, kemUnlockSeed: s.kemUnlockSeed, kemBackupSeed: s.kemBackupSeed,
+        try prove(signer: s, kemUnlockSeed: s.kemUnlockSeed, kemBackupSeed: s.kemBackupSeed,
                   record: r, challenge: challenge, transcript: transcript)
     }
 
@@ -163,14 +159,14 @@ extension EnrolmentV3 {
     public static func verifyProof(record r: CredentialRecord, secret: ChallengeSecret, transcript: String, proof: JSONValue) -> String {
         guard let o = proof.object else { return "bad-encoding" }
         if o["t"]?.string != "enrol-proof" { return o["t"]?.isJSString == true ? "unsupported-version" : "bad-encoding" }
-        do { try exactKeys(o, ["t", "pop", "kemConfirm"], ["popCheckpoint"]) } catch { return "bad-encoding" }
+        do { try exactKeys(o, ["t", "pop", "kemConfirm"]) } catch { return "bad-encoding" }
         guard CanonicalJson.isLowerHex(secret.accountId, bytes: 16), CanonicalJson.isLowerHex(secret.challenge, bytes: 32),
               CanonicalJson.isLowerHex(transcript, bytes: 32) else { return "bad-encoding" }
         let kc = o["kemConfirm"]?.string.flatMap { CanonicalJson.isLowerHex($0, bytes: 32) ? hexBytes($0) : nil } ?? []
         do {
             try Credential.verifyEnrolmentProof(record: r, accountId: hexBytes(secret.accountId), challenge: hexBytes(secret.challenge),
-                                                transcript: hexBytes(transcript), ssU: secret.ssU, ssB: secret.ssB,
-                                                pop: anyOf(o["pop"]), popCheckpoint: anyOf(o["popCheckpoint"]), kemConfirm: kc)
+                                                transcript: hexBytes(transcript), ssU: secret.ssU, ctU: secret.ctU,
+                                                ssB: secret.ssB, ctB: secret.ctB, pop: anyOf(o["pop"]), kemConfirm: kc)
             return "ok"
         } catch let e as CredentialError {
             return e.code
@@ -191,9 +187,9 @@ extension EnrolmentV3 {
         [hexBytes(accountId), hexBytes(credId), PqBin.u64be(UInt64(max(umkEpoch, 0)))]
     }
 
+    /// The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding).
     static func senderOf(_ approverCredId: String) -> [UInt8] {
-        let id = hexBytes(approverCredId)
-        return id + [UInt8](repeating: 0, count: max(0, 32 - id.count))
+        hexBytes(approverCredId)
     }
 
     /// D, step 5. `hops` ends with the hop D just signed adding the credential; `approverCredId` is D's own

@@ -1,6 +1,7 @@
 // Per-device hybrid credentials in the browser (docs/architecture-v2/pq-suites.md §26.2, §27). Port of
 // packages/protocol/src/credential.ts: the record and its id, the §27.2 verification order, the §27.4 proof of
-// possession with its KEM confirmation, and this browser profile's own credential.
+// possession with its KEM confirmation, and this browser profile's own credential. R2: 32-byte ids, no `uv`, no
+// checkpoint key, distinct KEM keys, a KEM confirmation over the ciphertext digests, duplicate-member-safe parsing.
 //
 // A browser credential is generated here from the OS RNG (nothing derived from the UMK) and kept at rest
 // encrypted under a non-extractable WebCrypto AES-GCM key: IndexedDB stores the CryptoKey object, whose bytes JS can
@@ -21,10 +22,8 @@ const SUITE_ID = 0x0002;
 export const CREDENTIAL_KINDS = ["phone", "watch", "browser", "key-surface", "share"];
 /** Weakest first (§27.3). */
 export const CUSTODY_ORDER = ["software", "hardware-wrapped", "hardware"];
-/** §27.1 `uv` (O-12): a live user verification at every signature, or not. */
-export const UV_VALUES = ["per-use", "none"];
-/** Kinds whose record carries a checkpoint key (§27.1, O-13). */
-export const CHECKPOINT_KEY_KINDS = ["phone", "key-surface"];
+/** The only kinds that may hold `admin` (§28.4). */
+export const ADMIN_KINDS = ["phone", "key-surface"];
 /** Every browser credential, with or without a passkey wrap (§27.3, D1). */
 export const BROWSER_CUSTODY = "software";
 
@@ -33,8 +32,9 @@ const MLDSA_PUB = 1952;
 const KEM_PUB = 1216;
 const ED_SIG = 64;
 const MLDSA_SIG = 3309;
-const CRED_ID = 16;
-const STORED_V = 1;
+const CRED_ID = 32;
+/** 2 since R2 (no checkpoint-key seeds); a stored credential of another version is refused, never read. */
+const STORED_V = 2;
 
 const enc = new TextEncoder();
 const HEX = /^(?:[0-9a-f]{2})*$/;
@@ -68,6 +68,46 @@ function equalCt(a, b) {
 
 function isPlainObject(x) {
   return typeof x === "object" && x !== null && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+}
+
+/** True when some object in `text` (valid JSON) names a member twice (compared after unescaping), §26.8. */
+export function hasDuplicateMember(text) {
+  const stack = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (expectKey && top) {
+        const key = JSON.parse(text.slice(i, j + 1));
+        if (top.has(key)) return true;
+        top.add(key);
+        expectKey = false;
+      }
+      i = j;
+    } else if (ch === "{") {
+      stack.push(new Set());
+      expectKey = true;
+    } else if (ch === "[") {
+      stack.push(null);
+      expectKey = false;
+    } else if (ch === "}" || ch === "]") {
+      stack.pop();
+      expectKey = false;
+    } else if (ch === ",") {
+      expectKey = stack[stack.length - 1] instanceof Set;
+    }
+  }
+  return false;
+}
+
+/** `JSON.parse` that also refuses a duplicate member name (§26.8); throws SyntaxError for either fault. */
+export function parseJsonStrict(text) {
+  const v = JSON.parse(text);
+  if (hasDuplicateMember(text)) throw new SyntaxError("duplicate JSON member");
+  return v;
 }
 
 // ── keys ──────────────────────────────────────────────────────────────────
@@ -107,9 +147,9 @@ function hybridMessage(pk, purpose, payload) {
 
 // ── ids and the record (§26.2, §27.1) ─────────────────────────────────────
 
-/** credId: SHA-256("flagship/credential-id/v1" ‖ edPub ‖ mldsaPub)[0..16], lowercase hex. */
+/** credId: SHA-256("flagship/credential-id/v1" ‖ edPub ‖ mldsaPub), all 32 bytes, lowercase hex. */
 export function credentialId(edPub, mldsaPub) {
-  return hex(sha256(concat(enc.encode(TAG_CREDENTIAL_ID), asBytes(edPub), asBytes(mldsaPub))).slice(0, CRED_ID));
+  return hex(sha256(concat(enc.encode(TAG_CREDENTIAL_ID), asBytes(edPub), asBytes(mldsaPub))));
 }
 
 /** Canonical JSON of a valid record: keys sorted, every value an enum, lowercase hex, an integer or such an object. */
@@ -125,14 +165,14 @@ export function recordHash(record) {
   return hex(sha256(concat(Uint8Array.of(tag.length), tag, enc.encode(canonicalRecord(record)))));
 }
 
-const BASE_KEYS = ["createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "uv", "v"];
+const BASE_KEYS = ["createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "v"];
 
 /** `{ ok: true, record, credId, recordHash }` or `{ ok: false, code, got? }`. */
 export function parseCredentialRecord(json) {
   let r = json;
   if (typeof json === "string") {
     try {
-      r = JSON.parse(json);
+      r = parseJsonStrict(json);
     } catch {
       return { ok: false, code: "bad-encoding" };
     }
@@ -141,24 +181,17 @@ export function parseCredentialRecord(json) {
   if (r.v !== 1) return { ok: false, code: "unsupported-version", got: String(r.v) };
   if (typeof r.kind !== "string") return { ok: false, code: "bad-encoding" };
   if (!CREDENTIAL_KINDS.includes(r.kind)) return { ok: false, code: "unsupported-version", got: r.kind };
-  const hasCkpt = CHECKPOINT_KEY_KINDS.includes(r.kind);
-  const want = (r.kind === "watch" ? BASE_KEYS : [...BASE_KEYS, "kemBackupPub", ...(hasCkpt ? ["checkpointKey"] : [])]).sort();
+  const want = (r.kind === "watch" ? BASE_KEYS : [...BASE_KEYS, "kemBackupPub"]).sort();
   const have = Object.keys(r).sort();
   if (have.length !== want.length || have.some((k, i) => k !== want[i])) return { ok: false, code: "bad-encoding" };
   if (!isHex(r.edPub, ED_PUB) || !isHex(r.mldsaPub, MLDSA_PUB) || !isHex(r.kemUnlockPub, KEM_PUB)) return { ok: false, code: "bad-encoding" };
   if (r.kind !== "watch" && !isHex(r.kemBackupPub, KEM_PUB)) return { ok: false, code: "bad-encoding" };
   if (!CUSTODY_ORDER.includes(r.custody)) return { ok: false, code: "bad-encoding" };
-  if (!UV_VALUES.includes(r.uv)) return { ok: false, code: "bad-encoding" };
   if (typeof r.createdAt !== "number" || !Number.isSafeInteger(r.createdAt) || r.createdAt < 0) return { ok: false, code: "bad-encoding" };
-  const ck = r.checkpointKey;
-  if (hasCkpt) {
-    if (!isPlainObject(ck) || Object.keys(ck).sort().join(",") !== "edPub,mldsaPub") return { ok: false, code: "bad-encoding" };
-    if (!isHex(ck.edPub, ED_PUB) || !isHex(ck.mldsaPub, MLDSA_PUB)) return { ok: false, code: "bad-encoding" };
-  }
   if (!strictPoint(unhex(r.edPub)) || !kemKeyOk(unhex(r.kemUnlockPub)) || (r.kind !== "watch" && !kemKeyOk(unhex(r.kemBackupPub)))) {
     return { ok: false, code: "bad-public-key" };
   }
-  if (hasCkpt && (!strictPoint(unhex(ck.edPub)) || ck.edPub === r.edPub || ck.mldsaPub === r.mldsaPub)) return { ok: false, code: "bad-public-key" };
+  if (r.kind !== "watch" && r.kemBackupPub === r.kemUnlockPub) return { ok: false, code: "bad-public-key" };
   return { ok: true, record: r, credId: credentialId(r.edPub, r.mldsaPub), recordHash: recordHash(r) };
 }
 
@@ -176,6 +209,8 @@ function sigMissing(sig) {
   const keys = Object.keys(sig).sort();
   if (keys.join(",") !== "cred,ed,mldsa") return "bad-encoding";
   if (!isHex(sig.cred, CRED_ID) || typeof sig.ed !== "string" || typeof sig.mldsa !== "string") return "bad-encoding";
+  // §26.2 R2: not lowercase hex is bad-encoding (step 1); a wrong length of lowercase hex is bad-signature (step 3).
+  if (!/^[0-9a-f]*$/.test(sig.ed) || !/^[0-9a-f]*$/.test(sig.mldsa)) return "bad-encoding";
   return null;
 }
 
@@ -187,7 +222,6 @@ export function verifyCredentialSignature(keys, purpose, payload, sig) {
   const ml = asBytes(keys.mldsaPub);
   if (ed.length !== ED_PUB || ml.length !== MLDSA_PUB || !strictPoint(ed)) return "bad-public-key";
   if (sig.cred !== credentialId(ed, ml)) return "signer-unknown";
-  if (!HEX.test(sig.ed) || !HEX.test(sig.mldsa)) return "bad-encoding";
   if (sig.ed.length !== ED_SIG * 2 || sig.mldsa.length !== MLDSA_SIG * 2) return "bad-signature";
   const m = hybridMessage(concat(ed, ml), purpose, payload);
   const edSig = unhex(sig.ed);
@@ -234,12 +268,15 @@ function hmacSha256(key, msg) {
   return sha256(concat(pad(0x5c), sha256(concat(pad(0x36), msg))));
 }
 
-export function kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU, ssB }) {
+/** §27.4 (R2): HMAC over recordHash ‖ SHA-256(ctU) ‖ SHA-256(ctB); ctB with ssB or neither. */
+export function kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU, ctU, ssB, ctB }) {
   if (!isHex(accountId, 16) || !isHex(credId, CRED_ID) || !isHex(challenge, 32) || !isHex(rh, 32)) throw new Error("bad-encoding");
+  if (!(ctU instanceof Uint8Array) || (ssB === undefined) !== (ctB === undefined)) throw new Error("bad-encoding");
   const ikm = ssB ? concat(ssU, ssB) : ssU;
   const confKey = hkdf(sha256, ikm, enc.encode(TAG_ENROL_KEM_CONFIRM), concat(unhex(accountId), unhex(credId), unhex(challenge)), 32);
   try {
-    return hmacSha256(confKey, concat(enc.encode(`${TAG_ENROL_KEM_CONFIRM}|`), unhex(rh)));
+    const cts = ctB ? concat(sha256(ctU), sha256(ctB)) : sha256(ctU);
+    return hmacSha256(confKey, concat(enc.encode(`${TAG_ENROL_KEM_CONFIRM}|`), unhex(rh), cts));
   } finally {
     confKey.fill(0);
   }
@@ -269,34 +306,16 @@ export function kemConfirmRespond({ kemUnlockSeed, kemBackupSeed }, p) {
   }
 }
 
-/** Verifies `{ ed, mldsa }` under a record's checkpoint key (§27.1, §28.7). */
-export function verifyCheckpointKeySignature(record, purpose, payload, sig) {
-  const ck = record.checkpointKey;
-  if (!ck) return "signer-unknown";
-  if (!isPlainObject(sig)) return "signature-missing";
-  if (sig.ed === undefined || sig.ed === "" || sig.mldsa === undefined || sig.mldsa === "") return "signature-missing";
-  if (typeof sig.ed !== "string" || typeof sig.mldsa !== "string") return "bad-encoding";
-  return verifyCredentialSignature(ck, purpose, payload, { cred: credentialId(ck.edPub, ck.mldsaPub), ed: sig.ed, mldsa: sig.mldsa });
-}
-
-/**
- * Approver, step 3 (§27.4): "ok", "signature-missing", "bad-encoding", "pop-bad-signature" or "kem-confirm-failed".
- * `popCheckpoint` (the checkpoint key's `{ ed, mldsa }` over the same statement) is required exactly when the record
- * has a checkpoint key.
- */
-export function verifyEnrolmentProof({ record, accountId, challenge, transcript, ssU, ssB, pop, popCheckpoint, kemConfirm: confirm }) {
+/** Approver, step 3 (§27.4): "ok", "signature-missing", "bad-encoding", "pop-bad-signature" or "kem-confirm-failed". */
+export function verifyEnrolmentProof({ record, accountId, challenge, transcript, ssU, ctU, ssB, ctB, pop, kemConfirm: confirm }) {
   const parsed = parseCredentialRecord(record);
   if (!parsed.ok) return parsed.code;
-  if ((parsed.record.kemBackupPub === undefined) !== (ssB === undefined)) return "kem-confirm-failed";
+  if ((parsed.record.kemBackupPub === undefined) !== (ssB === undefined) || (ssB === undefined) !== (ctB === undefined)) return "kem-confirm-failed";
   const statement = popStatement(accountId, parsed.credId, parsed.recordHash, challenge, transcript);
   const v = verifyCredentialSignature(parsed.record, TAG_ENROL_POP, enc.encode(statement), pop);
   if (v === "signature-missing" || v === "bad-encoding") return v;
   if (v !== "ok") return "pop-bad-signature";
-  if ((parsed.record.checkpointKey === undefined) !== (popCheckpoint === undefined)) return "pop-bad-signature";
-  if (parsed.record.checkpointKey && verifyCheckpointKeySignature(parsed.record, TAG_ENROL_POP, enc.encode(statement), popCheckpoint) !== "ok") {
-    return "pop-bad-signature";
-  }
-  const want = kemConfirm({ accountId, credId: parsed.credId, challenge, recordHash: parsed.recordHash, ssU, ssB });
+  const want = kemConfirm({ accountId, credId: parsed.credId, challenge, recordHash: parsed.recordHash, ssU, ctU, ssB, ctB });
   const got = typeof confirm === "string" ? (isHex(confirm, 32) ? unhex(confirm) : new Uint8Array(0)) : confirm;
   return equalCt(want, got) ? "ok" : "kem-confirm-failed";
 }
@@ -304,7 +323,7 @@ export function verifyEnrolmentProof({ record, accountId, challenge, transcript,
 // ── this browser's credential ─────────────────────────────────────────────
 
 /** The record for seeds held in memory (vectors, and a credential just unwrapped). */
-export async function credentialFromSecrets(secrets, kind, custody, createdAt, uv = "none") {
+export async function credentialFromSecrets(secrets, kind, custody, createdAt) {
   const record = {
     v: 1,
     kind,
@@ -312,13 +331,8 @@ export async function credentialFromSecrets(secrets, kind, custody, createdAt, u
     mldsaPub: hex(await mldsaPublicKey(secrets.mldsaSeed)),
     kemUnlockPub: hex(ml_kem768_x25519.keygen(secrets.kemUnlockSeed).publicKey),
     custody,
-    uv,
     createdAt,
   };
-  if (CHECKPOINT_KEY_KINDS.includes(kind)) {
-    if (!secrets.ckptEdSeed || !secrets.ckptMldsaSeed) throw new Error("checkpoint key seeds required");
-    record.checkpointKey = { edPub: hex(ed25519.getPublicKey(secrets.ckptEdSeed)), mldsaPub: hex(await mldsaPublicKey(secrets.ckptMldsaSeed)) };
-  }
   if (kind !== "watch") record.kemBackupPub = hex(ml_kem768_x25519.keygen(secrets.kemBackupSeed).publicKey);
   const p = parseCredentialRecord(record);
   if (!p.ok) throw new Error(p.code);
@@ -340,26 +354,16 @@ export async function signCredential(secrets, purpose, payload, { deterministic 
   return sig;
 }
 
-/** Signs with the checkpoint key's seeds (§28.7 checkpoints, the enrolment `popCheckpoint`): `{ ed, mldsa }`. */
-export async function signWithCheckpointKey(secrets, purpose, payload, opts = {}) {
-  if (!secrets.ckptEdSeed || !secrets.ckptMldsaSeed) throw new Error("no checkpoint key");
-  const s = await signCredential({ edSeed: secrets.ckptEdSeed, mldsaSeed: secrets.ckptMldsaSeed }, purpose, payload, opts);
-  return { ed: s.ed, mldsa: s.mldsa };
-}
-
 const SEED_FIELDS = ["edSeed", "mldsaSeed", "kemUnlockSeed", "kemBackupSeed"];
-const CKPT_FIELDS = ["ckptEdSeed", "ckptMldsaSeed"];
-const fieldsFor = (kind) => (CHECKPOINT_KEY_KINDS.includes(kind) ? [...SEED_FIELDS, ...CKPT_FIELDS] : SEED_FIELDS);
 
 /**
  * A new credential for this browser profile ("browser" on the app origin, "key-surface" on the recovery origin).
  * Returns `{ stored, record, credId, recordHash }`; `stored` is what goes into IndexedDB: the record, and the seeds
- * (four, plus the checkpoint key's two for "key-surface") AES-GCM-encrypted (AAD = credId) under a fresh
- * non-extractable key. Software custody, so `uv` is "none".
+ * (four) AES-GCM-encrypted (AAD = credId) under a fresh non-extractable key. Software custody.
  */
 export async function generateBrowserCredential({ kind = "browser", now = Date.now } = {}) {
   if (kind !== "browser" && kind !== "key-surface") throw new Error("bad-kind");
-  const fields = fieldsFor(kind);
+  const fields = SEED_FIELDS;
   const secrets = Object.fromEntries(fields.map((f) => [f, crypto.getRandomValues(new Uint8Array(32))]));
   try {
     const p = await credentialFromSecrets(secrets, kind, BROWSER_CUSTODY, now());
@@ -381,7 +385,7 @@ export async function openBrowserCredential(stored) {
   const p = parseCredentialRecord(stored.record);
   if (!p.ok || p.credId !== stored.credId) throw Object.assign(new Error("bad-encoding"), { code: "bad-encoding" });
   const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv, additionalData: unhex(stored.credId) }, stored.wrapKey, stored.ct));
-  const fields = fieldsFor(p.record.kind);
+  const fields = SEED_FIELDS;
   if (plain.length !== fields.length * 32) {
     plain.fill(0);
     throw Object.assign(new Error("bad-encoding"), { code: "bad-encoding" });
@@ -411,7 +415,7 @@ export async function loadBrowserCredential(recordKey, kv) {
 }
 
 export function wipeSecrets(secrets) {
-  for (const f of [...SEED_FIELDS, ...CKPT_FIELDS]) secrets?.[f]?.fill(0);
+  for (const f of SEED_FIELDS) secrets?.[f]?.fill(0);
 }
 
 /** Signs `payload` under `purpose` with a stored browser credential; the seeds live only for this call. */

@@ -28,8 +28,16 @@ object AuthState {
     private val ROLES = listOf("credential", "recovery-authority", "umk-proof", "umk-proof-new")
     private val KINDS = listOf("phone", "watch", "browser", "key-surface", "share")
     private val CUSTODY = listOf("software", "hardware-wrapped", "hardware")
-    private val FIXED_PERMS = setOf("admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "checkpoint", "wallet")
-    private val CHECKPOINT_KEY_KINDS = listOf("phone", "key-surface")
+    private val FIXED_PERMS = setOf("admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet")
+    private val ADMIN_KINDS = listOf("phone", "key-surface")
+    /** §26.8 caps (`bad-encoding` above them). */
+    private const val CAP_CREDENTIALS = 128
+    private const val CAP_SERVERS = 64
+    private const val CAP_PERMISSIONS = 64
+    private const val CAP_RECORDS = 16
+    private const val CAP_SIGS = 3
+    private const val CAP_BODY_BYTES = 262_144
+    private val HEX_DIGITS = Regex("^[0-9a-f]*$")
     /** §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled. */
     const val RECOVERY_RETRY_DELAY_MS = 604_800_000L
     const val RECOVERY_RETRY_WINDOW_MS = 2_592_000_000L
@@ -125,16 +133,17 @@ object AuthState {
     }
 
     fun credentialId(edPub: ByteArray, mldsaPub: ByteArray): String =
-        PqHex.encode(sha256(TAG_CREDENTIAL_ID.toByteArray(Charsets.UTF_8) + edPub + mldsaPub).copyOfRange(0, 16))
+        PqHex.encode(sha256(TAG_CREDENTIAL_ID.toByteArray(Charsets.UTF_8) + edPub + mldsaPub))
     fun recordHash(record: JsonElement): String = lpTagHash(TAG_CREDENTIAL_RECORD, canonBytes(record))
     fun stateHash(body: JsonElement): String = lpTagHash(TAG_AUTH_STATE, canonBytes(body))
     private fun recordId(r: JsonElement): String = credentialId(unhex(s(r, "edPub")), unhex(s(r, "mldsaPub")))
 
-    /** §27.2 steps 1, 3-5: "ok", "signature-missing", "bad-signature" or "mixed-credential". */
+    /** §27.2 steps 1, 3-5: "ok", "signature-missing", "bad-encoding", "bad-signature" or "mixed-credential". */
     fun verifyCredentialSignature(edPub: String, mldsaPub: String, purpose: String, payload: ByteArray, sig: JsonElement?): String {
         val ed = s(sig, "ed")
         val ml = s(sig, "mldsa")
         if (ed.isEmpty() || ml.isEmpty()) return "signature-missing"
+        if (!HEX_DIGITS.matches(ed) || !HEX_DIGITS.matches(ml)) return "bad-encoding"
         if (!(PqHex.isHex(ed) && ed.length == 128 && PqHex.isHex(ml) && ml.length == 6618)) return "bad-signature"
         val edp = unhex(edPub)
         val mlp = unhex(mldsaPub)
@@ -180,7 +189,7 @@ object AuthState {
     private fun parseSignerKey(v: JsonElement?) {
         val o = obj(v)
         exactKeys(o, listOf("id", "edPub", "mldsaPub"))
-        ensure(hex(o["id"], 16) && hex(o["edPub"], 32) && hex(o["mldsaPub"], 1952))
+        ensure(hex(o["id"], 32) && hex(o["edPub"], 32) && hex(o["mldsaPub"], 1952))
         ensure(credentialId(unhex(s(o, "edPub")), unhex(s(o, "mldsaPub"))) == s(o, "id"))
     }
     private val dnsLabel = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -203,6 +212,7 @@ object AuthState {
         ensure(PqHex.encode(PqHybrid.pqKeyId(0x0001, unhex(s(r, "xwingPub")))) == s(r, "keyId"))
         ensure(if (gym) o["recoveryDelaySec"].pos() else o["recoveryDelaySec"].safeInt() == RECOVERY_DELAY_SEC)
         val servers = o["servers"] as? JsonArray ?: no("bad-encoding")
+        ensure(servers.size <= CAP_SERVERS)
         val domains = HashSet<String>()
         for (e in servers) {
             val m = obj(e)
@@ -214,6 +224,7 @@ object AuthState {
         }
         ensure(sorted(servers.map { s(it, "serverId") }))
         val creds = o["credentials"] as? JsonArray ?: no("bad-encoding")
+        ensure(creds.size <= CAP_CREDENTIALS)
         for (e in creds) {
             val m = obj(e)
             if (s(m, "kind") !in KINDS) throw Refusal("unsupported-version", gotString(m["kind"]))
@@ -224,14 +235,15 @@ object AuthState {
                 val ids = sv.mapNotNull { it.str() }
                 ensure(sv.isNotEmpty() && ids.size == sv.size && sv.all { hex(it, 32) } && sorted(ids))
             }
-            ensure(hex(m["id"], 16) && hex(m["recordHash"], 32) && s(m, "custody") in CUSTODY)
+            ensure(hex(m["id"], 32) && hex(m["recordHash"], 32) && s(m, "custody") in CUSTODY)
             val ps = m["permissions"] as? JsonArray ?: no("bad-encoding")
             val names = ps.mapNotNull { it.str() }
-            ensure(ps.isNotEmpty() && names.size == ps.size && names.all { parsePermission(it) != null } && sorted(names))
+            ensure(ps.isNotEmpty() && ps.size <= CAP_PERMISSIONS && names.size == ps.size && names.all { parsePermission(it) != null } && sorted(names))
             m["label"]?.let { ensure(hex(it) && (it.str()?.length ?: 0) >= 56) }
             m["expiresAt"]?.let { ensure(it.time()) }
         }
         ensure(sorted(creds.map { s(it, "id") }))
+        ensure(canonBytes(o).size <= CAP_BODY_BYTES)
         o["policy"]?.let { p ->
             val pm = obj(p)
             exactKeys(pm, listOf("minCustody"))
@@ -244,25 +256,18 @@ object AuthState {
         ensure(role in ROLES)
         if (role == "credential") {
             exactKeys(o, listOf("role", "cred"), listOf("ed", "mldsa"))
-            ensure(hex(o["cred"], 16))
+            ensure(hex(o["cred"], 32))
         } else exactKeys(o, listOf("role"), listOf("ed", "mldsa"))
-        for (k in listOf("ed", "mldsa")) o[k]?.let { ensure(hex(it)) }
+        for (k in listOf("ed", "mldsa")) o[k]?.let { ensure(HEX_DIGITS.matches(it.str() ?: "x")) }
     }
     private fun parseRecord(r: JsonElement) {
         val o = obj(r)
         if (o["v"].safeInt() != 1L || o["v"].str() != null) throw Refusal("unsupported-version", gotString(o["v"]))
         if (s(o, "kind") !in KINDS) throw Refusal("unsupported-version", gotString(o["kind"]))
-        val ckpt = s(o, "kind") in CHECKPOINT_KEY_KINDS
-        exactKeys(o, listOf("v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "uv", "createdAt") + (if (ckpt) listOf("checkpointKey") else emptyList()),
-            listOf("kemBackupPub"))
+        exactKeys(o, listOf("v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "createdAt"), listOf("kemBackupPub"))
         ensure(hex(o["edPub"], 32) && hex(o["mldsaPub"], 1952) && hex(o["kemUnlockPub"], 1216))
         val backupOk = o["kemBackupPub"]?.let { hex(it, 1216) } ?: (s(o, "kind") == "watch")
-        ensure(backupOk && s(o, "custody") in CUSTODY && s(o, "uv") in listOf("per-use", "none") && o["createdAt"].time())
-        if (ckpt) {
-            val k = obj(o["checkpointKey"])
-            exactKeys(k, listOf("edPub", "mldsaPub"))
-            ensure(hex(k["edPub"], 32) && hex(k["mldsaPub"], 1952))
-        }
+        ensure(backupOk && s(o, "custody") in CUSTODY && o["createdAt"].time())
     }
     private val rp3 = Regex("^rp3\\.[0-9]{1,16}\\.[0-9a-f]{64}$")
     private fun parseHop(h: JsonElement, gym: Boolean) {
@@ -272,6 +277,7 @@ object AuthState {
         o["rp3"]?.let { ensure(s(o["body"], "transition") == "recovery-replace" && rp3.matches(it.str() ?: "")) }
         val sigs = o["sigs"] as? JsonArray ?: no("bad-encoding")
         val records = o["records"] as? JsonArray ?: no("bad-encoding")
+        ensure(sigs.size <= CAP_SIGS && records.size <= CAP_RECORDS)
         sigs.forEach(::parseSig)
         ensure(sorted(sigs.map { s(it, "role") + "\u0000" + s(it, "cred") }))
         records.forEach(::parseRecord)
@@ -289,18 +295,26 @@ object AuthState {
         else -> listOf("credential", "umk-proof", "umk-proof-new")
     }
 
+    /** [verifyHop] of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`. */
+    fun verifyHopText(prev: State?, text: String, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State =
+        verifyHop(prev, StrictJson.parse(text) ?: no("bad-encoding"), records, now, gym)
+
     /** Verifies [hop] after [prev] (null for a genesis) in the order of §28.3; throws the first failing check's [Refusal]. */
     fun verifyHop(prev: State?, hop: JsonElement, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State {
         parseHop(hop, gym)
         val store = records ?: prev?.records ?: emptyMap()
         val body = obj(obj(hop)["body"])
         val fresh = (obj(hop)["records"] as JsonArray).associate { recordId(it) to obj(it) }
+        // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
+        val carried = (prev?.body?.get("credentials") as? JsonArray)?.map { s(it, "recordHash") }?.toSet() ?: emptySet()
         val used = HashSet<String>()
         val merged = LinkedHashMap<String, JsonObject>()
         val creds = (body["credentials"] as JsonArray).map { obj(it) }
         for (c in creds) {
             val rh = s(c, "recordHash")
-            val rec = store[rh]?.also { ensure(recordId(it) == s(c, "id")) } ?: run {
+            val rec = if (rh in carried) {
+                store[rh]?.also { ensure(recordId(it) == s(c, "id")) } ?: no("bad-encoding")
+            } else run {
                 val r = fresh[s(c, "id")] ?: no("bad-encoding")
                 ensure(recordHash(r) == rh)
                 used.add(s(c, "id"))
@@ -317,11 +331,11 @@ object AuthState {
             for (id in used) {
                 val r = fresh[id]!!
                 if (!sigKeyOk(s(r, "edPub"), s(r, "mldsaPub"))) no("bad-public-key")
-                r["checkpointKey"]?.let { k ->
-                    if (!sigKeyOk(s(k, "edPub"), s(k, "mldsaPub")) || s(k, "edPub") == s(r, "edPub") || s(k, "mldsaPub") == s(r, "mldsaPub")) no("bad-public-key")
-                }
                 PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemUnlockPub")))
-                if (r["kemBackupPub"] != null) PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemBackupPub")))
+                if (r["kemBackupPub"] != null) {
+                    PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemBackupPub")))
+                    if (s(r, "kemBackupPub") == s(r, "kemUnlockPub")) no("bad-public-key")
+                }
             }
         } catch (_: PqHybridException) {
             no("bad-public-key")
@@ -348,7 +362,8 @@ object AuthState {
             var entry: JsonObject? = null
             val keys: JsonElement? = when (s(sg, "role")) {
                 "credential" -> {
-                    entry = credentialIn(keyState, s(sg, "cred"), now)
+                    // §28.11 historical validation: unexpired at the hop's own issuedAt.
+                    entry = credentialIn(keyState, s(sg, "cred"), n(body, "issuedAt"))
                     entry?.let { keyRecords[s(it, "recordHash")] } ?: no("signer-unknown")
                 }
                 "recovery-authority" -> keyState["recoveryAuthority"]
@@ -360,7 +375,7 @@ object AuthState {
             if (entry != null && "admin" !in perms(entry)) no("auth-state-signers")
         }
         checkScope(prev?.body, body)
-        if (creds.none { active(it, now) && "admin" in perms(it) }) no("no-admin-left")
+        if (creds.none { active(it, n(body, "issuedAt")) && "admin" in perms(it) }) no("no-admin-left")
         body["policy"].asObj()?.get("minCustody").asObj()?.let { min ->
             for (c in creds) {
                 val have = CUSTODY.indexOf(s(c, "custody"))
@@ -382,13 +397,13 @@ object AuthState {
                 val (name, server) = parsePermission(p) ?: no("bad-encoding")
                 if (server != null && server != "*" && server !in ids) no("auth-state-scope")
                 val bad = when (kind) {
-                    "browser" -> name in listOf("admin", "restore-unlock", "checkpoint")
+                    "browser" -> name in listOf("admin", "restore-unlock")
                     "watch" -> name != "unlock"
                     "share" -> !(name == "unlock" && server != "*" && server in shareServers) && name !in listOf("order:apps", "order:members", "order:lifecycle")
                     else -> false
                 }
                 if (bad) no("auth-state-scope")
-                if (name in listOf("admin", "checkpoint") && kind !in CHECKPOINT_KEY_KINDS) no("auth-state-scope")
+                if (name == "admin" && kind !in ADMIN_KINDS) no("auth-state-scope")
                 if (name == "wallet" && (kind == "watch" || kind == "share")) no("auth-state-scope")
             }
             if (shareServers.any { it !in ids }) no("auth-state-scope")
@@ -411,7 +426,7 @@ object AuthState {
         if (!ok) no("auth-state-scope")
     }
 
-    // ── checkpoints (§28.7) ──────────────────────────────────────────────
+    // ── checkpoints (§28.7): interim until P02R/P46 (R2 deletes them), signed by an admin credential's own pair ──
 
     fun checkpointBytes(accountId: String, version: Long, stateHash: String, issuedAt: Long): ByteArray =
         listOf(TAG_AUTH_CHECKPOINT, accountId, version.toString(), stateHash, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
@@ -424,10 +439,10 @@ object AuthState {
             exactKeys(o, listOf("v", "accountId", "version", "stateHash", "issuedAt", "sig"))
             ensure(hex(o["accountId"], 16) && o["version"].pos() && hex(o["stateHash"], 32) && o["issuedAt"].time())
             val sg = obj(o["sig"])
-            ensure(sg["role"].str() == "checkpoint-key")
+            ensure(sg["role"].str() == "credential")
             exactKeys(sg, listOf("role", "cred"), listOf("ed", "mldsa"))
-            ensure(hex(sg["cred"], 16))
-            for (k in listOf("ed", "mldsa")) sg[k]?.let { ensure(hex(it)) }
+            ensure(hex(sg["cred"], 32))
+            for (k in listOf("ed", "mldsa")) sg[k]?.let { ensure(HEX_DIGITS.matches(it.str() ?: "x")) }
         } catch (r: Refusal) {
             return r.code
         }
@@ -443,11 +458,10 @@ object AuthState {
         if (s(sig, "ed").isEmpty() || s(sig, "mldsa").isEmpty()) return "signature-missing"
         val entry = credentialIn(head.body, s(sig, "cred"), now) ?: return "signer-unknown"
         val rec = head.records[s(entry, "recordHash")] ?: return "signer-unknown"
-        val ck = rec.asObj()?.get("checkpointKey") ?: return "permission-denied"
-        val r = verifyCredentialSignature(s(ck, "edPub"), s(ck, "mldsaPub"), TAG_AUTH_CHECKPOINT,
+        val r = verifyCredentialSignature(s(rec, "edPub"), s(rec, "mldsaPub"), TAG_AUTH_CHECKPOINT,
             checkpointBytes(s(o, "accountId"), version, s(o, "stateHash"), issued), sig)
         if (r != "ok") return r
-        return if ("admin" in perms(entry) || "checkpoint" in perms(entry)) "ok" else "permission-denied"
+        return if ("admin" in perms(entry)) "ok" else "permission-denied"
     }
 
     /** An already verified command's signer and issuedAt (the command gate, P03, verified the rest). */
@@ -512,9 +526,10 @@ object AuthState {
         data class Tick(val comHead: Boolean = false) : RecoveryEvent()
     }
 
-    /** §28.4 `canCancelRecovery` (O-12): `admin`, custody hardware-wrapped or hardware, and a record with `uv: "per-use"`. */
+    /** Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware. */
+    @Suppress("UNUSED_PARAMETER")
     fun canCancelRecovery(entry: JsonElement, record: JsonElement?): Boolean =
-        "admin" in perms(entry) && s(entry, "custody") in listOf("hardware-wrapped", "hardware") && s(record, "uv") == "per-use"
+        "admin" in perms(entry) && s(entry, "custody") in listOf("hardware-wrapped", "hardware")
 
     fun canCancelRecoveryIn(head: State, credId: String, now: Long): Boolean {
         val e = credentialIn(head.body, credId, now) ?: return false

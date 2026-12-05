@@ -54,15 +54,17 @@ final class EnrolmentV3VectorTests: XCTestCase {
             case "proof":
                 let rec = try EnrolmentV3.record(i["record"])
                 let sec = i["secret"]!
+                let ch = i["challenge"]!
                 let secret = EnrolmentV3.ChallengeSecret(accountId: i["accountId"]!.string!, challenge: sec["challenge"]!.string!,
-                                                         ssU: h(sec["ssU"]), ssB: sec["ssB"] == nil ? nil : h(sec["ssB"]))
+                                                         ssU: h(sec["ssU"]), ctU: h(ch["ctUnlock"]),
+                                                         ssB: sec["ssB"] == nil ? nil : h(sec["ssB"]),
+                                                         ctB: sec["ssB"] == nil ? nil : h(ch["ctBackup"]))
                 let transcript = i["transcript"]!.string!
                 XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: i["proof"]!), expect, name)
                 if expect == "ok" {
                     let f = creds[i["credential"]!.string!]!
                     let signer = try DeterministicSigner(edSeed: h(f["edSeed"]), mldsaSeed: h(f["mldsaXi"]))
-                    let ckpt = f["ckptEdSeed"] == nil ? nil : try DeterministicSigner(edSeed: h(f["ckptEdSeed"]), mldsaSeed: h(f["ckptMldsaXi"]))
-                    let again = try EnrolmentV3.prove(signer: signer, checkpoint: ckpt, kemUnlockSeed: h(f["kemUnlockSeed"]),
+                    let again = try EnrolmentV3.prove(signer: signer, kemUnlockSeed: h(f["kemUnlockSeed"]),
                                                       kemBackupSeed: rec.kemBackupPub == nil ? nil : h(f["kemBackupSeed"]),
                                                       record: rec, challenge: i["challenge"]!, transcript: transcript)
                     let want = i["proof"]!
@@ -71,7 +73,6 @@ final class EnrolmentV3VectorTests: XCTestCase {
                     XCTAssertEqual(again["kemConfirm"], want["kemConfirm"], name)
                     XCTAssertEqual(again["pop"]?["cred"], want["pop"]?["cred"], name)
                     XCTAssertEqual(again["pop"]?["mldsa"], want["pop"]?["mldsa"], name)
-                    XCTAssertEqual(again["popCheckpoint"]?["mldsa"], want["popCheckpoint"]?["mldsa"], name)
                     XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: again), "ok", name)
                 }
             case "result":
@@ -100,7 +101,7 @@ final class EnrolmentV3VectorTests: XCTestCase {
         let v = try load("enrolment-v3")
         guard let c = v["cases"]!.array!.first(where: { $0["name"]?.string == "result-member-phone" }) else { return XCTFail("no case") }
         let s = try SoftwareCredentialSecrets.generate(kind: "phone")
-        let rec = try s.record(kind: "phone", custody: .software, uv: .none, createdAt: 1)
+        let rec = try s.record(kind: "phone", custody: .software, createdAt: 1)
         let transcript = PqBin.hex(PqBin.random(32))
         let ch = try EnrolmentV3.challenge(accountId: PqBin.hex(PqBin.random(16)), record: rec)
         let proof = try EnrolmentV3.prove(secrets: s, record: rec, challenge: ch.message, transcript: transcript)

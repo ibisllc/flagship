@@ -44,7 +44,8 @@ final class AuthStateVectorTests: XCTestCase {
                 let prev = try chain(v, input["chain"], now: now)
                 var out: JSONValue?
                 let got = code {
-                    let st = try AuthState.verifyHop(prev, hop(v, input["hop"]), now: now)
+                    let st = try input["hopJson"].flatMap(\.string).map { try AuthState.verifyHop(prev, text: $0, now: now) }
+                        ?? AuthState.verifyHop(prev, hop(v, input["hop"]), now: now)
                     out = ["version": .int(st.body["version"]!.safeInt!), "stateHash": .string(st.stateHash)]
                 }
                 XCTAssertEqual(got, expect, name)

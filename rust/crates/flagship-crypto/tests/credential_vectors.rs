@@ -9,8 +9,8 @@
 )]
 
 use flagship_crypto::credential::{
-    CredentialRecord, credential_id, custody_meets, kem_confirm, parse_record, pop_statement,
-    verify_enrolment_proof, verify_signature_among,
+    CredentialRecord, KemLeg, credential_id, custody_meets, kem_confirm, parse_record,
+    parse_record_text, pop_statement, verify_enrolment_proof, verify_signature_among,
 };
 use flagship_protocol::parse::{encode_lower_hex as x, parse_lower_hex};
 use serde_json::Value;
@@ -58,7 +58,10 @@ fn credential_vectors() {
                 assert_eq!(x(&r.record_hash), c["output"]["recordHash"], "{name}");
             }
             "record" => {
-                let r = parse_record(&i["record"]);
+                let r = match i.get("recordJson") {
+                    Some(t) => parse_record_text(t.as_str().unwrap()),
+                    None => parse_record(&i["record"]),
+                };
                 assert_eq!(verdict(r.clone()), expect, "{name}");
                 if let Ok(r) = r {
                     assert_eq!(x(&r.cred_id), c["output"]["credId"], "{name}");
@@ -88,15 +91,24 @@ fn credential_vectors() {
                     (i["transcript"].as_str().unwrap() != "none").then(|| arr(&i["transcript"]));
                 let ss_u: [u8; 32] = arr(&i["ssU"]);
                 let ss_b: Option<[u8; 32]> = i.get("ssB").map(arr);
+                let ct_u = h(&i["ctU"]);
+                let ct_b: Option<Vec<u8>> = i.get("ctB").map(h);
+                let unlock = KemLeg {
+                    ss: &ss_u,
+                    ct: &ct_u,
+                };
+                let backup = ss_b
+                    .as_ref()
+                    .zip(ct_b.as_ref())
+                    .map(|(ss, ct)| KemLeg { ss, ct });
                 let r = verify_enrolment_proof(
                     &record,
                     &account,
                     &challenge,
                     transcript.as_ref(),
-                    &ss_u,
-                    ss_b.as_ref(),
+                    unlock,
+                    backup,
                     i.get("pop"),
-                    i.get("popCheckpoint"),
                     &h(&i["kemConfirm"]),
                 );
                 assert_eq!(verdict(r), expect, "{name}");
@@ -123,8 +135,8 @@ fn credential_vectors() {
                         &record.cred_id,
                         &challenge,
                         &record.record_hash,
-                        &ss_u,
-                        ss_b.as_ref(),
+                        unlock,
+                        backup,
                     );
                     assert_eq!(x(&k), c["output"]["kemConfirm"], "{name}");
                 }
@@ -134,6 +146,15 @@ fn credential_vectors() {
         n += 1;
     }
     assert!(n >= 40);
+}
+
+#[test]
+fn ids_are_32_bytes() {
+    let v = vectors();
+    let id = v["fixtures"]["credentials"]["admin-phone"]["credId"]
+        .as_str()
+        .unwrap();
+    assert_eq!(id.len(), 64);
 }
 
 #[test]

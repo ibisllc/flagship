@@ -5,14 +5,12 @@
 // Vectors: packages/protocol/test-vectors/enrolment-v3/ (apps/web/tests/webappEnrolmentV3.test.ts).
 
 import {
-  CHECKPOINT_KEY_KINDS,
   TAG_ENROL_POP,
   kemConfirmChallenge,
   kemConfirmRespond,
   parseCredentialRecord,
   popStatement,
   signCredential,
-  signWithCheckpointKey,
   verifyEnrolmentProof,
 } from "./credential.js";
 import { credentialIn, parsePermission, stateHash, verifyCheckpoint, verifyHop } from "./authState.js";
@@ -45,7 +43,7 @@ function sortedUnique(a) {
 
 /** §34.4 step 4: the first 8 bytes of credId as four groups of four lowercase hex digits. */
 export function credentialFingerprint(credId) {
-  if (!isLowerHex(credId, 16)) throw new EnrolError("bad-encoding");
+  if (!isLowerHex(credId, 32)) throw new EnrolError("bad-encoding");
   return [0, 4, 8, 12].map((i) => credId.slice(i, i + 4)).join(" ");
 }
 
@@ -75,7 +73,7 @@ export function enrolChallenge(accountId, record, opts = {}) {
   const challenge = opts.challenge ?? hex(crypto.getRandomValues(new Uint8Array(32)));
   const ch = kemConfirmChallenge(record, opts.eseeds);
   const message = { t: "enrol-challenge", accountId, challenge, ctUnlock: hex(ch.ctU), ...(ch.ctB ? { ctBackup: hex(ch.ctB) } : {}) };
-  return { message, secret: { accountId, challenge, ssU: ch.ssU, ...(ch.ssB ? { ssB: ch.ssB } : {}) } };
+  return { message, secret: { accountId, challenge, ssU: ch.ssU, ctU: ch.ctU, ...(ch.ssB ? { ssB: ch.ssB, ctB: ch.ctB } : {}) } };
 }
 
 /** S, step 3, with software-held seeds. `transcript` = the channel's T (hex). */
@@ -101,11 +99,7 @@ export async function enrolProve(secrets, request, challengeMsg, transcript, opt
   } catch {
     throw new EnrolError("decrypt-failed");
   }
-  const proof = { t: "enrol-proof", pop: await signCredential(secrets, TAG_ENROL_POP, enc.encode(statement), opts), kemConfirm: hex(confirm) };
-  if (CHECKPOINT_KEY_KINDS.includes(request.record.kind)) {
-    proof.popCheckpoint = await signWithCheckpointKey(secrets, TAG_ENROL_POP, enc.encode(statement), opts);
-  }
-  return proof;
+  return { t: "enrol-proof", pop: await signCredential(secrets, TAG_ENROL_POP, enc.encode(statement), opts), kemConfirm: hex(confirm) };
 }
 
 /** D, after step 3: §27.4's checks against the challenge it sent ("ok" or a refusal code). */
@@ -113,7 +107,7 @@ export function verifyEnrolProof(record, secret, transcript, proofMsg) {
   if (!isObj(proofMsg)) return "bad-encoding";
   if (proofMsg.t !== "enrol-proof") return typeof proofMsg.t === "string" ? "unsupported-version" : "bad-encoding";
   try {
-    exactKeys(proofMsg, ["t", "pop", "kemConfirm"], ["popCheckpoint"]);
+    exactKeys(proofMsg, ["t", "pop", "kemConfirm"]);
   } catch (e) {
     return e.code;
   }
@@ -123,9 +117,10 @@ export function verifyEnrolProof(record, secret, transcript, proofMsg) {
     challenge: secret.challenge,
     transcript,
     ssU: secret.ssU,
+    ctU: secret.ctU,
     ssB: secret.ssB,
+    ctB: secret.ctB,
     pop: proofMsg.pop,
-    popCheckpoint: proofMsg.popCheckpoint,
     kemConfirm: typeof proofMsg.kemConfirm === "string" ? proofMsg.kemConfirm : "",
   });
 }
@@ -147,10 +142,10 @@ function sealContext(accountId, credId, umkEpoch) {
   return [hexToBytes(accountId), hexToBytes(credId), e];
 }
 
+/** The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding). */
 function senderOf(approverCredId) {
-  const s = new Uint8Array(32);
-  s.set(hexToBytes(approverCredId), 0);
-  return s;
+  if (!isLowerHex(approverCredId, 32)) throw new EnrolError("bad-encoding");
+  return hexToBytes(approverCredId);
 }
 
 function chainOf(hops, now) {

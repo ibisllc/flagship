@@ -8,7 +8,7 @@
 
 import { argon2id } from "./vendor/noble-hashes/argon2.js";
 import { ed25519, gcm, hkdf, ml_kem768_x25519, sha256 } from "./vendor/noble-post-quantum/pq-seal.js";
-import { credentialId, generateBrowserCredential, openBrowserCredential, recordHash, signCredential, signWithCheckpointKey, wipeSecrets } from "./lib/credential.js";
+import { credentialId, generateBrowserCredential, openBrowserCredential, recordHash, signCredential, wipeSecrets } from "./lib/credential.js";
 import { checkpointBytes, stateHash, verifyHop } from "./lib/authState.js";
 import { canonicalJson, hex, hexToBytes, pqKeyId } from "./lib/voiciCore.js";
 import { mldsaPublicKey } from "./lib/mldsaWasm.js";
@@ -26,8 +26,8 @@ export const TAG_KEY_SURFACE_WRAP = "flagship/key-surface-wrap/v1";
 export const RECOVERY_DELAY_SEC = 259_200;
 export const PASSPHRASE_MIN = 8;
 /** What the key-surface admin credential holds (plan-v2 §1.1): it administers a browser-only account. */
-export const KEY_SURFACE_PERMISSIONS = ["admin", "checkpoint", "restore-unlock"];
-/** What a browser app credential may be granted here (§28.4 kind limits: never admin, restore-unlock or checkpoint). */
+export const KEY_SURFACE_PERMISSIONS = ["admin", "restore-unlock"];
+/** What a browser app credential may be granted here (§28.4 kind limits: never admin or restore-unlock). */
 export const BROWSER_GRANTABLE = ["order:apps", "order:debug", "order:lifecycle", "order:members", "unlock:*", "wallet"];
 const ARGON2 = { m: 46 * 1024, t: 3, p: 1, dkLen: 32 };
 const SUB_ROOTS = [
@@ -130,14 +130,19 @@ export async function buildEnrolChange({ prev, ks, added, permissions, now }) {
     issuedAt: Math.max(now, prev.body.issuedAt + 1),
     credentials: [...prev.body.credentials.filter((c) => c.id !== added.credId), entry].sort(byId),
   };
-  return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: [added.record] };
+  // §26.8: the hop carries the record only when no entry of `prev` names it already.
+  const carried = prev.body.credentials.some((c) => c.recordHash === added.recordHash);
+  return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: carried ? [] : [added.record] };
 }
 
-/** The checkpoint (§28.7) of `state`, signed by the key-surface credential's checkpoint key. */
+/**
+ * The checkpoint (§28.7) of `state`, signed by the key-surface credential's own pair. Interim: R2 deletes checkpoints
+ * and the checkpoint key; P12R replaces this with the head receipt `.com` returns (§26.7).
+ */
 export async function checkpointOf(state, ks, now) {
   const c = { accountId: state.body.accountId, version: state.body.version, stateHash: state.stateHash, issuedAt: now };
-  const s = await signWithCheckpointKey(ks.secrets, TAG_AUTH_CHECKPOINT, checkpointBytes(c));
-  return { v: 1, ...c, sig: { role: "checkpoint-key", cred: ks.credId, ed: s.ed, mldsa: s.mldsa } };
+  const s = await signCredential(ks.secrets, TAG_AUTH_CHECKPOINT, checkpointBytes(c));
+  return { v: 1, ...c, sig: { role: "credential", cred: ks.credId, ed: s.ed, mldsa: s.mldsa } };
 }
 
 /** Verifies `hops` on top of `from` (null: from genesis); the accepted state, or a SurfaceRefusal with the hop's code. */

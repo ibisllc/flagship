@@ -74,7 +74,11 @@ func TestCredentialVectors(t *testing.T) {
 				t.Errorf("%s: recordHash %v", c.Name, err)
 			}
 		case "record":
-			r, err := ParseRecord(in["record"])
+			raw := in["record"]
+			if in["recordJson"] != nil {
+				raw = []byte(s(in["recordJson"]))
+			}
+			r, err := ParseRecord(raw)
 			if got := Code(err); got != c.Expect {
 				t.Errorf("%s: got %s, want %s", c.Name, got, c.Expect)
 			}
@@ -101,11 +105,11 @@ func TestCredentialVectors(t *testing.T) {
 			if s(in["transcript"]) != "none" {
 				transcript = b(in["transcript"])
 			}
-			var ssB []byte
+			var ssB, ctB []byte
 			if in["ssB"] != nil {
-				ssB = b(in["ssB"])
+				ssB, ctB = b(in["ssB"]), b(in["ctB"])
 			}
-			err = VerifyEnrolmentProof(r, b(in["accountId"]), b(in["challenge"]), transcript, b(in["ssU"]), ssB, in["pop"], in["popCheckpoint"], b(in["kemConfirm"]))
+			err = VerifyEnrolmentProof(r, b(in["accountId"]), b(in["challenge"]), transcript, b(in["ssU"]), b(in["ctU"]), ssB, ctB, in["pop"], b(in["kemConfirm"]))
 			if got := Code(err); got != c.Expect {
 				t.Errorf("%s: got %s, want %s", c.Name, got, c.Expect)
 			}
@@ -122,7 +126,7 @@ func TestCredentialVectors(t *testing.T) {
 				if PopStatement(b(in["accountId"]), r.CredID, r.RecordHash, b(in["challenge"]), transcript) != c.Output["statement"] {
 					t.Errorf("%s: statement differs", c.Name)
 				}
-				if hex.EncodeToString(KemConfirm(b(in["accountId"]), r.CredID, b(in["challenge"]), r.RecordHash, b(in["ssU"]), ssB)) != c.Output["kemConfirm"] {
+				if hex.EncodeToString(KemConfirm(b(in["accountId"]), r.CredID, b(in["challenge"]), r.RecordHash, b(in["ssU"]), b(in["ctU"]), ssB, ctB)) != c.Output["kemConfirm"] {
 					t.Errorf("%s: kemConfirm differs", c.Name)
 				}
 			}

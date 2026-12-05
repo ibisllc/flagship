@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use flagship_crypto::auth_state::{
     AuthState, RecoveryEvent, RecoveryHolder, RecoveryRecord, can_cancel_recovery_in,
     canonical_json, freshness, freshness_detail, holder_check, is_sensitive, recovery_step,
-    state_hash, unlock_projection, verify_hop, verify_unlock_projection,
+    state_hash, unlock_projection, verify_hop, verify_hop_text, verify_unlock_projection,
 };
 use serde_json::{Value, json};
 
@@ -81,7 +81,10 @@ fn auth_state_vectors() {
         match c["kind"].as_str().unwrap() {
             "hop" => {
                 let prev = chain(&v, &input["chain"], now);
-                let r = verify_hop(prev.as_ref(), hop(&v, &input["hop"]), None, now, false);
+                let r = match input.get("hopJson").and_then(Value::as_str) {
+                    Some(t) => verify_hop_text(prev.as_ref(), t, None, now, false),
+                    None => verify_hop(prev.as_ref(), hop(&v, &input["hop"]), None, now, false),
+                };
                 match r {
                     Ok(st) => {
                         assert_eq!("ok", expect, "{name}");

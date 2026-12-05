@@ -608,13 +608,12 @@ pub fn is_sensitive(op: &str, payload: &Map<String, Value>) -> bool {
     op_spec(op).is_some_and(|s| s.sensitive)
 }
 
-/// §28.4 `canCancelRecovery` (O-12): the entry holds `admin`, its custody is `hardware-wrapped` or `hardware`, and
-/// its record says `uv: "per-use"`.
+/// Interim until P03R removes `recovery.cancel` (R2 deletes `uv`; cancels become factor-proved): the entry holds
+/// `admin` and its custody is `hardware-wrapped` or `hardware`.
 #[must_use]
-pub fn can_cancel_recovery(entry: &CredentialEntry, record: Option<&RecordKeys>) -> bool {
+pub fn can_cancel_recovery(entry: &CredentialEntry, _record: Option<&RecordKeys>) -> bool {
     entry.permissions.iter().any(|p| p == "admin")
         && (entry.custody == "hardware-wrapped" || entry.custody == "hardware")
-        && record.is_some_and(|r| r.uv == "per-use")
 }
 
 // ── canonical JSON (RFC 8785 subset, as webEnvelope.ts) ─────────────────────
@@ -923,7 +922,7 @@ pub fn parse_command(input: &Value) -> Result<(Command, &'static OpSpec), Comman
     let server_id = get("serverId");
     let ok = lower_hex(get("accountId"), 16)
         && (server_id.as_str() == Some("*") || lower_hex(server_id, 32))
-        && lower_hex(get("signer"), 16)
+        && lower_hex(get("signer"), 32)
         && get("authVersion")
             .as_u64()
             .is_some_and(|v| (1..=MAX_SAFE).contains(&v))
@@ -1024,12 +1023,11 @@ pub struct CredentialEntry {
     pub expires_at: Option<u64>,
 }
 
-/// The parts of a credential record the gate reads (§28.2): the signing pair and `uv`.
+/// The parts of a credential record the gate reads (§28.2): the signing pair.
 #[derive(Debug, Clone)]
 pub struct RecordKeys {
     pub ed_pub: String,
     pub mldsa_pub: String,
-    pub uv: String,
 }
 
 /// The verifier's accepted head.
@@ -1050,7 +1048,7 @@ pub enum Freshness {
 
 pub struct Context<'a> {
     pub head: &'a Head,
-    /// recordHash → the record's signing pair (hex) and `uv`.
+    /// recordHash → the record's signing pair (hex).
     pub records: &'a BTreeMap<String, RecordKeys>,
     /// This box's serverId; `None` for `.com`.
     pub server_id: Option<&'a str>,

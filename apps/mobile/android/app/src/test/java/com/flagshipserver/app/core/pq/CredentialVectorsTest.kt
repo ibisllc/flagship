@@ -43,7 +43,7 @@ class CredentialVectorsTest {
                 }
                 "record" -> {
                     var parsed: CredentialRecord? = null
-                    assertEquals(name, expect, code { parsed = Credential.parseRecord(i["record"]) })
+                    assertEquals(name, expect, code { parsed = Credential.parseRecord(i["recordJson"] ?: i["record"]) })
                     parsed?.let {
                         assertEquals(name, out!!.s("credId"), it.credIdHex)
                         assertEquals(name, out.s("recordHash"), it.recordHashHex)
@@ -58,7 +58,7 @@ class CredentialVectorsTest {
                     val transcript = if (i.s("transcript") == "none") null else h(i.s("transcript"))
                     val ssB = i.hOpt("ssB")
                     assertEquals(name, expect, code {
-                        Credential.verifyEnrolmentProof(r, h(i.s("accountId")), h(i.s("challenge")), transcript, h(i.s("ssU")), ssB, i["pop"], i["popCheckpoint"], h(i.s("kemConfirm")))
+                        Credential.verifyEnrolmentProof(r, h(i.s("accountId")), h(i.s("challenge")), transcript, h(i.s("ssU")), h(i.s("ctU")), ssB, i.hOpt("ctB"), i["pop"], h(i.s("kemConfirm")))
                     })
                     val f = creds[i.s("credential")]!!.jsonObject
                     assertEquals(name, i.s("ssU"), x(PqHybrid.xwingDecapsulate(h(i.s("ctU")), h(f.s("kemUnlockSeed")))))
@@ -81,11 +81,9 @@ class CredentialVectorsTest {
     fun fixtureRecordsFromSeedsAndDeterministicSignature() {
         val f = creds["admin-phone"]!!.jsonObject
         val rec = f["record"]!!.jsonObject
-        val s = SoftwareCredentialSecrets(
-            h(f.s("edSeed")), h(f.s("mldsaXi")), h(f.s("kemUnlockSeed")), h(f.s("kemBackupSeed")),
-            SoftwareHybridKey(h(f.s("ckptEdSeed")), h(f.s("ckptMldsaXi"))),
-        )
-        val r = s.record("phone", CredentialCustody.of(rec.s("custody"))!!, CredentialUv.of(rec.s("uv"))!!, rec["createdAt"]!!.jsonPrimitive.long)
+        val s = SoftwareCredentialSecrets(h(f.s("edSeed")), h(f.s("mldsaXi")), h(f.s("kemUnlockSeed")), h(f.s("kemBackupSeed")))
+        val r = s.record("phone", CredentialCustody.of(rec.s("custody"))!!, rec["createdAt"]!!.jsonPrimitive.long)
+        assertEquals(64, r.credIdHex.length)
         assertEquals(f.s("credId"), r.credIdHex)
         assertEquals(f.s("recordHash"), r.recordHashHex)
         val c = v["cases"]!!.jsonArray.map { it.jsonObject }.first { it.s("name") == "sig-ok" }
@@ -99,17 +97,16 @@ class CredentialVectorsTest {
     @Test
     fun freshCredentialSignsAndEnrols() {
         val s = SoftwareCredentialSecrets.generate("phone")
-        val r = s.record("phone", CredentialCustody.HARDWARE_WRAPPED, CredentialUv.PER_USE, 1)
+        val r = s.record("phone", CredentialCustody.HARDWARE_WRAPPED, 1)
         val account = ByteArray(16) { 7 }
         val challenge = ByteArray(32) { 9 }
         val ch = Credential.kemConfirmChallenge(r)
         val confirm = Credential.kemConfirmRespond(s.kemUnlockSeed, s.kemBackupSeed, account, r.credId, challenge, r.recordHash, ch.ctU, ch.ctB)
         val st = PqHybrid.utf8(Credential.popStatement(account, r.credId, r.recordHash, challenge, null))
         val pop = Credential.sign(s, Credential.TAG_ENROL_POP, st)
-        val popCheckpoint = Credential.signWithCheckpointKey(s.checkpoint!!, Credential.TAG_ENROL_POP, st)
-        Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, ch.ssB, pop.json(), popCheckpoint, confirm)
-        assertEquals("pop-bad-signature", code { Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, ch.ssB, pop.json(), null, confirm) })
-        assertEquals("kem-confirm-failed", code { Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, null, pop.json(), popCheckpoint, confirm) })
+        Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, ch.ctU, ch.ssB, ch.ctB, pop.json(), confirm)
+        assertEquals("kem-confirm-failed", code { Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, ch.ctU, ch.ssB, ch.ctU, pop.json(), confirm) })
+        assertEquals("kem-confirm-failed", code { Credential.verifyEnrolmentProof(r, account, challenge, null, ch.ssU, ch.ctU, null, null, pop.json(), confirm) })
     }
 
     @Test

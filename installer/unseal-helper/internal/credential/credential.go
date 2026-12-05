@@ -39,7 +39,7 @@ const (
 	KemPubLen   = 1216
 	EdSigLen    = 64
 	MldsaSigLen = mldsa65.SignatureSize
-	CredIDLen   = 16
+	CredIDLen   = 32
 	maxSafeInt  = 1<<53 - 1
 )
 
@@ -47,9 +47,8 @@ const (
 var (
 	Kinds        = []string{"phone", "watch", "browser", "key-surface", "share"}
 	CustodyOrder = []string{"software", "hardware-wrapped", "hardware"}
-	// UvValues is §27.1 `uv` (owner decision O-12); CheckpointKeyKinds carry a checkpoint key (O-13).
-	UvValues           = []string{"per-use", "none"}
-	CheckpointKeyKinds = []string{"phone", "key-surface"}
+	// AdminKinds are the only kinds that may hold `admin` (§28.4). R2 deleted `uv` and the checkpoint key.
+	AdminKinds = []string{"phone", "key-surface"}
 )
 
 // Refusal is a §26.5 code; Got names the received value of an unsupported-version.
@@ -73,13 +72,63 @@ func Code(err error) string {
 	return err.Error()
 }
 
-// CredentialID is SHA-256("flagship/credential-id/v1" ‖ edPub ‖ mldsaPub)[0..16].
+// CredentialID is SHA-256("flagship/credential-id/v1" ‖ edPub ‖ mldsaPub), all 32 bytes (§26.2, R2).
 func CredentialID(edPub, mldsaPub []byte) []byte {
 	h := sha256.New()
 	h.Write([]byte(TagCredentialID))
 	h.Write(edPub)
 	h.Write(mldsaPub)
-	return h.Sum(nil)[:CredIDLen]
+	return h.Sum(nil)
+}
+
+// HasDuplicateMember reports whether some object in data (valid JSON) names a member twice, compared after
+// unescaping (§26.8): encoding/json keeps the last of two equal names, so wire text is checked before it is read.
+func HasDuplicateMember(data []byte) bool {
+	var stack []map[string]bool
+	isObj := []bool{}
+	expectKey := false
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '"':
+			j := i + 1
+			for j < len(data) && data[j] != '"' {
+				if data[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if expectKey && len(isObj) > 0 && isObj[len(isObj)-1] {
+				var key string
+				if j < len(data) {
+					_ = json.Unmarshal(data[i:j+1], &key)
+				}
+				top := stack[len(stack)-1]
+				if top[key] {
+					return true
+				}
+				top[key] = true
+				expectKey = false
+			}
+			i = j
+		case '{':
+			stack = append(stack, map[string]bool{})
+			isObj = append(isObj, true)
+			expectKey = true
+		case '[':
+			stack = append(stack, nil)
+			isObj = append(isObj, false)
+			expectKey = false
+		case '}', ']':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+				isObj = isObj[:len(isObj)-1]
+			}
+			expectKey = false
+		case ',':
+			expectKey = len(isObj) > 0 && isObj[len(isObj)-1]
+		}
+	}
+	return false
 }
 
 // Record is a validated credential record.
@@ -90,13 +139,9 @@ type Record struct {
 	KemUnlockPub []byte
 	KemBackupPub []byte // nil for "watch"
 	Custody      string
-	Uv           string
-	// CheckpointEdPub / CheckpointMldsaPub: the no-prompt checkpoint key, nil unless the kind is phone or key-surface.
-	CheckpointEdPub    []byte
-	CheckpointMldsaPub []byte
-	CreatedAt          int64
-	CredID             []byte
-	RecordHash         []byte
+	CreatedAt    int64
+	CredID       []byte
+	RecordHash   []byte
 }
 
 // CanonicalJSON is the record's canonical JSON (keys sorted; every value is an enum, lowercase hex, an integer or
@@ -104,14 +149,11 @@ type Record struct {
 func (r *Record) CanonicalJSON() string {
 	var b strings.Builder
 	b.WriteString(`{`)
-	if r.CheckpointEdPub != nil {
-		b.WriteString(`"checkpointKey":{"edPub":"` + hex.EncodeToString(r.CheckpointEdPub) + `","mldsaPub":"` + hex.EncodeToString(r.CheckpointMldsaPub) + `"},`)
-	}
 	b.WriteString(`"createdAt":` + strconv.FormatInt(r.CreatedAt, 10) + `,"custody":"` + r.Custody + `","edPub":"` + hex.EncodeToString(r.EdPub) + `",`)
 	if r.KemBackupPub != nil {
 		b.WriteString(`"kemBackupPub":"` + hex.EncodeToString(r.KemBackupPub) + `",`)
 	}
-	b.WriteString(`"kemUnlockPub":"` + hex.EncodeToString(r.KemUnlockPub) + `","kind":"` + r.Kind + `","mldsaPub":"` + hex.EncodeToString(r.MldsaPub) + `","uv":"` + r.Uv + `","v":1}`)
+	b.WriteString(`"kemUnlockPub":"` + hex.EncodeToString(r.KemUnlockPub) + `","kind":"` + r.Kind + `","mldsaPub":"` + hex.EncodeToString(r.MldsaPub) + `","v":1}`)
 	return b.String()
 }
 
@@ -155,12 +197,13 @@ func str(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
-var baseKeys = []string{"createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "uv", "v"}
+var baseKeys = []string{"createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "v"}
 
-// ParseRecord parses and validates a record (§27.1): shape, v, kind, the field set, encodings, the public keys.
+// ParseRecord parses and validates a record's wire text (§27.1): duplicate members (§26.8), shape, v, kind, the field
+// set, encodings, the public keys.
 func ParseRecord(data []byte) (*Record, error) {
 	var o map[string]json.RawMessage
-	if json.Unmarshal(data, &o) != nil || o == nil {
+	if json.Unmarshal(data, &o) != nil || o == nil || HasDuplicateMember(data) {
 		return nil, refuse("bad-encoding")
 	}
 	v, ok := o["v"]
@@ -180,10 +223,6 @@ func ParseRecord(data []byte) (*Record, error) {
 	want := append([]string{}, baseKeys...)
 	if kind != "watch" {
 		want = append(want, "kemBackupPub")
-	}
-	hasCkpt := contains(CheckpointKeyKinds, kind)
-	if hasCkpt {
-		want = append(want, "checkpointKey")
 	}
 	sort.Strings(want)
 	have := make([]string, 0, len(o))
@@ -212,31 +251,17 @@ func ParseRecord(data []byte) (*Record, error) {
 	if r.Custody, ok = str(o["custody"]); !ok || !contains(CustodyOrder, r.Custody) {
 		return nil, refuse("bad-encoding")
 	}
-	if r.Uv, ok = str(o["uv"]); !ok || !contains(UvValues, r.Uv) {
-		return nil, refuse("bad-encoding")
-	}
 	ca := string(bytes.TrimSpace(o["createdAt"]))
 	n, err := strconv.ParseInt(ca, 10, 64)
 	if err != nil || n < 0 || n > maxSafeInt || strconv.FormatInt(n, 10) != ca {
 		return nil, refuse("bad-encoding")
 	}
 	r.CreatedAt = n
-	if hasCkpt {
-		var ck map[string]json.RawMessage
-		if json.Unmarshal(o["checkpointKey"], &ck) != nil || ck == nil || len(ck) != 2 {
-			return nil, refuse("bad-encoding")
-		}
-		if r.CheckpointEdPub, ok = lowerHex(ck["edPub"], EdPubLen); !ok {
-			return nil, refuse("bad-encoding")
-		}
-		if r.CheckpointMldsaPub, ok = lowerHex(ck["mldsaPub"], MldsaPubLen); !ok {
-			return nil, refuse("bad-encoding")
-		}
-	}
 	if !strictPoint(r.EdPub) || !kemKeyOK(r.KemUnlockPub) || (r.KemBackupPub != nil && !kemKeyOK(r.KemBackupPub)) {
 		return nil, refuse("bad-public-key")
 	}
-	if hasCkpt && (!strictPoint(r.CheckpointEdPub) || bytes.Equal(r.CheckpointEdPub, r.EdPub) || bytes.Equal(r.CheckpointMldsaPub, r.MldsaPub)) {
+	// §27.1 R2 (R-7): the unlock and backup KEM keys differ.
+	if r.KemBackupPub != nil && bytes.Equal(r.KemBackupPub, r.KemUnlockPub) {
 		return nil, refuse("bad-public-key")
 	}
 	r.CredID = CredentialID(r.EdPub, r.MldsaPub)
@@ -342,25 +367,31 @@ func sigShape(sig json.RawMessage) (map[string]json.RawMessage, string, error) {
 	if _, ok := lowerHex(o["cred"], CredIDLen); !ok {
 		return nil, "", refuse("bad-encoding")
 	}
-	if _, ok := str(o["ed"]); !ok {
-		return nil, "", refuse("bad-encoding")
-	}
-	if _, ok := str(o["mldsa"]); !ok {
-		return nil, "", refuse("bad-encoding")
+	// §26.2 R2: a half that is not lowercase hex is bad-encoding here, before the signer lookup; lowercase hex of the
+	// wrong length (odd included) is bad-signature at step 3.
+	for _, k := range []string{"ed", "mldsa"} {
+		s, ok := str(o[k])
+		if !ok || !hexDigits(s) {
+			return nil, "", refuse("bad-encoding")
+		}
 	}
 	cred, _ := str(o["cred"])
 	return o, cred, nil
 }
 
-func half(raw json.RawMessage, n int) ([]byte, error) {
-	s, _ := str(raw)
+func hexDigits(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return nil, refuse("bad-encoding")
+			return false
 		}
 	}
-	if len(s)%2 != 0 {
+	return true
+}
+
+func half(raw json.RawMessage, n int) ([]byte, error) {
+	s, _ := str(raw)
+	if !hexDigits(s) {
 		return nil, refuse("bad-encoding")
 	}
 	if len(s) != 2*n {
@@ -422,28 +453,6 @@ func VerifySignatureAmong(known []*Record, purpose string, payload []byte, sig j
 	return refuse("signer-unknown")
 }
 
-// VerifyCheckpointKeySignature verifies a bare { ed, mldsa } under the record's checkpoint key (§27.1, §28.7, the
-// enrolment popCheckpoint); signer-unknown when the record has none.
-func VerifyCheckpointKeySignature(r *Record, purpose string, payload []byte, sig json.RawMessage) error {
-	if r.CheckpointEdPub == nil {
-		return refuse("signer-unknown")
-	}
-	var o map[string]json.RawMessage
-	if sig == nil || json.Unmarshal(sig, &o) != nil || o == nil {
-		return refuse("signature-missing")
-	}
-	ed, edStr := str(o["ed"])
-	ml, mlStr := str(o["mldsa"])
-	if o["ed"] == nil || o["mldsa"] == nil || (edStr && ed == "") || (mlStr && ml == "") {
-		return refuse("signature-missing")
-	}
-	if !edStr || !mlStr {
-		return refuse("bad-encoding")
-	}
-	full, _ := json.Marshal(map[string]string{"cred": hex.EncodeToString(CredentialID(r.CheckpointEdPub, r.CheckpointMldsaPub)), "ed": ed, "mldsa": ml})
-	return VerifySignature(r.CheckpointEdPub, r.CheckpointMldsaPub, purpose, payload, full)
-}
-
 // ── proof of possession (§27.4) ───────────────────────────────────────────
 
 // PopStatement is flagship/enrol-pop/v1|<accountId>|<credId>|<recordHash>|<challenge>|<transcript or none>.
@@ -455,8 +464,9 @@ func PopStatement(accountID, credID, recordHash, challenge, transcript []byte) s
 	return strings.Join([]string{TagEnrolPop, hex.EncodeToString(accountID), hex.EncodeToString(credID), hex.EncodeToString(recordHash), hex.EncodeToString(challenge), t}, "|")
 }
 
-// KemConfirm is HMAC-SHA256(confKey, "flagship/enrol-kem-confirm/v1|" ‖ recordHash), confKey from HKDF-SHA256.
-func KemConfirm(accountID, credID, challenge, recordHash, ssU, ssB []byte) []byte {
+// KemConfirm is HMAC-SHA256(confKey, "flagship/enrol-kem-confirm/v1|" ‖ recordHash ‖ SHA-256(ctU) ‖ SHA-256(ctB)),
+// confKey from HKDF-SHA256 (§27.4, R2). ssB and ctB are nil together when the record has no backup key.
+func KemConfirm(accountID, credID, challenge, recordHash, ssU, ctU, ssB, ctB []byte) []byte {
 	ikm := append(append([]byte{}, ssU...), ssB...)
 	info := append(append(append([]byte{}, accountID...), credID...), challenge...)
 	confKey := make([]byte, 32)
@@ -466,6 +476,12 @@ func KemConfirm(accountID, credID, challenge, recordHash, ssU, ssB []byte) []byt
 	mac := hmac.New(sha256.New, confKey)
 	mac.Write([]byte(TagEnrolKemConfirm + "|"))
 	mac.Write(recordHash)
+	du := sha256.Sum256(ctU)
+	mac.Write(du[:])
+	if ctB != nil {
+		db := sha256.Sum256(ctB)
+		mac.Write(db[:])
+	}
 	for i := range confKey {
 		confKey[i] = 0
 	}
@@ -475,10 +491,10 @@ func KemConfirm(accountID, credID, challenge, recordHash, ssU, ssB []byte) []byt
 	return mac.Sum(nil)
 }
 
-// VerifyEnrolmentProof is the approver's §27.4 step 3. ssB is nil when the record has no backup key; popCheckpoint
-// (the checkpoint key's { ed, mldsa } over the same statement) is required exactly when the record has a checkpoint key.
-func VerifyEnrolmentProof(r *Record, accountID, challenge, transcript, ssU, ssB []byte, pop, popCheckpoint json.RawMessage, confirm []byte) error {
-	if (r.KemBackupPub == nil) != (ssB == nil) {
+// VerifyEnrolmentProof is the approver's §27.4 step 3. ssB and ctB are nil when the record has no backup key; ctU and
+// ctB are the approver's own ciphertexts.
+func VerifyEnrolmentProof(r *Record, accountID, challenge, transcript, ssU, ctU, ssB, ctB []byte, pop json.RawMessage, confirm []byte) error {
+	if (r.KemBackupPub == nil) != (ssB == nil) || (ssB == nil) != (ctB == nil) {
 		return refuse("kem-confirm-failed")
 	}
 	st := PopStatement(accountID, r.CredID, r.RecordHash, challenge, transcript)
@@ -488,13 +504,7 @@ func VerifyEnrolmentProof(r *Record, accountID, challenge, transcript, ssU, ssB 
 		}
 		return refuse("pop-bad-signature")
 	}
-	if (r.CheckpointEdPub == nil) != (popCheckpoint == nil) {
-		return refuse("pop-bad-signature")
-	}
-	if r.CheckpointEdPub != nil && VerifyCheckpointKeySignature(r, TagEnrolPop, []byte(st), popCheckpoint) != nil {
-		return refuse("pop-bad-signature")
-	}
-	want := KemConfirm(accountID, r.CredID, challenge, r.RecordHash, ssU, ssB)
+	want := KemConfirm(accountID, r.CredID, challenge, r.RecordHash, ssU, ctU, ssB, ctB)
 	if len(want) != 32 || subtle.ConstantTimeCompare(want, confirm) != 1 {
 		return refuse("kem-confirm-failed")
 	}

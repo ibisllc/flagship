@@ -27,7 +27,7 @@ describe("webapp auth-state vectors (pq-suites §28)", () => {
   for (const c of V.cases.filter((x: { kind: string }) => x.kind !== "projection")) {
     it(`${c.kind}: ${c.name} → ${c.expect}`, () => {
       if (c.kind === "hop") {
-        const r = verifyHop(chain(c.input.chain), hopOf(c.input.hop), undefined, NOW);
+        const r = verifyHop(chain(c.input.chain), c.input.hopJson ?? hopOf(c.input.hop), undefined, NOW);
         expect(r.ok ? "ok" : r.code).toBe(c.expect);
         if (r.ok) expect({ version: r.state.body.version, stateHash: r.state.stateHash }).toEqual(c.output);
       } else if (c.kind === "freshness") {

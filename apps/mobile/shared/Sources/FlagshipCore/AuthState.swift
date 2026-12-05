@@ -21,7 +21,9 @@ public enum AuthState {
     public static let recoveryRetryDelayMs: Int64 = 604_800_000
     public static let recoveryRetryWindowMs: Int64 = 2_592_000_000
     static let commandWindowR: Int64 = 600_000
-    static let checkpointKeyKinds = ["phone", "key-surface"]
+    static let adminKinds = ["phone", "key-surface"]
+    /// §26.8 caps (`bad-encoding` above them).
+    static let capCredentials = 128, capServers = 64, capPermissions = 64, capRecords = 16, capSigs = 3, capBodyBytes = 262_144
     static let zeroHash = String(repeating: "0", count: 64)
     static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate"]
     static let roles = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"]
@@ -68,7 +70,7 @@ public enum AuthState {
     static func canon(_ v: JSONValue?) -> String? { try? CanonicalJson.canonicalJson(v ?? .null) }
 
     public static func credentialId(edPub: [UInt8], mldsaPub: [UInt8]) -> String {
-        CanonicalJson.hex(Array(CanonicalJson.sha256(Array(tagCredentialId.utf8) + edPub + mldsaPub).prefix(16)))
+        CanonicalJson.hex(Array(CanonicalJson.sha256(Array(tagCredentialId.utf8) + edPub + mldsaPub)))
     }
     public static func recordHash(_ record: JSONValue) throws -> String {
         lpTagHash(tagCredentialRecord, try CanonicalJson.canonicalJsonBytes(record))
@@ -78,10 +80,13 @@ public enum AuthState {
     }
     static func recordId(_ r: JSONValue) -> String { credentialId(edPub: unhex(str(r, "edPub")), mldsaPub: unhex(str(r, "mldsaPub"))) }
 
-    /// §27.2 steps 1, 3-5: "ok", "signature-missing", "bad-signature" or "mixed-credential".
+    static func hexDigits(_ s: String) -> Bool { s.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) } }
+
+    /// §27.2 steps 1, 3-5: "ok", "signature-missing", "bad-encoding", "bad-signature" or "mixed-credential".
     public static func verifyCredentialSignature(edPub: String, mldsaPub: String, purpose: String, payload: [UInt8], sig: JSONValue?) -> String {
         let ed = str(sig, "ed"), ml = str(sig, "mldsa")
         if ed.isEmpty || ml.isEmpty { return "signature-missing" }
+        if !hexDigits(ed) || !hexDigits(ml) { return "bad-encoding" }
         guard CanonicalJson.isLowerHex(ed, bytes: 64), CanonicalJson.isLowerHex(ml, bytes: 3309) else { return "bad-signature" }
         let edp = unhex(edPub), mlp = unhex(mldsaPub)
         guard let m = try? PqHybrid.hybridSigMessage(publicKey: edp + mlp, purpose: purpose, payload: payload) else { return "bad-signature" }
@@ -93,7 +98,7 @@ public enum AuthState {
 
     /// §28.4 grammar: (name, server).
     public static func parsePermission(_ p: String) -> (name: String, server: String?)? {
-        let fixed = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "checkpoint", "wallet"]
+        let fixed = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet"]
         if fixed.contains(p) { return (p, nil) }
         guard let i = p.firstIndex(of: ":") else { return nil }
         let name = String(p[..<i]), server = String(p[p.index(after: i)...])
@@ -128,7 +133,7 @@ public enum AuthState {
     static func parseSignerKey(_ v: JSONValue?) throws {
         let o = try obj(v)
         try exactKeys(o, ["id", "edPub", "mldsaPub"])
-        try ensure(hexOk(o["id"], 16) && hexOk(o["edPub"], 32) && hexOk(o["mldsaPub"], 1952))
+        try ensure(hexOk(o["id"], 32) && hexOk(o["edPub"], 32) && hexOk(o["mldsaPub"], 1952))
         try ensure(credentialId(edPub: unhex(str(v, "edPub")), mldsaPub: unhex(str(v, "mldsaPub"))) == str(v, "id"))
     }
     static func isDnsName(_ d: String) -> Bool {
@@ -154,7 +159,7 @@ public enum AuthState {
         try ensure(CanonicalJson.hex(PqHybrid.pqKeyId(suite: 0x0001, publicKey: unhex(str(o["accountBackupRecipient"], "xwingPub")))) ==
             str(o["accountBackupRecipient"], "keyId"))
         try ensure(gym ? pos(o["recoveryDelaySec"]) : o["recoveryDelaySec"]?.safeInt == recoveryDelaySec)
-        guard let servers = o["servers"]?.array else { throw Refusal("bad-encoding") }
+        guard let servers = o["servers"]?.array, servers.count <= capServers else { throw Refusal("bad-encoding") }
         var domains = Set<String>()
         for e in servers {
             let m = try obj(e)
@@ -166,7 +171,7 @@ public enum AuthState {
             try ensure(domains.insert(str(e, "domain")).inserted)
         }
         try ensure(sorted(servers.map { str($0, "serverId") }))
-        guard let creds = o["credentials"]?.array else { throw Refusal("bad-encoding") }
+        guard let creds = o["credentials"]?.array, creds.count <= capCredentials else { throw Refusal("bad-encoding") }
         for e in creds {
             let m = try obj(e)
             guard kinds.contains(str(e, "kind")) else { throw Refusal("unsupported-version", got: gotString(m["kind"])) }
@@ -177,14 +182,15 @@ public enum AuthState {
                 let ids = sv.compactMap(\.string)
                 try ensure(ids.count == sv.count && sv.allSatisfy { hexOk($0, 32) } && sorted(ids))
             }
-            try ensure(hexOk(m["id"], 16) && hexOk(m["recordHash"], 32) && custody.contains(str(e, "custody")))
-            guard let ps = m["permissions"]?.array, !ps.isEmpty else { throw Refusal("bad-encoding") }
+            try ensure(hexOk(m["id"], 32) && hexOk(m["recordHash"], 32) && custody.contains(str(e, "custody")))
+            guard let ps = m["permissions"]?.array, !ps.isEmpty, ps.count <= capPermissions else { throw Refusal("bad-encoding") }
             let names = ps.compactMap(\.string)
             try ensure(names.count == ps.count && names.allSatisfy { parsePermission($0) != nil } && sorted(names))
             if let l = m["label"] { try ensure(hexOk(l) && (l.string?.utf8.count ?? 0) >= 56) }
             if let x = m["expiresAt"] { try ensure(time(x)) }
         }
         try ensure(sorted(creds.map { str($0, "id") }))
+        try ensure(((try? CanonicalJson.canonicalJsonBytes(b ?? .null))?.count ?? Int.max) <= capBodyBytes)
         if let p = o["policy"] {
             let pm = try obj(p)
             try exactKeys(pm, ["minCustody"])
@@ -197,27 +203,20 @@ public enum AuthState {
         try ensure(roles.contains(role))
         if role == "credential" {
             try exactKeys(o, ["role", "cred"], ["ed", "mldsa"])
-            try ensure(hexOk(o["cred"], 16))
+            try ensure(hexOk(o["cred"], 32))
         } else {
             try exactKeys(o, ["role"], ["ed", "mldsa"])
         }
-        for k in ["ed", "mldsa"] { if let x = o[k] { try ensure(hexOk(x)) } }
+        for k in ["ed", "mldsa"] { if let x = o[k] { try ensure(x.string.map(hexDigits) ?? false) } }
     }
     static func parseRecord(_ r: JSONValue) throws {
         let o = try obj(r)
         guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
         guard kinds.contains(str(r, "kind")) else { throw Refusal("unsupported-version", got: gotString(o["kind"])) }
-        let ckpt = checkpointKeyKinds.contains(str(r, "kind"))
-        try exactKeys(o, ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "uv", "createdAt"] + (ckpt ? ["checkpointKey"] : []),
-                      ["kemBackupPub"])
+        try exactKeys(o, ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "createdAt"], ["kemBackupPub"])
         try ensure(hexOk(o["edPub"], 32) && hexOk(o["mldsaPub"], 1952) && hexOk(o["kemUnlockPub"], 1216))
         let backupOk = o["kemBackupPub"].map { hexOk($0, 1216) } ?? (str(r, "kind") == "watch")
-        try ensure(backupOk && custody.contains(str(r, "custody")) && ["per-use", "none"].contains(str(r, "uv")) && time(o["createdAt"]))
-        if ckpt {
-            let k = try obj(o["checkpointKey"])
-            try exactKeys(k, ["edPub", "mldsaPub"])
-            try ensure(hexOk(k["edPub"], 32) && hexOk(k["mldsaPub"], 1952))
-        }
+        try ensure(backupOk && custody.contains(str(r, "custody")) && time(o["createdAt"]))
     }
     static func parseHop(_ h: JSONValue, gym: Bool) throws {
         let o = try obj(h)
@@ -230,7 +229,9 @@ public enum AuthState {
                 parts[2].utf8.count == 64 && CanonicalJson.isLowerHex(String(parts[2]))
             try ensure(ok)
         }
-        guard let sigs = o["sigs"]?.array, let records = o["records"]?.array else { throw Refusal("bad-encoding") }
+        guard let sigs = o["sigs"]?.array, let records = o["records"]?.array, sigs.count <= capSigs, records.count <= capRecords else {
+            throw Refusal("bad-encoding")
+        }
         for s in sigs { try parseSig(s) }
         try ensure(sorted(sigs.map { str($0, "role") + "\u{0}" + str($0, "cred") }))
         for r in records { try parseRecord(r) }
@@ -251,6 +252,12 @@ public enum AuthState {
         }
     }
 
+    /// `verifyHop` of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`.
+    public static func verifyHop(_ prev: State?, text: String, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
+        guard !StrictJson.hasDuplicateMember(Data(text.utf8)), let v = JSONValue.parse(text) else { throw Refusal("bad-encoding") }
+        return try verifyHop(prev, v, records: records, now: now, gym: gym)
+    }
+
     /// Verifies `hop` after `prev` (nil for a genesis) in the order of §28.3; throws the first failing check's Refusal.
     public static func verifyHop(_ prev: State?, _ hop: JSONValue, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
         try parseHop(hop, gym: gym)
@@ -258,14 +265,16 @@ public enum AuthState {
         let body = hop["body"]!
         var fresh: [String: JSONValue] = [:]
         for r in hop["records"]?.array ?? [] { fresh[recordId(r)] = r }
+        // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
+        let carried = Set((prev?.body["credentials"]?.array ?? []).map { str($0, "recordHash") })
         var used = Set<String>()
         var merged: [String: JSONValue] = [:]
         let creds = body["credentials"]?.array ?? []
         for c in creds {
             let rh = str(c, "recordHash")
             let rec: JSONValue
-            if let r = store[rh] {
-                try ensure(recordId(r) == str(c, "id"))
+            if carried.contains(rh) {
+                guard let r = store[rh], recordId(r) == str(c, "id") else { throw Refusal("bad-encoding") }
                 rec = r
             } else {
                 guard let r = fresh[str(c, "id")], try recordHash(r) == rh else { throw Refusal("bad-encoding") }
@@ -285,12 +294,11 @@ public enum AuthState {
             for id in used {
                 let r = fresh[id]!
                 if !sigKeyOk(str(r, "edPub"), str(r, "mldsaPub")) { throw Refusal("bad-public-key") }
-                if let k = r["checkpointKey"],
-                   !sigKeyOk(str(k, "edPub"), str(k, "mldsaPub")) || str(k, "edPub") == str(r, "edPub") || str(k, "mldsaPub") == str(r, "mldsaPub") {
-                    throw Refusal("bad-public-key")
-                }
                 try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemUnlockPub")))
-                if r["kemBackupPub"] != nil { try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemBackupPub"))) }
+                if r["kemBackupPub"] != nil {
+                    try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemBackupPub")))
+                    if str(r, "kemBackupPub") == str(r, "kemUnlockPub") { throw Refusal("bad-public-key") }
+                }
             }
         } catch { throw Refusal("bad-public-key") }
 
@@ -317,7 +325,8 @@ public enum AuthState {
             var entry: JSONValue?
             switch str(s, "role") {
             case "credential":
-                entry = credentialIn(keyState, str(s, "cred"), now: now)
+                // §28.11 historical validation: unexpired at the hop's own issuedAt.
+                entry = credentialIn(keyState, str(s, "cred"), now: int(body, "issuedAt"))
                 keys = entry.flatMap { keyRecords[str($0, "recordHash")] }
                 if keys == nil { throw Refusal("signer-unknown") }
             case "recovery-authority": keys = keyState["recoveryAuthority"]
@@ -329,7 +338,7 @@ public enum AuthState {
             if let e = entry, !perms(e).contains("admin") { throw Refusal("auth-state-signers") }
         }
         try checkScope(prev?.body, body)
-        if !creds.contains(where: { active($0, now) && perms($0).contains("admin") }) { throw Refusal("no-admin-left") }
+        if !creds.contains(where: { active($0, int(body, "issuedAt")) && perms($0).contains("admin") }) { throw Refusal("no-admin-left") }
         if let min = body["policy"]?["minCustody"]?.object {
             for c in creds {
                 let have = custody.firstIndex(of: str(c, "custody")) ?? 0
@@ -351,7 +360,7 @@ public enum AuthState {
                 if let s = q.server, s != "*", !ids.contains(s) { throw Refusal("auth-state-scope") }
                 let bad: Bool
                 switch kind {
-                case "browser": bad = ["admin", "restore-unlock", "checkpoint"].contains(q.name)
+                case "browser": bad = ["admin", "restore-unlock"].contains(q.name)
                 case "watch": bad = q.name != "unlock"
                 case "share":
                     bad = !(q.name == "unlock" && q.server != "*" && shareServers.contains(q.server ?? "")) &&
@@ -359,7 +368,7 @@ public enum AuthState {
                 default: bad = false
                 }
                 if bad { throw Refusal("auth-state-scope") }
-                if ["admin", "checkpoint"].contains(q.name) && !checkpointKeyKinds.contains(kind) { throw Refusal("auth-state-scope") }
+                if q.name == "admin" && !adminKinds.contains(kind) { throw Refusal("auth-state-scope") }
                 if q.name == "wallet" && (kind == "watch" || kind == "share") { throw Refusal("auth-state-scope") }
             }
             for sv in shareServers where !ids.contains(sv) { throw Refusal("auth-state-scope") }
@@ -386,7 +395,7 @@ public enum AuthState {
         if !ok { throw Refusal("auth-state-scope") }
     }
 
-    // MARK: checkpoints (§28.7)
+    // MARK: checkpoints (§28.7): interim until P02R/P46 (R2 deletes them), signed by an admin credential's own pair
 
     public static func checkpointBytes(accountId: String, version: Int64, stateHash: String, issuedAt: Int64) -> [UInt8] {
         Array([tagAuthCheckpoint, accountId, String(version), stateHash, String(issuedAt)].joined(separator: "|").utf8)
@@ -400,10 +409,10 @@ public enum AuthState {
             try exactKeys(o, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"])
             try ensure(hexOk(o["accountId"], 16) && pos(o["version"]) && hexOk(o["stateHash"], 32) && time(o["issuedAt"]))
             let sg = try obj(o["sig"])
-            try ensure(sg["role"]?.string == "checkpoint-key")
+            try ensure(sg["role"]?.string == "credential")
             try exactKeys(sg, ["role", "cred"], ["ed", "mldsa"])
-            try ensure(hexOk(sg["cred"], 16))
-            for k in ["ed", "mldsa"] { if let x = sg[k] { try ensure(hexOk(x)) } }
+            try ensure(hexOk(sg["cred"], 32))
+            for k in ["ed", "mldsa"] { if let x = sg[k] { try ensure(x.string.map(hexDigits) ?? false) } }
         } catch let r as Refusal { return r.code } catch { return "bad-encoding" }
         let issued = int(c, "issuedAt"), version = int(c, "version"), headVersion = int(head.body, "version")
         if str(c, "accountId") != str(head.body, "accountId") { return "bad-encoding" }
@@ -416,11 +425,10 @@ public enum AuthState {
         guard let entry = credentialIn(head.body, str(sig, "cred"), now: now), let rec = head.records[str(entry, "recordHash")] else {
             return "signer-unknown"
         }
-        guard let ck = rec["checkpointKey"] else { return "permission-denied" }
         let bytes = checkpointBytes(accountId: str(c, "accountId"), version: version, stateHash: str(c, "stateHash"), issuedAt: issued)
-        let r = verifyCredentialSignature(edPub: str(ck, "edPub"), mldsaPub: str(ck, "mldsaPub"), purpose: tagAuthCheckpoint, payload: bytes, sig: sig)
+        let r = verifyCredentialSignature(edPub: str(rec, "edPub"), mldsaPub: str(rec, "mldsaPub"), purpose: tagAuthCheckpoint, payload: bytes, sig: sig)
         if r != "ok" { return r }
-        return perms(entry).contains("admin") || perms(entry).contains("checkpoint") ? "ok" : "permission-denied"
+        return perms(entry).contains("admin") ? "ok" : "permission-denied"
     }
 
     /// freshnessDetail: "fresh", "needs-fetch", or the first checkpoint's refusal ("auth-state-stale" when none).
@@ -491,9 +499,9 @@ public enum AuthState {
         case tick(comHead: Bool)
     }
 
-    /// §28.4 `canCancelRecovery` (O-12): `admin`, custody hardware-wrapped or hardware, and a record with `uv: "per-use"`.
+    /// Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware.
     public static func canCancelRecovery(entry: JSONValue, record: JSONValue?) -> Bool {
-        perms(entry).contains("admin") && ["hardware-wrapped", "hardware"].contains(str(entry, "custody")) && str(record, "uv") == "per-use"
+        perms(entry).contains("admin") && ["hardware-wrapped", "hardware"].contains(str(entry, "custody"))
     }
     public static func canCancelRecoveryIn(_ head: State, _ credId: String, now: Int64) -> Bool {
         guard let e = credentialIn(head.body, credId, now: now) else { return false }
