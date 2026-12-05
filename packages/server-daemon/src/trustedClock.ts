@@ -165,3 +165,12 @@ export function setTrustedClock(c: TrustedClock | null): void {
 export function trustedNow(): number {
   return current ? current.now() : Date.now();
 }
+
+/**
+ * pq-suites.md §26.7.4 "No trustworthy time": the trusted clock only once `.com`'s signed time verified this run, else
+ * null (every `F` action is then refused). Without a TrustedClock (tests) the system clock.
+ */
+export function signedTrustedNow(): number | null {
+  if (!current) return Date.now();
+  return current.status().source === "signed" ? current.now() : null;
+}

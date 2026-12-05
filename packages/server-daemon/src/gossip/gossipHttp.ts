@@ -26,6 +26,8 @@ interface SealedGossipFrame {
   announcement: GossipAnnouncement;
   mac: string;
   serverOrder?: unknown;
+  /** The sender's newest head receipt (signed by `.com`'s receipt key; the holder verifies and cross-checks it). */
+  headReceipt?: unknown;
 }
 
 const EMPTY_204: HttpResponse = { status: 204, body: "" };
@@ -39,6 +41,8 @@ export function buildGossipIngestHandler(deps: {
   selfId: string;
   /** Offer a sibling's server order to the holder (which verifies it). */
   onServerOrder?: (raw: unknown, from: string) => Promise<unknown> | void;
+  /** Offer a sibling's head receipt to the auth-state holder (§26.7.2 cross-check). */
+  onHeadReceipt?: (raw: unknown) => Promise<unknown> | void;
   /**
    * Whether a sibling (by the STK its frame names) may be counted at all; null admits it. While
    * strict is in force a frame from a server the account's signed order does not list is dropped
@@ -95,6 +99,7 @@ export function buildGossipIngestHandler(deps: {
       if (parsed.serverOrder && deps.onServerOrder) {
         await deps.onServerOrder(parsed.serverOrder, `gossip from ${a.name}`);
       }
+      if (parsed.headReceipt && deps.onHeadReceipt) await deps.onHeadReceipt(parsed.headReceipt);
     } catch {
       // Undecryptable / malformed — swallow. Never reveal the failure.
     }
