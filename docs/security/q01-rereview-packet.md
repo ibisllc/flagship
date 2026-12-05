@@ -3,7 +3,11 @@
 For the external reviewer of [q01-review-hybrid-signing.md](q01-review-hybrid-signing.md). Written 2026-12-04 on
 `release/0.5` (package P00 of [q01-plan-v2.md](q01-plan-v2.md)). It says what changed since the trace
 ([q01-trace-and-plan.md](q01-trace-and-plan.md) §1-§6), where each review requirement is now specified, and what we
-would like you to look at. Nothing here is built yet: the specification is
+would like you to look at. **Updated 2026-12-04 (P06 step 1)** with the owner's second-round decisions O-9 … O-14,
+the answers to the implementers' questions, and how P01-P03 read the spec where it was silent (§7). Built so far on
+`release/0.5`, nothing wired into a flow yet: P01 credentials, P02 authorization state, P03 commands, P06 QR pipe v3
+and enrolment v3, each in TS, the webapp, Swift and Kotlin (plus Rust and Go verifiers for P01-P03), checked against
+shared vectors. The specification is
 [pq-suites.md](../architecture-v2/pq-suites.md) **§26-§35** (normative), and the shared primitives it builds on are
 §2-§5 of the same file (envelope header, `flagship/hybrid-seal/v1`, `flagship/hybrid-sig/ed25519-mldsa65/v1`).
 
@@ -22,7 +26,7 @@ would like you to look at. Nothing here is built yet: the specification is
 | §2 account backup recipient | Exactly your derivation (zero salt, `flagship/disk-backup/x-wing/v1`, X-Wing draft-11 seed interface). The public key and its id sit in the hybrid-signed authorization state, so the installer and the box take it from there, never from the relay. Used only for restore and catch-up. Envelope binding: see R-1. | §31.1-§31.2 |
 | §3 per-device keys | Every enrolled device has its own credential: random Ed25519 + ML-DSA-65 (pinned together by the credential id), plus two X-Wing keys (unlock wraps, backup wraps). Custody label from a runtime probe. One canonical, versioned command format binding op, account, target server, signer, authorization version and state hash, payload digest, nonce and window; burned-before-execute nonces and op ids for execute-once. | §27, §29 |
 | §4 unlock | Case 2 for phones, the watch and co-managers; case 3 for enrolled browsers (per-credential wrap of a boot share, limited to granted servers). The reply is signed over the full sealed blob (encrypt-then-sign) and bound to the boot challenge, the reply key and the boot-share generation. The ephemeral reply key is erased before `luksOpen`. A wrap or a reply alone never yields the passphrase: `S = P XOR K_boot`, with `K_boot` on the box's `/boot` (TPM-sealed where present). | §30 |
-| §5 enrolment, revocation, recovery | An admin approves the exact key pair, custody and permissions; the new device proves possession of all four private keys bound to the approver's challenge and the channel transcript. A browser can never hold `admin`. The box persists the highest `(version, hash)` and refuses rollback and forks across reboot; sensitive operations need an admin checkpoint newer than 24 h (the cloud can relay, not mint). Total loss: the recovery authority (random, only inside the passkey+passphrase escrow) **plus** the UMK proof key sign a replacement that every box holds pending for 72 h; any admin of the current state cancels. Device revocation is separate from UMK rotation; UMK rotation has a resumable per-server migration record and an `exposed` status until rekey and re-encryption. | §27.4, §28, §32, §33 |
+| §5 enrolment, revocation, recovery | An admin approves the exact key pair, custody and permissions; the new device proves possession of all four private keys bound to the approver's challenge and the channel transcript. A browser can never hold `admin`. The box persists the highest `(version, hash)` and refuses rollback and forks across reboot; sensitive operations need an admin checkpoint newer than 24 h (the cloud can relay, not mint). Total loss: the recovery authority (random, only inside the passkey+passphrase escrow) **plus** the UMK proof key sign a replacement held pending for 72 h; only an admin credential with hardware(-wrapped) custody and a live biometric at each signature (`uv: per-use`) can cancel it, and a retry within 30 days of a cancel waits 7 days and cannot be cancelled (O-12). Checkpoints are signed by a separate no-prompt checkpoint key that can do nothing else (O-13). Device revocation is separate from UMK rotation; UMK rotation has a resumable per-server migration record and an `exposed` status until rekey and re-encryption. | §27.4, §28, §32, §33 |
 | §6 browser boundary | The recovery surface is a separate origin and WebAuthn RP ID (`recovery.<apex>`), a separate Worker with its own scoped deploy token and YubiKey-signed releases; it posts only public results to the app origin. The app origin holds only its own credential and purpose sub-roots, never the UMK, a PRF output or the passphrase. Classical second-device and QR channels are replaced by QR pipe v3 (X-Wing, commitment in the QR, SAS from the X-Wing secret). | §26.3, §32.5, §34 |
 | §6 migration | **Not applicable by owner decision:** a clean cutover. Every old version is refused (`unsupported-version`); existing production accounts get a one-time re-genesis claim (fresh UMK, same account row) and old backups become unreadable. | §26.1, §28.9 |
 
@@ -43,8 +47,28 @@ would like you to look at. Nothing here is built yet: the specification is
 8. `rp3` is a `.com`-only MAC; boxes never see it.
 9. A `K_boot` rotation (at every revocation) also invalidates leases (lease v4 binds `shareGen`).
 10. The watch credential has no backup KEM key.
-11. A `recovery-replace` takes effect at each holder 72 h after **its own** first sight; an ordinary admin change
-    in the meantime voids it.
+11. ~~A `recovery-replace` takes effect at each holder 72 h after its own first sight; an ordinary admin change voids
+    it.~~ Replaced by O-12 (§32.3): one deadline `cancelBy = hop.issuedAt + delay` computed from signed data at every
+    holder; `recovery.cancel` is a `.com` command (window 10 min) that only `.com` judges; `.com` applies the proposal
+    at `cancelBy + 10 min + 5 min skew`, when no valid cancel can still arrive; a box applies it only once its own
+    full delay has passed **and** `.com` serves it as head, and takes cancels only as relayed by `.com`. `.com` refuses
+    a proposal whose `issuedAt` is more than 5 min from its clock (no backdating). Only a qualified admin's change
+    voids a pending proposal; any other change, and every change during a retry, is refused (`recovery-pending`).
+12. Credential records carry `uv` (`per-use` / `none`, from the same runtime probe as custody) and, for phones and
+    the key surface, a separate `checkpointKey` (hybrid pair, proven at enrolment by `popCheckpoint`). A checkpoint
+    verifies only under it (wire role `checkpoint-key`); every other statement only under the signing pair.
+13. The custody label is the **weaker** half, so `hardware` is unreachable on today's platforms (no Secure Enclave
+    Ed25519, no Keystore ML-DSA); iOS 26's SE ML-DSA is `hardware-wrapped`.
+14. A `share` credential entry names the servers it covers (`servers`); a share never sends decommission, migrate,
+    self-delete, server order, rescue or restore, nor any admin, debug, lease or unlock-read op; power, update and
+    the app and member ops are allowed on covered servers ("co-manage, never destroy").
+15. `wallet` is a permission; granted devices get their own wrap of the voucher wallet key (O-9). Org seat keys
+    become per-device credentials (O-10, package P45). Visitor ids are re-derived from the visitor root (O-14).
+16. Sensitivity has one source, the op table data (`commandOps.ts`); a failed nonce burn answers
+    `nonce-store-failed` and runs nothing.
+17. QR pipe v3 frames are `{ "t": "box", "c": … }`; a displayer decapsulates once; enrolment seals (sub-roots for
+    phone/browser/key-surface, wallet for `wallet`, UMK for admin phones only) must come from the credential that
+    signed the change hop (`enrol-mismatch`).
 
 ## 4. Questions for you
 
@@ -79,8 +103,18 @@ half is deleted).
 - **R-8. Freshness.** Routine operations run on the last accepted state; sensitive ones need an admin checkpoint
   under 24 h old; an admin-signed command is its own checkpoint. Is 24 h a reasonable bound, and is anything missing
   for the offline case?
-- **R-9. Recovery race.** Per-holder first sight plus "an admin change voids it" (§32.3) can make a box and `.com`
-  disagree when a cancel arrives between their two effect times; the box then alerts a fork. Better rule?
+- **R-9. Recovery race (revised by O-12).** `.com` alone judges cancels against a deadline derived from the signed
+  proposal and applies only after every in-window cancel has arrived; boxes follow `.com`. The price: a box that
+  cannot reach `.com` is never taken over, and a malicious `.com` can withhold an accepted cancel (the box then
+  applies after its own 72 h). Is that the right trade?
+- **R-11. Who may cancel.** The `uv: per-use` and custody claims are the device's own statement at enrolment (shown
+  to the approving admin); no verifier can test them. Is gating cancels on a self-asserted flag acceptable, or should
+  enrolment carry platform attestation (App Attest / Key Attestation) for these two fields?
+- **R-12. Retry rule.** A recovery retried within 30 days of a cancel cannot be cancelled and freezes the state for
+  7 days. A thief holding passkey + passphrase (+ TOTP) therefore wins after one cancel unless the owner changes the
+  recovery factors first. Any refinement you would suggest?
+- **R-13. Checkpoint key.** A no-prompt key that can only sign `flagship/auth-checkpoint/v1`: an attacker holding it
+  can keep a withheld state looking fresh but cannot act. Acceptable separation?
 - **R-10. Execute-once.** The nonce is burned before execution; a crash in between answers `outcome-unknown`, and
   non-idempotent ops dedupe on an `opId` for their window (§29.4). Any hole?
 
@@ -98,6 +132,30 @@ half is deleted).
   token; every release YubiKey-signed and verified before it goes live.
 - **O-6** browser-only owners do admin actions on the recovery surface. **O-7** the 24 h checkpoint prompt for
   browser-only owners. **O-8** the old-UMK statement after a rotation.
+- **O-9** `wallet` is a grantable permission with a per-device wrap of the wallet key.
+- **O-10** org seat keys become per-device credentials (P45).
+- **O-11** after a revocation (which rotates `K_boot` and so voids leases) the apps re-deposit unattended leases
+  automatically.
+- **O-12** recovery cancel only from a hardware(-wrapped) admin with `uv: per-use`; a retry within 30 days waits 7
+  days, uncancellable; `.com` and boxes agree on one deadline (§3 item 11).
+- **O-13** a separate no-prompt checkpoint key per phone and key-surface credential.
+- **O-14** visitor ids from the visitor root; members are re-identified once at the cutover.
+
+## 7. Implementation readings (P01-P03, where the spec was silent; vectors fix each)
+
+- `sig.cred` that does not name the keys being verified is `signer-unknown`; malformed signature fields are
+  `bad-encoding`; any PoP failure other than a missing or malformed signature is `pop-bad-signature`; a watch record
+  carrying `kemBackupPub` is `bad-encoding`.
+- `freshness` is three-valued; a detail form returns the first offered checkpoint's refusal, and a sensitive op
+  treats every non-fresh answer as `auth-state-stale`. Checkpoint for another account `bad-encoding`; another hash at
+  the head `auth-state-fork`; an older version `auth-state-stale`.
+- Genesis with `umkEpoch ≠ 1` is `auth-state-scope`; a duplicate server domain `bad-encoding`; a hop's `records`
+  are exactly the records not yet in the verifier's store; `policy.minCustody` keys match permission strings exactly.
+- The `/boot` projection leaves out credentials expired at its `issuedAt`; keyd rewrites it when one expires.
+- `admin` implies no other permission (admins are enrolled with every permission they use); `wrong-server` for a
+  `com` op at a box and a box op at `.com`; string limits count UTF-8 bytes; hosts are DNS names with an optional
+  `*.`; `valueHash` iff `set`, `secretDigest` iff enabled; op ids are kept until `expiresAt + window + SKEW`.
+- `members.invite-withdraw` names no server, so a share credential is refused it until P30/P33 add one.
 
 ## 6. Documented limits (unchanged by design)
 

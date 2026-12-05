@@ -1581,7 +1581,7 @@
    "pq": "hybrid",
    "owner": "unassigned (Q01 P03)",
    "evidence": [
-    "packages/protocol/src/command.ts:402",
+    "packages/protocol/src/command.ts:343",
     "packages/server-daemon/src/commandGate.ts:138",
     "packages/control-plane/src/commandGate.ts:38",
     "rust/crates/flagship-crypto/src/command.rs:1088"
