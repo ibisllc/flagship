@@ -114,7 +114,7 @@ describe.each(adapters)("unlock wraps (%s)", (_n, make) => {
     expect((await handlePostUnlockWraps(deps, c.server.entry.serverId, forged)).status).toBe(403);
     expect((await handlePostUnlockWraps(deps, "ab".repeat(32), dep)).status).toBe(403);
     const old = deposit(c, stateOf(c, c.hops[0]!), now).dep;
-    expect((await handlePostUnlockWraps(deps, c.server.entry.serverId, old)).body).toMatchObject({ code: "auth-state-stale-deposit" });
+    expect((await handlePostUnlockWraps(deps, c.server.entry.serverId, old)).body).toMatchObject({ code: "auth-state-stale" });
     // A set that leaves a holder out.
     const made = makeUnlockWraps(state, c.server.entry.serverId, { P: randomBytes(64), kBoot: randomBytes(64), shareGen: 1, issuedAt: now });
     const partial = signUnlockWrapsDeposit(
