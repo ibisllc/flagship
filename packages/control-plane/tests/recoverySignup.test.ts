@@ -96,7 +96,7 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
 
   it("enrols only a browser credential, never another admin", async () => {
     const w = await world();
-    const phone = signupBody("quiet-harbour", NOW, { browserKind: "phone", browserPermissions: ["admin", "checkpoint"] });
+    const phone = signupBody("quiet-harbour", NOW, { browserKind: "phone", browserPermissions: ["admin"] });
     expect(code(await handleRecoverySignup(w.deps, phone.body))).toBe("signup-shape");
     const admin = signupBody("quiet-harbour", NOW, { browserPermissions: ["admin"] });
     expect(code(await handleRecoverySignup(w.deps, admin.body))).toBe("auth-state-scope");

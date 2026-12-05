@@ -17,7 +17,6 @@ import {
   kemConfirmRespond,
   parseCredentialRecord,
   popStatement,
-  signWithCheckpointKey,
   recordHash,
   signCredential,
   signCredentialSplit,
@@ -41,7 +40,7 @@ describe("credential vectors", () => {
         expect(credentialId(c.input.edPub, c.input.mldsaPub)).toBe(c.output.credId);
         expect(recordHash(c.input.record)).toBe(c.output.recordHash);
       } else if (c.kind === "record") {
-        const p = parseCredentialRecord(c.input.record);
+        const p = parseCredentialRecord(c.input.recordJson ?? c.input.record);
         expect(p.ok ? "ok" : p.code).toBe(c.expect);
         if (p.ok) expect({ credId: p.credId, recordHash: p.recordHash }).toEqual(c.output);
         if (!p.ok && p.code === "unsupported-version") expect(typeof p.got).toBe("string");
@@ -51,7 +50,7 @@ describe("credential vectors", () => {
       } else if (c.kind === "pop") {
         const i = c.input;
         const transcript = i.transcript === "none" ? null : i.transcript;
-        const got = verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ...(i.ssB ? { ssB: b(i.ssB) } : {}), pop: i.pop, ...(i.popCheckpoint !== undefined ? { popCheckpoint: i.popCheckpoint } : {}), kemConfirm: i.kemConfirm });
+        const got = verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ctU: b(i.ctU), ...(i.ssB ? { ssB: b(i.ssB), ctB: b(i.ctB) } : {}), pop: i.pop, kemConfirm: i.kemConfirm });
         expect(got).toBe(c.expect);
         const f = creds[i.credential]!;
         expect(h(ml_kem768_x25519.decapsulate(b(i.ctU), b(f.kemUnlockSeed)))).toBe(i.ssU);
@@ -86,7 +85,7 @@ describe("credential vectors", () => {
 describe("credential primitives", () => {
   it("a fresh credential signs (hedged) and enrols", () => {
     const s = generateCredentialSecrets("phone");
-    const { record, credId, recordHash: rh } = credentialFromSecrets(s, "phone", "hardware-wrapped", Date.now(), "per-use");
+    const { record, credId, recordHash: rh } = credentialFromSecrets(s, "phone", "hardware-wrapped", Date.now());
     expect(parseCredentialRecord(JSON.stringify(record))).toMatchObject({ ok: true, credId });
     const s1 = signCredential(s, TAG_ENROL_POP, new Uint8Array([1]));
     const s2 = signCredential(s, TAG_ENROL_POP, new Uint8Array([1]));
@@ -96,13 +95,13 @@ describe("credential primitives", () => {
     const challenge = "cd".repeat(32);
     const ch = kemConfirmChallenge(record);
     const confirm = kemConfirmRespond(s, { accountId, credId, challenge, recordHash: rh, ctU: ch.ctU, ctB: ch.ctB! });
-    expect(h(confirm)).toBe(h(kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU: ch.ssU, ssB: ch.ssB! })));
+    expect(h(confirm)).toBe(h(kemConfirm({ accountId, credId, challenge, recordHash: rh, ssU: ch.ssU, ctU: ch.ctU, ssB: ch.ssB!, ctB: ch.ctB! })));
     const st = popStatement(accountId, credId, rh, challenge, null);
     const pop = signPop(s, st);
-    const popCheckpoint = signWithCheckpointKey(s, TAG_ENROL_POP, new TextEncoder().encode(st));
-    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB!, pop, popCheckpoint, kemConfirm: confirm })).toBe("ok");
-    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB!, pop, kemConfirm: confirm })).toBe("pop-bad-signature");
-    expect(verifyEnrolmentProof({ record, accountId, challenge, transcript: null, ssU: ch.ssU, pop, popCheckpoint, kemConfirm: confirm })).toBe("kem-confirm-failed");
+    const base = { record, accountId, challenge, transcript: null, ssU: ch.ssU, ctU: ch.ctU, pop, kemConfirm: confirm };
+    expect(verifyEnrolmentProof({ ...base, ssB: ch.ssB!, ctB: ch.ctB! })).toBe("ok");
+    expect(verifyEnrolmentProof(base)).toBe("kem-confirm-failed");
+    expect(verifyEnrolmentProof({ ...base, ssB: ch.ssB!, ctB: ch.ctU })).toBe("kem-confirm-failed");
   });
 
   it("split halves sign the same M'", async () => {
@@ -113,6 +112,10 @@ describe("credential primitives", () => {
     expect(verifyCredentialSignature(record, TAG_ENROL_POP, new Uint8Array([9]), sig)).toBe("ok");
     const other = generateCredentialSecrets("watch");
     await expect(signCredentialSplit(record, TAG_ENROL_POP, new Uint8Array([9]), (m) => ed25519.sign(m, other.edSeed), (m, ctx) => ml_dsa65.sign(m, ml.secretKey, { context: ctx }))).rejects.toThrow(/mixed-credential/);
+  });
+
+  it("ids are the full 32-byte digest", () => {
+    expect(creds["admin-phone"]!.credId).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("a signature names the keys' own credential id", () => {

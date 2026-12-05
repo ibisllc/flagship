@@ -56,11 +56,11 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
   const raMl = rnd();
   const ra = signer(raEd, raMl);
   const ksSecrets = generateCredentialSecrets("key-surface");
-  const ks = credentialFromSecrets(ksSecrets, "key-surface", "software", now - 2000, "none");
+  const ks = credentialFromSecrets(ksSecrets, "key-surface", "software", now - 2000);
   const kind = opts.browserKind ?? "browser";
   const brSecrets = generateCredentialSecrets(kind);
-  const br = credentialFromSecrets(brSecrets, kind, "software", now - 2000, "none");
-  const ksEntry = { id: ks.credId, kind: "key-surface" as const, recordHash: ks.recordHash, custody: "software" as const, permissions: ["admin", "checkpoint", "restore-unlock"] };
+  const br = credentialFromSecrets(brSecrets, kind, "software", now - 2000);
+  const ksEntry = { id: ks.credId, kind: "key-surface" as const, recordHash: ks.recordHash, custody: "software" as const, permissions: ["admin", "restore-unlock"] };
   const genesis: AuthStateBody = {
     v: 1,
     accountId,
@@ -98,7 +98,7 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
   const checkpoint = signCheckpoint(
     { accountId, version: 2, stateHash: stateHash(change), issuedAt: now - 400 },
     ks.credId,
-    cat(ksSecrets.ckptEdSeed!, ksSecrets.ckptMldsaSeed!),
+    ksSecret,
   );
   const recipientKeyId = recoveryRecipientKeyId(Buffer.from(SIGNUP_PASSKEY.credentialIdHex, "hex"));
   const blob = sealRecoveryRecordV4(

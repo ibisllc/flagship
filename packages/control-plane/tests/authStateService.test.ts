@@ -247,9 +247,9 @@ describe.each(adapters)("auth-state service (%s)", (_name, make) => {
   it("keeps a checkpoint that names the head, and answers auth-state-unknown for one naming a newer state", async () => {
     const w = await world();
     const admin = fixtureCredential("admin-phone");
-    const sk = admin.checkpointSecret;
-    const bySigningPair = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW }, admin.id, new Uint8Array([...admin.edSeed, ...admin.mldsaSeed]));
-    expect(code(await handlePostCheckpoint(w.deps, A, bySigningPair))).toBe("bad-signature");
+    const sk = new Uint8Array([...admin.edSeed, ...admin.mldsaSeed]);
+    const byOtherKey = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW }, admin.id, new Uint8Array([...fixtureCredential("stranger").edSeed, ...fixtureCredential("stranger").mldsaSeed]));
+    expect(code(await handlePostCheckpoint(w.deps, A, byOtherKey))).toBe("bad-signature");
     const cp = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW }, admin.id, sk);
     expect((await handlePostCheckpoint(w.deps, A, cp)).status).toBe(200);
     expect(((await handleGetAuthState(w.deps, A, "0")).body as { checkpoints: unknown[] }).checkpoints).toHaveLength(1);
@@ -259,7 +259,7 @@ describe.each(adapters)("auth-state service (%s)", (_name, make) => {
     const stale = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW - 2 * DAY }, admin.id, sk);
     expect((await handlePostCheckpoint(w.deps, A, stale)).status).toBeGreaterThanOrEqual(400);
     const browser = fixtureCredential("browser");
-    const byBrowser = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW }, browser.id, browser.checkpointSecret);
+    const byBrowser = signCheckpoint({ accountId: A, version: 1, stateHash: SH.g1, issuedAt: NOW }, browser.id, new Uint8Array([...browser.edSeed, ...browser.mldsaSeed]));
     expect((await handlePostCheckpoint(w.deps, A, byBrowser)).status).toBeGreaterThanOrEqual(400);
   });
 });

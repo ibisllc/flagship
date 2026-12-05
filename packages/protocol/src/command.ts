@@ -190,7 +190,7 @@ export function parseCommand(input: unknown): CommandParse {
   if (
     !isLowerHex(accountId, 16) ||
     !(serverId === "*" || isLowerHex(serverId, 32)) ||
-    !isLowerHex(signer, 16) ||
+    !isLowerHex(signer, 32) ||
     !isUint(authVersion) || authVersion < 1 ||
     !isLowerHex(stateHash, 32) ||
     !isLowerHex(nonce, 16) ||
@@ -237,8 +237,8 @@ export type CommandFreshness = "fresh" | "needs-fetch" | "auth-state-stale";
 
 export interface CommandContext {
   head: CommandHead;
-  /** The record store, keyed by recordHash (§28.2); the two signing keys and `uv` (signer rules) are read. */
-  records: Readonly<Record<string, { edPub: string; mldsaPub: string; uv?: string }>>;
+  /** The record store, keyed by recordHash (§28.2); the two signing keys are read. */
+  records: Readonly<Record<string, { edPub: string; mldsaPub: string }>>;
   /** This box's serverId; `null` when the verifier is `.com`. */
   serverId: string | null;
   now: number;
@@ -281,7 +281,7 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
   }
 }
 
-function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry, record: { uv?: string }): boolean {
+function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry, record: unknown): boolean {
   if (opName === "share.update" && entry.kind !== "share") return false;
   if (entry.kind === "share") {
     // §29.3 step 6: the op must be open to shares and name a server in the entry's `servers` (§28.4).

@@ -13,19 +13,18 @@ const hex = (b) => Buffer.from(b).toString("hex");
 const unhex = (h) => Uint8Array.from(Buffer.from(h, "hex"));
 const utf8 = (s) => new TextEncoder().encode(s);
 
-// Kind, custody and uv of each §26.6.1 fixture credential (the label is the weaker half, §27.3, so no fixture is
-// `hardware`; `admin-phone-2` stands for a time-window key, which cannot cancel a recovery, O-12).
+// Kind and custody of each §26.6.1 fixture credential (the label is the weaker half, §27.3, so no fixture is
+// `hardware`). R2: no `uv`, no checkpoint key.
 const FIXTURE_SHAPE = {
-  "admin-phone": ["phone", "hardware-wrapped", "per-use"],
-  "admin-phone-2": ["phone", "hardware-wrapped", "none"],
-  "member-phone": ["phone", "hardware-wrapped", "per-use"],
-  browser: ["browser", "software", "none"],
-  "key-surface": ["key-surface", "software", "none"],
-  watch: ["watch", "hardware-wrapped", "none"],
-  share: ["share", "hardware-wrapped", "per-use"],
-  stranger: ["phone", "software", "none"],
+  "admin-phone": ["phone", "hardware-wrapped"],
+  "admin-phone-2": ["phone", "hardware-wrapped"],
+  "member-phone": ["phone", "hardware-wrapped"],
+  browser: ["browser", "software"],
+  "key-surface": ["key-surface", "software"],
+  watch: ["watch", "hardware-wrapped"],
+  share: ["share", "hardware-wrapped"],
+  stranger: ["phone", "software"],
 };
-const CKPT_KINDS = new Set(["phone", "key-surface"]);
 
 // An order-8 point of Curve25519 (u-coordinate), small order.
 const SMALL_ORDER_X25519 = "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800";
@@ -35,19 +34,12 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   const createdAt = now - 60000;
   const secrets = {};
   const creds = {};
-  for (const [name, [kind, custody, uv]] of Object.entries(FIXTURE_SHAPE)) {
+  for (const [name, [kind, custody]] of Object.entries(FIXTURE_SHAPE)) {
     const f = { ...fixtures.credentials[name] };
     const s = { edSeed: unhex(f.edSeed), mldsaSeed: unhex(f.mldsaXi), kemUnlockSeed: unhex(f.kemUnlockSeed) };
     if (kind !== "watch") s.kemBackupSeed = unhex(f.kemBackupSeed);
-    if (CKPT_KINDS.has(kind)) {
-      s.ckptEdSeed = unhex(f.ckptEdSeed);
-      s.ckptMldsaSeed = unhex(f.ckptMldsaXi);
-    } else {
-      delete f.ckptEdSeed;
-      delete f.ckptMldsaXi;
-    }
     secrets[name] = s;
-    const { record, credId, recordHash } = C.credentialFromSecrets(s, kind, custody, createdAt, uv);
+    const { record, credId, recordHash } = C.credentialFromSecrets(s, kind, custody, createdAt);
     creds[name] = { ...f, record, credId, recordHash };
   }
   const cases = [];
@@ -69,7 +61,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     const p = C.parseCredentialRecord(record);
     const got = p.ok ? "ok" : p.code;
     if (got !== expect) throw new Error(`record ${name}: got ${got}, want ${expect}`);
-    add({ name, kind: "record", input: { record }, expect, ...(p.ok ? { output: { credId: p.credId, recordHash: p.recordHash } } : {}) });
+    // A string record is the wire text itself (§26.8: a reader parses it with a duplicate-detecting reader).
+    const input = typeof record === "string" ? { recordJson: record } : { record };
+    add({ name, kind: "record", input, expect, ...(p.ok ? { output: { credId: p.credId, recordHash: p.recordHash } } : {}) });
   };
   for (const [name, kind] of [["admin-phone", "phone"], ["watch", "watch"], ["browser", "browser"], ["key-surface", "key-surface"], ["share", "share"]]) {
     rec(`record-${kind}-ok`, creds[name].record, "ok");
@@ -89,14 +83,14 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   rec("record-unknown-custody", { ...phone, custody: "tee" }, "bad-encoding");
   rec("record-identity-ed25519", { ...phone, edPub: ED_IDENTITY }, "bad-public-key");
   rec("record-small-order-xwing", { ...phone, kemUnlockPub: phone.kemUnlockPub.slice(0, 2368) + SMALL_ORDER_X25519 }, "bad-public-key");
-  const { checkpointKey: _ck, ...phoneNoCkpt } = phone;
-  rec("record-phone-without-checkpoint-key", phoneNoCkpt, "bad-encoding");
-  rec("record-browser-with-checkpoint-key", { ...creds.browser.record, checkpointKey: phone.checkpointKey }, "bad-encoding");
-  rec("record-checkpoint-key-equals-signing-pair", { ...phone, checkpointKey: { edPub: phone.edPub, mldsaPub: phone.mldsaPub } }, "bad-public-key");
-  rec("record-checkpoint-key-extra-field", { ...phone, checkpointKey: { ...phone.checkpointKey, x: "00" } }, "bad-encoding");
-  rec("record-unknown-uv", { ...phone, uv: "session" }, "bad-encoding");
-  const { uv: _uv, ...noUv } = phone;
-  rec("record-missing-uv", noUv, "bad-encoding");
+  // R2: `uv` and `checkpointKey` are gone; either is now an extra field.
+  rec("record-with-uv", { ...phone, uv: "per-use" }, "bad-encoding");
+  rec("record-with-checkpoint-key", { ...phone, checkpointKey: { edPub: creds.stranger.record.edPub, mldsaPub: creds.stranger.record.mldsaPub } }, "bad-encoding");
+  rec("record-kem-unlock-equals-backup", { ...phone, kemBackupPub: phone.kemUnlockPub }, "bad-public-key");
+  const phoneText = JSON.stringify(phone);
+  rec("record-text-ok", phoneText, "ok");
+  rec("record-duplicate-member", phoneText.replace('{"', `{"custody":"software","`), "bad-encoding");
+  rec("record-duplicate-member-escaped", phoneText.replace('{"', `{"cust\\u006fdy":"software","`), "bad-encoding");
   rec("record-mlkem-modulus", { ...phone, kemBackupPub: "ff".repeat(1184) + phone.kemBackupPub.slice(2368) }, "bad-public-key");
 
   // signature
@@ -130,6 +124,11 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   sig("sig-tampered-ed-half", { ...adminSig, ed: flip(adminSig.ed, 10) }, "mixed-credential");
   sig("sig-tampered-payload", adminSig, "bad-signature", { payload: utf8("flagship/q01-credential-vector|other") });
   sig("sig-uppercase-hex", { ...adminSig, ed: adminSig.ed.toUpperCase() }, "bad-encoding");
+  sig("sig-uppercase-hex-mldsa", { ...adminSig, mldsa: adminSig.mldsa.toUpperCase() }, "bad-encoding");
+  // §27.2 step 1 before step 2: a malformed half is bad-encoding even for an unknown signer.
+  sig("sig-uppercase-hex-unknown-cred", { ...sigOf("stranger"), ed: sigOf("stranger").ed.toUpperCase() }, "bad-encoding");
+  sig("sig-odd-length-half", { ...adminSig, ed: adminSig.ed.slice(0, -1) }, "bad-signature");
+  sig("sig-cred-16-bytes", { ...adminSig, cred: adminSig.cred.slice(0, 32) }, "bad-encoding");
   sig("sig-extra-field", { ...adminSig, alg: "x" }, "bad-encoding");
 
   // pop
@@ -152,19 +151,14 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
       opts.signedTranscript !== undefined ? opts.signedTranscript : transcript,
     );
     const popSig = opts.pop !== undefined ? opts.pop : C.signPop(secrets[opts.signer ?? credName], signedStatement, { deterministic: true });
-    let popCheckpoint;
-    if (c.record.checkpointKey) {
-      if (opts.popCheckpoint === "signing-pair") {
-        const s2 = C.signPop(secrets[credName], signedStatement, { deterministic: true });
-        popCheckpoint = { ed: s2.ed, mldsa: s2.mldsa };
-      } else if (opts.popCheckpoint !== null) {
-        popCheckpoint = C.signWithCheckpointKey(secrets[opts.signer ?? credName], C.TAG_ENROL_POP, utf8(signedStatement), { deterministic: true });
-      }
-    }
     let confirm;
     if (opts.swapSsB) {
       const other = C.kemConfirmChallenge(c.record, { unlock: unhex(caseRandom(`${name}/unlock`).eseed), backup: unhex(caseRandom(`${name}/other`).eseed) });
-      confirm = C.kemConfirm({ accountId, credId: c.credId, challenge, recordHash: c.recordHash, ssU: ch.ssU, ssB: other.ssB });
+      confirm = C.kemConfirm({ accountId, credId: c.credId, challenge, recordHash: c.recordHash, ssU: ch.ssU, ctU: ch.ctU, ssB: other.ssB, ctB: ch.ctB });
+    } else if (opts.otherCtB) {
+      // The device answered over another backup ciphertext (same shared secrets): the digest binding catches it (R2).
+      const other = C.kemConfirmChallenge(c.record, { unlock: unhex(caseRandom(`${name}/unlock`).eseed), backup: unhex(caseRandom(`${name}/other`).eseed) });
+      confirm = C.kemConfirm({ accountId, credId: c.credId, challenge, recordHash: c.recordHash, ssU: ch.ssU, ctU: ch.ctU, ssB: ch.ssB, ctB: other.ctB });
     } else {
       confirm = C.kemConfirmRespond(secrets[credName], { accountId, credId: c.credId, challenge, recordHash: c.recordHash, ctU: ch.ctU, ...(ch.ctB ? { ctB: ch.ctB } : {}) });
     }
@@ -180,8 +174,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
       kemConfirm: hex(confirm),
     };
     if (popSig !== null) input.pop = popSig;
-    if (popCheckpoint !== undefined) input.popCheckpoint = popCheckpoint;
-    const got = C.verifyEnrolmentProof({ record: c.record, accountId, challenge, transcript, ssU: ch.ssU, ...(ch.ssB ? { ssB: ch.ssB } : {}), pop: popSig ?? undefined, ...(popCheckpoint !== undefined ? { popCheckpoint } : {}), kemConfirm: confirm });
+    const got = C.verifyEnrolmentProof({ record: c.record, accountId, challenge, transcript, ssU: ch.ssU, ctU: ch.ctU, ...(ch.ssB ? { ssB: ch.ssB, ctB: ch.ctB } : {}), pop: popSig ?? undefined, kemConfirm: confirm });
     if (got !== expect) throw new Error(`pop ${name}: got ${got}, want ${expect}`);
     add({ name, kind: "pop", input, expect, ...(expect === "ok" ? { output: { statement, kemConfirm: hex(confirm) } } : {}) });
   };
@@ -193,9 +186,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   pop("pop-other-record", "member-phone", { signedRecordHash: creds["admin-phone-2"].recordHash }, "pop-bad-signature");
   pop("pop-signed-by-other-credential", "member-phone", { signer: "stranger" }, "pop-bad-signature");
   pop("pop-missing", "member-phone", { pop: null }, "signature-missing");
-  pop("pop-checkpoint-missing", "member-phone", { popCheckpoint: null }, "pop-bad-signature");
-  pop("pop-checkpoint-by-signing-pair", "member-phone", { popCheckpoint: "signing-pair" }, "pop-bad-signature");
   pop("kem-confirm-ssb-swapped", "browser", { swapSsB: true }, "kem-confirm-failed");
+  pop("kem-confirm-over-other-ciphertext", "browser", { otherCtB: true }, "kem-confirm-failed");
 
   const fixtureOut = {
     accountId,
@@ -207,11 +199,13 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     spec: "pq-suites.md §27",
     generator: "scripts/q01-vectors/credential.mjs",
     about:
-      "Per-device hybrid credentials: credential ids and record hashes of the §26.6.1 fixtures (kind, custody and uv per " +
-      "fixture as listed; phone and key-surface records carry the checkpoint key), record validation, the §27.2 verification order (signature cases resolve `known` fixture " +
+      "Per-device hybrid credentials (R2): 32-byte credential ids and record hashes of the §26.6.1 fixtures (kind and " +
+      "custody per fixture; no uv, no checkpoint key), record validation (a `recordJson` input is wire text and must be " +
+      "read with a duplicate-member-safe parser, §26.8), the §27.2 verification order (signature cases resolve `known` fixture " +
       "names to their records), and the §27.4 proof of possession with its KEM confirmation. Pop cases: the approver " +
       "holds ssU/ssB from its encapsulations (eseeds caseRandom(name + '/unlock'|'/backup')); a port with X-Wing also " +
-      "checks that decapsulating ctU/ctB with the fixture's KEM seeds gives them. ML-DSA signatures are deterministic.",
+      "checks that decapsulating ctU/ctB with the fixture's KEM seeds gives them; kemConfirm binds SHA-256(ctU) ‖ SHA-256(ctB). " +
+      "ML-DSA signatures are deterministic.",
     now,
     fixtures: fixtureOut,
     cases,

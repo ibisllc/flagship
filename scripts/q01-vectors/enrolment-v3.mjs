@@ -55,10 +55,6 @@ export async function generate({ fixtures: F, fx, now }) {
     const f = F.credentials[n];
     const secrets = { edSeed: unhex(f.edSeed), mldsaSeed: unhex(f.mldsaXi), kemUnlockSeed: unhex(f.kemUnlockSeed) };
     if (c.record.kind !== "watch") secrets.kemBackupSeed = unhex(f.kemBackupSeed);
-    if (c.record.checkpointKey) {
-      secrets.ckptEdSeed = unhex(f.ckptEdSeed);
-      secrets.ckptMldsaSeed = unhex(f.ckptMldsaXi);
-    }
     C[n] = { record: c.record, credId: c.credId, recordHash: c.recordHash, secrets };
   }
   const homeF = F.servers.home;
@@ -108,7 +104,7 @@ export async function generate({ fixtures: F, fx, now }) {
     recoveryAuthority: pubKey(ra),
     recoveryDelaySec: 259200,
     servers: [home],
-    credentials: [entry("admin-phone", ["admin", "checkpoint", "unlock:*", "wallet"])],
+    credentials: [entry("admin-phone", ["admin", "unlock:*", "wallet"])],
   };
   const admin = C["admin-phone"];
   const credSig = (body, n) => signAuthStateBody(body, "credential", concatSeeds(C[n].secrets), { cred: C[n].credId, deterministic: true });
@@ -119,7 +115,7 @@ export async function generate({ fixtures: F, fx, now }) {
     return { body, sigs: [credSig(body, signer)], records: [C[n].record] };
   };
   const checkpointOf = (hop, over = {}) =>
-    signCheckpoint({ accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt: now - 60_000, ...over }, admin.credId, concatCkpt(admin.secrets), { deterministic: true });
+    signCheckpoint({ accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt: now - 60_000, ...over }, admin.credId, concatSeeds(admin.secrets), { deterministic: true });
   const eseeds = (name) => ({
     subRoots: Buffer.concat([fx(`${name}/subroots-1`), fx(`${name}/subroots-2`)]),
     wallet: Buffer.concat([fx(`${name}/wallet-1`), fx(`${name}/wallet-2`)]),
@@ -143,8 +139,7 @@ export async function generate({ fixtures: F, fx, now }) {
   reqCase("request-empty-label", { ...memberReq, label: "" }, "bad-encoding");
   reqCase("request-label-65-bytes", { ...memberReq, label: "é".repeat(32) + "x" }, "bad-encoding");
   {
-    const { checkpointKey: _c, ...noCkpt } = C["member-phone"].record;
-    reqCase("request-bad-record", { ...memberReq, record: noCkpt }, "bad-encoding");
+    reqCase("request-bad-record", { ...memberReq, record: { ...C["member-phone"].record, uv: "per-use" } }, "bad-encoding");
   }
   reqCase("request-unknown-type", { ...memberReq, t: "enrol-hello" }, "unsupported-version");
   reqCase("request-extra-field", { ...memberReq, x: 1 }, "bad-encoding");
@@ -161,10 +156,7 @@ export async function generate({ fixtures: F, fx, now }) {
     if (mutate.otherChallenge) proveMsg = { ...ch.message, challenge: hex(fx(`${name}/other`)) };
     if (mutate.otherCiphertext) proveMsg = enrolChallenge(accountId, c.record, { challenge, eseeds: { unlock: eu, backup: Buffer.concat([fx(`${name}/x-1`), fx(`${name}/x-2`)]) } }).message;
     let p = enrolProve(c.secrets, req, proveMsg, mutate.otherTranscript ? hex(fx(`${name}/other-transcript`)) : transcript, { deterministic: true });
-    if (mutate.dropCheckpointPop) {
-      const { popCheckpoint: _p, ...rest } = p;
-      p = rest;
-    }
+    if (mutate.extraPopCheckpoint) p = { ...p, popCheckpoint: { ed: p.pop.ed, mldsa: p.pop.mldsa } };
     const got = verifyEnrolProof(c.record, ch.secret, transcript, p);
     if (got !== expect) throw new Error(`proof ${name}: got ${got}, want ${expect}`);
     cases.push({
@@ -189,7 +181,7 @@ export async function generate({ fixtures: F, fx, now }) {
   proofCase("proof-other-challenge", "member-phone", "pop-bad-signature", { otherChallenge: true });
   proofCase("proof-other-transcript", "member-phone", "pop-bad-signature", { otherTranscript: true });
   proofCase("proof-kem-other-ciphertext", "member-phone", "kem-confirm-failed", { otherCiphertext: true });
-  proofCase("proof-without-checkpoint-pop", "member-phone", "pop-bad-signature", { dropCheckpointPop: true });
+  proofCase("proof-with-checkpoint-pop", "member-phone", "bad-encoding", { extraPopCheckpoint: true });
 
   // ── result (step 5) ──
   const resultCase = (name, n, permissions, requested, expect, o = {}) => {
@@ -228,7 +220,7 @@ export async function generate({ fixtures: F, fx, now }) {
     cases.push({ name, kind: "result", input: { credential: target, requested, message: msg }, expect, ...(output ? { output } : {}) });
   };
   resultCase("result-member-phone", "member-phone", ["order:apps", "unlock:*"], ["order:apps", "unlock:*"], "ok");
-  resultCase("result-admin-phone-gets-umk", "admin-phone-2", ["admin", "checkpoint", "unlock:*"], ["admin", "checkpoint", "unlock:*"], "ok");
+  resultCase("result-admin-phone-gets-umk", "admin-phone-2", ["admin", "unlock:*"], ["admin", "unlock:*"], "ok");
   resultCase("result-watch-no-sub-roots", "watch", [`unlock:${HOME}`], [`unlock:${HOME}`], "ok");
   resultCase("result-browser-with-wallet", "browser", ["order:apps", "wallet"], ["order:apps", "wallet"], "ok");
   resultCase("result-narrowed-permissions", "member-phone", ["order:apps"], ["order:apps", "unlock:*"], "ok");
@@ -264,7 +256,7 @@ export async function generate({ fixtures: F, fx, now }) {
     about:
       "Enrolment v3 over a QR pipe v3 channel. Credentials are the credential set's fixtures (records and seeds). " +
       "Kind request: parseEnrolRequest (output credId, recordHash, fingerprint). Kind proof: the admin's check of " +
-      "the new device's proof against its own challenge and ss values with transcript T (a signing port also " +
+      "the new device's proof against its own challenge (whose ctUnlock/ctBackup the KEM confirmation binds, R2) and ss values with transcript T (a signing port also " +
       "recomputes the proof from the seeds and the challenge: deterministic). Kind result: the new device accepts " +
       "the enrol-result with its kemBackup seed (output: head version and hash, its permissions, the opened " +
       "secrets). Sub-roots, wallet key and UMK derive from UMK = 0x51…; seals are deterministic (eseeds from the " +
@@ -278,6 +270,4 @@ export async function generate({ fixtures: F, fx, now }) {
 function concatSeeds(s) {
   return new Uint8Array([...s.edSeed, ...s.mldsaSeed]);
 }
-function concatCkpt(s) {
-  return new Uint8Array([...s.ckptEdSeed, ...s.ckptMldsaSeed]);
-}
+

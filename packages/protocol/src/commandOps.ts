@@ -125,9 +125,10 @@ export function commandFamily(opName: string): string {
 
 
 /**
- * §28.4 (owner decision O-12): who may cancel a recovery. The entry holds `admin`, its custody is `hardware-wrapped`
- * or `hardware`, and its record says `uv: "per-use"` (a live user verification at every signature).
+ * Interim (P01R): R2 deletes the record's `uv` and makes recovery cancels factor-proved, never a credential (§28.4,
+ * §32.6); P02R/P03R remove `recovery.cancel` and this rule. Until then: an admin entry of custody `hardware-wrapped`
+ * or `hardware`. `record` is accepted and ignored so the callers keep their shape.
  */
-export function canCancelRecovery(entry: { permissions: readonly string[]; custody?: string }, record: { uv?: string } | undefined): boolean {
-  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware") && record?.uv === "per-use";
+export function canCancelRecovery(entry: { permissions: readonly string[]; custody?: string }, _record?: unknown): boolean {
+  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware");
 }

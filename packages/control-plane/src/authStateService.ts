@@ -127,8 +127,8 @@ export async function comAccountCommandState(deps: AuthStateServiceDeps, account
 }
 
 function commandStateOf(deps: AuthStateServiceDeps, head: AuthState, cps: unknown[]): ComAccountCommandState {
-  const records: Record<string, { edPub: string; mldsaPub: string; uv?: string }> = {};
-  for (const [h, r] of head.records) records[h] = { edPub: r.edPub, mldsaPub: r.mldsaPub, ...(r.uv !== undefined ? { uv: r.uv } : {}) };
+  const records: Record<string, { edPub: string; mldsaPub: string }> = {};
+  for (const [h, r] of head.records) records[h] = { edPub: r.edPub, mldsaPub: r.mldsaPub };
   return {
     head: { body: head.body, stateHash: head.stateHash },
     records,
@@ -426,7 +426,7 @@ export async function runRecoveryTick(deps: AuthStateServiceDeps, limit = RECOVE
 /**
  * `POST /api/accounts/:id/recovery-cancel` with a `recovery.cancel` command (§29.5, target `com`, window R). Only `.com`
  * decides a cancel: the command passes §29.3 with its signer rule `canCancelRecovery` (`admin`, custody `hardware` or
- * `hardware-wrapped`, record `uv: per-use`; anything else `permission-denied`), the record is pending and not a retry,
+ * `hardware-wrapped`, interim until P04R; anything else `permission-denied`), the record is pending and not a retry,
  * and `cmd.issuedAt < cancelBy`. The cancel runs once (§29.4); `.com` keeps the command so boxes can verify and replay it.
  */
 export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId: string, input: unknown): Promise<HandlerResponseWithHeaders> {

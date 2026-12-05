@@ -52,7 +52,7 @@ describe("auth-state vectors (§28)", () => {
   for (const c of V.cases) {
     it(`${c.kind}: ${c.name} → ${c.expect}`, () => {
       if (c.kind === "hop") {
-        const r = verifyHop(chain(c.input.chain), hopOf(c.input.hop), undefined, NOW);
+        const r = verifyHop(chain(c.input.chain), c.input.hopJson ?? hopOf(c.input.hop), undefined, NOW);
         expect(r.ok ? "ok" : r.code).toBe(c.expect);
         if (r.ok) expect({ version: r.state.body.version, stateHash: r.state.stateHash }).toEqual(c.output);
         if (!r.ok && r.code === "unsupported-version") expect(typeof r.got).toBe("string");
@@ -121,8 +121,8 @@ describe("auth-state helpers", () => {
 
   it("classes sensitive permissions (§28.4) and lets an op row override", () => {
     expect(["admin", "order:lifecycle", "order:debug", `restore-to:*`].map((p) => isSensitive(p))).toEqual([true, true, true, true]);
-    expect(["order:apps", "order:members", "unlock:*", "restore-unlock", "checkpoint", "backup-open:*"].map((p) => isSensitive(p))).toEqual(
-      [false, false, false, false, false, false],
+    expect(["order:apps", "order:members", "unlock:*", "restore-unlock", "backup-open:*"].map((p) => isSensitive(p))).toEqual(
+      [false, false, false, false, false],
     );
     expect(isSensitive({ op: "server.backup-now" })).toBe(false);
     expect(isSensitive("server.backup-now")).toBe(false);

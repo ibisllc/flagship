@@ -91,7 +91,7 @@ describe("auth-state holder: fetch, verify, persist", () => {
   it("derives the device book and the server set from the head, dropping expired credentials", async () => {
     const c = new Chain(T0);
     c.change({
-      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.member, ["unlock:*"], { expiresAt: T0 + 2 * DAY })].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["unlock:*"], { expiresAt: T0 + 2 * DAY })].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
@@ -271,7 +271,7 @@ describe("auth-state holder: checkpoints and the 24-hour rule (OT-7)", () => {
     await h.load();
     await h.sync();
     const { signCheckpoint } = await import("@flagship/protocol");
-    const bad = signCheckpoint({ accountId: c.accountId, version: 2, stateHash: stateHash(c.head.body), issuedAt: now }, c.member.id, c.member.ckpt!.secret);
+    const bad = signCheckpoint({ accountId: c.accountId, version: 2, stateHash: stateHash(c.head.body), issuedAt: now }, c.member.id, c.member.secret);
     expect(await h.offerCheckpoint(bad)).toBe("permission-denied");
     expect(h.freshness()).not.toBe("fresh");
   });
@@ -359,7 +359,7 @@ describe("auth-state holder: recovery-replace (§32.3, O-12)", () => {
   it("a software admin cannot cancel (O-12), and its change is refused while a recovery is pending", async () => {
     const c = new Chain(T0);
     c.change({
-      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.softAdmin, ["admin", "checkpoint", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.softAdmin, ["admin", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];

@@ -39,7 +39,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     const f = fixtures.credentials[n];
     const record = p01[n].record;
     const tag = Buffer.from("flagship/credential-record/v1");
-    const id = hex(sha256(Buffer.from("flagship/credential-id/v1"), unhex(record.edPub), unhex(record.mldsaPub)).subarray(0, 16));
+    const id = hex(sha256(Buffer.from("flagship/credential-id/v1"), unhex(record.edPub), unhex(record.mldsaPub)));
     const recordHash = hex(sha256(Buffer.from([tag.length]), tag, Buffer.from(P.canonicalJson(record))));
     if (id !== p01[n].credId || recordHash !== p01[n].recordHash || record.edPub !== hex(P.hybridSigKeygen(unhex(f.edSeed), unhex(f.mldsaXi)).publicKey.subarray(0, 32))) {
       throw new Error(`credential fixture ${n} disagrees with test-vectors/credential`);
@@ -56,12 +56,13 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     ...extra,
   });
   const headCreds = [
-    entry("admin-phone", ["admin", "checkpoint", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-to:*", "unlock:*"]),
+    entry("admin-phone", ["admin", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-to:*", "unlock:*"]),
     entry("member-phone", ["order:apps", "order:members", `unlock:${HOME}`]),
     entry("browser", ["order:apps", "order:lifecycle", `unlock:${HOME}`]),
-    // admin-phone-2: hardware-wrapped with uv "none", key-surface: software (neither may cancel a recovery, O-12).
-    entry("admin-phone-2", ["admin", "checkpoint", "order:lifecycle"]),
-    entry("key-surface", ["admin", "checkpoint"]),
+    // key-surface: a software admin, which the interim recovery-cancel rule refuses (R2 deletes `uv`; P03R removes
+    // recovery.cancel).
+    entry("admin-phone-2", ["admin", "order:lifecycle"]),
+    entry("key-surface", ["admin"]),
     entry("watch", ["unlock:*"], { expiresAt: now - HOUR }),
     entry("share", ["order:apps", "order:lifecycle", "order:members", `unlock:${HOME}`], { servers: [HOME] }),
   ].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -123,7 +124,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     }
     cases.push(c);
   };
-  const records = Object.fromEntries(Object.values(creds).map((c) => [c.recordHash, { edPub: c.record.edPub, mldsaPub: c.record.mldsaPub, uv: c.record.uv }]));
+  const records = Object.fromEntries(Object.values(creds).map((c) => [c.recordHash, { edPub: c.record.edPub, mldsaPub: c.record.mldsaPub }]));
   const adminIds = new Set(headCreds.filter((c) => c.permissions.includes("admin")).map((c) => c.id));
   const ctxFor = (verifier, checkpoints) => ({
     head,
@@ -213,8 +214,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");
   // who may cancel a recovery (O-12)
   const cancel = { proposalHash: D32("proposal") };
-  verify("ok-recovery-cancel-per-use-admin", "com", signed("ok-recovery-cancel-per-use-admin", "admin-phone", "recovery.cancel", "*", cancel), "ok");
-  verify("recovery-cancel-uv-none-admin", "com", signed("recovery-cancel-uv-none-admin", "admin-phone-2", "recovery.cancel", "*", cancel), "permission-denied");
+  verify("ok-recovery-cancel-hardware-admin", "com", signed("ok-recovery-cancel-hardware-admin", "admin-phone", "recovery.cancel", "*", cancel), "ok");
   verify("recovery-cancel-software-admin", "com", signed("recovery-cancel-software-admin", "key-surface", "recovery.cancel", "*", cancel), "permission-denied");
   verify("recovery-cancel-at-a-box", "home", signed("recovery-cancel-at-a-box", "admin-phone", "recovery.cancel", "*", cancel), "wrong-server");
   verify("recovery-cancel-window-d", "com", signed("recovery-cancel-window-d", "admin-phone", "recovery.cancel", "*", cancel, { expiresAt: issuedAt + DAY }), "bad-window");

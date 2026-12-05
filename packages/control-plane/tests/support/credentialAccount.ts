@@ -25,8 +25,6 @@ export interface FixtureCredential {
   recordHash: string;
   edSeed: Uint8Array;
   mldsaSeed: Uint8Array;
-  /** The checkpoint key's secret (Ed25519 seed ‖ ML-DSA ξ; O-13); only phones and key surfaces hold one. */
-  checkpointSecret: Uint8Array;
 }
 
 /** One of the fixture credentials (`admin-phone`, `admin-phone-2`, `member-phone`, `browser`, ...). */
@@ -38,7 +36,6 @@ export function fixtureCredential(name: string): FixtureCredential {
     recordHash: c.recordHash,
     edSeed: fx(`${name}/ed`),
     mldsaSeed: fx(`${name}/mldsa`),
-    checkpointSecret: new Uint8Array([...fx(`${name}/ckpt-ed`), ...fx(`${name}/ckpt-mldsa`)]),
   };
 }
 

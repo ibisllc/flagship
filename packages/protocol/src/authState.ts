@@ -12,7 +12,8 @@ import {
   credentialId,
   CREDENTIAL_KINDS,
   CUSTODY_ORDER,
-  CHECKPOINT_KEY_KINDS,
+  ADMIN_KINDS,
+  CREDENTIAL_ID_LEN,
   parseCredentialRecord,
   recordHash,
   verifyCredentialSignature,
@@ -30,6 +31,7 @@ import {
   SUITE_HYBRID_SIG_ED25519_MLDSA65_V1,
 } from "./pqHybrid.js";
 import { OPS, canCancelRecovery, commandIsSensitive, COMMAND_WINDOW_R } from "./commandOps.js";
+import { parseJsonStrict } from "./strictJson.js";
 import { canonicalJson, canonicalJsonBytes, hexToBytes, isLowerHex } from "./webEnvelope.js";
 import type { Bytes } from "./types.js";
 
@@ -43,6 +45,16 @@ export const CHECKPOINT_MAX_AGE_MS = 86_400_000;
 /** §28.1: exactly 72 h; only a gym build accepts another value. */
 export const RECOVERY_DELAY_SEC = 259_200;
 export const ZERO_HASH = "0".repeat(64);
+
+/** §26.8 caps (`bad-encoding` above them). */
+export const AUTH_CAPS = {
+  credentials: 128,
+  servers: 64,
+  permissions: 64,
+  records: 16,
+  sigs: 3,
+  bodyBytes: 256 * 1024,
+} as const;
 
 export const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate"] as const;
 export type AuthTransition = (typeof TRANSITIONS)[number];
@@ -61,11 +73,10 @@ export const PERMISSIONS = [
   "backup-open",
   "restore-to",
   "restore-unlock",
-  "checkpoint",
   "wallet",
 ] as const;
 
-const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint|wallet)$/;
+const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet)$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -201,6 +212,8 @@ const hex = (b: Bytes): string => Array.from(b, (x) => x.toString(16).padStart(2
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 1;
+/** Lowercase hex digits of any length: a malformed signature half is `bad-encoding`, a wrong length `bad-signature` (§26.2). */
+const isHexDigits = (x: unknown): boolean => typeof x === "string" && /^[0-9a-f]*$/.test(x);
 
 function exactKeys(o: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): void {
   for (const k of required) if (!(k in o)) refuse("bad-encoding");
@@ -263,7 +276,7 @@ function parseSignerKey(x: unknown): AuthSignerKey {
   if (!isObj(x)) refuse("bad-encoding");
   const o = x as Record<string, unknown>;
   exactKeys(o, ["id", "edPub", "mldsaPub"]);
-  if (!isLowerHex(o.id, 16) || !isLowerHex(o.edPub, 32) || !isLowerHex(o.mldsaPub, 1952)) refuse("bad-encoding");
+  if (!isLowerHex(o.id, CREDENTIAL_ID_LEN) || !isLowerHex(o.edPub, 32) || !isLowerHex(o.mldsaPub, 1952)) refuse("bad-encoding");
   if (credentialId(hexToBytes(o.edPub as string), hexToBytes(o.mldsaPub as string)) !== o.id) refuse("bad-encoding");
   return o as unknown as AuthSignerKey;
 }
@@ -291,7 +304,7 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
   if (hex(pqKeyId(SUITE_HYBRID_SEAL_V1, hexToBytes(r.xwingPub as string))) !== r.keyId) refuse("bad-encoding");
   if (opts.gym ? !isPosInt(b.recoveryDelaySec) : b.recoveryDelaySec !== RECOVERY_DELAY_SEC) refuse("bad-encoding");
 
-  if (!Array.isArray(b.servers)) refuse("bad-encoding");
+  if (!Array.isArray(b.servers) || b.servers.length > AUTH_CAPS.servers) refuse("bad-encoding");
   const servers = b.servers as unknown[];
   const domains = new Set<string>();
   for (const s of servers) {
@@ -311,7 +324,7 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
   }
   if (!strictlySorted(servers.map((s) => (s as AuthServerEntry).serverId))) refuse("bad-encoding");
 
-  if (!Array.isArray(b.credentials)) refuse("bad-encoding");
+  if (!Array.isArray(b.credentials) || b.credentials.length > AUTH_CAPS.credentials) refuse("bad-encoding");
   const creds = b.credentials as unknown[];
   for (const c of creds) {
     if (!isObj(c)) refuse("bad-encoding");
@@ -322,8 +335,8 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
       const sv = e.servers;
       if (!Array.isArray(sv) || sv.length === 0 || !sv.every((x) => isLowerHex(x, 32)) || !strictlySorted(sv as string[])) refuse("bad-encoding");
     }
-    if (!isLowerHex(e.id, 16) || !isLowerHex(e.recordHash, 32) || !CUSTODY_ORDER.includes(e.custody as Custody)) refuse("bad-encoding");
-    if (!Array.isArray(e.permissions) || e.permissions.length === 0) refuse("bad-encoding");
+    if (!isLowerHex(e.id, CREDENTIAL_ID_LEN) || !isLowerHex(e.recordHash, 32) || !CUSTODY_ORDER.includes(e.custody as Custody)) refuse("bad-encoding");
+    if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.length > AUTH_CAPS.permissions) refuse("bad-encoding");
     const perms = e.permissions as unknown[];
     for (const p of perms) if (!parsePermission(p)) refuse("bad-encoding");
     if (!strictlySorted(perms as string[])) refuse("bad-encoding");
@@ -331,6 +344,7 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
     if (e.expiresAt !== undefined && !isTime(e.expiresAt)) refuse("bad-encoding");
   }
   if (!strictlySorted(creds.map((c) => (c as AuthCredentialEntry).id))) refuse("bad-encoding");
+  if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
 
   if (b.policy !== undefined) {
     if (!isObj(b.policy)) refuse("bad-encoding");
@@ -350,9 +364,9 @@ function parseSig(x: unknown): AuthHopSig {
   if (!SIGNER_ROLES.includes(s.role as AuthSignerRole)) refuse("bad-encoding");
   if (s.role === "credential") {
     exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
-    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
+    if (!isLowerHex(s.cred, CREDENTIAL_ID_LEN)) refuse("bad-encoding");
   } else exactKeys(s, ["role"], ["ed", "mldsa"]);
-  for (const k of ["ed", "mldsa"] as const) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
+  for (const k of ["ed", "mldsa"] as const) if (s[k] !== undefined && !isHexDigits(s[k])) refuse("bad-encoding");
   return s as unknown as AuthHopSig;
 }
 
@@ -376,6 +390,7 @@ function parseHopOrThrow(json: unknown, opts: AuthVerifyOptions): AuthHop {
   exactKeys(h, ["body", "sigs", "records"], ["rp3"]);
   if (h.rp3 !== undefined && (body.transition !== "recovery-replace" || typeof h.rp3 !== "string" || !RP3.test(h.rp3))) refuse("bad-encoding");
   if (!Array.isArray(h.sigs) || !Array.isArray(h.records)) refuse("bad-encoding");
+  if ((h.sigs as unknown[]).length > AUTH_CAPS.sigs || (h.records as unknown[]).length > AUTH_CAPS.records) refuse("bad-encoding");
   const sigs = (h.sigs as unknown[]).map(parseSig);
   const sortKeys = sigs.map((s) => `${s.role}\u0000${s.cred ?? ""}`);
   if (!strictlySorted(sortKeys)) refuse("bad-encoding");
@@ -392,7 +407,7 @@ function parseHopOrThrow(json: unknown, opts: AuthVerifyOptions): AuthHop {
 
 function safeJson(s: string): unknown {
   try {
-    return JSON.parse(s);
+    return parseJsonStrict(s);
   } catch {
     return refuse("bad-encoding");
   }
@@ -437,12 +452,16 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
   const body = hop.body;
   const fresh = new Map<string, CredentialRecord>();
   for (const r of hop.records) fresh.set(credentialId(hexToBytes(r.edPub), hexToBytes(r.mldsaPub)), r);
+  // §26.8 deterministic delivery: the hop carries exactly the records its body names that no entry of S_prev names
+  // (every record for a genesis), whatever the verifier already holds.
+  const carried = new Set((prev?.body.credentials ?? []).map((c) => c.recordHash));
   const used = new Set<string>();
   const merged = new Map<string, CredentialRecord>();
   for (const c of body.credentials) {
-    let rec = store.get(c.recordHash);
-    if (rec) {
-      if (credentialId(hexToBytes(rec.edPub), hexToBytes(rec.mldsaPub)) !== c.id) refuse("bad-encoding");
+    let rec: CredentialRecord | undefined;
+    if (carried.has(c.recordHash)) {
+      rec = store.get(c.recordHash);
+      if (!rec || credentialId(hexToBytes(rec.edPub), hexToBytes(rec.mldsaPub)) !== c.id) refuse("bad-encoding");
     } else {
       rec = fresh.get(c.id);
       if (!rec || recordHash(rec) !== c.recordHash) refuse("bad-encoding");
@@ -486,7 +505,8 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
     let keys: { edPub: string; mldsaPub: string };
     let entry: AuthCredentialEntry | undefined;
     if (s.role === "credential") {
-      entry = credentialIn(keyState, s.cred!, now);
+      // §28.11 historical validation: the signer must be unexpired at the hop's own issuedAt.
+      entry = credentialIn(keyState, s.cred!, body.issuedAt);
       if (!entry) refuse("signer-unknown");
       const rec = keyRecords.get(entry!.recordHash);
       if (!rec) refuse("signer-unknown");
@@ -501,7 +521,7 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
 
   // 5. scope, an admin left, custody policy.
   checkScope(prev?.body ?? null, body);
-  if (!body.credentials.some((c) => activeAt(c, now) && c.permissions.includes("admin"))) refuse("no-admin-left");
+  if (!body.credentials.some((c) => activeAt(c, body.issuedAt) && c.permissions.includes("admin"))) refuse("no-admin-left");
   const min = body.policy?.minCustody ?? {};
   for (const c of body.credentials) {
     for (const p of c.permissions) {
@@ -518,13 +538,13 @@ function checkScope(prev: AuthStateBody | null, b: AuthStateBody): void {
     for (const p of c.permissions) {
       const q = parsePermission(p)!;
       if (q.server && q.server !== "*" && !serverIds.has(q.server)) refuse("auth-state-scope");
-      if (c.kind === "browser" && (q.name === "admin" || q.name === "restore-unlock" || q.name === "checkpoint")) refuse("auth-state-scope");
+      if (c.kind === "browser" && (q.name === "admin" || q.name === "restore-unlock")) refuse("auth-state-scope");
       if (c.kind === "watch" && q.name !== "unlock") refuse("auth-state-scope");
       if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*" && (c.servers ?? []).includes(q.server!)) &&
         q.name !== "order:apps" && q.name !== "order:members" && q.name !== "order:lifecycle") {
         refuse("auth-state-scope");
       }
-      if ((q.name === "admin" || q.name === "checkpoint") && !CHECKPOINT_KEY_KINDS.includes(c.kind)) refuse("auth-state-scope");
+      if (q.name === "admin" && !ADMIN_KINDS.includes(c.kind)) refuse("auth-state-scope");
       if (q.name === "wallet" && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
     }
     for (const sv of c.servers ?? []) if (!serverIds.has(sv)) refuse("auth-state-scope");
@@ -576,8 +596,11 @@ export interface AuthCheckpoint {
   version: number;
   stateHash: string;
   issuedAt: number;
-  /** Signed by the credential's checkpoint key (§27.1, §28.7; owner decision O-13). */
-  sig: { role: "checkpoint-key"; cred: string; ed?: string; mldsa?: string };
+  /**
+   * Interim (P01R): R2 deletes checkpoints and the checkpoint key (§28.7; head receipts replace them in P46, and P02R
+   * removes this code). Until then a checkpoint is signed by an admin credential's own signing pair.
+   */
+  sig: { role: "credential"; cred: string; ed?: string; mldsa?: string };
 }
 
 /** The signed bytes: `flagship/auth-checkpoint/v1|<accountId>|<version>|<stateHash>|<issuedAt>`. */
@@ -592,7 +615,7 @@ export type AuthCheckpointResult = "ok" | "needs-fetch" | AuthStateCode;
  * account `bad-encoding`), `not-yet-valid`, age over 24 h or a version below the head (`auth-state-stale`), a version
  * above the head (`needs-fetch`: valid-looking, its state is not held yet), another hash at the head's version
  * (`auth-state-fork`), the signature (§27.2 codes), then the signer's permission (`permission-denied` unless it holds
- * `admin` or `checkpoint` in the head).
+ * `admin` in the head). Interim until P02R/P46 (see `AuthCheckpoint`).
  */
 export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): AuthCheckpointResult {
   if (!isObj(cp)) return "bad-encoding";
@@ -603,10 +626,10 @@ export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): Aut
     if (!isLowerHex(c.accountId, 16) || !isPosInt(c.version) || !isLowerHex(c.stateHash, 32) || !isTime(c.issuedAt)) refuse("bad-encoding");
     if (!isObj(c.sig)) refuse("bad-encoding");
     const s = c.sig as Record<string, unknown>;
-    if (s.role !== "checkpoint-key") refuse("bad-encoding");
+    if (s.role !== "credential") refuse("bad-encoding");
     exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
-    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
-    for (const k of ["ed", "mldsa"] as const) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
+    if (!isLowerHex(s.cred, CREDENTIAL_ID_LEN)) refuse("bad-encoding");
+    for (const k of ["ed", "mldsa"] as const) if (s[k] !== undefined && !isHexDigits(s[k])) refuse("bad-encoding");
   } catch (e) {
     return asRefusal(e).code;
   }
@@ -622,10 +645,9 @@ export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): Aut
   const entry = credentialIn(head.body, s.cred, now);
   const rec = entry && head.records.get(entry.recordHash);
   if (!entry || !rec) return "signer-unknown";
-  if (!rec.checkpointKey) return "permission-denied";
-  const r = verifySig(rec.checkpointKey, TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
+  const r = verifySig(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
   if (r !== "ok") return r as AuthStateCode;
-  if (!entry.permissions.includes("admin") && !entry.permissions.includes("checkpoint")) return "permission-denied";
+  if (!entry.permissions.includes("admin")) return "permission-denied";
   return "ok";
 }
 
@@ -718,7 +740,7 @@ export type RecoveryEvent =
 export const RECOVERY_RETRY_DELAY_MS = 604_800_000;
 export const RECOVERY_RETRY_WINDOW_MS = 2_592_000_000;
 
-/** §28.4 `canCancelRecovery` for `credId` in `head` (unexpired entry; its record's `uv`). */
+/** §28.4 `canCancelRecovery` for `credId` in `head` (unexpired entry; interim until P02R, see `canCancelRecovery`). */
 export function canCancelRecoveryIn(head: Pick<AuthState, "body" | "records">, credId: string, now: number): boolean {
   const e = credentialIn(head.body, credId, now);
   return !!e && canCancelRecovery(e, head.records.get(e.recordHash));
@@ -868,7 +890,7 @@ export function verifyUnlockProjection(file: unknown, stkPub: Bytes, floor: numb
       if (!isObj(u)) refuse("bad-encoding");
       const r = u as Record<string, unknown>;
       exactKeys(r, ["id", "edPub", "mldsaPub", "perm"]);
-      if (!isLowerHex(r.id, 16) || !isLowerHex(r.edPub, 32) || !isLowerHex(r.mldsaPub, 1952) || !UNLOCK_PERMS.includes(r.perm as string)) refuse("bad-encoding");
+      if (!isLowerHex(r.id, CREDENTIAL_ID_LEN) || !isLowerHex(r.edPub, 32) || !isLowerHex(r.mldsaPub, 1952) || !UNLOCK_PERMS.includes(r.perm as string)) refuse("bad-encoding");
       if (credentialId(hexToBytes(r.edPub as string), hexToBytes(r.mldsaPub as string)) !== r.id) refuse("bad-encoding");
       keys.push(`${r.id}\u0000${r.perm}`);
     }
@@ -907,10 +929,10 @@ export function sortHopSigs(sigs: AuthHopSig[]): AuthHopSig[] {
   });
 }
 
-/** `checkpointSecretKey` = the checkpoint key's Ed25519 seed ‖ ML-DSA ξ (§27.1); `cred` = the credential's id. */
-export function signCheckpoint(c: Omit<AuthCheckpoint, "v" | "sig">, cred: string, checkpointSecretKey: Bytes, opts: { deterministic?: boolean } = {}): AuthCheckpoint {
-  const sig = hybridSign(checkpointSecretKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), { deterministic: opts.deterministic });
-  return { v: 1, ...c, sig: { role: "checkpoint-key", cred, ed: hex(sig.subarray(0, 64)), mldsa: hex(sig.subarray(64)) } };
+/** `secretKey` = the admin credential's Ed25519 seed ‖ ML-DSA ξ; `cred` = its id (interim, see `AuthCheckpoint`). */
+export function signCheckpoint(c: Omit<AuthCheckpoint, "v" | "sig">, cred: string, secretKey: Bytes, opts: { deterministic?: boolean } = {}): AuthCheckpoint {
+  const sig = hybridSign(secretKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), { deterministic: opts.deterministic });
+  return { v: 1, ...c, sig: { role: "credential", cred, ed: hex(sig.subarray(0, 64)), mldsa: hex(sig.subarray(64)) } };
 }
 
 export function signUnlockProjection(body: UnlockProjectionBody, stkSecret: Bytes, opts: { deterministic?: boolean } = {}): { body: UnlockProjectionBody; sig: string } {

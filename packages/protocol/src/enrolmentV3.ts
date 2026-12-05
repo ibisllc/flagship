@@ -9,20 +9,17 @@
  */
 import type { Bytes } from "./types.js";
 import {
-  CHECKPOINT_KEY_KINDS,
   kemConfirmChallenge,
   kemConfirmRespond,
   parseCredentialRecord,
   popStatement,
   signPop,
-  signWithCheckpointKey,
   verifyEnrolmentProof,
   TAG_ENROL_POP,
   type CredentialRecord,
   type CredentialRefusal,
   type CredentialSecrets,
   type CredentialSig,
-  type HybridHalves,
 } from "./credential.js";
 import { credentialIn, parsePermission, stateHash, verifyChain, verifyCheckpoint, type AuthHop, type AuthState, type AuthStateCode } from "./authState.js";
 import { hybridOpen, hybridSeal, hybridSealWithRandomness } from "./pqHybrid.js";
@@ -57,7 +54,7 @@ function sortedUnique(a: readonly string[]): boolean {
 
 /** §34.4 step 4: the first 8 bytes of credId as four groups of four lowercase hex digits. */
 export function credentialFingerprint(credId: string): string {
-  if (!isLowerHex(credId, 16)) throw new EnrolError("bad-encoding");
+  if (!isLowerHex(credId, 32)) throw new EnrolError("bad-encoding");
   return [0, 4, 8, 12].map((i) => credId.slice(i, i + 4)).join(" ");
 }
 
@@ -101,7 +98,9 @@ export interface EnrolChallengeSecret {
   accountId: string;
   challenge: string;
   ssU: Bytes;
+  ctU: Bytes;
   ssB?: Bytes;
+  ctB?: Bytes;
 }
 
 /** D, step 2. `challenge`/`eseeds` are for vectors only. */
@@ -114,13 +113,12 @@ export function enrolChallenge(
   const challenge = opts.challenge ?? hex(crypto.getRandomValues(new Uint8Array(32)));
   const ch = kemConfirmChallenge(record, opts.eseeds);
   const message: EnrolChallenge = { t: "enrol-challenge", accountId, challenge, ctUnlock: hex(ch.ctU), ...(ch.ctB ? { ctBackup: hex(ch.ctB) } : {}) };
-  return { message, secret: { accountId, challenge, ssU: ch.ssU, ...(ch.ssB ? { ssB: ch.ssB } : {}) } };
+  return { message, secret: { accountId, challenge, ssU: ch.ssU, ctU: ch.ctU, ...(ch.ssB && ch.ctB ? { ssB: ch.ssB, ctB: ch.ctB } : {}) } };
 }
 
 export interface EnrolProof {
   t: "enrol-proof";
   pop: CredentialSig;
-  popCheckpoint?: HybridHalves;
   kemConfirm: string;
 }
 
@@ -153,11 +151,7 @@ export function enrolProve(
   } catch {
     throw new EnrolError("decrypt-failed");
   }
-  const proof: EnrolProof = { t: "enrol-proof", pop: signPop(secrets, statement, opts), kemConfirm: hex(confirm) };
-  if (CHECKPOINT_KEY_KINDS.includes(request.record.kind)) {
-    proof.popCheckpoint = signWithCheckpointKey(secrets, TAG_ENROL_POP, enc.encode(statement), opts);
-  }
-  return proof;
+  return { t: "enrol-proof", pop: signPop(secrets, statement, opts), kemConfirm: hex(confirm) };
 }
 
 /** D, after step 3: §27.4's checks against the challenge it sent. */
@@ -165,7 +159,7 @@ export function verifyEnrolProof(record: CredentialRecord, secret: EnrolChalleng
   if (!isObj(proofMsg)) return "bad-encoding";
   if (proofMsg.t !== "enrol-proof") return typeof proofMsg.t === "string" ? "unsupported-version" : "bad-encoding";
   try {
-    exactKeys(proofMsg, ["t", "pop", "kemConfirm"], ["popCheckpoint"]);
+    exactKeys(proofMsg, ["t", "pop", "kemConfirm"]);
   } catch (e) {
     return (e as EnrolError).code;
   }
@@ -175,9 +169,9 @@ export function verifyEnrolProof(record: CredentialRecord, secret: EnrolChalleng
     challenge: secret.challenge,
     transcript,
     ssU: secret.ssU,
-    ...(secret.ssB ? { ssB: secret.ssB } : {}),
+    ctU: secret.ctU,
+    ...(secret.ssB && secret.ctB ? { ssB: secret.ssB, ctB: secret.ctB } : {}),
     pop: proofMsg.pop,
-    ...(proofMsg.popCheckpoint !== undefined ? { popCheckpoint: proofMsg.popCheckpoint } : {}),
     kemConfirm: typeof proofMsg.kemConfirm === "string" ? proofMsg.kemConfirm : "",
   });
 }
@@ -209,10 +203,10 @@ function sealContext(accountId: string, credId: string, umkEpoch: number): Bytes
   return [hexToBytes(accountId), hexToBytes(credId), e];
 }
 
+/** The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding). */
 function senderOf(approverCredId: string): Bytes {
-  const s = new Uint8Array(32);
-  s.set(hexToBytes(approverCredId), 0);
-  return s;
+  if (!isLowerHex(approverCredId, 32)) throw new EnrolError("bad-encoding");
+  return hexToBytes(approverCredId);
 }
 
 /**

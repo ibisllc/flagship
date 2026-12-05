@@ -25,7 +25,6 @@ function secretsOf(name: string) {
     mldsaSeed: hexToBytes(f.mldsaXi),
     kemUnlockSeed: hexToBytes(f.kemUnlockSeed),
     ...(f.record.kemBackupPub ? { kemBackupSeed: hexToBytes(f.kemBackupSeed) } : {}),
-    ...(f.record.checkpointKey ? { ckptEdSeed: hexToBytes(f.ckptEdSeed), ckptMldsaSeed: hexToBytes(f.ckptMldsaXi) } : {}),
   };
 }
 
@@ -47,7 +46,13 @@ describe("enrolment-v3 vectors", () => {
           expect({ credId: r.credId, recordHash: r.recordHash, fingerprint: credentialFingerprint(r.credId) }).toEqual(c.output);
         }
       } else if (c.kind === "proof") {
-        const secret = { accountId: i.accountId, challenge: i.secret.challenge, ssU: hexToBytes(i.secret.ssU), ...(i.secret.ssB ? { ssB: hexToBytes(i.secret.ssB) } : {}) };
+        const secret = {
+          accountId: i.accountId,
+          challenge: i.secret.challenge,
+          ssU: hexToBytes(i.secret.ssU),
+          ctU: hexToBytes(i.challenge.ctUnlock),
+          ...(i.secret.ssB ? { ssB: hexToBytes(i.secret.ssB), ctB: hexToBytes(i.challenge.ctBackup) } : {}),
+        };
         expect(verifyEnrolProof(i.record, secret, i.transcript, i.proof)).toBe(c.expect);
         if (c.expect === "ok") {
           const f = CV.fixtures.credentials[i.credential];

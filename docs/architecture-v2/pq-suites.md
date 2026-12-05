@@ -2342,6 +2342,13 @@ R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt 
 - An admin-signed command is no longer its own checkpoint.
 - Routine operations never call the rule; operations marked `F` (§29.5) require `fresh`. An offline box keeps serving,
   unlocking and running routine orders on its last effective head.
+- **Implementation note (P01R, 2026-12-05; removed by P02R/P46).** P01R deleted the checkpoint key and the
+  `checkpoint` permission but not the R1 checkpoint code its holders (P04 `.com`, P05 box, P12 signup, P14 webapp) still
+  call. Until P02R deletes it, a checkpoint is signed by an admin credential's own signing pair
+  (`sig.role = "credential"`, 64-hex `cred`), verified under the credential's record keys, and needs `admin`; the
+  `auth-state` vectors' `freshness` cases pin that form. Likewise the R1 `canCancelRecovery` rule reads only `admin` and
+  custody (`hardware-wrapped` or `hardware`) until P02R/P03R remove `recovery.cancel`. Neither is a protocol anyone may
+  ship: both go with the receipts of §26.7.
 
 ### 28.8 What the state cannot do (documented limits)
 

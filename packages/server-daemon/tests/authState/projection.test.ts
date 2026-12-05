@@ -115,7 +115,7 @@ describe("unlock projection writer", () => {
   it("drops a credential from the unlock list once it expires (the premount cannot see expiresAt)", async () => {
     const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
     c.change({
-      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.member, ["unlock:*"], { expiresAt: T0 + 2 * HOUR })].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["unlock:*"], { expiresAt: T0 + 2 * HOUR })].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const svc = keyd(c);
     const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), share: () => SHARE, chain: () => [...c.hops], pending: () => null, now: () => now });

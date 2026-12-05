@@ -61,7 +61,7 @@ describe("command gate on the holder's head", () => {
   it("a sensitive order from a non-admin needs a checkpoint newer than 24 h; routine orders do not", async () => {
     const c = new Chain(T0);
     c.change({
-      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
@@ -85,7 +85,7 @@ describe("command gate on the holder's head", () => {
 
   it("an admin-signed sensitive order is its own checkpoint", async () => {
     const c = new Chain(T0);
-    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:lifecycle", "unlock:*"])] });
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
     const { gate } = await setup(c, src);
@@ -95,13 +95,13 @@ describe("command gate on the holder's head", () => {
   it("a command signed under a newer state makes the box fetch it once (AT-10: a revoked signer is then refused)", async () => {
     const c = new Chain(T0);
     c.change({
-      credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:apps", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
     const { holder, gate } = await setup(c, src);
     // The admin revokes the member; .com has the new state, the box has not fetched it yet.
-    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:apps", "unlock:*"])] });
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"])] });
     src.hopsServed = [...c.hops];
     const byAdmin = command(c, c.admin, "app.uninstall", { ref: "notes" });
     expect(await gate.submit(byAdmin, async () => "ok")).toMatchObject({ ok: true });
