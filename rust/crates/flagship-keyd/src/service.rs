@@ -1676,6 +1676,7 @@ impl KeydService {
                         let (g, id) = crate::boot_share::share_ref(&st.current);
                         let mut m = Map::new();
                         m.insert("provisioned".into(), Value::from(true));
+                        m.insert("keyslotGen".into(), Value::from(st.keyslot_gen));
                         m.insert("shareGen".into(), Value::from(g));
                         m.insert("shareId".into(), Value::from(id));
                         if let Some((p, _)) = &st.pending {
@@ -1774,6 +1775,80 @@ impl KeydService {
                 let (g, id) = crate::boot_share::share_ref(&st.current);
                 self.save_boot_share(st)?;
                 done(obj! { "shareGen" => g, "shareId" => id, "retired" => retired })
+            }
+            "disk.backup.sign" => {
+                // TS `disk.backup.sign`: the box-signed disk-backup manifest (§31.2 R2) at keyd's keyslot generation.
+                no_extra_args(a, &["backup", "next"])?;
+                let share = self.boot_share_or_err()?;
+                let _ = self.mldsa_pub_hex()?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let server_id = key.verifying_key().key_id();
+                let next = match a.get("next") {
+                    None => None,
+                    Some(_) => Some(zeroize::Zeroizing::new(hex_arg(
+                        a,
+                        "next",
+                        HexBounds::exact(64),
+                    )?)),
+                };
+                let now = u64::try_from((self.clock)()).unwrap_or(0);
+                let m = crate::boot_share::manifest_for_keyd(
+                    &share,
+                    a.get("backup"),
+                    next.as_ref().map(|n| n.as_slice()),
+                    now,
+                )
+                .map_err(|e| KeydError::bad_request(e.message))?;
+                if m.server_id != server_id {
+                    return Err(KeydError::forbidden("wrong-server"));
+                }
+                if self
+                    .authority_pin
+                    .as_ref()
+                    .is_some_and(|pin| to_hex(&m.account_id) != pin.account_id)
+                {
+                    return Err(KeydError::forbidden("wrong-account"));
+                }
+                let sig = flagship_crypto::disk_backup_manifest::sign(&m, key, false)
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                let mut mf = Map::new();
+                mf.insert("v".into(), Value::from(1));
+                mf.insert("accountId".into(), Value::from(to_hex(&m.account_id)));
+                mf.insert("serverId".into(), Value::from(to_hex(&m.server_id)));
+                mf.insert(
+                    "recipientKeyId".into(),
+                    Value::from(to_hex(&m.recipient_key_id)),
+                );
+                mf.insert("umkEpoch".into(), Value::from(m.umk_epoch));
+                mf.insert("keyslotGen".into(), Value::from(m.keyslot_gen));
+                mf.insert("pCommit".into(), Value::from(to_hex(&m.p_commit)));
+                mf.insert("sealedDigest".into(), Value::from(to_hex(&m.sealed_digest)));
+                mf.insert("issuedAt".into(), Value::from(m.issued_at));
+                mf.insert("sig".into(), Value::from(to_hex(&sig)));
+                done(obj! { "manifest" => Value::Object(mf) })
+            }
+            "disk.keyslot.advance" => {
+                // TS `disk.keyslot.advance`: after the old keyslot is gone, P is the new passphrase.
+                no_extra_args(a, &["current", "next"])?;
+                let share = self.boot_share_or_err()?;
+                let current = zeroize::Zeroizing::new(hex_arg(a, "current", HexBounds::exact(64))?);
+                let next = zeroize::Zeroizing::new(hex_arg(a, "next", HexBounds::exact(64))?);
+                let (st, already) = crate::boot_share::advance_keyslot(&share, &current, &next)
+                    .map_err(|e| {
+                        if e.code == "malformed" {
+                            KeydError::bad_request(e.message)
+                        } else {
+                            KeydError::forbidden(e.code)
+                        }
+                    })?;
+                let g = st.keyslot_gen;
+                if !already {
+                    self.save_boot_share(st)?;
+                }
+                done(obj! { "keyslotGen" => g, "already" => already })
             }
             "org.head" => {
                 // TS `org.head`: the org chain the daemon pinned; keyd replays it and moves its head

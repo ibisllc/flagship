@@ -65,7 +65,8 @@ fn run(c: &Value) -> Result<Option<Vec<u8>>, ManifestError> {
         .iter()
         .find(|s| s["serverId"] == exp["serverId"])
         .ok_or(ManifestError::WrongServer)?;
-    let stk = HybridVerifyingKey::from_bytes(&[h(&entry["stkEd"]), h(&entry["stkMldsa"])].concat()).unwrap();
+    let stk = HybridVerifyingKey::from_bytes(&[h(&entry["stkEd"]), h(&entry["stkMldsa"])].concat())
+        .unwrap();
     let m = manifest(&i["manifest"]).ok_or(ManifestError::BadEncoding)?;
     let backup = &i["backup"];
     if m.account_id.to_vec() != h(&backup["accountId"])
@@ -74,24 +75,34 @@ fn run(c: &Value) -> Result<Option<Vec<u8>>, ManifestError> {
         || Some(m.umk_epoch) != backup["umkEpoch"].as_u64()
     {
         // Signature first, as the TS reader does.
-        verify(&m, &h(&i["manifest"]["sig"]), &h(&backup["sealed"]), &Expect {
+        verify(
+            &m,
+            &h(&i["manifest"]["sig"]),
+            &h(&backup["sealed"]),
+            &Expect {
+                account_id: &account,
+                server_id: &server,
+                stk: &stk,
+                recipient_key_id: &arr(&head["accountBackupRecipient"]["keyId"]),
+                umk_epoch: head["umkEpoch"].as_u64().unwrap(),
+                min_keyslot_gen: None,
+            },
+        )
+        .and(Err(ManifestError::BadEncoding))?;
+    }
+    verify(
+        &m,
+        &h(&i["manifest"]["sig"]),
+        &h(&backup["sealed"]),
+        &Expect {
             account_id: &account,
             server_id: &server,
             stk: &stk,
             recipient_key_id: &arr(&head["accountBackupRecipient"]["keyId"]),
             umk_epoch: head["umkEpoch"].as_u64().unwrap(),
-            min_keyslot_gen: None,
-        })
-        .and(Err(ManifestError::BadEncoding))?;
-    }
-    verify(&m, &h(&i["manifest"]["sig"]), &h(&backup["sealed"]), &Expect {
-        account_id: &account,
-        server_id: &server,
-        stk: &stk,
-        recipient_key_id: &arr(&head["accountBackupRecipient"]["keyId"]),
-        umk_epoch: head["umkEpoch"].as_u64().unwrap(),
-        min_keyslot_gen: exp["minKeyslotGen"].as_u64(),
-    })?;
+            min_keyslot_gen: exp["minKeyslotGen"].as_u64(),
+        },
+    )?;
     if i.get("umk").is_none() {
         return Ok(None);
     }
@@ -111,24 +122,45 @@ fn every_case() {
         let want = c["expect"].as_str().unwrap();
         match c["kind"].as_str().unwrap() {
             "pcommit" => {
-                let got = p_commit(&arr(&i["serverId"]), i["keyslotGen"].as_u64().unwrap(), &arr(&i["passphrase"]));
+                let got = p_commit(
+                    &arr(&i["serverId"]),
+                    i["keyslotGen"].as_u64().unwrap(),
+                    &arr(&i["passphrase"]),
+                );
                 assert_eq!(x(&got), c["output"]["pCommit"].as_str().unwrap(), "{name}");
             }
             "sign" => {
                 let m = manifest(&c["output"]["manifest"]).unwrap();
-                assert_eq!(String::from_utf8(statement(&m).unwrap()).unwrap(), c["output"]["statement"].as_str().unwrap(), "{name}");
-                let stk = HybridSigningKey::from_seeds(&arr(&i["stkEdSeed"]), &arr(&i["stkMldsaXi"])).unwrap();
-                assert_eq!(x(&sign(&m, &stk, true).unwrap()), c["output"]["manifest"]["sig"].as_str().unwrap(), "{name}");
+                assert_eq!(
+                    String::from_utf8(statement(&m).unwrap()).unwrap(),
+                    c["output"]["statement"].as_str().unwrap(),
+                    "{name}"
+                );
+                let stk =
+                    HybridSigningKey::from_seeds(&arr(&i["stkEdSeed"]), &arr(&i["stkMldsaXi"]))
+                        .unwrap();
+                assert_eq!(
+                    x(&sign(&m, &stk, true).unwrap()),
+                    c["output"]["manifest"]["sig"].as_str().unwrap(),
+                    "{name}"
+                );
             }
             "verify" | "open" => {
-                if i["manifest"]["v"].as_u64() != Some(1) || i["manifest"]["keyslotGen"].as_u64() == Some(0) || i["manifest"].as_object().unwrap().len() != 10 {
+                if i["manifest"]["v"].as_u64() != Some(1)
+                    || i["manifest"]["keyslotGen"].as_u64() == Some(0)
+                    || i["manifest"].as_object().unwrap().len() != 10
+                {
                     continue;
                 }
                 match run(c) {
                     Ok(p) => {
                         assert_eq!(want, "ok", "{name}");
                         if let Some(p) = p {
-                            assert_eq!(x(&p), c["output"]["passphrase"].as_str().unwrap(), "{name}");
+                            assert_eq!(
+                                x(&p),
+                                c["output"]["passphrase"].as_str().unwrap(),
+                                "{name}"
+                            );
                         }
                     }
                     Err(e) => assert_eq!(e.code(), want, "{name}"),

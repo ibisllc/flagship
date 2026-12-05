@@ -18,7 +18,9 @@ import {
   openAtBox,
   PURPOSE_CGK_DELIVERY_V2,
   PURPOSE_CGK_REKEY_SEAL,
+  PURPOSE_DISK_BACKUP_MANIFEST,
   PURPOSE_DISK_REKEY_SEAL,
+  diskBackupManifestStatement,
   PURPOSE_SWK_DELIVERY_V2,
   PURPOSE_SWK_REKEY_SEAL,
   normalizeHeldRevocations,
@@ -48,7 +50,18 @@ import { KEYD_PROTOCOL_VERSION, KeydError, hexArg, noExtraArgs, pemArg, strArg, 
 import type { HeldRevocationsState } from "@flagship/protocol";
 import { OrgCgkError, checkOrgCgkPin, verifyOrgCgkAdoption, verifyOrgHeadForKeyd, type OrgCgkPin } from "./orgCgk.js";
 import { AuthorityError, authorityPinJson, checkAuthorityPin, projectForKeyd, verifyChainForKeyd, type AuthorityPin } from "./authority.js";
-import { BootShareError, bootShareJson, checkBootShareState, commitBootShare, provisionBootShare, shareRef, wrapsForKeyd, type BootShareState } from "./bootShare.js";
+import {
+  advanceKeyslot,
+  BootShareError,
+  bootShareJson,
+  checkBootShareState,
+  commitBootShare,
+  diskBackupManifestForKeyd,
+  provisionBootShare,
+  shareRef,
+  wrapsForKeyd,
+  type BootShareState,
+} from "./bootShare.js";
 import { OwnerRotateError, applyLaneEvents, canonicalCgkRekeyText, canonicalSwkRekeyText, loadOwnerKeyState, parseLaneEvents, saveOwnerKeyState, verifyRekeyText, type OwnerKeyState } from "./rekey.js";
 
 /** `org.json`, or null when there is none; a damaged one pins nothing (no adoption, fail closed). */
@@ -935,7 +948,7 @@ export class KeydService {
         const st = this.#bootShare;
         if (st === "unreadable") throw new KeydError("forbidden", "the boot share file is unreadable");
         if (!st) return { result: { provisioned: false } };
-        return { result: { provisioned: true, ...shareRef(st.current), ...(st.pending ? { pending: shareRef(st.pending) } : {}) } };
+        return { result: { provisioned: true, keyslotGen: st.keyslotGen, ...shareRef(st.current), ...(st.pending ? { pending: shareRef(st.pending) } : {}) } };
       }
       case "unlock.wraps": {
         // Every unlock holder's wrap of S = P xor K_boot, from a chain keyd verifies itself, signed for .com. Starts a
@@ -982,6 +995,45 @@ export class KeydService {
         }
         this.#saveBootShare(c.state);
         return { result: { ...shareRef(c.state.current), retired: c.retired } };
+      }
+      case "disk.backup.sign": {
+        // The box-signed disk-backup manifest (pq-suites.md §31.2 R2) over a backup the daemon sealed, at keyd's own
+        // keyslot generation and committing to keyd's P (install) or to the passphrase a keyslot change moves to.
+        noExtraArgs(a, ["backup", "next"]);
+        const share = this.#bootShareOrThrow();
+        const serverId = this.#serverId();
+        const next = a.next === undefined ? undefined : hexArg(a, "next", { exact: 64 });
+        let fields: ReturnType<typeof diskBackupManifestForKeyd>;
+        try {
+          fields = diskBackupManifestForKeyd(share, a.backup, next, this.#now());
+        } catch (e) {
+          throw new KeydError("bad-request", e instanceof Error ? e.message : "bad backup");
+        } finally {
+          next?.fill(0);
+        }
+        if (fields.serverId !== serverId) throw new KeydError("forbidden", "wrong-server");
+        if (this.#authorityPin && fields.accountId !== this.#authorityPin.accountId) throw new KeydError("forbidden", "wrong-account");
+        const sig = this.#stkHybridSign(PURPOSE_DISK_BACKUP_MANIFEST, diskBackupManifestStatement(fields));
+        return { result: { manifest: { v: 1, ...fields, sig } } };
+      }
+      case "disk.keyslot.advance": {
+        // After the old keyslot is gone: keyd's P is the new passphrase at the next generation (bootShare.ts).
+        noExtraArgs(a, ["current", "next"]);
+        const share = this.#bootShareOrThrow();
+        const current = hexArg(a, "current", { exact: 64 });
+        const next = hexArg(a, "next", { exact: 64 });
+        let r: ReturnType<typeof advanceKeyslot>;
+        try {
+          r = advanceKeyslot(share, current, next);
+        } catch (e) {
+          if (e instanceof BootShareError) throw new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
+          throw e;
+        } finally {
+          current.fill(0);
+          next.fill(0);
+        }
+        if (!r.already) this.#saveBootShare(r.state);
+        return { result: { keyslotGen: r.state.keyslotGen, already: r.already } };
       }
       case "cgk.orgAdopt": {
         // A rotated org CGK, only on evidence keyd checks itself (orgCgk.ts): never the daemon's word.
