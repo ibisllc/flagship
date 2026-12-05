@@ -716,6 +716,18 @@ screens follow the permission UI. Tests: the order suites on vectors.
   that today accept the IRK.
 - **Closes:** B-4 (`.com`), G9.
 
+**P45. Org seats as per-device credentials (4 d; owner decision O-10).**
+- **Scope:**
+  - org seat keys (`orgKeyRing.ts` seat KEM seed, `orgAuthority.ts` seat member Ed25519 + ML-DSA seeds) stop being
+    derived from the UMK: each device that acts for an org seat uses its own credential (P01), enrolled into the org
+    by an org admin's command, with the org-scoped permissions the seat needs;
+  - the org's KEM recipient wraps per seat credential (`kemBackup`), like D3's backup wraps;
+  - org seat operations move onto `command/v1` (pq-suites §29.5 rows added by amendment), verified by `.com`'s gate.
+- **Deletes:** the UMK-derived seat seeds and the IRK paths in `orgAuthority.ts`; the org read token's seat-key mint
+  becomes a credential command.
+- **Tests:** control-plane org suites on credentials; vectors in the `command-v1` set for the new ops.
+- **Depends on:** P03, P33.
+
 ### Phase H: the rest of the inventory
 
 **P34. B-13: tunnel hello, RCK, relay mesh, relay feed, DNS broker (5 d).** A hybrid tunnel hello under the `box-stk`
@@ -798,6 +810,7 @@ P02 + P17 → P23 → P24
 P12 + P05 → P25 → P26, P27
 P05 + P17 → P28
 P29 + P30 → P31, P32
+P03 + P33 → P45
 Independent once P03 is in: P34-P41
 All → P42 → P43 → P44
 ```
@@ -815,10 +828,10 @@ four agents in parallel (the Mac serializes native builds) the calendar time is 
 | D, browser boundary | P11-P16 | 27 |
 | E, unlock v3 | P17-P22 | 27 |
 | F, backups, recovery, rotation | P23-P28 | 27 |
-| G, command v1 everywhere | P29-P33 | 22 |
+| G, command v1 everywhere | P29-P33, P45 | 26 |
 | H, rest of the inventory | P34-P41 | 33 |
 | I, closing | P42-P44 | 13 |
-| **Total** | **45 packages** | **about 198 engineer-days** (range 175-220), plus device time |
+| **Total** | **46 packages** | **about 202 engineer-days** (range 179-224), plus device time |
 
 This is larger than the trace's 85 days plus the inventory's 55-75 (140-160 in all). There are three reasons:
 - the separate key-surface admin credential and recovery-origin Worker (D1);
@@ -996,3 +1009,23 @@ O-5 = the recovery Worker in the same Cloudflare account, deployable only with i
 release signed (YubiKey) and verified before going live. O-4, O-6 and O-7 accepted as proposed; O-1, O-3 and O-8 as
 recommended. Nothing blocks P11 or P42 any more. The frozen specification is pq-suites §26-§35 (P00); new owner
 questions O-9 … O-14 from P00 are in [0.5-RESUME §10](../runbooks/0.5-RESUME.md).
+
+**Answered 2026-12-04, second round (owner; written into pq-suites §26-§35 by P06's step 1):**
+- **O-9:** `wallet` is a grantable permission; each granted device receives its own wrap of the wallet key
+  (`flagship/enrol-wallet/v1`, like the D3 backup wraps). pq-suites §26.3, §28.4, §34.4.
+- **O-10:** org seat keys become per-device credentials: new package **P45** (Phase G, 4 d).
+- **O-11:** after a revocation the apps re-deposit unattended leases automatically. pq-suites §30.7, §33.1.
+- **O-12:** a recovery cancel is accepted only from an admin credential with `hardware(-wrapped)` custody and
+  `uv: per-use` (live biometric at each signature); software and browser credentials cannot cancel. A recovery retried
+  within 30 days of a cancelled one waits 7 days and cannot be cancelled. `.com` alone decides cancels against a
+  deadline every holder computes from the signed proposal (`cancelBy`), and boxes follow `.com`, so a late cancel
+  cannot fork them. pq-suites §28.4, §29.5, §32.3-§32.4.
+- **O-13:** each phone and key-surface credential carries a separate no-prompt checkpoint key whose only power is
+  signing checkpoints. pq-suites §27.1, §27.4, §28.7.
+- **O-14:** visitor ids use the same formula from the new visitor root; members are re-identified once at the
+  cutover. pq-suites §26.3.1.
+- **Agents' questions:** the custody label is the weaker half (iOS 26 SE ML-DSA is `hardware-wrapped`, §27.3);
+  share credentials never get `server.decommission`, `server.migrate` (nor self-delete, server order, rescue,
+  restore); `power` and `update` stay; a share entry names its `servers` (§28.1, owned by P22); `isSensitive` reads
+  the op table (`commandOps.ts`, a leaf module); a failed nonce burn answers `nonce-store-failed`; the vector registry
+  sorts keys for every set.
