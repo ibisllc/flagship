@@ -115,6 +115,7 @@ async function main(): Promise<void> {
     revocationListPath: join(STATE, "revocation-list.json"),
     orgPinPath: join(STATE, "org.json"),
     authorityPinPath: join(STATE, "authority.json"),
+    bootSharePath: join(STATE, "boot-share.json"),
     owner: owner && policy ? { irkPubHex: owner.irkPubHex, serverFqdn: policy.serverFqdn, adminRootPubHex: owner.adminRootPubHex ?? null } : null,
     ceremony,
   });

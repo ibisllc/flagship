@@ -11,6 +11,7 @@ import {
   pqKeyId,
   canonicalJsonBytes,
   TAG_UNLOCK_AUTHORITY,
+  TAG_UNLOCK_WRAPS_DEPOSIT,
   hybridSigKeygen,
   hybridSealKeygen,
   boxKemKeyIdHex,
@@ -46,7 +47,8 @@ import { TLS_SLOTS, TlsKeys, isEcdheParams, tls12ServerSignedMessage, tls13Serve
 import { KEYD_PROTOCOL_VERSION, KeydError, hexArg, noExtraArgs, pemArg, strArg, toHex, type KeydRequest } from "./wire.js";
 import type { HeldRevocationsState } from "@flagship/protocol";
 import { OrgCgkError, checkOrgCgkPin, verifyOrgCgkAdoption, verifyOrgHeadForKeyd, type OrgCgkPin } from "./orgCgk.js";
-import { AuthorityError, authorityPinJson, checkAuthorityPin, projectForKeyd, type AuthorityPin } from "./authority.js";
+import { AuthorityError, authorityPinJson, checkAuthorityPin, projectForKeyd, verifyChainForKeyd, type AuthorityPin } from "./authority.js";
+import { BootShareError, bootShareJson, checkBootShareState, commitBootShare, provisionBootShare, shareRef, wrapsForKeyd, type BootShareState } from "./bootShare.js";
 import { OwnerRotateError, applyLaneEvents, canonicalCgkRekeyText, canonicalSwkRekeyText, loadOwnerKeyState, parseLaneEvents, saveOwnerKeyState, verifyRekeyText, type OwnerKeyState } from "./rekey.js";
 
 /** `org.json`, or null when there is none; a damaged one pins nothing (no adoption, fail closed). */
@@ -65,6 +67,21 @@ function loadAuthorityPin(path: string | null): AuthorityPin | null {
     return checkAuthorityPin(JSON.parse(readFileSync(path, "utf8")));
   } catch {
     return null;
+  }
+}
+
+function loadBootShare(path: string | null): BootShareState | null | "unreadable" {
+  if (!path) return null;
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : "unreadable";
+  }
+  try {
+    return checkBootShareState(JSON.parse(text));
+  } catch {
+    return "unreadable";
   }
 }
 
@@ -130,6 +147,11 @@ export interface KeydServiceInit {
    * token by `authority.pin`). Absent: `authority.project` is refused (authority.ts).
    */
   authorityPinPath?: string;
+  /**
+   * The disk passphrase and boot share (`boot-share.json`, bootShare.ts), set with the boot ceremony's token by
+   * `disk.provision`. Absent: the `disk.*`, `boot.share.*` and `unlock.wraps` operations are refused.
+   */
+  bootSharePath?: string;
   now?: () => number;
 }
 
@@ -173,6 +195,9 @@ export class KeydService {
   #orgPin: OrgCgkPin | null;
   readonly #authorityPinPath: string | null;
   #authorityPin: AuthorityPin | null;
+  readonly #bootSharePath: string | null;
+  /** "unreadable": the file exists but does not parse; every boot-share operation is refused. */
+  #bootShare: BootShareState | null | "unreadable";
 
   constructor(init: KeydServiceInit) {
     if (init.identitySeed.length !== 32) throw new Error("keyd: identity seed must be 32 bytes");
@@ -224,6 +249,8 @@ export class KeydService {
     this.#orgPin = loadOrgPin(this.#orgPinPath);
     this.#authorityPinPath = init.authorityPinPath ?? null;
     this.#authorityPin = loadAuthorityPin(this.#authorityPinPath);
+    this.#bootSharePath = init.bootSharePath ?? null;
+    this.#bootShare = loadBootShare(this.#bootSharePath);
   }
 
   get publicKeyHex(): string {
@@ -868,34 +895,93 @@ export class KeydService {
         return { result: { stored: true } };
       }
       case "authority.project": {
-        // The /boot unlock projection, from a chain keyd verifies itself from the pinned genesis (authority.ts).
-        noExtraArgs(a, ["chain", "proposal", "shareGen", "shareId"]);
+        // The /boot unlock projection, from a chain keyd verifies itself from the pinned genesis (authority.ts), for
+        // the boot share keyd holds now.
+        noExtraArgs(a, ["chain", "proposal"]);
         if (!this.#authorityPin) throw new KeydError("forbidden", "no account is pinned for this box");
-        const mldsaPubHex = this.#mldsaPubHexOrThrow();
-        const stkPub = Buffer.from(this.#pubHex + mldsaPubHex, "hex");
-        const serverId = toHex(pqKeyId(0x0002, stkPub));
+        const share = this.#bootShareOrThrow();
+        const serverId = this.#serverId();
         let r: ReturnType<typeof projectForKeyd>;
         try {
-          r = projectForKeyd(this.#authorityPin, serverId, { chain: a.chain, proposal: a.proposal, shareGen: a.shareGen, shareId: a.shareId }, this.#now());
+          r = projectForKeyd(this.#authorityPin, serverId, { chain: a.chain, proposal: a.proposal }, shareRef(share.current), this.#now());
         } catch (e) {
-          if (e instanceof AuthorityError) {
-            // A proposal seen for the first time on a refused call still starts keyd's own delay.
-            if (e.pin) this.#saveAuthorityPin(e.pin);
-            throw new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
-          }
-          throw new KeydError("failed", "internal error");
+          throw this.#authorityFailure(e);
         }
-        const sk = new Uint8Array(64);
-        sk.set(this.#seed, 0);
-        sk.set(this.#pqSeed!, 32);
-        let sig: string;
-        try {
-          sig = toHex(hybridSign(sk, TAG_UNLOCK_AUTHORITY, canonicalJsonBytes(r.body)));
-        } finally {
-          sk.fill(0);
-        }
+        const sig = this.#stkHybridSign(TAG_UNLOCK_AUTHORITY, canonicalJsonBytes(r.body));
         this.#saveAuthorityPin(r.pin);
         return { result: { projection: { body: r.body, sig }, version: r.body.version } };
+      }
+      case "disk.provision": {
+        // The install's LUKS passphrase P and the first boot share, once, with the boot ceremony's token (bootShare.ts).
+        // The share goes back to the caller for /boot; P never leaves keyd.
+        noExtraArgs(a, ["passphrase", "ceremony"]);
+        this.#ceremonyOrThrow(hexArg(a, "ceremony", { exact: 32 }), "the disk passphrase is set only during the boot ceremony");
+        const passphrase = hexArg(a, "passphrase", { exact: 64 });
+        if (!this.#bootSharePath) throw new KeydError("not-provisioned", "this keyd keeps no boot share");
+        if (this.#bootShare === "unreadable") throw new KeydError("forbidden", "the boot share file is unreadable");
+        if (this.#bootShare) {
+          if (Buffer.from(this.#bootShare.P, "hex").equals(Buffer.from(passphrase))) {
+            return { result: { stored: false, already: true, ...shareRef(this.#bootShare.current), kBoot: this.#bootShare.current.key } };
+          }
+          throw new KeydError("forbidden", "this box already holds a disk passphrase");
+        }
+        const st = provisionBootShare(passphrase);
+        passphrase.fill(0);
+        this.#saveBootShare(st);
+        return { result: { stored: true, ...shareRef(st.current), kBoot: st.current.key } };
+      }
+      case "boot.share.status": {
+        noExtraArgs(a, []);
+        const st = this.#bootShare;
+        if (st === "unreadable") throw new KeydError("forbidden", "the boot share file is unreadable");
+        if (!st) return { result: { provisioned: false } };
+        return { result: { provisioned: true, ...shareRef(st.current), ...(st.pending ? { pending: shareRef(st.pending) } : {}) } };
+      }
+      case "unlock.wraps": {
+        // Every unlock holder's wrap of S = P xor K_boot, from a chain keyd verifies itself, signed for .com. Starts a
+        // new boot share when a credential that received S is no longer a holder (bootShare.ts).
+        noExtraArgs(a, ["chain", "proposal"]);
+        if (!this.#authorityPin) throw new KeydError("forbidden", "no account is pinned for this box");
+        const share = this.#bootShareOrThrow();
+        const serverId = this.#serverId();
+        const now = this.#now();
+        let v: ReturnType<typeof verifyChainForKeyd>;
+        try {
+          v = verifyChainForKeyd(this.#authorityPin, { chain: a.chain, proposal: a.proposal }, now);
+        } catch (e) {
+          throw this.#authorityFailure(e);
+        }
+        if (!v.head.body.servers.some((x) => x.serverId === serverId)) throw new KeydError("forbidden", "wrong-server");
+        let w: ReturnType<typeof wrapsForKeyd>;
+        try {
+          w = wrapsForKeyd(share, v.head, serverId, now);
+        } catch (e) {
+          throw new KeydError("failed", e instanceof BootShareError ? e.message : "could not make the wraps");
+        }
+        const sig = this.#stkHybridSign(TAG_UNLOCK_WRAPS_DEPOSIT, canonicalJsonBytes(w.body));
+        this.#saveBootShare(w.state);
+        this.#saveAuthorityPin(v.pin);
+        return {
+          result: {
+            deposit: { body: w.body, sig },
+            rotated: w.rotated,
+            ...(w.newShare ? { newShare: { shareGen: w.newShare.gen, shareId: w.body.shareId, kBoot: w.newShare.key } } : {}),
+          },
+        };
+      }
+      case "boot.share.commit": {
+        // The open rotation's share is on /boot and its wraps are at .com: it becomes the box's share.
+        noExtraArgs(a, ["shareGen"]);
+        const share = this.#bootShareOrThrow();
+        let c: ReturnType<typeof commitBootShare>;
+        try {
+          c = commitBootShare(share, a.shareGen);
+        } catch (e) {
+          if (e instanceof BootShareError) throw new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
+          throw e;
+        }
+        this.#saveBootShare(c.state);
+        return { result: { ...shareRef(c.state.current), retired: c.retired } };
       }
       case "cgk.orgAdopt": {
         // A rotated org CGK, only on evidence keyd checks itself (orgCgk.ts): never the daemon's word.
@@ -943,6 +1029,52 @@ export class KeydService {
       renameSync(tmp, this.#authorityPinPath);
     }
     this.#authorityPin = pin;
+  }
+
+  #saveBootShare(st: BootShareState): void {
+    if (this.#bootSharePath) {
+      const tmp = `${this.#bootSharePath}.tmp`;
+      writeFileSync(tmp, bootShareJson(st), { mode: 0o600 });
+      renameSync(tmp, this.#bootSharePath);
+    }
+    this.#bootShare = st;
+  }
+
+  #bootShareOrThrow(): BootShareState {
+    if (this.#bootShare === "unreadable") throw new KeydError("forbidden", "the boot share file is unreadable");
+    if (!this.#bootShare) throw new KeydError("forbidden", "no-boot-share");
+    return this.#bootShare;
+  }
+
+  #ceremonyOrThrow(token: Uint8Array, why: string): void {
+    const c = this.#ceremony;
+    if (!c || this.#now() > c.notAfter || !Buffer.from(c.token).equals(Buffer.from(token))) throw new KeydError("forbidden", why);
+  }
+
+  /** This box's serverId: the key id of the STK hybrid key (§28.1). */
+  #serverId(): string {
+    const stkPub = Buffer.from(this.#pubHex + this.#mldsaPubHexOrThrow(), "hex");
+    return toHex(pqKeyId(0x0002, stkPub));
+  }
+
+  #stkHybridSign(purpose: string, payload: Uint8Array): string {
+    const sk = new Uint8Array(64);
+    sk.set(this.#seed, 0);
+    sk.set(this.#pqSeed!, 32);
+    try {
+      return toHex(hybridSign(sk, purpose, payload));
+    } finally {
+      sk.fill(0);
+    }
+  }
+
+  #authorityFailure(e: unknown): KeydError {
+    if (e instanceof AuthorityError) {
+      // A proposal seen for the first time on a refused call still starts keyd's own delay.
+      if (e.pin) this.#saveAuthorityPin(e.pin);
+      return new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
+    }
+    return new KeydError("failed", "internal error");
   }
 
   #saveOrgPin(pin: OrgCgkPin): void {

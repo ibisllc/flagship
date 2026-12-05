@@ -6,7 +6,7 @@
  *
  *  - the account and its genesis are pinned in keyd's state (`authority.json`), set once with the boot ceremony's
  *    token (`authority.pin`);
- *  - the daemon hands keyd the whole chain from genesis (`authority.project`); keyd verifies every hop
+ *  - the daemon hands keyd the whole chain from genesis (`authority.project`, and `unlock.wraps` in bootShare.ts); keyd verifies every hop
  *    (authState.ts, the box's own §28.3 rules) and keeps the head it last projected, refusing a chain that ends
  *    below it (`auth-state-rollback`) or forks from it (`auth-state-fork`);
  *  - keyd is a stateful holder of `recovery-replace` (§32.3 R2) in its own right: it records when it first saw a
@@ -92,23 +92,28 @@ export function authorityPinJson(p: AuthorityPin): string {
   });
 }
 
-export interface ProjectArgs {
+export interface ChainArgs {
   chain: unknown;
   proposal?: unknown;
-  shareGen: unknown;
-  shareId: unknown;
 }
 
-export interface ProjectResult {
-  body: UnlockProjectionBody;
+export interface VerifiedChain {
+  head: AuthState;
   /** The pin to save (head moved forward, proposal first sight recorded). */
   pin: AuthorityPin;
 }
 
-/** `authority.project` without the signature: verifies, decides and builds the body (service.ts signs it). */
-export function projectForKeyd(pin: AuthorityPin, serverId: string, args: ProjectArgs, now: number, opts: { gym?: boolean } = {}): ProjectResult {
+export interface ProjectResult {
+  body: UnlockProjectionBody;
+  pin: AuthorityPin;
+}
+
+/**
+ * The check `authority.project` and `unlock.wraps` share: every hop from the pinned genesis, keyd's own recovery
+ * delay, and the rollback/fork rule against the head keyd last accepted. Throws AuthorityError.
+ */
+export function verifyChainForKeyd(pin: AuthorityPin, args: ChainArgs, now: number, opts: { gym?: boolean } = {}): VerifiedChain {
   if (!Array.isArray(args.chain) || args.chain.length === 0 || args.chain.length > 4096) throw new AuthorityError("malformed", "the chain must be a non-empty list of hops");
-  if (!isPosInt(args.shareGen) || typeof args.shareId !== "string" || !HEX16.test(args.shareId)) throw new AuthorityError("malformed", "bad shareGen or shareId");
   let next: AuthorityPin = { ...pin };
   // An effect entry keyd has not seen as a proposal starts keyd's own wait now (§32.3 "Boxes").
   // Entry i yields version i + 1; an effect at or below the head keyd already projected passed its wait then (the
@@ -150,8 +155,8 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
   if (r.result.stop === "wait") throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet");
   if (r.result.pending > 0) throw new AuthorityError("authority-pending", "the chain goes past its effective head");
   if (pin.head) {
-    if (head.body.version < pin.head.version) throw new AuthorityError("auth-state-rollback", "the chain ends below the head keyd projected");
-    if (seen.get(pin.head.version) !== pin.head.stateHash) throw new AuthorityError("auth-state-fork", "the chain forks from the head keyd projected");
+    if (head.body.version < pin.head.version) throw new AuthorityError("auth-state-rollback", "the chain ends below the head keyd accepted");
+    if (seen.get(pin.head.version) !== pin.head.stateHash) throw new AuthorityError("auth-state-fork", "the chain forks from the head keyd accepted");
   }
   if (next.proposal && args.chain.some((e) => isEffectEntry(e) && effectHash(e) === next.proposal!.hash)) delete next.proposal;
   if (args.proposal !== undefined) {
@@ -160,10 +165,23 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
     const h = deltaProposalHash(d.hop);
     if (next.proposal?.hash !== h) next.proposal = { hash: h, firstSeenAt: now };
   }
-  const body = unlockProjection(head, serverId, { shareGen: args.shareGen, shareId: args.shareId, issuedAt: now });
-  if ("ok" in body && body.ok === false) throw new AuthorityError(body.code, "this box is not in the account's server set");
   next = { ...next, head: { version: head.body.version, stateHash: head.stateHash } };
-  return { body: body as UnlockProjectionBody, pin: next };
+  return { head, pin: next };
+}
+
+/** `authority.project` without the signature: verifies, decides and builds the body (service.ts signs it). */
+export function projectForKeyd(
+  pin: AuthorityPin,
+  serverId: string,
+  args: ChainArgs,
+  share: { shareGen: number; shareId: string },
+  now: number,
+  opts: { gym?: boolean } = {},
+): ProjectResult {
+  const v = verifyChainForKeyd(pin, args, now, opts);
+  const body = unlockProjection(v.head, serverId, { shareGen: share.shareGen, shareId: share.shareId, issuedAt: now });
+  if ("ok" in body && body.ok === false) throw new AuthorityError(body.code, "this box is not in the account's server set");
+  return { body: body as UnlockProjectionBody, pin: v.pin };
 }
 
 function effectHash(e: unknown): string | undefined {

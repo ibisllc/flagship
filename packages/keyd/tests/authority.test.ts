@@ -16,7 +16,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const TOKEN = new Uint8Array(32).fill(0x7a);
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
-const SHARE = { shareGen: 1, shareId: "5a".repeat(16) };
+const P = new Uint8Array(64).fill(0x50);
 
 function setup(now: { t: number }) {
   const dir = mkdtempSync(join(tmpdir(), "keyd-authority-"));
@@ -29,15 +29,21 @@ function setup(now: { t: number }) {
       kemSeed: KEM_SEED,
       ceremony: { token: TOKEN, notAfter: now.t + 60_000 },
       authorityPinPath: join(dir, "authority.json"),
+      bootSharePath: join(dir, "boot-share.json"),
       now: () => now.t,
     });
   const pin = (s: KeydService, extra: Record<string, unknown> = {}) =>
     s.handle({ id: 1, op: "authority.pin", args: { accountId: chain.accountId, genesisHash: chain.genesisHash, ceremony: hex(TOKEN), ...extra } });
-  return { dir, box, chain, svc, pin, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  const provision = (s: KeydService) => s.handle({ id: 3, op: "disk.provision", args: { passphrase: hex(P), ceremony: hex(TOKEN) } });
+  const ready = (s: KeydService) => {
+    pin(s);
+    provision(s);
+  };
+  return { dir, box, chain, svc, pin, provision, ready, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const project = (s: KeydService, chain: unknown[], extra: Record<string, unknown> = {}) =>
-  s.handle({ id: 2, op: "authority.project", args: { chain, ...SHARE, ...extra } });
+  s.handle({ id: 2, op: "authority.project", args: { chain, ...extra } });
 
 describe("keyd authority projection", () => {
   it("pins only with the ceremony token, once, and signs a projection the premount verifies", () => {
@@ -51,6 +57,8 @@ describe("keyd authority projection", () => {
       expect(x.pin(s).result).toEqual({ stored: false, already: true });
       expect(() => x.pin(s, { genesisHash: "ab".repeat(32) })).toThrow(/already pinned/);
       x.chain.change();
+      expect(() => project(s, x.chain.hops)).toThrow(/no-boot-share/);
+      x.provision(s);
       const r = project(s, x.chain.hops).result as { projection: unknown; version: number };
       expect(r.version).toBe(2);
       const stk = hybridSigKeygen(SEED, PQ_SEED).publicKey;
@@ -72,7 +80,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       const other = new Chain(T0, x.box);
       expect(() => project(s, other.hops)).toThrow(/auth-state-chain/);
       x.chain.change();
@@ -94,7 +102,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       const sibling = x.chain.sibling();
       x.chain.change();
       project(s, x.chain.hops);
@@ -109,7 +117,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       const bad = JSON.parse(JSON.stringify(x.chain.change()));
       bad.body.issuedAt += 1;
       expect(() => project(s, [x.chain.hops[0], bad])).toThrow(/bad-signature|mixed-credential/);
@@ -117,7 +125,7 @@ describe("keyd authority projection", () => {
       const y = setup(now);
       try {
         const s2 = y.svc();
-        y.pin(s2);
+        y.ready(s2);
         y.chain.change({ servers: [newServer("work").entry] });
         expect(() => project(s2, y.chain.hops)).toThrow(/wrong-server/);
       } finally {
@@ -148,7 +156,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       project(s, x.chain.hops);
       const p = x.chain.recoveryProposal(now.t);
       // The daemon shows keyd the pending proposal: keyd's clock starts.
@@ -171,7 +179,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       project(s, x.chain.hops);
       const p = x.chain.recoveryProposal(now.t);
       const withRecovery = [...x.chain.hops, effectOf(x.chain, p, now.t)];
@@ -190,7 +198,7 @@ describe("keyd authority projection", () => {
     const x = setup(now);
     try {
       const s = x.svc();
-      x.pin(s);
+      x.ready(s);
       const p = x.chain.recoveryProposal(now.t);
       project(s, x.chain.hops, { proposal: p });
       now.t += 72 * HOUR;
@@ -240,22 +248,26 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd authority projection: Rust backend"
       const chain = new Chain(T0, box);
       chain.change();
       chain.change();
-      await expect(c.call("authority.project", { chain: chain.hops, ...SHARE })).rejects.toMatchObject({ code: "forbidden", message: "no account is pinned for this box" });
+      await expect(c.call("authority.project", { chain: chain.hops })).rejects.toMatchObject({ code: "forbidden", message: "no account is pinned for this box" });
       expect(await c.call("authority.pin", { accountId: chain.accountId, genesisHash: chain.genesisHash, ceremony: token })).toEqual({ stored: true });
-      const r = (await c.call("authority.project", { chain: chain.hops, ...SHARE })) as { projection: unknown; version: number };
+      await expect(c.call("authority.project", { chain: chain.hops })).rejects.toMatchObject({ code: "forbidden", message: "no-boot-share" });
+      expect(await c.call("disk.provision", { passphrase: hex(P), ceremony: token })).toMatchObject({ stored: true, shareGen: 1 });
+      const r = (await c.call("authority.project", { chain: chain.hops })) as { projection: unknown; version: number };
       expect(r.version).toBe(3);
       const v = verifyUnlockProjection(r.projection, hybridSigKeygen(SEED, PQ_SEED).publicKey, 3);
       expect(v.ok).toBe(true);
-      await expect(c.call("authority.project", { chain: chain.hops.slice(0, 2), ...SHARE })).rejects.toMatchObject({ code: "forbidden", message: "auth-state-rollback" });
+      await expect(c.call("authority.project", { chain: chain.hops.slice(0, 2) })).rejects.toMatchObject({ code: "forbidden", message: "auth-state-rollback" });
       // TS on the same chain writes the same pin file.
       const tsDir = mkdtempSync(join(tmpdir(), "keyd-authority-ts-"));
       try {
         const now = Date.now();
-        const ts = new KeydService({ identitySeed: SEED, pqSeed: PQ_SEED, kemSeed: KEM_SEED, ceremony: { token: TOKEN, notAfter: now + 60_000 }, authorityPinPath: join(tsDir, "authority.json"), now: () => now });
+        const ts = new KeydService({ identitySeed: SEED, pqSeed: PQ_SEED, kemSeed: KEM_SEED, ceremony: { token: TOKEN, notAfter: now + 60_000 }, authorityPinPath: join(tsDir, "authority.json"), bootSharePath: join(tsDir, "boot-share.json"), now: () => now });
         ts.handle({ id: 1, op: "authority.pin", args: { accountId: chain.accountId, genesisHash: chain.genesisHash, ceremony: hex(TOKEN) } });
-        const tr = ts.handle({ id: 2, op: "authority.project", args: { chain: chain.hops, ...SHARE } }).result as { projection: { body: Record<string, unknown> } };
+        ts.handle({ id: 3, op: "disk.provision", args: { passphrase: hex(P), ceremony: hex(TOKEN) } });
+        const tr = ts.handle({ id: 2, op: "authority.project", args: { chain: chain.hops } }).result as { projection: { body: Record<string, unknown> } };
         expect(readFileSync(join(dir, "authority.json"), "utf8")).toBe(readFileSync(join(tsDir, "authority.json"), "utf8"));
-        const strip = (b: Record<string, unknown>) => ({ ...b, issuedAt: 0 });
+        // Each side made its own random K_boot: compare everything but the share id.
+        const strip = (b: Record<string, unknown>) => ({ ...b, issuedAt: 0, shareId: "" });
         expect(strip((r.projection as { body: Record<string, unknown> }).body)).toEqual(strip(tr.projection.body));
       } finally {
         rmSync(tsDir, { recursive: true, force: true });

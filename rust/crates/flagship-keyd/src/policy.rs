@@ -831,6 +831,34 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "disk.provision",
+        Limit {
+            per_second: 0.1,
+            burst: 3.0,
+        },
+    ),
+    (
+        "boot.share.status",
+        Limit {
+            per_second: 1.0,
+            burst: 20.0,
+        },
+    ),
+    (
+        "unlock.wraps",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
+        "boot.share.commit",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
         "cgk.orgAdopt",
         Limit {
             per_second: 0.1,

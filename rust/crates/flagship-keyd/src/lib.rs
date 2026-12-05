@@ -8,6 +8,7 @@
 pub mod acme;
 pub mod archive;
 pub mod authority;
+pub mod boot_share;
 pub mod crypto;
 pub mod der;
 pub mod files;
