@@ -1,0 +1,1005 @@
+{
+ "v": 1,
+ "_doc": "What every hostname we serve must point at. Read by scripts/url-watch.ts (docs/runbooks/url-watch.md). Every DNS record in each zone must match a rule below, or the watch reports it; a change here is a reviewed commit on main.",
+ "relay": {
+  "v4": [
+   "149.248.216.86"
+  ],
+  "v6": [
+   "2a09:8280:1::110:d2b6:0"
+  ]
+ },
+ "cloudflareRanges": {
+  "_source": "https://www.cloudflare.com/ips/ (re-check yearly)",
+  "v4": [
+   "173.245.48.0/20",
+   "103.21.244.0/22",
+   "103.22.200.0/22",
+   "103.31.4.0/22",
+   "141.101.64.0/18",
+   "108.162.192.0/18",
+   "190.93.240.0/20",
+   "188.114.96.0/20",
+   "197.234.240.0/22",
+   "198.41.128.0/17",
+   "162.158.0.0/15",
+   "104.16.0.0/13",
+   "104.24.0.0/14",
+   "172.64.0.0/13",
+   "131.0.72.0/22"
+  ],
+  "v6": [
+   "2400:cb00::/32",
+   "2606:4700::/32",
+   "2803:f800::/32",
+   "2405:b500::/32",
+   "2405:8100::/32",
+   "2a06:98c0::/29",
+   "2c0f:f248::/32"
+  ]
+ },
+ "audit": {
+  "alertScripts": [
+   "flagship-recovery",
+   "flagship-recovery-gym"
+  ],
+  "alertDnsZones": [
+   "flagshipserver.com",
+   "voi.ci",
+   "fshp.tech"
+  ],
+  "ignoreRecordNames": [
+   "_acme-challenge.*"
+  ]
+ },
+ "zones": {
+  "flagshipserver.com": {
+   "caa": {
+    "mode": "report"
+   },
+   "routes": [
+    {
+     "pattern": "flagshipserver.com/*",
+     "script": "flagship-com"
+    }
+   ],
+   "customDomains": [
+    {
+     "hostname": "www.flagshipserver.com",
+     "service": "flagship-com"
+    },
+    {
+     "hostname": "boot.flagshipserver.com",
+     "service": "flagship-com"
+    },
+    {
+     "hostname": "webapp.flagshipserver.com",
+     "service": "flagship-webapp"
+    },
+    {
+     "hostname": "remote.flagshipserver.com",
+     "service": "flagship-webapp"
+    },
+    {
+     "hostname": "recovery.flagshipserver.com",
+     "service": "flagship-recovery"
+    },
+    {
+     "hostname": "inference.flagshipserver.com",
+     "service": "flagship-inference-shim"
+    },
+    {
+     "hostname": "gym.flagshipserver.com",
+     "service": "flagship-com-gym"
+    },
+    {
+     "hostname": "webapp.gym.flagshipserver.com",
+     "service": "flagship-com-gym"
+    },
+    {
+     "hostname": "remote.gym.flagshipserver.com",
+     "service": "flagship-com-gym"
+    },
+    {
+     "hostname": "boot.gym.flagshipserver.com",
+     "service": "flagship-com-gym"
+    },
+    {
+     "hostname": "recovery.gym.flagshipserver.com",
+     "service": "flagship-recovery-gym"
+    }
+   ],
+   "records": [
+    {
+     "name": "flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "the apex: proxied so the flagship-com route fires",
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "flagshipserver.com",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "mail and domain verifications at the apex"
+    },
+    {
+     "name": "_dmarc.flagshipserver.com",
+     "types": [
+      "TXT"
+     ],
+     "why": "DMARC"
+    },
+    {
+     "name": "*._domainkey.flagshipserver.com",
+     "types": [
+      "TXT"
+     ],
+     "why": "DKIM keys",
+     "glob": true
+    },
+    {
+     "name": "mail.flagshipserver.com",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "Resend sending domain (notices)"
+    },
+    {
+     "name": "*.mail.flagshipserver.com",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "Resend's DKIM and bounce records",
+     "glob": true
+    },
+    {
+     "name": "_acme-challenge.*",
+     "types": [
+      "TXT"
+     ],
+     "why": "certificate challenges in flight",
+     "glob": true
+    },
+    {
+     "name": "www.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-com",
+     "proxied": true
+    },
+    {
+     "name": "boot.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-com",
+     "proxied": true
+    },
+    {
+     "name": "webapp.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-webapp",
+     "proxied": true
+    },
+    {
+     "name": "remote.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-webapp",
+     "proxied": true
+    },
+    {
+     "name": "recovery.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-recovery (never a CNAME, never DNS-only)",
+     "proxied": true
+    },
+    {
+     "name": "inference.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of the inference shim",
+     "proxied": true
+    },
+    {
+     "name": "feed.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA",
+      "CNAME"
+     ],
+     "why": "R2 custom domain of the relay feed bucket",
+     "proxied": true
+    },
+    {
+     "name": "gym.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "the gym Worker",
+     "proxied": true
+    },
+    {
+     "name": "*.gym.flagshipserver.com",
+     "types": [
+      "A",
+      "AAAA",
+      "CNAME"
+     ],
+     "why": "the gym's custom domains and feed",
+     "glob": true,
+     "proxied": true
+    }
+   ]
+  },
+  "flagship.services": {
+   "caa": {
+    "mode": "exact",
+    "issue": [
+     "letsencrypt.org"
+    ],
+    "issuewild": [
+     "letsencrypt.org"
+    ]
+   },
+   "routes": [],
+   "customDomains": [
+    {
+     "hostname": "flagship.services",
+     "service": "flagship-services-site"
+    },
+    {
+     "hostname": "www.flagship.services",
+     "service": "flagship-services-site"
+    }
+   ],
+   "records": [
+    {
+     "name": "*.flagship.services",
+     "types": [
+      "A"
+     ],
+     "why": "the root wildcard: the relay (docs/wildcard-dns.md)",
+     "content": [
+      "149.248.216.86"
+     ],
+     "proxied": false,
+     "required": true
+    },
+    {
+     "name": "*.flagship.services",
+     "types": [
+      "AAAA"
+     ],
+     "why": "the root wildcard: the relay",
+     "content": [
+      "2a09:8280:1::110:d2b6:0"
+     ],
+     "proxied": false,
+     "required": true
+    },
+    {
+     "name": "flagship.services",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of flagship-services-site (the services apex page)",
+     "proxied": true
+    },
+    {
+     "name": "www.flagship.services",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "proxied": true,
+     "why": "custom domain of flagship-services-site"
+    },
+    {
+     "name": "flagship.services",
+     "types": [
+      "CAA"
+     ],
+     "why": "only Let's Encrypt may issue",
+     "required": true
+    },
+    {
+     "name": "flagship.services",
+     "types": [
+      "TXT"
+     ],
+     "why": "domain verifications"
+    },
+    {
+     "name": "_acme-challenge.*",
+     "types": [
+      "TXT"
+     ],
+     "why": "box certificate challenges in flight",
+     "glob": true
+    },
+    {
+     "name": "tunnel.flagship.services",
+     "types": [
+      "A",
+      "AAAA",
+      "CNAME"
+     ],
+     "why": "the balanced relay name (relay mesh)",
+     "proxied": false
+    },
+    {
+     "name": "*.tunnel.flagship.services",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "each relay's direct name",
+     "glob": true,
+     "proxied": false
+    },
+    {
+     "name": "_acme-challenge.*.tunnel.flagship.services",
+     "types": [
+      "CNAME"
+     ],
+     "why": "Fly's DNS-01 validation for relay names",
+     "glob": true,
+     "content": [
+      "*.flydns.net"
+     ]
+    },
+    {
+     "name": "lb.flagship.services",
+     "types": [
+      "A",
+      "AAAA",
+      "CNAME"
+     ],
+     "why": "the load balancer name",
+     "proxied": false
+    },
+    {
+     "name": "*.gym.flagship.services",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "the gym's relay names (address changes per run)",
+     "glob": true,
+     "proxied": false
+    },
+    {
+     "name": "gym.flagship.services",
+     "types": [
+      "A",
+      "AAAA",
+      "CAA",
+      "TXT"
+     ],
+     "why": "the gym apex",
+     "proxied": false
+    },
+    {
+     "name": "_acme-challenge.*.tunnel.gym.flagship.services",
+     "types": [
+      "CNAME"
+     ],
+     "why": "Fly's DNS-01 validation for gym relay names",
+     "glob": true,
+     "content": [
+      "*.flydns.net"
+     ]
+    }
+   ]
+  },
+  "voi.ci": {
+   "caa": {
+    "mode": "report"
+   },
+   "routes": [
+    {
+     "pattern": "voi.ci/*",
+     "script": "flagship-com"
+    },
+    {
+     "pattern": "www.voi.ci/*",
+     "script": "flagship-com"
+    }
+   ],
+   "customDomains": [
+    {
+     "hostname": "gym.voi.ci",
+     "service": "flagship-com-gym"
+    }
+   ],
+   "records": [
+    {
+     "name": "voi.ci",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "proxied so the flagship-com route fires",
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "www.voi.ci",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "proxied so the flagship-com route fires",
+     "proxied": true
+    },
+    {
+     "name": "gym.voi.ci",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "custom domain of the gym Worker",
+     "proxied": true
+    },
+    {
+     "name": "voi.ci",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "mail and verifications"
+    },
+    {
+     "name": "_dmarc.voi.ci",
+     "types": [
+      "TXT"
+     ],
+     "why": "DMARC"
+    },
+    {
+     "name": "_acme-challenge.*",
+     "types": [
+      "TXT"
+     ],
+     "why": "certificate challenges in flight",
+     "glob": true
+    }
+   ]
+  },
+  "fshp.tech": {
+   "caa": {
+    "mode": "report"
+   },
+   "routes": [
+    {
+     "pattern": "fshp.tech/*",
+     "script": "flagship-com"
+    },
+    {
+     "pattern": "*.fshp.tech/*",
+     "script": "flagship-com"
+    }
+   ],
+   "customDomains": [],
+   "records": [
+    {
+     "name": "fshp.tech",
+     "types": [
+      "AAAA"
+     ],
+     "why": "the mirror's apex (AGENTS.md: never delete)",
+     "content": [
+      "100::"
+     ],
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "*.fshp.tech",
+     "types": [
+      "AAAA"
+     ],
+     "why": "every mirror subdomain",
+     "content": [
+      "100::"
+     ],
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "www.fshp.tech",
+     "types": [
+      "AAAA"
+     ],
+     "why": "www of the mirror",
+     "content": [
+      "100::"
+     ],
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "fshp.tech",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "mail and verifications"
+    },
+    {
+     "name": "_dmarc.fshp.tech",
+     "types": [
+      "TXT"
+     ],
+     "why": "DMARC"
+    }
+   ]
+  },
+  "fshp.app": {
+   "caa": {
+    "mode": "report"
+   },
+   "routes": [
+    {
+     "pattern": "fshp.app/*",
+     "script": "flagship-com"
+    }
+   ],
+   "customDomains": [],
+   "records": [
+    {
+     "name": "fshp.app",
+     "types": [
+      "AAAA"
+     ],
+     "why": "the direct domain's apex redirect (AGENTS.md: never delete)",
+     "content": [
+      "100::"
+     ],
+     "proxied": true,
+     "required": true
+    },
+    {
+     "name": "*.fshp.app",
+     "types": [
+      "A",
+      "AAAA"
+     ],
+     "why": "direct names .com publishes for opted-in apps, the owner-signed box addresses",
+     "glob": true,
+     "proxied": false
+    },
+    {
+     "name": "_acme-challenge.*",
+     "types": [
+      "TXT"
+     ],
+     "why": "box certificate challenges in flight",
+     "glob": true
+    },
+    {
+     "name": "fshp.app",
+     "types": [
+      "MX",
+      "TXT"
+     ],
+     "why": "mail and verifications"
+    },
+    {
+     "name": "_dmarc.fshp.app",
+     "types": [
+      "TXT"
+     ],
+     "why": "DMARC"
+    }
+   ]
+  }
+ },
+ "hosts": [
+  {
+   "host": "flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    200
+   ]
+  },
+  {
+   "host": "www.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    301,
+    302,
+    307,
+    308
+   ]
+  },
+  {
+   "host": "webapp.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-webapp",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    200
+   ]
+  },
+  {
+   "host": "remote.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-webapp",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    200
+   ]
+  },
+  {
+   "host": "recovery.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-recovery",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "recovery": {
+    "apex": "flagshipserver.com",
+    "cspMustContain": [
+     "default-src 'self';",
+     "script-src 'self' 'wasm-unsafe-eval';",
+     "connect-src 'self' https://flagshipserver.com/api/recovery/;",
+     "frame-ancestors 'none';",
+     "base-uri 'none';",
+     "object-src 'none'"
+    ]
+   }
+  },
+  {
+   "host": "boot.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "inference.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "worker:flagship-inference-shim",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "feed.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "answeredBy": "r2",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "flagship.services",
+   "zone": "flagship.services",
+   "answeredBy": "worker:flagship-services-site",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "www.flagship.services",
+   "zone": "flagship.services",
+   "answeredBy": "worker:flagship-services-site",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "*.flagship.services",
+   "zone": "flagship.services",
+   "answeredBy": "dns",
+   "publicDns": "relay"
+  },
+  {
+   "host": "voi.ci",
+   "zone": "voi.ci",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "www.voi.ci",
+   "zone": "voi.ci",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "fshp.tech",
+   "zone": "fshp.tech",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    200
+   ]
+  },
+  {
+   "host": "www.fshp.tech",
+   "zone": "fshp.tech",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    301,
+    302,
+    307,
+    308
+   ]
+  },
+  {
+   "host": "*.fshp.tech",
+   "zone": "fshp.tech",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare"
+  },
+  {
+   "host": "fshp.app",
+   "zone": "fshp.app",
+   "answeredBy": "worker:flagship-com",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   },
+   "status": [
+    301,
+    302,
+    307,
+    308
+   ]
+  },
+  {
+   "host": "gym.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "gym": true,
+   "answeredBy": "worker:flagship-com-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "webapp.gym.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "gym": true,
+   "answeredBy": "worker:flagship-com-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "remote.gym.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "gym": true,
+   "answeredBy": "worker:flagship-com-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "boot.gym.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "gym": true,
+   "answeredBy": "worker:flagship-com-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "recovery.gym.flagshipserver.com",
+   "zone": "flagshipserver.com",
+   "gym": true,
+   "answeredBy": "worker:flagship-recovery-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "gym.voi.ci",
+   "zone": "voi.ci",
+   "gym": true,
+   "answeredBy": "worker:flagship-com-gym",
+   "publicDns": "cloudflare",
+   "tls": {
+    "issuers": [
+     "Google Trust Services",
+     "Let's Encrypt",
+     "SSL Corp",
+     "Sectigo"
+    ],
+    "minDaysLeft": 14
+   }
+  },
+  {
+   "host": "*.gym.flagship.services",
+   "zone": "flagship.services",
+   "gym": true,
+   "answeredBy": "dns",
+   "publicDns": "any"
+  }
+ ]
+}

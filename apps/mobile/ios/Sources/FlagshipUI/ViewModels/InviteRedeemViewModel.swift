@@ -140,6 +140,8 @@ public final class InviteRedeemViewModel {
             phase = .failed(String(localized: "This invite has been revoked."))
         } catch ServiceAccessError.inviteExpiredOrFull {
             phase = .failed(String(localized: "This invite has expired or is full."))
+        } catch let e as SubRootError where e.code == "needs-approval" {
+            phase = .failed(HumanError.needsApprovalCopy)
         } catch let e as ScreensClientError {
             phase = .failed(e.errorDescription ?? String(localized: "That didn't work. Try again in a moment."))
         } catch {

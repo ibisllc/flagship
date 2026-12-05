@@ -102,6 +102,8 @@ export interface WireGossipDeps {
   listServiceSlugs: () => string[];
   /** The owner's server order this box holds (docs/server-order.md). */
   serverOrder?: GossipServerOrder;
+  /** The account's head receipts (auth-state holder): the newest rides each frame, siblings' are offered to it. */
+  headReceipts?: { newest(): unknown | null; offer(raw: unknown): Promise<unknown> };
   /** Services-zone apex (default flagship.services). */
   servicesApex?: string;
   /** Broadcast base host (default broadcast--<user>.flagship.services). */
@@ -191,6 +193,7 @@ export async function wireGossip(deps: WireGossipDeps): Promise<WireGossipResult
     ...(deps.serverOrder
       ? { onServerOrder: (raw: unknown, from: string) => deps.serverOrder!.offer(raw, from) }
       : {}),
+    ...(deps.headReceipts ? { onHeadReceipt: (raw: unknown) => deps.headReceipts!.offer(raw) } : {}),
     ...(deps.now ? { now: deps.now } : {}),
     onLog: log,
   });
@@ -214,6 +217,7 @@ export async function wireGossip(deps: WireGossipDeps): Promise<WireGossipResult
     birthAuthHex: deps.identityPubHex.toLowerCase(),
     birthDate: deps.birthDate,
     order: deps.serverOrder?.current() ?? null,
+    headReceipt: deps.headReceipts?.newest() ?? null,
     services: deps.listServiceSlugs(),
   });
 

@@ -6208,7 +6208,7 @@
             ],
             [
               "apps/web/public/webapp/lib/voiciCallOut.js",
-              "export function forgetPlacedCalls"
+              "export async function forgetPlacedCalls"
             ]
           ]
         }

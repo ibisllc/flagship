@@ -122,8 +122,9 @@ export async function handleAccountRenamed(
 function hopOf(rec: NameChangeRecord): RenameHop | null {
   if (!rec.requestJson || !rec.signatureHex) return null;
   try {
-    const request = JSON.parse(rec.requestJson) as NameChange;
-    return { request, signatureHex: rec.signatureHex };
+    const { command, ...rest } = JSON.parse(rec.requestJson) as NameChange & { command?: unknown };
+    const request: NameChange = { aidPubHex: rest.aidPubHex, oldUsername: rest.oldUsername, newUsername: rest.newUsername, issuedAt: rest.issuedAt };
+    return { request, signatureHex: rec.signatureHex, ...(command !== undefined ? { command } : {}) };
   } catch {
     return null;
   }

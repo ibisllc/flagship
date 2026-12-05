@@ -3,7 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  cachedHubPort,
   defaultEndpointsCachePath,
+  hubPortOf,
   parseServicesEndpoints,
   resolveServicesEndpoints,
   type ServicesEndpoints,
@@ -157,5 +159,21 @@ describe("resolveServicesEndpoints", () => {
 describe("defaultEndpointsCachePath", () => {
   it("places the cache inside the daemon's data dir", () => {
     expect(defaultEndpointsCachePath("/var/flagship")).toBe("/var/flagship/services-endpoints.json");
+  });
+});
+
+describe("hub port", () => {
+  it("reads the port .com names for the hub, 8443 in production", () => {
+    expect(hubPortOf("wss://tunnel.flagship.services:8443/tunnel")).toBe(8443);
+    expect(hubPortOf("wss://flagship-services-gym.fly.dev:8080/tunnel")).toBe(8080);
+    expect(hubPortOf("wss://hub.example/tunnel")).toBe(443);
+    expect(hubPortOf("not a url")).toBe(8443);
+  });
+
+  it("reads the cached endpoints' hub port, 8443 when there is no cache", async () => {
+    const path = defaultEndpointsCachePath(dir);
+    expect(await cachedHubPort(path)).toBe(8443);
+    writeFileSync(path, JSON.stringify({ ...FRESH, tunnelHub: "wss://hub.example:8080/tunnel" }));
+    expect(await cachedHubPort(path)).toBe(8080);
   });
 });

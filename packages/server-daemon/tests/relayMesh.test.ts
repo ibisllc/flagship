@@ -93,7 +93,7 @@ afterEach(async () => {
 
 const statePath = () => join(dir, "relay-mesh.json");
 
-function meshBox(o: { now?: () => number; fetchDirectory?: () => Promise<unknown>; caKeys?: string[] } = {}): RelayMeshBox {
+function meshBox(o: { now?: () => number; fetchDirectory?: () => Promise<unknown>; caKeys?: string[]; tunnelPort?: number } = {}): RelayMeshBox {
   return new RelayMeshBox({
     serverFqdn: FQDN,
     servicesApex: APEX,
@@ -103,6 +103,7 @@ function meshBox(o: { now?: () => number; fetchDirectory?: () => Promise<unknown
     caKeys: async () => o.caKeys ?? CA,
     fetchDirectory: o.fetchDirectory ?? (async () => ({ directory: D, blessings: [] })),
     statePath: statePath(),
+    ...(o.tunnelPort ? { tunnelPort: o.tunnelPort } : {}),
     now: o.now ?? (() => T0),
     log: () => {},
   });
@@ -160,6 +161,15 @@ describe("RelayMeshBox against the relay-mesh vectors", () => {
     const r = await box.checkHint({ hint: c.hint, signature: c.signature, target: c.target }, iad1);
     expect(r).toEqual({ ok: true, target: { relayId: "ams1", relayKey: pubOf("ams1"), url: `wss://ams1.tunnel.${APEX}:8443/tunnel`, reason: c.hint.reason } });
     expect(box.directoryFetchedAt()).toBe(c.now);
+  });
+
+  it("moves to the target's direct name on the hub port .com names", async () => {
+    const c = v.checks.moveHint.find((x: Any) => x.name === "directory a day old");
+    await writeFile(statePath(), JSON.stringify({ rate: c.rate, directory: D, directoryFetchedAt: c.directoryFetchedAt }));
+    const box = meshBox({ now: () => c.now, tunnelPort: 8080 });
+    await box.load();
+    const r = await box.checkHint({ hint: c.hint, signature: c.signature, target: c.target }, iad1);
+    expect(r.ok && r.target.url).toBe(`wss://ams1.tunnel.${APEX}:8080/tunnel`);
   });
 
   it("refuses a target whose directory entry has another key", async () => {

@@ -44,7 +44,9 @@ async function setup(renames: Array<[string, string]> = [["brave-otter", "alice"
     const request = { aidPubHex: AID, oldUsername, newUsername, issuedAt: at };
     const r = await storage.nameChanges.renameAccount({
       aidPubHex: AID, oldUsername, newUsername, at: at++,
-      requestJson: JSON.stringify(request), signatureHex: hex(signNameChange(request, irk)),
+      // As nameChange.ts keeps it: the claim's fields plus the command (a stand-in here; the box verifies the real one).
+      requestJson: JSON.stringify({ ...request, command: { op: "com.account-rename", issuedAt: request.issuedAt, payload: { from: oldUsername, to: newUsername }, sig: { ed: hex(signNameChange(request, irk)) } } }),
+      signatureHex: hex(signNameChange(request, irk)),
     });
     expect(r).toEqual({ ok: true });
   }
@@ -130,7 +132,7 @@ describe("a renamed account's devices", () => {
 });
 
 describe("a renamed account's servers", () => {
-  it("get the owner's signed rename orders, which walk to the new name", async () => {
+  it("get the account's rename commands with each hop, which walk to the new name", async () => {
     const { env, close } = await setup([["brave-otter", "alice"], ["alice", "alice-home"]]);
     try {
       const res = await askServer(env, OLD_HOST, boxBody(OLD_HOST, "brave-otter"));
@@ -139,6 +141,8 @@ describe("a renamed account's servers", () => {
       expect(body.serverDomain).toBe("home.alice-home.flagship.services");
       const walked = walkRenameChain(OLD_HOST, APEX, body.hops, (h) => verifyNameChange(h.request, unhex(h.signatureHex), irk.publicKey));
       expect(walked).toMatchObject({ ok: true, serverDomain: "home.alice-home.flagship.services", username: "alice-home" });
+      expect(body.hops.map((h) => (h.command as { op: string; payload: { to: string } }).payload.to)).toEqual(["alice", "alice-home"]);
+      expect(Object.keys(body.hops[0]!.request).sort()).toEqual(["aidPubHex", "issuedAt", "newUsername", "oldUsername"]);
     } finally {
       close();
     }

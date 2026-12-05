@@ -64,16 +64,16 @@ public final class PaymentsCenter {
         if engine != nil { s.startListening() }
     }
 
-    /// Admin status, the UMK and the device signer from this session's keys (never prompts).
+    /// Admin status, the wallet key and the device signer from this session's keys (never prompts).
     static func keystoreContext(username: String) -> VoucherWalletEngine.Context {
         let deviceId = Self.deviceId
         return .init(
             username: username,
             isAdmin: Keystore.hasAdminRoot,
-            umk: { Keystore.messagesUMKIfCached().map(Array.init) },
+            walletKey: { Keystore.subRootIfCached(SubRoots.wallet) },
             device: {
                 let key = Keystore.sessionAccountDeviceKey(accountId: username, deviceId: deviceId)
-                    ?? Keystore.messagesUMKIfCached().flatMap { try? AccountMetadata.deriveAccountDeviceKey(umk: $0, accountId: username, deviceId: deviceId) }
+                    ?? Keystore.accountDeviceUMKIfCached().flatMap { try? AccountMetadata.deriveAccountDeviceKey(umk: $0, accountId: username, deviceId: deviceId) }
                 return key.map { MessagesStore.deviceSigner(username: username, deviceId: deviceId, key: $0) }
             }())
     }
@@ -108,7 +108,7 @@ public final class PaymentsCenter {
         lastError = engine?.lastError
         canSpend = engine?.canSpend ?? false
         isAdmin = engine?.context.isAdmin ?? false
-        hasKey = engine?.context.umk() != nil
+        hasKey = engine?.context.walletKey() != nil
         spendPrivacy = engine?.spendPrivacy ?? .noRelay
     }
 
@@ -200,8 +200,9 @@ public final class PaymentsCenter {
         try await e.redeemVaultIncluded(body)
     }
 
-    /// The account key when this session holds it (never prompts), and the account.
-    public func umkIfCached() -> [UInt8]? { fresh()?.context.umk() }
+    /// The Vault root (`use:vault`) when this session holds it (never prompts), and the account.
+    public func vaultRootIfCached() -> [UInt8]? { vaultRoot() }
+    @ObservationIgnored public var vaultRoot: () -> [UInt8]? = { Keystore.subRootIfCached(SubRoots.vaultRoot) }
     public var account: String { username }
 
     // MARK: vouchers from a link (docs/anonymous-vouchers.md "Voucher links")

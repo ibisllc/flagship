@@ -56,6 +56,9 @@ public final class JoinAccountViewModel {
     private let open: QrRelayV3Opener
     private let receiptKeys: @Sendable () async -> [HeadReceipt.ReceiptKey]
     private let keep: Keep
+    /// After the join is kept: best-effort extras (the device name sealed under the directory key, the push token).
+    public typealias AfterJoin = @MainActor (_ joined: EnrolJoinV3.Joined, _ pending: PhoneCredentialStore.Pending, _ name: String) async -> Void
+    private let afterJoin: AfterJoin
     private let makeCredential: () throws -> PhoneCredentialStore.Pending
     private var codeAnswer: CheckedContinuation<Bool, Never>?
     private var label = ""
@@ -64,13 +67,17 @@ public final class JoinAccountViewModel {
     public init(open: QrRelayV3Opener? = nil, client: AuthStateClient = AuthStateClient(),
                 receiptKeys: (@Sendable () async -> [HeadReceipt.ReceiptKey])? = nil,
                 makeCredential: @escaping () throws -> PhoneCredentialStore.Pending = { try PhoneCredentialStore.generate() },
-                keep: Keep? = nil) {
+                keep: Keep? = nil, afterJoin: AfterJoin? = nil) {
         self.open = open ?? Self.liveOpener
         self.receiptKeys = receiptKeys ?? {
             HeadReceiptStore.keys(from: (try? await client.receiptKeyCerts()) ?? [], now: QrPipeV3.nowMs())
         }
         self.makeCredential = makeCredential
         self.keep = keep ?? { joined, pending in try await Self.keepOnThisPhone(joined, pending, client: client) }
+        self.afterJoin = afterJoin ?? { joined, pending, name in
+            await Self.writeOwnLabel(joined, pending, name: name, client: client)
+            await PushRegistrar.current?.registerAgain()
+        }
     }
 
     /// The live relay on the control apex (one attempt, no reconnect).
@@ -107,6 +114,7 @@ public final class JoinAccountViewModel {
             let account = try await keep(joined, pending)
             admittedProfile = AdmittedProfile(cloudName: account, deviceId: joined.chain.credId, deviceDisplayName: label, quarantineUntil: nil)
             phase = .joined(account: account, admin: joined.permissions.contains("admin"))
+            await afterJoin(joined, pending, label)
         } catch {
             if cancelled { return }
             if case .invalidated = phase { return }
@@ -159,5 +167,16 @@ public final class JoinAccountViewModel {
         try await PhoneCredentialStore.shared.save(pending, accountId: joined.accountId, reason: reason)
         try PhoneCredentialStore.shared.saveChain(session.chain)
         return account
+    }
+
+    /// The name typed at join, sealed under the directory key this phone was delivered (`com.device-label`), when it
+    /// holds `use:directory`. Best effort: Trusted devices falls back to the device kind.
+    static func writeOwnLabel(_ joined: EnrolJoinV3.Joined, _ pending: PhoneCredentialStore.Pending, name: String, client: AuthStateClient) async {
+        guard !name.isEmpty, joined.permissions.contains("use:directory"),
+              let held = try? SubRoots.held(joined.secrets), held[SubRoots.directoryKey] != nil,
+              let session = try? CredentialSession(chain: joined.chain, now: QrPipeV3.nowMs()) else { return }
+        let dir = CredentialDirectory(session: session, client: client, signer: { pending.signer },
+                                      subRoot: { try SubRoots.require(held, $0) }, now: QrPipeV3.nowMs)
+        try? await dir.writeOwnDeviceLabel(name)
     }
 }

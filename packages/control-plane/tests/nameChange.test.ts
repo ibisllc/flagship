@@ -137,7 +137,11 @@ describe("POST /api/account/name-change", () => {
     const body = rename("acme-tools", await voucher("name-change"));
     expect((await handleNameChange(deps, body)).status).toBe(200);
     const [kept] = await storage.nameChanges.fromName("fresh-poppy");
-    expect(JSON.parse(kept!.requestJson!)).toEqual({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme-tools", issuedAt: NOW });
+    const { command, ...claim } = JSON.parse(kept!.requestJson!) as { command: { op: string; sig: { ed: string } } };
+    expect(claim).toEqual({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme-tools", issuedAt: NOW });
+    // The servers follow the rename on the command itself (accountRenameRehome.ts, Q01 P05R).
+    expect(command.op).toBe("com.account-rename");
+    expect(command.sig.ed).toBe(kept!.signatureHex);
     expect(kept!.signatureHex).toBe(body.command.sig!.ed);
   });
 

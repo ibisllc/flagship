@@ -6,6 +6,7 @@ import { adminGrantKey } from "../lib/adminByGrant.js";
 import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
+import { forgetCredential, holds, maySign } from "../lib/browserSession.js";
 import { isAdminDevice } from "../lib/memberRoles.js";
 import { ADD_DEVICE_ADMIN_ONLY } from "./add-device.js";
 import { escapeHtml } from "../lib/util.js";
@@ -24,13 +25,8 @@ import {
   shouldRenderRecoveryReview,
   submitRecoveryVeto,
 } from "../lib/recoveryVeto.js";
-import {
-  removeAccountDevice,
-  removeManagedDeviceDisplayName,
-  setManagedDeviceDisplayName,
-  updateAccountDisplayName,
-  updateSelfDisplayName,
-} from "../lib/accountDirectory.js";
+import { updateAccountDisplayName, updateSelfDisplayName } from "../lib/accountDirectory.js";
+import { editWithRecoverySurface } from "../lib/recoverySurface.js";
 
 import { tr } from "../lib/i18n.js";
 registerView("view-trusted-devices");
@@ -137,7 +133,49 @@ function quarantineMessage(device) {
   return tr("Quarantined until {0}. Use another device.", formatWhen(until));
 }
 
+/** A credential kind in words. */
+function kindName(kind) {
+  return { phone: tr("Phone"), browser: tr("Browser"), "key-surface": tr("Recovery window"), watch: tr("Watch"), share: tr("Shared server") }[kind] ?? kind;
+}
+
+/** The first 8 bytes of credId in four groups (a display aid only). */
+function fingerprintOf(credId) {
+  return [0, 4, 8, 12].map((i) => credId.slice(i, i + 4)).join(" ");
+}
+
+/**
+ * A 0.5 credential of the verified head (Q01 P15, P28): its name (the admin's managed label first, else its own),
+ * kind and fingerprint; Remove, Edit permissions and the managed name go through the recovery window, which signs the
+ * `change` (a browser never holds `admin`).
+ */
+function renderCredentialCard(device) {
+  const kind = kindName(device.kind);
+  const fingerprint = fingerprintOf(device.credId);
+  const id = escapeHtml(device.credId);
+  return `
+    <div class="card" data-device-id="${id}">
+      <div class="row">
+        <div class="weight-600">
+          ${escapeHtml(device.displayName ?? tr("{0} · Device {1}", kind, fingerprint))}
+          ${device.isCurrent ? `<span class="pill">${tr("This device")}</span>` : ""}
+          ${device.permissions.includes("admin") ? `<span class="pill">${tr("Administrator")}</span>` : ""}
+          ${device.managed ? `<span class="pill">${tr("Managed")}</span>` : ""}
+        </div>
+      </div>
+      <div class="note small">${escapeHtml(kind)} · <span class="mono">${escapeHtml(fingerprint)}</span></div>
+      <div class="row mt-2">
+        ${device.isCurrent && holds(getSession(), "use:directory") ? `<button class="secondary" data-self-rename="${id}">${tr("Rename this device")}</button>` : ""}
+        ${device.isCurrent ? "" : `<button class="secondary" data-cred-name="${id}">${device.managed ? tr("Edit managed name") : tr("Set managed name")}</button>`}
+        ${device.managed && !device.isCurrent ? `<button class="secondary" data-cred-name-clear="${id}">${tr("Remove managed name")}</button>` : ""}
+        ${device.isCurrent ? "" : `<button class="secondary" data-cred-perms="${id}">${tr("Edit permissions")}</button>`}
+        <button class="secondary danger" data-cred-remove="${id}">${device.isCurrent ? tr("Remove this browser") : tr("Remove from account")}</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderDeviceCard(device) {
+  if (device.credId) return renderCredentialCard(device);
   const quarantined = isQuarantined(device);
   const quarantineMsg = quarantined ? quarantineMessage(device) : "";
   return `
@@ -159,9 +197,6 @@ function renderDeviceCard(device) {
       </div>
       <div class="row mt-2">
         ${device.isCurrent ? `<button class="secondary" data-self-rename="${escapeHtml(device.deviceId)}">${tr("Rename this device")}</button>` : ""}
-        ${getSession().adminRootSeed ? `<button class="secondary" data-managed-name="${escapeHtml(device.deviceId)}">${device.managed ? tr("Edit managed name") : tr("Set managed name")}</button>` : ""}
-        ${device.managed && getSession().adminRootSeed ? `<button class="secondary" data-managed-remove="${escapeHtml(device.deviceId)}">${tr("Remove managed name")}</button>` : ""}
-        ${device.isCurrent ? "" : `<button class="secondary danger" data-remove-device="${escapeHtml(device.deviceId)}">${tr("Remove from account")}</button>`}
       </div>
       ${quarantined
         ? `<div class="note small err-text">${escapeHtml(quarantineMsg)}</div>`
@@ -215,7 +250,7 @@ async function renderTrustedDevices() {
       <div class="card">
         <div class="weight-600">${escapeHtml(state.accountDisplayName ?? `@${state.username}`)}</div>
         <div class="note small">${tr("@{0} · public routing address", escapeHtml(state.username))}</div>
-        ${getSession().adminRootSeed ? `<button class="secondary mt-2" id="edit-account-display-name">${tr("Edit account name")}</button>` : ""}
+        ${getSession().adminRootSeed || (maySign(getSession(), "com.profile-write") && holds(getSession(), "use:directory")) ? `<button class="secondary mt-2" id="edit-account-display-name">${tr("Edit account name")}</button>` : ""}
       </div>`;
     const keyChange = await import("./rotateAccountKey.js");
     const progressCard = await keyChange.renderAccountKeyProgress().catch(() => "");
@@ -223,7 +258,7 @@ async function renderTrustedDevices() {
     root.innerHTML = bannerHtml + progressCard + accountHeader + live.map(renderDeviceCard).join("");
     keyChange.bindAccountKeyProgress(root, () => renderTrustedDevices());
     bindPrivateNameActions(root);
-    bindRemoveDevice(root);
+    bindCredentialActions(root);
     bindPendingBanner();
   } catch (e) {
     root.innerHTML = `<div class="card placeholder err-text">${escapeHtml(e.message ?? tr("Couldn't load devices"))}</div>`;
@@ -268,117 +303,156 @@ function bindPrivateNameActions(root) {
       toast(error?.message ?? tr("Couldn't rename device"), "err");
     }
   }));
-  root.querySelectorAll("[data-managed-name]").forEach((button) => button.addEventListener("click", async () => {
-    const deviceId = button.getAttribute("data-managed-name");
-    const device = state.devices.find((item) => item.deviceId === deviceId);
-    const current = state.managedProfiles.find((item) => item.deviceId === deviceId) ?? null;
-    const { inlineConfirm, inlinePrompt } = await import("../lib/modal.js");
-    if (!await inlineConfirm({ title: tr("Administrator change"), message: tr("Use your unlocked administrator authority to manage this device name."), okLabel: tr("Continue") })) return;
-    const name = await inlinePrompt({
-      title: tr("Managed device name"),
-      message: tr("This encrypted name overrides the device's own suggestion."),
-      initial: device?.managedDisplayName ?? device?.selfDisplayName ?? "",
-      validate: (value) => value?.trim() ? null : tr("Enter a device name"),
-    });
-    if (!name) return;
-    const locked = await inlineConfirm({ title: tr("Lock this name?"), message: tr("A locked managed name stays effective until an administrator removes or unlocks it."), okLabel: tr("Lock name"), cancelLabel: tr("Leave unlocked") });
-    try {
-      await setManagedDeviceDisplayName(deviceId, name, locked, current);
-      toast(tr("Managed name updated"));
-      await renderTrustedDevices();
-    } catch (error) {
-      toast(error?.message ?? tr("Couldn't manage device name"), "err");
-    }
-  }));
-  root.querySelectorAll("[data-managed-remove]").forEach((button) => button.addEventListener("click", async () => {
-    const deviceId = button.getAttribute("data-managed-remove");
-    const current = state.managedProfiles.find((item) => item.deviceId === deviceId) ?? null;
-    const { inlineConfirm } = await import("../lib/modal.js");
-    if (!await inlineConfirm({ title: tr("Remove managed name?"), message: tr("The device's own encrypted suggestion becomes visible."), okLabel: tr("Remove"), danger: true })) return;
-    try {
-      await removeManagedDeviceDisplayName(deviceId, current);
-      toast(tr("Managed name removed"));
-      await renderTrustedDevices();
-    } catch (error) {
-      toast(error?.message ?? tr("Couldn't remove managed name"), "err");
-    }
-  }));
 }
 
-/** The words of "Remove from account" (docs/revocation-ui.md). Exported for tests. */
+/** The words of "Remove from account" (docs/revocation-ui.md, pq-suites §33.1). Exported for tests. */
 export const REMOVE_DEVICE_COPY = Object.freeze({
   action: tr("Remove from account"),
   title: (name) => tr("Remove {0} from your account?", name),
-  message: tr("It loses access to your account and your servers. The next time it goes online, Flagship erases your account's keys from it."),
-  failedTitle: tr("Couldn't remove the device"),
-  notAllowed: tr("Only an admin device of this account can remove other devices."),
-  fallback: tr("Check your connection and try again."),
+  message: tr("It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold."),
+  selfTitle: tr("Remove this browser from your account?"),
+  selfMessage: tr("This browser loses access to your account and is signed out. You confirm in your recovery window."),
+  failedTitle: tr("Couldn't change the device"),
   removed: tr("Device removed"),
+  saved: tr("Saved"),
 });
 
-/** Why a removal failed, in words the person can act on. Exported for tests. */
-export function removeDeviceErrorText(e) {
-  if (e?.rateLimited === true && typeof e.message === "string") return e.message;
-  if (e?.status === 403) return REMOVE_DEVICE_COPY.notAllowed;
-  const text = humanError(e);
-  return text === humanError(null) ? REMOVE_DEVICE_COPY.fallback : text;
+/** Why the recovery window refused, in words the person can act on. Exported for tests. */
+export function editErrorText(e) {
+  switch (e?.code) {
+    case "popup-blocked":
+      return tr("Allow pop-ups for this site, then try again: devices are changed in your recovery window.");
+    case "no-key-surface":
+      return tr("This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.");
+    case "cancelled":
+      return tr("Cancelled. Nothing was changed.");
+    case "no-admin-left":
+      return tr("This is the last admin device. Add another admin device first. Nothing was changed.");
+    case "enrol-mismatch":
+    case "signer-unknown":
+      return tr("The device list changed meanwhile. Nothing was changed. Try again.");
+    default:
+      return e?.code ? tr("Couldn't change the device ({0}). Try again.", String(e.code)) : humanError(e);
+  }
+}
+
+/** The account-key advice after removing a device that held it (O-1; §33.1). Exported for tests. */
+export const ROTATION_ADVICE = Object.freeze({
+  title: tr("Change your account key"),
+  required: tr("The removed device held your account key in software. Change the account key so its copy stops working."),
+  recommended: tr("The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else."),
+});
+
+/**
+ * O-1 (§33.1): removing a device that held the UMK offers a UMK rotation (required for software custody or a reported
+ * compromise, recommended otherwise). The rotation itself is P27's (`umk-rotate`, §33.2); until it lands this is its
+ * entry point and says what the owner should do.
+ */
+export async function offerUmkRotation(rotation, modal) {
+  if (rotation !== "required" && rotation !== "recommended") return;
+  // P27: start `umk-rotate` from here (admin phone or recovery window).
+  await modal.inlineAlert({ title: ROTATION_ADVICE.title, message: ROTATION_ADVICE[rotation] });
 }
 
 /**
- * Ask, then remove the device. An admin device first asks "Could someone else unlock this device?": "Yes, or
- * I'm not sure" changes the account key (views/rotateAccountKey.js), which removes the device with it; "No"
- * removes it as before (a browser gets the advice to change the key anyway). Resolves true when it was removed.
+ * One credential edit through the recovery window (§33.1): `op` "revoke" | "permissions" | "label". Resolves true
+ * once the head changed. `deps` = { modal, edit } for tests.
  */
-export async function removeDeviceFlow(device, deps = {}) {
+export async function credentialEditFlow(device, op, deps = {}) {
   const modal = deps.modal ?? (await import("../lib/modal.js"));
-  const name = deviceName(device);
-  const admin = deps.isAdmin ?? isAdminDevice(getSession());
-  if (admin && typeof modal.inlineChoice === "function") {
-    const keyChange = deps.keyChange ?? (await import("./rotateAccountKey.js"));
-    const answer = await keyChange.askCouldSomeoneUnlock(modal);
-    if (answer === null || answer === undefined) return false;
-    let change = answer === "yes";
-    if (!change && device.platformClass === "web") {
-      const next = await modal.inlineChoice({
-        title: REMOVE_DEVICE_COPY.title(name),
-        message: keyChange.BROWSER_ADVICE ?? "",
-        choices: [
-          { id: "remove", label: REMOVE_DEVICE_COPY.action, secondary: true },
-          { id: "change", label: keyChange.CHANGE_LABEL ?? "", danger: true },
-        ],
+  const edit = deps.edit ?? editWithRecoverySurface;
+  const session = getSession();
+  const name = device.displayName ?? tr("{0} · Device {1}", kindName(device.kind), fingerprintOf(device.credId));
+  let request;
+  if (op === "revoke") {
+    const ok = await modal.inlineConfirm({
+      title: device.isCurrent ? REMOVE_DEVICE_COPY.selfTitle : REMOVE_DEVICE_COPY.title(name),
+      message: device.isCurrent ? REMOVE_DEVICE_COPY.selfMessage : REMOVE_DEVICE_COPY.message,
+      okLabel: REMOVE_DEVICE_COPY.action,
+      danger: true,
+    });
+    if (!ok) return false;
+    request = { op, device };
+  } else if (op === "permissions") {
+    const keep = await modal.inlineChecklist({
+      title: tr("What {0} can do", name),
+      message: tr("Untick what it should no longer do. Adding permissions needs a new approval from an admin device."),
+      items: device.permissions.map((p) => ({ id: p, label: permissionLine(p), checked: true })),
+    });
+    if (!keep || keep.length === device.permissions.length) return false;
+    request = { op, device, keep };
+  } else {
+    const clear = op === "label-clear";
+    let value = null;
+    if (!clear) {
+      value = await modal.inlinePrompt({
+        title: tr("Managed device name"),
+        message: tr("This encrypted name overrides the device's own suggestion."),
+        initial: device.managedDisplayName ?? device.selfDisplayName ?? "",
+        validate: (v) => (v?.trim() ? null : tr("Enter a device name")),
       });
-      if (next === null || next === undefined) return false;
-      change = next === "change";
+      if (!value) return false;
     }
-    if (change) return keyChange.startAccountKeyChange(device, { nameOf: deviceName, modal });
+    request = { op: "label", device, name: value };
   }
-  const ok = await modal.inlineConfirm({
-    title: REMOVE_DEVICE_COPY.title(name),
-    message: REMOVE_DEVICE_COPY.message,
-    okLabel: REMOVE_DEVICE_COPY.action,
-    danger: true,
-  });
-  if (!ok) return false;
+  let out;
   try {
-    await (deps.remove ?? removeAccountDevice)(device.deviceId);
-  } catch (error) {
-    console.error("remove device failed", error);
-    await modal.inlineAlert({ title: REMOVE_DEVICE_COPY.failedTitle, message: removeDeviceErrorText(error) });
+    out = await edit({ account: session.accountId, edit: request });
+  } catch (e) {
+    await modal.inlineAlert({ title: REMOVE_DEVICE_COPY.failedTitle, message: editErrorText(e) });
     return false;
   }
+  if (op === "revoke" && device.isCurrent) {
+    await forgetCredential(session.accountId);
+    location.reload();
+    return true;
+  }
+  if (op === "revoke") await offerUmkRotation(out.rotation, modal);
   return true;
 }
 
-function bindRemoveDevice(root) {
-  root.querySelectorAll("[data-remove-device]").forEach((button) => button.addEventListener("click", async () => {
-    const deviceId = button.getAttribute("data-remove-device");
-    const device = state.devices.find((item) => item.deviceId === deviceId);
-    if (!device || device.isCurrent) return;
-    if (await removeDeviceFlow(device)) {
-      toast(REMOVE_DEVICE_COPY.removed);
-      await renderTrustedDevices();
-    }
-  }));
+/** A permission in plain words (§34.5 lines, as the recovery window shows them). */
+function permissionLine(p) {
+  const lines = {
+    admin: tr("Add and remove devices, and change who can do what"),
+    "restore-unlock": tr("Unlock a server's disk after a restore"),
+    "order:apps": tr("Install, change and remove apps"),
+    "order:lifecycle": tr("Update, restart, move and delete servers"),
+    "order:members": tr("Invite people to apps as members"),
+    "order:debug": tr("Turn on debug access to a server"),
+    "unlock:*": tr("Start your servers after a restart"),
+    "use:apps": tr("Sign in to your apps as you"),
+    "use:directory": tr("See your devices' names"),
+    "use:household": tr("Use your household's shared key"),
+    "use:calls": tr("Make and receive voi.ci calls and messages"),
+    "use:vault": tr("Open your Vault"),
+    wallet: tr("Spend from your voucher wallet"),
+  };
+  if (lines[p]) return lines[p];
+  if (p.startsWith("unlock:")) return tr("Start one server after a restart");
+  if (p.startsWith("lease:")) return tr("Keep one server starting by itself");
+  if (p.startsWith("backup-open:")) return tr("Open a server's backups");
+  if (p.startsWith("restore-to:")) return tr("Restore a backup onto a server");
+  return p;
+}
+
+function bindCredentialActions(root) {
+  const on = (attr, op) =>
+    root.querySelectorAll(`[${attr}]`).forEach((button) => button.addEventListener("click", async () => {
+      const device = state.devices.find((d) => d.credId === button.getAttribute(attr));
+      if (!device) return;
+      if (await credentialEditFlow(device, op)) {
+        toast(op === "revoke" ? REMOVE_DEVICE_COPY.removed : REMOVE_DEVICE_COPY.saved);
+        const session = getSession();
+        const { refreshAuthState } = await import("../lib/browserSession.js");
+        await refreshAuthState(session).catch(() => {});
+        await renderTrustedDevices();
+      }
+    }));
+  on("data-cred-remove", "revoke");
+  on("data-cred-perms", "permissions");
+  on("data-cred-name", "label");
+  on("data-cred-name-clear", "label-clear");
 }
 
 /**

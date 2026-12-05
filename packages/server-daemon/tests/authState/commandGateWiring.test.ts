@@ -44,7 +44,7 @@ function command(c: Chain, by: Cred, op: string, payload: Record<string, unknown
 }
 
 async function setup(c: Chain, src: FakeSource) {
-  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now });
+  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, receiptKeys: () => c.authority.keys(now) });
   await holder.load();
   await holder.sync();
   const gate = new BoxCommandGate({
@@ -63,8 +63,9 @@ describe("command gate on the holder's head", () => {
     c.change({
       credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    // .com's answers carry a receipt older than 24 h (it covers adoption, not freshness).
+    const src = new FakeSource(c, () => now - 25 * HOUR);
+    src.hopsServed = [...c.entries];
     const { gate } = await setup(c, src);
     let ran = 0;
     const run = async () => {
@@ -76,7 +77,7 @@ describe("command gate on the holder's head", () => {
     // R2 column F (finding 1): an install needs a receipt too; withdrawing an API key does not.
     expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
     expect(await gate.submit(command(c, c.member, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) }), run)).toMatchObject({ ok: true });
-    // A receipt naming the head (verified by P46) makes it fresh.
+    // A fresh receipt naming the head makes it fresh.
     const { holder, gate: gate2 } = await setup(c, src);
     await holder.offerReceipt(c.receipt(now - HOUR));
     expect(await gate2.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: true });
@@ -86,8 +87,8 @@ describe("command gate on the holder's head", () => {
   it("an admin-signed sensitive order is no longer its own checkpoint (R2)", async () => {
     const c = new Chain(T0);
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now - 25 * HOUR);
+    src.hopsServed = [...c.entries];
     const { gate } = await setup(c, src);
     expect(await gate.submit(command(c, c.admin, "server.power", { action: "restart" }), async () => "ok")).toMatchObject({ ok: false, code: "auth-state-stale" });
   });
@@ -97,12 +98,12 @@ describe("command gate on the holder's head", () => {
     c.change({
       credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
     const { holder, gate } = await setup(c, src);
     // The admin revokes the member; .com has the new state, the box has not fetched it yet.
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"])] });
-    src.hopsServed = [...c.hops];
+    src.hopsServed = [...c.entries];
     const byAdmin = command(c, c.admin, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) });
     expect(await gate.submit(byAdmin, async () => "ok")).toMatchObject({ ok: true });
     expect(holder.head()!.body.version).toBe(3);
@@ -116,5 +117,52 @@ describe("command gate on the holder's head", () => {
     await holder.load();
     const gate = new BoxCommandGate({ dataDir: dir, serverId: c.server.entry.serverId, state: () => holder.commandState(), refresh: () => holder.sync(), now: () => now });
     expect(await gate.submit(command(c, c.admin, "app.uninstall", { ref: "notes" }), async () => "ok")).toMatchObject({ ok: false, code: "auth-state-unknown" });
+  });
+});
+
+describe("a com command .com relays (the account rename, Q01 P05R)", () => {
+  function rename(c: Chain, by: Cred, head = c.head, at = now) {
+    const unsigned: CommandUnsigned = {
+      v: 1,
+      op: "com.account-rename",
+      accountId: c.accountId,
+      serverId: "*",
+      signer: by.id,
+      authVersion: head.body.version,
+      stateHash: stateHash(head.body),
+      payload: { from: "brave-otter", to: "alice", opId: commandOpId(at) },
+      nonce: randomBytes(16).toString("hex"),
+      issuedAt: at,
+      expiresAt: at + 60_000,
+    };
+    return signCommand(unsigned, by.secret.subarray(0, 32), by.secret.subarray(32));
+  }
+
+  it("verifies under the state the command names, at its own issuedAt, long after its window", async () => {
+    const c = new Chain(T0);
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+    const signedAt = c.head;
+    const byAdmin = rename(c, c.admin, signedAt);
+    const byMember = rename(c, c.member, signedAt);
+    // The head moves on afterwards (the member gains the right): the rename is still judged under its own state.
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) }, now + HOUR);
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
+    now += 30 * 24 * HOUR;
+    const { holder } = await setup(c, src);
+    expect(holder.head()?.body.version).toBe(3);
+    expect(holder.verifyRelayedComCommand(byAdmin)).toBe("ok");
+    expect(holder.verifyRelayedComCommand(byMember)).toBe("permission-denied");
+    const tampered = { ...byAdmin, payload: { ...byAdmin.payload, to: "mallory" } };
+    expect(holder.verifyRelayedComCommand(tampered)).not.toBe("ok");
+    expect(holder.verifyRelayedComCommand({ ...byAdmin, authVersion: 9 })).toBe("auth-state-unknown");
+    expect(holder.verifyRelayedComCommand({ ...byAdmin, stateHash: "00".repeat(32) })).toBe("auth-state-fork");
+  });
+
+  it("answers auth-state-unknown while no state is held", async () => {
+    const c = new Chain(T0);
+    const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: new FakeSource(), now: () => now });
+    await holder.load();
+    expect(holder.verifyRelayedComCommand(rename(c, c.admin))).toBe("auth-state-unknown");
   });
 });

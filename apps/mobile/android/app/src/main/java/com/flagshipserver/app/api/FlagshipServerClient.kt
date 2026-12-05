@@ -129,9 +129,6 @@ interface FlagshipServerClient {
     ): AccountDirectoryResponse = error("account directory unavailable")
     suspend fun putAccountProfile(accountId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest): Unit = error("account directory unavailable")
     suspend fun putDeviceSelfProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest): Unit = error("account directory unavailable")
-    suspend fun putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest): Unit = error("account directory unavailable")
-    suspend fun deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Long): Unit = error("account directory unavailable")
-    suspend fun revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization): Unit = error("account directory unavailable")
 
     // ---- Account key rotation (docs/account-key-rotation.md) -------------
     /** POST /api/users/:u/account-key-rotation: apply one hop (the body carries its admin-root signature). */
@@ -833,33 +830,11 @@ data class DirectoryProfileEnvelope(
 )
 
 @Serializable
-data class DirectoryManagedProfileEnvelope(
-    val accountId: String,
-    val deviceId: String,
-    val revision: Long,
-    val keyVersion: Long,
-    val nonceHex: String,
-    val ciphertextHex: String,
-    val locked: Boolean,
-    val issuedAt: Long,
-    val signerPubHex: String,
-    val signatureHex: String,
-)
-
-@Serializable
 data class DirectoryProfileWriteRequest(
     val profile: DirectoryProfileEnvelope,
     val expectedRevision: Long,
 )
 
-@Serializable
-data class DirectoryManagedProfileWriteRequest(
-    val profile: DirectoryManagedProfileEnvelope,
-    val expectedRevision: Long,
-)
-
-@Serializable
-private data class DirectoryDeleteRequest(val expectedRevision: Long)
 
 @Serializable
 data class AccountDirectoryAccountProfile(
@@ -1884,27 +1859,6 @@ class LiveFlagshipServerClient(
         directoryMutation(
             "PUT", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}/profile", authorization,
             transport.json.encodeToString(DirectoryProfileWriteRequest.serializer(), body).toByteArray(),
-        )
-    }
-
-    override suspend fun putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest) {
-        directoryMutation(
-            "PUT", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}/managed-profile", authorization,
-            transport.json.encodeToString(DirectoryManagedProfileWriteRequest.serializer(), body).toByteArray(),
-        )
-    }
-
-    override suspend fun deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Long) {
-        directoryMutation(
-            "DELETE", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}/managed-profile", authorization,
-            transport.json.encodeToString(DirectoryDeleteRequest.serializer(), DirectoryDeleteRequest(expectedRevision)).toByteArray(),
-        )
-    }
-
-    override suspend fun revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization) {
-        directoryMutation(
-            "DELETE", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}", authorization,
-            transport.json.encodeToString(DirectoryDeleteRequest.serializer(), DirectoryDeleteRequest(0)).toByteArray(),
         )
     }
 

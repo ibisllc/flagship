@@ -33,6 +33,12 @@ describe("box health reporter", () => {
     expect(script).not.toMatch(/journalctl|\/var\/log/);
   });
 
+  it("checks the tunnel on the hub port .com names, 8443 by default", () => {
+    expect(buildHealthReportScript({ ...ARGS, keyPath: "/boot/identity.pem" })).toContain("dport = :8443");
+    expect(buildHealthReportScript({ ...ARGS, keyPath: "/boot/identity.pem", tunnelPort: 8080 })).toContain("dport = :8080");
+    expect(() => buildHealthReportScript({ ...ARGS, keyPath: "/boot/identity.pem", tunnelPort: 0 })).toThrow("bad tunnel port");
+  });
+
   it("waits briefly for the relay tunnel, so the report that ends Studio's \"Unlocking\" comes as soon as it is up", () => {
     const script = buildHealthReportScript({ ...ARGS, keyPath: "/boot/identity.pem" });
     const wait = script.indexOf("tunnel_up && break; sleep 5");

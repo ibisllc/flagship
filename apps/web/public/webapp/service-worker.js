@@ -698,7 +698,11 @@
 //  v315: Q01 P14 part 2: Join and Add a device over QR pipe v3 + enrolment v3 (device pairing v2 deleted), the session keeps
 //        the newest head receipt, F actions wait for a fresh one, a new browser asks use:apps + use:directory.
 //  v316: Q01 P23: the disk key's copy on .com is the account's disk-key backup (pq-suites §31.1-§31.2, lib/accountBackupRecipient.js), for recovery only: no browser reads it for a start-up reply, a lease, a share copy or a transfer, publishes an account receive key, or seals it again at an account-key change (drops lib/diskDeposit.js).
-const SHELL_VERSION = "v316";
+//  v317: Q01 P15: visitor ids, household, voi.ci and Vault keys from the delivered sub-roots (no UMK); the display name,
+//        this browser's device name and its push token as credential commands; Trusted devices lists the credentials.
+//  v318: Q01 P28: Trusted devices removes, narrows and names credentials through the recovery window (a `change` it
+//        signs); the legacy device DELETE and managed-profile calls are gone; the recovery window asks the display name.
+const SHELL_VERSION = "v318";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -747,6 +751,9 @@ const OPTIONAL_SHELL = [
   "/lib/credential.js",
   "/lib/enrolJoin.js",
   "/lib/enrolmentV3.js",
+  "/lib/subRoots.js",
+  "/lib/sessionRoots.js",
+  "/lib/credentialDirectory.js",
   "/lib/headReceipt.js",
   "/lib/keyfile.js",
   "/lib/keyfileBackup.js",

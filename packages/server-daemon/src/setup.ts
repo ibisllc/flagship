@@ -26,6 +26,7 @@ import { showServerCode } from "./enrollment.js";
 import { loadArchV2Config, rootEngine, setActiveEngine } from "./engine/engine.js";
 import { migrateDockerToPodman, rollbackToDocker } from "./engine/migrate.js";
 import { installHealthReporter } from "./healthReporter.js";
+import { cachedHubPort, defaultEndpointsCachePath } from "./servicesEndpoints.js";
 import { writeKeydCaKeys } from "./keydCaKeys.js";
 import { caTrustChainFromFolder } from "./releaseVerifier.js";
 import { installRustStack } from "./rustStack/install.js";
@@ -193,6 +194,7 @@ export const STEPS: Record<string, () => Promise<unknown>> = {
       controlPlaneBaseUrl: env.FLAGSHIP_CONTROL_PLANE_BASE_URL,
       serverDomain: env.FLAGSHIP_SUBDOMAIN,
       proxyCurlrcPath: join(DATA_DIR, "outbound-proxy.curlrc"),
+      tunnelPort: await cachedHubPort(defaultEndpointsCachePath(DATA_DIR)),
       run,
       onLog: log,
     });

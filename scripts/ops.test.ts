@@ -148,6 +148,7 @@ describe("ops", () => {
   it("shows the voucher supply per key and turns a ceiling hit into a hint", () => {
     const base = { now: 0, days: 14, keys: [{ keyId: "0123456789abcdef", purpose: "voucher", signed: 100, spent: 91 }], alarms: [] };
     expect(parseArgs(["vouchers"]).command).toBe("vouchers");
+    expect(parseArgs(["urls"]).command).toBe("urls");
     const calm = formatVouchers(base);
     expect(calm.hints).toEqual([]);
     expect(calm.lines.join("\n")).toContain("91 of 100 spent (91%), 9 left");

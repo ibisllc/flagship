@@ -132,9 +132,6 @@ public protocol FlagshipServerClient: Sendable {
     ) async throws -> AccountDirectoryResponse
     func putAccountProfile(accountId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest) async throws
     func putDeviceSelfProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest) async throws
-    func putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest) async throws
-    func deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Int64) async throws
-    func revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization) async throws
     func accountKeyCall(method: String, path: String, authorization: AccountDirectoryAuthorization?, body: Data?) async throws -> (status: Int, data: Data)
     /// Watch delegate keys — opt-in "quick approve a box boot from the Watch".
     /// The phone mints an IRK-signed `WatchDelegateKey` (scoped boot-approval,
@@ -474,9 +471,6 @@ public extension FlagshipServerClient {
     }
     func putAccountProfile(accountId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest) async throws { throw ScreensClientError.http(status: 501, message: String(localized: "account directory unavailable")) }
     func putDeviceSelfProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryProfileWriteRequest) async throws { throw ScreensClientError.http(status: 501, message: String(localized: "account directory unavailable")) }
-    func putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest) async throws { throw ScreensClientError.http(status: 501, message: String(localized: "account directory unavailable")) }
-    func deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Int64) async throws { throw ScreensClientError.http(status: 501, message: String(localized: "account directory unavailable")) }
-    func revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization) async throws { throw ScreensClientError.http(status: 501, message: String(localized: "account directory unavailable")) }
 }
 
 public extension FlagshipServerClient {
@@ -1014,25 +1008,6 @@ public struct DirectoryProfileEnvelope: Codable, Equatable, Sendable {
     }
 }
 
-public struct DirectoryManagedProfileEnvelope: Codable, Equatable, Sendable {
-    public let accountId: String
-    public let deviceId: String
-    public let revision: Int64
-    public let keyVersion: Int64
-    public let nonceHex: String
-    public let ciphertextHex: String
-    public let locked: Bool
-    public let issuedAt: Int64
-    public let signerPubHex: String
-    public let signatureHex: String
-    public init(accountId: String, deviceId: String, revision: Int64, keyVersion: Int64, nonceHex: String, ciphertextHex: String, locked: Bool, issuedAt: Int64, signerPubHex: String, signatureHex: String) {
-        self.accountId = accountId; self.deviceId = deviceId; self.revision = revision
-        self.keyVersion = keyVersion; self.nonceHex = nonceHex; self.ciphertextHex = ciphertextHex
-        self.locked = locked; self.issuedAt = issuedAt; self.signerPubHex = signerPubHex
-        self.signatureHex = signatureHex
-    }
-}
-
 public struct DirectoryProfileWriteRequest: Codable, Equatable, Sendable {
     public let profile: DirectoryProfileEnvelope
     public let expectedRevision: Int64
@@ -1040,16 +1015,6 @@ public struct DirectoryProfileWriteRequest: Codable, Equatable, Sendable {
         self.profile = profile; self.expectedRevision = expectedRevision
     }
 }
-
-public struct DirectoryManagedProfileWriteRequest: Codable, Equatable, Sendable {
-    public let profile: DirectoryManagedProfileEnvelope
-    public let expectedRevision: Int64
-    public init(profile: DirectoryManagedProfileEnvelope, expectedRevision: Int64) {
-        self.profile = profile; self.expectedRevision = expectedRevision
-    }
-}
-
-private struct DirectoryDeleteRequest: Codable { let expectedRevision: Int64 }
 
 public struct AccountDirectoryAccountProfile: Codable, Equatable, Sendable {
     public let accountId: String
@@ -3380,27 +3345,6 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         try await tick()
         GymProbe.note("put device profile \(deviceId)")
     }
-    public func putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest) async throws {
-        try await tick()
-        GymProbe.note("put managed profile \(deviceId)")
-    }
-    public func deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Int64) async throws {
-        try await tick()
-        GymProbe.note("removed managed profile \(deviceId)")
-    }
-    public func revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization) async throws {
-        try await tick()
-        let key = accountId.lowercased()
-        if let d = accountDirectories[key] {
-            accountDirectories[key] = AccountDirectoryResponse(
-                accountId: d.accountId, accountProfile: d.accountProfile,
-                devices: d.devices.filter { $0.deviceId != deviceId },
-                grants: d.grants.filter { $0.deviceId != deviceId },
-                selfProfiles: d.selfProfiles, managedProfiles: d.managedProfiles)
-        }
-        GymProbe.note("revoked account device \(deviceId)")
-    }
-
     /// Thrown by `totpEnrollBegin` while set (e.g. `.com`'s 429).
     public var totpEnrollBeginError: Error?
     /// Thrown by `totpEnrollConfirm` / `totpDisable` while set (a refusal with its `code`).
@@ -4479,33 +4423,6 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
             path: "/api/accounts/\(accountId.lowercased())/devices/\(deviceId.lowercased())/profile",
             authorization: authorization,
             body: body
-        )
-    }
-
-    public func putDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: DirectoryManagedProfileWriteRequest) async throws {
-        try await directoryMutation(
-            method: "PUT",
-            path: "/api/accounts/\(accountId.lowercased())/devices/\(deviceId.lowercased())/managed-profile",
-            authorization: authorization,
-            body: body
-        )
-    }
-
-    public func deleteDeviceManagedProfile(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, expectedRevision: Int64) async throws {
-        try await directoryMutation(
-            method: "DELETE",
-            path: "/api/accounts/\(accountId.lowercased())/devices/\(deviceId.lowercased())/managed-profile",
-            authorization: authorization,
-            body: DirectoryDeleteRequest(expectedRevision: expectedRevision)
-        )
-    }
-
-    public func revokeAccountDevice(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization) async throws {
-        try await directoryMutation(
-            method: "DELETE",
-            path: "/api/accounts/\(accountId.lowercased())/devices/\(deviceId.lowercased())",
-            authorization: authorization,
-            body: DirectoryDeleteRequest(expectedRevision: 0)
         )
     }
 

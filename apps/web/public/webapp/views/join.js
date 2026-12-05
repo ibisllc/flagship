@@ -101,9 +101,10 @@ async function startJoin() {
   pendingLink = null;
   setStatus("active", tr("Connecting to the other device…"));
   try {
+    const label = labelOf(tr("This browser"));
     const enrolled = await joinWithQr({
       link,
-      label: labelOf(tr("This browser")),
+      label,
       onSas: waitForSasConfirm,
       onStep: (step) => {
         if (step === "approval") setStatus("active", tr("Waiting for approval on the other device…"));
@@ -116,6 +117,10 @@ async function startJoin() {
     addProfile({ cloudName: username, accountId: enrolled.accountId, credId: enrolled.credId, deviceCapability: null, demoServer: null }, { setActive: true });
     try { profileSet("username", username); } catch { /* storage off */ }
     setCredentialSession(opened);
+    // P15: with `use:directory` the browser keeps its own sealed name, so Trusted devices can show it everywhere.
+    if (opened.permissions.includes("use:directory")) {
+      import("../lib/credentialDirectory.js").then((cd) => cd.writeOwnDeviceLabel(opened, label)).catch(() => { /* named again from Trusted devices */ });
+    }
     setStatus("done", tr("This browser is now part of the account."));
     toast(tr("Joined"), "ok");
     await dispatchInitialView();

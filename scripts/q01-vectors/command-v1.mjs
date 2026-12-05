@@ -60,7 +60,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   const headCreds = [
     entry("admin-phone", ["admin", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-to:*", "unlock:*", "wallet"]),
     entry("member-phone", ["order:apps", "order:members", `unlock:${HOME}`]),
-    entry("browser", ["order:apps", "order:lifecycle", `unlock:${HOME}`, `lease:${WORK}`]),
+    entry("browser", ["order:apps", "order:lifecycle", `unlock:${HOME}`, `lease:${WORK}`, "use:directory"]),
     entry("admin-phone-2", ["admin", "order:lifecycle"]),
     entry("key-surface", ["admin"]),
     entry("watch", ["unlock:*"], { expiresAt: now - HOUR }),
@@ -162,6 +162,17 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("ok-disk-backup-verified-admin", "home", signed("ok-disk-backup-verified-admin", "admin-phone", "server.disk-backup-verified", HOME, { keyslotGen: 3, manifestDigest: D32("disk-manifest") }), "ok");
   verify("ok-wallet-reissue", "com", signed("ok-wallet-reissue", "admin-phone", "wallet.reissue", "*", { nullifierSetDigest: D32("nullifiers"), blindedDigest: D32("blinded") }), "ok");
   verify("ok-account-rename-sensitive", "com", signed("ok-account-rename-sensitive", "admin-phone", "com.account-rename", "*", { from: "quiet-harbour", to: "brave-otter" }), "ok");
+  // P15: the display name, a credential's own device label and its own push token.
+  const profileW = { revision: 1, keyVersion: 1, profileDigest: D32("profile") };
+  verify("ok-profile-write-admin", "com", signed("ok-profile-write-admin", "admin-phone", "com.profile-write", "*", profileW), "ok");
+  verify("profile-write-by-member", "com", signed("profile-write-by-member", "member-phone", "com.profile-write", "*", profileW), "permission-denied");
+  verify("ok-device-label-browser", "com", signed("ok-device-label-browser", "browser", "com.device-label", "*", { labelDigest: D32("label") }), "ok");
+  verify("device-label-without-directory", "com", signed("device-label-without-directory", "member-phone", "com.device-label", "*", { labelDigest: D32("label") }), "permission-denied");
+  const pushReg = { change: "register", platform: "apns", tokenDigest: D32("push-token"), pushKey: D32("push-key") };
+  verify("ok-push-token-member", "com", signed("ok-push-token-member", "member-phone", "com.push-token", "*", pushReg), "ok");
+  verify("ok-push-token-revoke", "com", signed("ok-push-token-revoke", "browser", "com.push-token", "*", { change: "revoke", platform: "webpush", tokenDigest: D32("push-token") }), "ok");
+  verify("push-token-bad-platform", "com", signed("push-token-bad-platform", "member-phone", "com.push-token", "*", { ...pushReg, platform: "sms" }), "bad-encoding");
+  verify("push-token-share", "com", signed("push-token-share", "share", "com.push-token", "*", pushReg), "permission-denied");
   verify("ok-app-copy-member", "home", signed("ok-app-copy-member", "member-phone", "app.copy", HOME, { ref: "notes", source: WORK }), "ok");
   // step 1
   verify("unknown-op", "home", signed("unknown-op", "admin-phone", "server.reboot", HOME, {}), "unsupported-version");

@@ -98,7 +98,9 @@ internal fun ServerBackupsSection(serverDomain: String) {
                 }
             },
             openVault = { writerPub ->
-                val umk = Keystore.currentUmkSeed()
+                // P15: the Vault root (`use:vault`); a profile without its own credential keeps its UMK.
+                val umk = if (com.flagshipserver.app.keystore.SessionSubRoots.hasCredential()) com.flagshipserver.app.keystore.SessionSubRoots.root(com.flagshipserver.app.core.pq.SubRoots.VAULT)
+                else Keystore.currentUmkSeed()
                 val keys = com.flagshipserver.app.core.vault.FlagshipVault.keys(umk, serverDomain)
                 val service = com.flagshipserver.app.core.vault.VaultService.shared ?: throw com.flagshipserver.app.core.vault.VaultError("vault-off")
                 service.openFor(keys, keys.slot!!, writerPub)

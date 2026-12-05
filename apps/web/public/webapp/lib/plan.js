@@ -22,7 +22,6 @@ import {
   addVouchers,
   cryptoRand,
   DEFAULT_PAYMENTS_CONFIG,
-  deriveVoucherWalletKey,
   emptyVoucherWallet,
   finalizeVoucher,
   isPaidPlan,
@@ -59,6 +58,7 @@ import { controlApex } from "./apex.js";
 import { getActiveProfile } from "./profiles.js";
 import { getSession } from "./state.js";
 import { deviceHeaders } from "./voiciOwner.js";
+import { walletKeySync } from "./sessionRoots.js";
 
 const GB = 1024 ** 3;
 const DAY_MS = 86_400_000;
@@ -99,6 +99,15 @@ function ctx(deps = {}) {
 }
 
 const usernameOf = (c) => String(c.session?.username ?? "").toLowerCase();
+// P15: the voucher wallet is sealed under the wallet key a credential holding `wallet` was delivered (O-9).
+const walletKeyOf = (c) => {
+  try {
+    return walletKeySync(c.session);
+  } catch (e) {
+    if (e?.code === "needs-admin-device") throw e;
+    throw new PlanError("locked");
+  }
+};
 const umkOf = (c) => {
   const umk = c.session?.umk;
   if (!(umk instanceof Uint8Array)) throw new PlanError("locked");
@@ -256,7 +265,7 @@ export async function loadWallet(cfg, deps = {}) {
   if (r.status === 404) return { wallet: emptyVoucherWallet(cfg.overage.defaultCapUnits), version: 0 };
   if (!r.ok) throw await readError(r);
   const blob = await r.json();
-  const wallet = openVoucherWallet(deriveVoucherWalletKey(umkOf(c)), blob);
+  const wallet = openVoucherWallet(walletKeyOf(c), blob);
   if (!wallet) throw new PlanError("wallet-unreadable");
   return { wallet, version: blob.version };
 }
@@ -268,7 +277,7 @@ export async function loadWallet(cfg, deps = {}) {
 export async function updateWallet(cfg, change, deps = {}) {
   const c = ctx(deps);
   const u = usernameOf(c);
-  const key = deriveVoucherWalletKey(umkOf(c));
+  const key = walletKeyOf(c);
   let cur = deps.current ?? (await loadWallet(cfg, deps));
   let next = change(cur.wallet);
   for (let attempt = 0; attempt < 4; attempt++) {

@@ -182,8 +182,8 @@ describe("unlock projection writer", () => {
   it("the holder's onHead drives it: a fetched chain lands on /boot", async () => {
     const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
     c.change();
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
     const svc = keyd(c);
     let holder: BoxAuthStateHolder | null = null;
     const w = new UnlockProjectionWriter({
@@ -196,7 +196,7 @@ describe("unlock projection writer", () => {
       now: () => now,
     });
     const done: Promise<unknown>[] = [];
-    holder = new BoxAuthStateHolder({ dataDir: join(dir, "data"), pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, onHead: (s) => void done.push(w.refresh(s)) });
+    holder = new BoxAuthStateHolder({ dataDir: join(dir, "data"), pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, receiptKeys: () => c.authority.keys(now), onHead: (s) => void done.push(w.refresh(s)) });
     await holder.load();
     await holder.sync();
     await Promise.all(done);

@@ -49,6 +49,8 @@ export interface SelfAnnounceState {
   birthDate: number;
   /** The owner's server order this box holds (rides the frame), or null. */
   order: SignedServerOrder | null;
+  /** The newest head receipt this box verified (pq-suites.md §26.7.2 cross-check; rides the frame), or null. */
+  headReceipt?: unknown;
   /** Service slugs this box currently runs. */
   services: string[];
 }
@@ -149,7 +151,12 @@ export function buildGossipLoop(deps: GossipLoopDeps): GossipLoop {
     // The signed order rides beside the MAC'd announcement (it carries its own
     // signature) so a sibling that missed it learns it from us.
     const plaintext = new TextEncoder().encode(
-      JSON.stringify({ announcement: a, mac, ...(s.order ? { serverOrder: s.order } : {}) }),
+      JSON.stringify({
+        announcement: a,
+        mac,
+        ...(s.order ? { serverOrder: s.order } : {}),
+        ...(s.headReceipt ? { headReceipt: s.headReceipt } : {}),
+      }),
     );
     const sealed = crypto.seal(plaintext);
     const targets = new Set<string>();

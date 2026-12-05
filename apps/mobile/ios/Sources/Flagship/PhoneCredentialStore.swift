@@ -46,7 +46,12 @@ public final class PhoneCredentialStore: @unchecked Sendable {
     private let lock = NSLock()
     private var opened: [String: (signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8])] = [:]
 
-    public init() {}
+    /// This credential's sub-roots for the unlocked session (Q01 P15), erased with the session.
+    public private(set) lazy var subRoots = SubRootProvider(
+        openSilently: { [weak self] in self?.enrolSecretsIfOpen() },
+        open: { [weak self] reason in try await self?.enrolSecrets(reason: reason) ?? [:] })
+
+    public init() { _ = subRoots }
 
     private static func aad(_ accountId: String, _ credId: String) -> Data {
         Data(["flagship/q01-phone-credential/v1", accountId, credId].joined(separator: "|").utf8)
@@ -140,10 +145,12 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         return opened[accountId]
     }
 
-    /// Drops the opened seeds (wired to the session key cache).
+    /// Drops the opened seeds and the sub-roots (wired to the session key cache).
     public func clearSession() {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         opened.removeAll()
+        lock.unlock()
+        subRoots.clear()
     }
 
     private func open(reason: String) async throws -> (accountId: String, signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8]) {
@@ -181,6 +188,20 @@ public final class PhoneCredentialStore: @unchecked Sendable {
 
     /// The KEM backup seed (opens the enrolment secrets sealed to this credential).
     public func kemBackupSeed(reason: String) async throws -> [UInt8] { try await open(reason: reason).kemBackup }
+
+    /// The enrolment secrets delivered to this credential, re-verified against its chain and opened (one prompt unless
+    /// the session is unlocked). Empty when this phone holds no credential.
+    public func enrolSecrets(reason: String) async throws -> [String: [UInt8]] {
+        guard let session = try session() else { return [:] }
+        let seed = try await kemBackupSeed(reason: reason)
+        return try session.openEnrolSecrets(kemBackupSeed: seed, now: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    /// The same without a prompt: nil unless this session already opened the credential.
+    public func enrolSecretsIfOpen() -> [String: [UInt8]]? {
+        guard let s = load(), let c = cached(s.accountId), let session = try? session() else { return nil }
+        return try? session.openEnrolSecrets(kemBackupSeed: c.kemBackup, now: Int64(Date().timeIntervalSince1970 * 1000))
+    }
 
     /// The KEM unlock seed (opens disk-unlock wraps, P20).
     public func kemUnlockSeed(reason: String) async throws -> [UInt8] { try await open(reason: reason).kemUnlock }

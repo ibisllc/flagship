@@ -18292,5 +18292,201 @@
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": {
     "en": "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.",
     "ctx": "recovery/recovery.js"
+  },
+  "Phone": {
+    "en": "Phone",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Browser": {
+    "en": "Browser",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Recovery window": {
+    "en": "Recovery window",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't save this ({0}). Try again.": {
+    "en": "Couldn't save this ({0}). Try again.",
+    "ctx": "webapp/lib/credentialDirectory.js"
+  },
+  "Edit permissions": {
+    "en": "Edit permissions",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Remove this browser": {
+    "en": "Remove this browser",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": {
+    "en": "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Remove this browser from your account?": {
+    "en": "Remove this browser from your account?",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "This browser loses access to your account and is signed out. You confirm in your recovery window.": {
+    "en": "This browser loses access to your account and is signed out. You confirm in your recovery window.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't change the device": {
+    "en": "Couldn't change the device",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": {
+    "en": "Allow pop-ups for this site, then try again: devices are changed in your recovery window.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": {
+    "en": "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "This is the last admin device. Add another admin device first. Nothing was changed.": {
+    "en": "This is the last admin device. Add another admin device first. Nothing was changed.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The device list changed meanwhile. Nothing was changed. Try again.": {
+    "en": "The device list changed meanwhile. Nothing was changed. Try again.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't change the device ({0}). Try again.": {
+    "en": "Couldn't change the device ({0}). Try again.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The removed device held your account key in software. Change the account key so its copy stops working.": {
+    "en": "The removed device held your account key in software. Change the account key so its copy stops working.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": {
+    "en": "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": {
+    "en": "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Start one server after a restart": {
+    "en": "Start one server after a restart",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Keep one server starting by itself": {
+    "en": "Keep one server starting by itself",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Open a server's backups": {
+    "en": "Open a server's backups",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Restore a backup onto a server": {
+    "en": "Restore a backup onto a server",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "That device is no longer on the account. Nothing was changed.": {
+    "en": "That device is no longer on the account. Nothing was changed.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your account key": {
+    "en": "Your account key",
+    "ctx": "recovery/recovery.js"
+  },
+  "Signing in to your apps as you": {
+    "en": "Signing in to your apps as you",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your devices' names": {
+    "en": "Your devices' names",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your household's shared key": {
+    "en": "Your household's shared key",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your voi.ci calls and messages": {
+    "en": "Your voi.ci calls and messages",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your Vault": {
+    "en": "Your Vault",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your voucher wallet": {
+    "en": "Your voucher wallet",
+    "ctx": "recovery/recovery.js"
+  },
+  "Starting your servers": {
+    "en": "Starting your servers",
+    "ctx": "recovery/recovery.js"
+  },
+  "Server backups made so far": {
+    "en": "Server backups made so far",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends only with an account key change": {
+    "en": "Ends only with an account key change",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends when the wallet is reissued": {
+    "en": "Ends when the wallet is reissued",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends now: the servers change their start-up keys": {
+    "en": "Ends now: the servers change their start-up keys",
+    "ctx": "recovery/recovery.js"
+  },
+  "Backups made from now on leave it out; earlier ones stay readable to it": {
+    "en": "Backups made from now on leave it out; earlier ones stay readable to it",
+    "ctx": "recovery/recovery.js"
+  },
+  "This device held your account key in software. Change the account key after removing it.": {
+    "en": "This device held your account key in software. Change the account key after removing it.",
+    "ctx": "recovery/recovery.js"
+  },
+  "This device held your account key. Changing the account key is recommended.": {
+    "en": "This device held your account key. Changing the account key is recommended.",
+    "ctx": "recovery/recovery.js"
+  },
+  "A copy of what this device received keeps working until the account key changes.": {
+    "en": "A copy of what this device received keeps working until the account key changes.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Remove this recovery window": {
+    "en": "Remove this recovery window",
+    "ctx": "recovery/recovery.js"
+  },
+  "Remove a device": {
+    "en": "Remove a device",
+    "ctx": "recovery/recovery.js"
+  },
+  "Change what a device can do": {
+    "en": "Change what a device can do",
+    "ctx": "recovery/recovery.js"
+  },
+  "Name a device": {
+    "en": "Name a device",
+    "ctx": "recovery/recovery.js"
+  },
+  "{0}, key {1}": {
+    "en": "{0}, key {1}",
+    "ctx": "recovery/recovery.js"
+  },
+  "It loses access to your account and your servers. It may still hold:": {
+    "en": "It loses access to your account and your servers. It may still hold:",
+    "ctx": "recovery/recovery.js"
+  },
+  "It keeps only:": {
+    "en": "It keeps only:",
+    "ctx": "recovery/recovery.js"
+  },
+  "Its managed name is removed; its own name shows again.": {
+    "en": "Its managed name is removed; its own name shows again.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Managed name: {0}": {
+    "en": "Managed name: {0}",
+    "ctx": "recovery/recovery.js"
+  },
+  "Account display name (optional; only your devices can read it)": {
+    "en": "Account display name (optional; only your devices can read it)",
+    "ctx": "recovery/index.html"
   }
 }

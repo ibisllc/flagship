@@ -20,6 +20,8 @@
  *                                     a report is older than 24 h (Apple's expectation) or the abuse key is ending
  *   npm run ops -- vouchers           the blind-token supply ceiling (docs/pq-vouchers-research.md §3.3): signed and spent
  *                                     per key, and the last 14 days' alarms (90 %, refused at the ceiling, spend rate)
+ *   npm run ops -- urls               where every hostname we serve points, against release/url-expectations.json
+ *                                     (npm run url-watch; the Cloudflare half needs CLOUDFLARE_URL_WATCH_TOKEN)
  *   npm run ops -- mesh               every relay in the directory (docs/runbooks/relay-mesh.md): ready or why
  *                                     not, head age, directory version, bridges, attachments, account moves
  *
@@ -36,6 +38,8 @@ import { randomBytes } from "node:crypto";
 import { Resolver } from "node:dns/promises";
 import { fileURLToPath } from "node:url";
 import { WorkerTail } from "../tools/live-e2e/lib/workerTail.js";
+import { opsSummary } from "./url-watch-lib.js";
+import { watch as urlWatch } from "./url-watch.js";
 
 export const FREE_CPU_MS = 10;
 
@@ -58,7 +62,7 @@ export function parseArgs(argv: string[]): Options {
     else if (a === "-h" || a === "--help") o.command = "help";
     else throw new Error(`unknown argument: ${a}`);
   }
-  if (!["all", "health", "services", "dns", "workers", "slow", "limits", "outbound", "mesh", "voici", "vouchers", "help"].includes(o.command)) {
+  if (!["all", "health", "services", "dns", "workers", "slow", "limits", "outbound", "mesh", "voici", "vouchers", "urls", "help"].includes(o.command)) {
     throw new Error(`unknown command: ${o.command}`);
   }
   if (!Number.isInteger(o.hours) || o.hours < 1 || o.hours > 72) throw new Error("--hours takes a whole number from 1 to 72");
@@ -574,7 +578,7 @@ async function main(): Promise<void> {
   const all = o.command === "all";
 
   if (o.command === "help") {
-    console.log("usage: npm run ops -- [health | services | dns | workers [--hours N] [--script NAME] | slow [--seconds N] | limits | outbound | mesh | voici | vouchers]");
+    console.log("usage: npm run ops -- [health | services | dns | workers [--hours N] [--script NAME] | slow [--seconds N] | limits | outbound | mesh | voici | vouchers | urls]");
     return;
   }
   if (all || o.command === "health") {
@@ -596,6 +600,9 @@ async function main(): Promise<void> {
   }
   if (all || o.command === "dns") out(await dnsReport(com).catch((e) => `Wildcard DNS: ${(e as Error).message}`));
   if (all || o.command === "workers") out(await workersReport(o, process.env).catch((e) => `Worker numbers: ${(e as Error).message}`));
+  if (all || o.command === "urls") {
+    out(await urlWatch({ gym: false, requireCloudflare: false, sinceMinutes: 24 * 60 }).then(opsSummary).catch((e) => `URL watch: ${(e as Error).message}`));
+  }
   if (o.command === "slow") out(await slowReport(o));
   if (o.command === "mesh") out(await meshReport(com, process.env));
   if (o.command === "voici") out(await voiciReport(com, process.env));

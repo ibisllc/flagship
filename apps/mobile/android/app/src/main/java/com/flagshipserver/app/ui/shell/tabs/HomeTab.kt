@@ -496,7 +496,11 @@ fun HomeTab() {
                     kind = if (vault) com.flagshipserver.app.viewmodels.RestoreCopiesViewModel.Kind.VAULT else com.flagshipserver.app.viewmodels.RestoreCopiesViewModel.Kind.CLUSTER,
                     servers = { app.pods.value.filter { it.fqdn.isNotEmpty() }.map { it.fqdn to runCatching { podClients.screens(it) }.getOrNull() } },
                     vault = com.flagshipserver.app.core.vault.VaultService.shared,
-                    umk = { runCatching { com.flagshipserver.app.keystore.Keystore.currentUmkSeed() }.getOrNull() },
+                    // P15: the Vault root (`use:vault`) on a credential profile, else the profile's UMK.
+                    umk = {
+                        if (com.flagshipserver.app.keystore.SessionSubRoots.hasCredential()) com.flagshipserver.app.keystore.SessionSubRoots.root(com.flagshipserver.app.core.pq.SubRoots.VAULT)
+                        else runCatching { com.flagshipserver.app.keystore.Keystore.currentUmkSeed() }.getOrNull()
+                    },
                     fetchUrl = com.flagshipserver.app.core.vault.VaultDownload::fetch,
                     dir = { java.io.File(context.cacheDir, "restore-copies") },
                 )

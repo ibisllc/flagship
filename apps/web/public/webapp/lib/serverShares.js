@@ -16,6 +16,7 @@ import * as si from "./serviceInvite.js";
 import { canonicalShareMemberRollover, verifyRolloverSignatures } from "./identityRollover.js";
 import { controlApex, bootOrigin } from "./apex.js";
 import { getSession } from "./state.js";
+import { householdKey as sessionHouseholdKey } from "./sessionRoots.js";
 import { boxClient, ScreensError } from "./api.js";
 import { sensitiveSigner } from "./adminRoot.js";
 import { _internal as bootSeal, readDiskKey } from "./bootApproval.js";
@@ -110,6 +111,8 @@ function ctx(deps = {}) {
     adminRootSeed: deps.adminRootSeed !== undefined ? deps.adminRootSeed : session?.adminRootSeed ?? null,
     isDemo: deps.isDemo ?? null,
     freshUnlock: deps.freshUnlock ?? ((prompt) => confirmFreshUnlock(prompt)),
+    // P15: the owner's share notes are sealed under the household key (`use:household`), never the UMK.
+    householdKey: async () => deps.household ?? (deps.umk instanceof Uint8Array ? deriveHouseholdKeyFromSeed(deps.umk) : sessionHouseholdKey(session)),
   };
 }
 
@@ -187,7 +190,7 @@ export async function createShareOffer(args, deps = {}) {
     seeAppData,
     expiresAt,
   });
-  const ownerHex = await ss.sealShareJson(await deriveHouseholdKeyFromSeed(d.umk), ss.shareAad(ss.AAD_SHARE_OWNER, shareId), {
+  const ownerHex = await ss.sealShareJson(await d.householdKey(), ss.shareAad(ss.AAD_SHARE_OWNER, shareId), {
     v: 1,
     secretHex,
     label,
@@ -275,7 +278,7 @@ export async function loadOwnerShares(serverDomain, deps = {}) {
   const coManagers = cm && typeof cm.count === "number" ? { count: cm.count, cap: typeof cm.cap === "number" ? cm.cap : null, plan: String(cm.plan ?? "free") } : null;
   const comRows = comSide.status === "fulfilled" ? comSide.value.filter((r) => lower(r.serverDomain) === domain) : [];
 
-  const household = d.umk instanceof Uint8Array ? await deriveHouseholdKeyFromSeed(d.umk) : null;
+  const household = await d.householdKey().catch(() => null);
   const records = new Map();
   for (const r of comRows) {
     if (!household || typeof r.owner !== "string") continue;

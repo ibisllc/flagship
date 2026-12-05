@@ -33,6 +33,7 @@ object CommandV1 {
         "com.server-create" to "com", "com.rck-register" to "com", "com.lock-clear" to "com", "com.voici-name" to "com",
         "com.recovery-totp" to "com", "com.assurance-connector" to "com", "com.lease-deposit" to "com",
         "com.unlock-wraps-read" to "com", "com.account-rename" to "com", "wallet.reissue" to "com", "com.op-ack" to "com",
+        "com.profile-write" to "com", "com.device-label" to "com", "com.push-token" to "com",
     )
 
     /** The op names of the §29.5 table (the verifiers check each op's payload, permission and window). */
@@ -70,6 +71,8 @@ object CommandV1 {
             "com.assurance-connector" to ("admin" to r), "com.lease-deposit" to ("lease:<server>" to r),
             "com.unlock-wraps-read" to ("unlock:<server> or lease:<server>" to r), "com.account-rename" to ("order:lifecycle" to r),
             "wallet.reissue" to ("wallet" to r), "com.op-ack" to ("admin" to r),
+            "com.profile-write" to ("order:lifecycle" to r), "com.device-label" to ("use:directory" to r),
+            "com.push-token" to ("any unexpired credential" to r),
         )
     }
 
@@ -83,7 +86,7 @@ object CommandV1 {
             "members.invite" -> listOf(if (payloadStr(payload, "rank") == "member") "order:members" else "admin")
             "members.invite-withdraw" -> listOf("order:members", "admin")
             "share.update" -> listOf("order:lifecycle")
-            "com.read-token" -> null
+            "com.read-token", "com.push-token" -> null
             "com.lease-deposit" -> listOf("lease:${payloadStr(payload, "server") ?: ""}")
             "com.unlock-wraps-read" -> payloadStr(payload, "server").orEmpty().let { listOf("unlock:$it", "lease:$it") }
             "server.disk-backup-verified" -> listOf("admin", "restore-unlock")
@@ -110,7 +113,7 @@ object CommandV1 {
     /** The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member). */
     private val COM_SENSITIVE_OPS: Set<String> = setOf(
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
-        "com.assurance-connector", "com.account-rename", "com.op-ack",
+        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write",
     )
 
     /** The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive. */

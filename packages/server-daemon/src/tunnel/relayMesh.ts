@@ -89,6 +89,8 @@ export interface RelayMeshBoxOptions {
   fetchDirectory: () => Promise<unknown>;
   /** `<dataDir>/relay-mesh.json`. */
   statePath: string;
+  /** The hub port of `.com`'s endpoints (`hubPortOf`); 8443 when unset. */
+  tunnelPort?: number;
   now?: () => number;
   log?: (m: string) => void;
 }
@@ -101,9 +103,9 @@ function fromHex(h: string): Uint8Array {
   return out;
 }
 
-/** The tunnel URL of a relay's direct name (§9.3). */
-export function relayTunnelUrl(tunnelHost: string): string {
-  return `wss://${tunnelHost}:8443/tunnel`;
+/** The tunnel URL of a relay's direct name (§9.3), on the hub port `.com` names (8443 in production). */
+export function relayTunnelUrl(tunnelHost: string, port = 8443): string {
+  return `wss://${tunnelHost}:${port}/tunnel`;
 }
 
 /**
@@ -230,7 +232,7 @@ export class RelayMeshBox {
     }
     if (!r.ok) return { ok: false, reason: r.reason, toRelayId: typeof hint.toRelayId === "string" ? hint.toRelayId : null };
     const target = payload.target as unknown as RelayBlessing;
-    return { ok: true, target: { relayId: target.relayId, relayKey: target.relayKey, url: relayTunnelUrl(target.tunnelHost), reason: hint.reason } };
+    return { ok: true, target: { relayId: target.relayId, relayKey: target.relayKey, url: relayTunnelUrl(target.tunnelHost, this.opts.tunnelPort), reason: hint.reason } };
   }
 
   /** The box acted on a hint: count it against the limits. */

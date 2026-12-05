@@ -34,7 +34,6 @@ public struct SettingsTab: View {
     @State private var changeKeyVm: RotateAccountKeyViewModel?
     @State private var keyfileTakeoverVm: KeyfileTakeoverViewModel?
 
-    private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice) { openChangeAccountKey(for: device, removedHoldsRoot: false) }
 
     private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice, removedHoldsRoot: Bool) {
         guard let user = app.currentUser, let deviceId = app.activeProfile?.deviceId else { return }
@@ -158,17 +157,16 @@ public struct SettingsTab: View {
                     onScanPairingCode: { path.append(.scanPairingCode) },
                     onRevokeDevice: { session in Task { await vm.revoke(session) } },
                     onRemoveTrustedDevice: { device in await vm.removeFromAccount(device) },
-                    canChangeAccountKey: Keystore.hasAdminRoot && !app.isDemoAccount,
-                    onChangeAccountKey: { device in openChangeAccountKey(for: device) },
                     canManageNames: Keystore.isAdminDevice,
                     onRenameAccount: { name in await vm.renameAccount(name) },
                     onRenameCurrentDevice: { name in await vm.renameCurrentDevice(name) },
-                    onSetManagedDeviceName: { deviceId, name, locked in
-                        await vm.setManagedName(for: deviceId, displayName: name, locked: locked)
+                    onSetManagedDeviceName: { deviceId, name, _ in
+                        await vm.setManagedName(for: deviceId, displayName: name)
                     },
                     onRemoveManagedDeviceName: { deviceId in
                         await vm.removeManagedName(for: deviceId)
                     },
+                    onSetDevicePermissions: { device, keep in await vm.setPermissions(device, keep: keep) },
                     onLock: {
                         // Tier 1 — LOCK. Re-gate behind Face ID with zero
                         // side effects: no network, the key + session stay

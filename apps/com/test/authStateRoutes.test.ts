@@ -114,10 +114,13 @@ describe("authorization-state routes", () => {
         fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) =>
           (await tryControlPlane(new Request(input, init), env)) ?? new Response(null, { status: 404 })) as typeof fetch,
       });
-      expect(await source.head(FIXTURE_ACCOUNT_ID)).toEqual({ version: 2, stateHash: V.fixtures.stateHashes.g2 });
-      expect(((await source.hops(FIXTURE_ACCOUNT_ID, 1)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([1, 2]);
-      expect(((await source.hops(FIXTURE_ACCOUNT_ID, 2)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([2]);
-      expect(await source.recoveryCancel(FIXTURE_ACCOUNT_ID, "ab".repeat(32))).toBeNull();
+      expect(await source.head(FIXTURE_ACCOUNT_ID)).toMatchObject({ version: 2, stateHash: V.fixtures.stateHashes.g2 });
+      const from1 = await source.chain(FIXTURE_ACCOUNT_ID, 1);
+      expect(from1.head).toMatchObject({ version: 2, stateHash: V.fixtures.stateHashes.g2 });
+      expect((from1.entries as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([1, 2]);
+      const from2 = await source.chain(FIXTURE_ACCOUNT_ID, 2);
+      expect((from2.entries as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([2]);
+      expect(from2.recovery ?? null).toBeNull();
       expect((await call(`/api/accounts/alice/checkpoint`))?.status ?? 404).toBe(404);
       expect((await call(`/api/accounts/alice/recovery-pending`))!.status).toBe(401);
     } finally {

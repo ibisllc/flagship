@@ -1,8 +1,6 @@
 import { controlApex } from "./apex.js";
-import { isAdminRootKey } from "./keyCustody.js";
 import {
   canonicalAccountProfile,
-  canonicalDeviceManagedProfile,
   canonicalDeviceSelfProfile,
   canonicalDirectoryRequest,
   decryptProfile,
@@ -19,7 +17,6 @@ import {
 
 import { tr } from "./i18n.js";
 import { adminKeyFor } from "./adminRoot.js";
-import { isAdminByGrant } from "./adminByGrant.js";
 export async function signedDirectoryFetch(path, init = {}, deps = {}) {
   const session = deps.session ?? getSession();
   const profile = deps.profile ?? getActiveProfile();
@@ -65,8 +62,34 @@ export async function signedDirectoryFetch(path, init = {}, deps = {}) {
   });
 }
 
+/**
+ * A 0.5 credential session (Q01 P15): the account's display name from `.com` (sealed under the directory key) and its
+ * devices as the credentials of the verified head, named by their labels. The same shape the screens read.
+ */
+async function credentialDirectory(session, deps) {
+  const cd = await import("./credentialDirectory.js");
+  const [profile, devices] = await Promise.all([
+    cd.readDisplayName(session, deps).catch(() => ({ displayName: null, revision: 0 })),
+    cd.credentialDevices(session, deps),
+  ]);
+  return {
+    accountId: session.accountId,
+    accountDisplayName: profile.displayName,
+    accountProfile: profile.revision ? { revision: profile.revision } : null,
+    devices: devices.map((d) => ({
+      deviceId: d.credId, credId: d.credId, kind: d.kind, permissions: d.permissions, custody: d.custody,
+      selfDisplayName: d.ownName ?? null, managedDisplayName: d.managedName ?? null, displayName: d.displayName,
+      managed: d.managed === true, locked: false, isCurrent: d.isCurrent, grant: null,
+    })),
+    selfProfiles: [],
+    managedProfiles: [],
+    receiveKeys: [],
+  };
+}
+
 export async function fetchDecryptedDirectory(deps = {}) {
   const session = deps.session ?? getSession();
+  if (session?.credential) return credentialDirectory(session, deps);
   const profile = deps.profile ?? getActiveProfile();
   if (!(session?.umk instanceof Uint8Array) || !profile?.accountId) throw new Error("unlock this account first");
   const path = `/api/accounts/${encodeURIComponent(profile.accountId)}/directory`;
@@ -125,6 +148,7 @@ export async function fetchDecryptedDirectory(deps = {}) {
 
 export async function updateAccountDisplayName(displayName, current, deps = {}) {
   const session = deps.session ?? getSession();
+  if (session?.credential) return (await import("./credentialDirectory.js")).writeDisplayName(session, displayName, current?.revision ?? 0, deps);
   const profile = deps.profile ?? getActiveProfile();
   const admin = await (deps.adminKeyFor ?? adminKeyFor)(session);
   if (!admin) throw new Error("administrator authorization required");
@@ -148,6 +172,7 @@ export async function updateAccountDisplayName(displayName, current, deps = {}) 
 
 export async function updateSelfDisplayName(displayName, current, deps = {}) {
   const session = deps.session ?? getSession();
+  if (session?.credential) return (await import("./credentialDirectory.js")).writeOwnDeviceLabel(session, displayName, deps);
   const profile = deps.profile ?? getActiveProfile();
   const key = await (deps.deriveDeviceKey ?? deriveAccountDeviceKeyFromSeed)(session.umk, profile.accountId, profile.deviceId);
   const issuedAt = Date.now();
@@ -167,59 +192,6 @@ export async function updateSelfDisplayName(displayName, current, deps = {}) {
     profile: { ...unsigned, signatureHex: bytesToHex(signature) },
     expectedRevision: current?.revision ?? 0,
   }, { ...deps, session, profile });
-}
-
-export async function setManagedDeviceDisplayName(deviceId, displayName, locked, current, deps = {}) {
-  const session = deps.session ?? getSession();
-  const profile = deps.profile ?? getActiveProfile();
-  const admin = await (deps.adminKeyFor ?? adminKeyFor)(session);
-  if (!admin) throw new Error("administrator authorization required");
-  const issuedAt = Date.now();
-  const revision = (current?.revision ?? 0) + 1;
-  const encrypted = await encryptProfile(displayName, await deriveDeviceDirectoryKey(session.umk), {
-    accountId: profile.accountId, deviceId, recordType: "device-managed-profile", revision, keyVersion: 1,
-  });
-  const unsigned = {
-    accountId: profile.accountId, deviceId, revision, keyVersion: 1, ...encrypted,
-    locked: !!locked, issuedAt, signerPubHex: admin.pubHex,
-  };
-  const envelope = {
-    ...unsigned,
-    signatureHex: bytesToHex(await admin.sign(canonicalDeviceManagedProfile(unsigned))),
-  };
-  return putProfile(`/api/accounts/${encodeURIComponent(profile.accountId)}/devices/${deviceId}/managed-profile`, {
-    profile: envelope, expectedRevision: current?.revision ?? 0,
-  }, { ...deps, session, profile });
-}
-
-export async function removeManagedDeviceDisplayName(deviceId, current, deps = {}) {
-  const session = deps.session ?? getSession();
-  const profile = deps.profile ?? getActiveProfile();
-  if (!isAdminRootKey(session?.adminRootSeed) && !isAdminByGrant(profile)) throw new Error("administrator authorization required");
-  const path = `/api/accounts/${encodeURIComponent(profile.accountId)}/devices/${deviceId}/managed-profile`;
-  const response = await signedDirectoryFetch(path, {
-    method: "DELETE",
-    body: JSON.stringify({ expectedRevision: current?.revision ?? 0 }),
-  }, { ...deps, session, profile });
-  if (!response.ok) throw await directoryError(response);
-  return response.json();
-}
-
-/**
- * "Remove from account" (docs/revocation-ui.md): `.com` revokes the device's identity, grants, push tokens and
- * call key, wakes it so it erases the account's keys, and the account's servers end its sessions. Not for this
- * browser itself (Settings, Remove this device). Throws an error with `.status` and `.body` on refusal.
- */
-export async function removeAccountDevice(deviceId, deps = {}) {
-  const session = deps.session ?? getSession();
-  const profile = deps.profile ?? getActiveProfile();
-  const id = String(deviceId ?? "").toLowerCase();
-  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error("bad device id");
-  if (id === profile?.deviceId) throw new Error("use Remove this device for this browser");
-  const path = `/api/accounts/${encodeURIComponent(profile.accountId)}/devices/${id}`;
-  const response = await signedDirectoryFetch(path, { method: "DELETE" }, { ...deps, session, profile });
-  if (!response.ok) throw await directoryError(response);
-  return response.json();
 }
 
 /** `.com`'s refusal in its own words (the apps show the server's sentence). */

@@ -90,6 +90,12 @@ kill_timeout = "30s"
     port = 8443
     handlers = ["tls", "http"]
 
+  # Gym only: the same hub on :8080, for test clouds whose firewall drops outbound 8443 (the UpCloud trial allows
+  # 80/443/8080). Gym boxes dial it when wrangler.gym.toml's TUNNEL_HUB_URL names :8080; production has no :8080.
+  [[services.ports]]
+    port = 8080
+    handlers = ["tls", "http"]
+
   [[services.tcp_checks]]
     interval = "30s"
     timeout = "5s"

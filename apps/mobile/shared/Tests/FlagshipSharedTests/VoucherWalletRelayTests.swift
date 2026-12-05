@@ -18,7 +18,7 @@ final class VoucherWalletRelayTests: XCTestCase {
         m.now = { [unowned self] in self.clock }
         configure(m)
         let key = umk
-        let e = VoucherWalletEngine(client: m, context: .init(username: "plucky-avocet", isAdmin: true, umk: { key }, device: device),
+        let e = VoucherWalletEngine(client: m, context: .init(username: "plucky-avocet", isAdmin: true, walletKey: { key }, device: device),
                                     defaults: UserDefaults(suiteName: UUID().uuidString)!)
         e.now = { [unowned self] in self.clock }
         e.random = { 0.5 }

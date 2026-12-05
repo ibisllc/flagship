@@ -4385,7 +4385,7 @@
     <string name="choose_name_grant_invalid">This link doesn\'t work any more. Ask for a new one.</string>
     <string name="remove_from_account">Remove from account</string>
     <string name="remove_device_from_account_title">Remove %1$s from your account?</string>
-    <string name="remove_device_from_account_message">It loses access to your account and your servers. The next time it goes online, Flagship erases your account\'s keys from it.</string>
+    <string name="remove_device_from_account_message">It loses access to your account and your servers. The servers change their start-up keys, so it can\'t start them any more.</string>
     <string name="couldnt_remove_the_device">Couldn\'t remove the device</string>
     <string name="check_your_connection_and_try_again">Check your connection and try again.</string>
     <string name="reset_account_keys">Reset account keys</string>
@@ -4866,4 +4866,23 @@
     <string name="enrol_try_again">Try again</string>
     <string name="enrol_close">Close</string>
     <string name="enrol_share_link">Share link</string>
+    <string name="subroot_needs_approval">Needs approval on an admin device. Open your recovery window or an admin phone to allow it.</string>
+    <string name="edit_permissions">Edit permissions</string>
+    <string name="untick_what_it_should_no_longer_do">Untick what it should no longer do. Adding permissions needs a new approval from an admin device.</string>
+    <string name="removed_device_held_key_in_software">The removed device held your account key in software. Change the account key so its copy stops working.</string>
+    <string name="removed_device_held_key">The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.</string>
+    <string name="it_may_still_have_copies_of">It may still have copies of:</string>
+    <string name="your_account_key">Your account key</string>
+    <string name="signing_in_to_your_apps_as_you">Signing in to your apps as you</string>
+    <string name="your_devices_names">Your devices\' names</string>
+    <string name="your_households_shared_key">Your household\'s shared key</string>
+    <string name="your_voici_calls_and_messages">Your voi.ci calls and messages</string>
+    <string name="your_vault">Your Vault</string>
+    <string name="your_voucher_wallet">Your voucher wallet</string>
+    <string name="couldnt_change_the_device">Couldn\'t change the device</string>
+    <string name="change_what_a_device_can_do">Change what a device can do</string>
+    <string name="only_an_admin_device_of_this_account_can_change_other_devices">Only an admin device of this account can change other devices.</string>
+    <string name="this_is_the_last_admin_device_add_another_first">This is the last admin device. Add another admin device first. Nothing was changed.</string>
+    <string name="the_device_list_changed_meanwhile">The device list changed meanwhile. Nothing was changed. Try again.</string>
+    <string name="remove_a_device_from_your_account">Remove a device from your account</string>
 </resources>

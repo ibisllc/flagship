@@ -4377,7 +4377,7 @@
     <string name="choose_name_grant_invalid">このリンクはもう使えません。新しいリンクを依頼してください。</string>
     <string name="remove_from_account">アカウントから削除</string>
     <string name="remove_device_from_account_title">%1$s をアカウントから削除しますか？</string>
-    <string name="remove_device_from_account_message">このデバイスはアカウントとサーバーにアクセスできなくなります。次にオンラインになったとき、Flagship がこのデバイスからアカウントの鍵を消去します。</string>
+    <string name="remove_device_from_account_message">このデバイスはアカウントとサーバーにアクセスできなくなります。サーバーが起動キーを変更するため、このデバイスはもうサーバーを起動できません。</string>
     <string name="couldnt_remove_the_device">デバイスを削除できませんでした</string>
     <string name="check_your_connection_and_try_again">接続を確認して、もう一度お試しください。</string>
     <string name="reset_account_keys">アカウントの鍵をリセット</string>
@@ -4858,4 +4858,23 @@
     <string name="enrol_try_again">再試行</string>
     <string name="enrol_close">閉じる</string>
     <string name="enrol_share_link">共有リンク</string>
+    <string name="subroot_needs_approval">管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。</string>
+    <string name="edit_permissions">権限を編集</string>
+    <string name="untick_what_it_should_no_longer_do">今後させないことのチェックを外してください。権限を追加するには、管理者デバイスで新たに承認する必要があります。</string>
+    <string name="removed_device_held_key_in_software">削除したデバイスは、アカウントキーをソフトウェアで保持していました。そのコピーが使えなくなるよう、アカウントキーを変更してください。</string>
+    <string name="removed_device_held_key">削除したデバイスはアカウントキーを保持していました。他の人がロックを解除できる可能性がある場合は、アカウントキーの変更をおすすめします。</string>
+    <string name="it_may_still_have_copies_of">次のもののコピーをまだ持っている可能性があります：</string>
+    <string name="your_account_key">アカウントキー</string>
+    <string name="signing_in_to_your_apps_as_you">あなたとしてアプリにサインイン</string>
+    <string name="your_devices_names">デバイスの名前</string>
+    <string name="your_households_shared_key">世帯の共有キー</string>
+    <string name="your_voici_calls_and_messages">voi.ci の通話とメッセージ</string>
+    <string name="your_vault">Vault</string>
+    <string name="your_voucher_wallet">バウチャーウォレット</string>
+    <string name="couldnt_change_the_device">デバイスを変更できませんでした</string>
+    <string name="change_what_a_device_can_do">デバイスができることを変更</string>
+    <string name="only_an_admin_device_of_this_account_can_change_other_devices">他のデバイスを変更できるのは、このアカウントの管理者デバイスだけです。</string>
+    <string name="this_is_the_last_admin_device_add_another_first">これは最後の管理者デバイスです。先に別の管理者デバイスを追加してください。何も変更されていません。</string>
+    <string name="the_device_list_changed_meanwhile">その間にデバイスの一覧が変わりました。何も変更されていません。もう一度お試しください。</string>
+    <string name="remove_a_device_from_your_account">アカウントからデバイスを削除</string>
 </resources>

@@ -32,6 +32,9 @@ const EMPTY = {
   permissions: [],
   // The newest verified head receipt record (lib/receiptStore.js), or null.
   receipt: null,
+  // The sub-roots and wallet key this credential was delivered, opened on first use (lib/browserSession.js
+  // sessionSubRoots, P15); cleared with the session.
+  subRoots: null,
   // Demo profiles only (operator-held; P42 moves them to credentials).
   umk: null,
   irk: null,
@@ -71,6 +74,7 @@ export function setCredentialSession(s) {
     authState: s.authState,
     permissions: [...s.permissions],
     receipt: s.receipt ?? null,
+    subRoots: s.subRoots ?? null,
   });
 }
 

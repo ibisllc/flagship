@@ -87,7 +87,7 @@ final class ChangeAccountNameCarryTests: XCTestCase {
                 ServingRenewer(username: u, mailbox: mailbox, box: nil, renewalKey: { nil }, silentAdminRoot: { nil }, deviceKeyPub: { nil },
                                delegation: { _ in nil }, recordDelegation: { _ in })
             },
-            apex: "flagship.services", now: { [now] in now })
+            apex: "flagship.services", threadSeedRoot: { [unowned self] in Array(self.keys.umk) }, now: { [now] in now })
         return SettingsAccountRename.make(client: client, server: server, mailbox: mailbox, direct: direct, serverOrder: { [stk] in [stk] },
                                           carrier: carrier, adopt: { [unowned self] rec, _ in adopted.append(rec.newName) }, now: { [now] in now })
     }

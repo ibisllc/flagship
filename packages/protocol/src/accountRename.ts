@@ -44,7 +44,10 @@ export function renamedServerDomain(serverDomain: string, oldUsername: string, n
 /** One committed rename as `.com` carries it to a box: the owner's order and its signature (128 hex). */
 export interface RenameHop {
   request: NameChange;
+  /** The command's Ed25519 half (kept with the rename history). */
   signatureHex: string;
+  /** The `com.account-rename` command `.com` ran (pq-suites.md §29.5); the box verifies it on its own state. */
+  command?: unknown;
 }
 
 export type RenameChainResult =

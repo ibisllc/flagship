@@ -1,0 +1,2204 @@
+{
+  "about": "Revocation as a `change` (P28): the next credentials list of a revoke, permissions or label edit and the credentials it removes; what a revoked credential was delivered, what ends each copy and the UMK-rotation advice (O-1, re-review finding 7); and the servers whose unattended lease a credential re-deposits (O-11).",
+  "cases": [
+    {
+      "expect": "ok",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+          "type": "revoke"
+        }
+      },
+      "kind": "edit",
+      "name": "revoke-browser",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "revoked": [
+          "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765"
+        ]
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+          "type": "revoke"
+        }
+      },
+      "kind": "edit",
+      "name": "revoke-admin-phone",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "revoked": [
+          "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+        ]
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+          "permissions": [
+            "unlock:*",
+            "order:apps",
+            "unlock:*"
+          ],
+          "type": "permissions"
+        }
+      },
+      "kind": "edit",
+      "name": "narrow-member-phone",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "order:apps",
+              "unlock:*"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "revoked": []
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+          "label": "fe09d25379eb542450723581d8b835055a5255fa2d523fcafbf49898be466fe0",
+          "type": "label"
+        }
+      },
+      "kind": "edit",
+      "name": "label-watch",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "label": "fe09d25379eb542450723581d8b835055a5255fa2d523fcafbf49898be466fe0",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "revoked": []
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+          "label": null,
+          "type": "label"
+        }
+      },
+      "kind": "edit",
+      "name": "clear-label",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "revoked": []
+      }
+    },
+    {
+      "expect": "signer-unknown",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "53adb097c8e93424a82934e244ebec7dbd62e1d4fec3c2ec6b26958b78d09578",
+          "type": "revoke"
+        }
+      },
+      "kind": "edit",
+      "name": "unknown-target"
+    },
+    {
+      "expect": "bad-encoding",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+          "permissions": [],
+          "type": "permissions"
+        }
+      },
+      "kind": "edit",
+      "name": "empty-permissions"
+    },
+    {
+      "expect": "bad-encoding",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+          "permissions": [
+            "root"
+          ],
+          "type": "permissions"
+        }
+      },
+      "kind": "edit",
+      "name": "bad-permission"
+    },
+    {
+      "expect": "bad-encoding",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "software",
+            "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+            "kind": "key-surface",
+            "permissions": [
+              "admin"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+          "label": "Alice",
+          "type": "label"
+        }
+      },
+      "kind": "edit",
+      "name": "bad-label"
+    },
+    {
+      "expect": "no-admin-left",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+          "type": "revoke"
+        }
+      },
+      "kind": "edit",
+      "name": "revoke-last-admin"
+    },
+    {
+      "expect": "no-admin-left",
+      "input": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*",
+              "use:apps",
+              "use:calls"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "restore-unlock",
+              "unlock:*",
+              "use:apps",
+              "use:directory",
+              "wallet"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+            "kind": "watch",
+            "permissions": [
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+          }
+        ],
+        "edit": {
+          "credId": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+          "permissions": [
+            "unlock:*"
+          ],
+          "type": "permissions"
+        }
+      },
+      "kind": "edit",
+      "name": "demote-last-admin"
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "hardware-wrapped",
+          "kind": "phone",
+          "permissions": [
+            "admin",
+            "order:lifecycle",
+            "restore-unlock",
+            "unlock:*",
+            "use:apps",
+            "use:directory",
+            "wallet"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-admin-phone",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "umk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "srk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "directory-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "household-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "thread-seed-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "vault-root"
+          },
+          {
+            "action": "wallet-reissue",
+            "item": "wallet-key"
+          },
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "recommended"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": true,
+        "entry": {
+          "custody": "hardware-wrapped",
+          "kind": "phone",
+          "permissions": [
+            "admin",
+            "order:lifecycle",
+            "restore-unlock",
+            "unlock:*",
+            "use:apps",
+            "use:directory",
+            "wallet"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-admin-phone-compromise",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "umk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "srk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "directory-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "household-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "thread-seed-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "vault-root"
+          },
+          {
+            "action": "wallet-reissue",
+            "item": "wallet-key"
+          },
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "required"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "software",
+          "kind": "phone",
+          "permissions": [
+            "admin",
+            "unlock:*"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-admin-phone-software",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "umk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "srk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "directory-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "household-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "thread-seed-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "vault-root"
+          },
+          {
+            "action": "wallet-reissue",
+            "item": "wallet-key"
+          },
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "required"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "software",
+          "kind": "key-surface",
+          "permissions": [
+            "admin"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-key-surface",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "umk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "srk"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "directory-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "household-key"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "thread-seed-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "vault-root"
+          },
+          {
+            "action": "wallet-reissue",
+            "item": "wallet-key"
+          }
+        ],
+        "rotation": "required"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "hardware-wrapped",
+          "kind": "phone",
+          "permissions": [
+            "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+            "order:apps",
+            "unlock:*",
+            "use:apps",
+            "use:calls"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-member-phone",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "thread-seed-root"
+          },
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "offered"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "software",
+          "kind": "browser",
+          "permissions": [
+            "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+            "order:apps",
+            "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+            "use:apps",
+            "use:directory",
+            "wallet"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-browser",
+      "output": {
+        "items": [
+          {
+            "action": "umk-rotate",
+            "item": "visitor-root"
+          },
+          {
+            "action": "umk-rotate",
+            "item": "directory-key"
+          },
+          {
+            "action": "wallet-reissue",
+            "item": "wallet-key"
+          },
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          },
+          {
+            "action": "later-backups-only",
+            "item": "backup-wraps"
+          }
+        ],
+        "rotation": "offered"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "hardware-wrapped",
+          "kind": "watch",
+          "permissions": [
+            "unlock:*"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-watch",
+      "output": {
+        "items": [
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "none"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "compromise": false,
+        "entry": {
+          "custody": "software",
+          "kind": "browser",
+          "permissions": [
+            "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+          ]
+        }
+      },
+      "kind": "report",
+      "name": "report-unlock-only-browser",
+      "output": {
+        "items": [
+          {
+            "action": "automatic",
+            "item": "unlock-wraps"
+          }
+        ],
+        "rotation": "none"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*",
+                "use:apps",
+                "use:calls"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "order:lifecycle",
+                "restore-unlock",
+                "unlock:*",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            },
+            {
+              "custody": "software",
+              "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+              "kind": "key-surface",
+              "permissions": [
+                "admin"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+              "kind": "watch",
+              "permissions": [
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+            }
+          ],
+          "servers": [
+            {
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "unlockMode": "approve"
+            },
+            {
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "now": 1790000000000
+      },
+      "kind": "redeposit",
+      "name": "redeposit-member-phone",
+      "output": {
+        "servers": [
+          "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+        ]
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*",
+                "use:apps",
+                "use:calls"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "order:lifecycle",
+                "restore-unlock",
+                "unlock:*",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            },
+            {
+              "custody": "software",
+              "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+              "kind": "key-surface",
+              "permissions": [
+                "admin"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+              "kind": "watch",
+              "permissions": [
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+            }
+          ],
+          "servers": [
+            {
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "unlockMode": "approve"
+            },
+            {
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "credId": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+        "now": 1790000000000
+      },
+      "kind": "redeposit",
+      "name": "redeposit-no-lease-permission",
+      "output": {
+        "servers": []
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*",
+                "use:apps",
+                "use:calls"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "order:lifecycle",
+                "restore-unlock",
+                "unlock:*",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            },
+            {
+              "custody": "software",
+              "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+              "kind": "key-surface",
+              "permissions": [
+                "admin"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+              "kind": "watch",
+              "permissions": [
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+            }
+          ],
+          "servers": [
+            {
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "unlockMode": "approve"
+            },
+            {
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "unlockMode": "approve"
+            }
+          ]
+        },
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "now": 1790000000000
+      },
+      "kind": "redeposit",
+      "name": "redeposit-approve-mode",
+      "output": {
+        "servers": []
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "expiresAt": 1789999999999,
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*",
+                "use:apps",
+                "use:calls"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "order:lifecycle",
+                "restore-unlock",
+                "unlock:*",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            },
+            {
+              "custody": "software",
+              "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+              "kind": "key-surface",
+              "permissions": [
+                "admin"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+              "kind": "watch",
+              "permissions": [
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+            }
+          ],
+          "servers": [
+            {
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "unlockMode": "approve"
+            },
+            {
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "now": 1790000000000
+      },
+      "kind": "redeposit",
+      "name": "redeposit-expired",
+      "output": {
+        "servers": []
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "software",
+              "id": "11b0e5cd762f9d064fa388df49698ba540f0e7c4574a3ffc17f3b5865e527eb4",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "3219fdeaae07b851d0db0f091f81bf0db96a76195b69bd49faf16210225fbe75"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "backup-open:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "order:lifecycle",
+                "restore-unlock",
+                "unlock:*",
+                "use:apps",
+                "use:directory",
+                "wallet"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            },
+            {
+              "custody": "software",
+              "id": "a7b2a4955e73e7177c04fc5c2a1e1661fc96d5986e3241e725bf218faccd3d89",
+              "kind": "key-surface",
+              "permissions": [
+                "admin"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "83ef45f59533f546585b096663396481cd01a680718b6f99ce3563d8647f22cd"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f",
+              "kind": "watch",
+              "permissions": [
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "48e5d10b549bdbbadac2e94fedab071606acdbd0475b733639ec742b51f075ee"
+            }
+          ],
+          "servers": [
+            {
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "unlockMode": "approve"
+            },
+            {
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "now": 1790000000000
+      },
+      "kind": "redeposit",
+      "name": "redeposit-revoked",
+      "output": {
+        "servers": []
+      }
+    }
+  ],
+  "fixtures": {
+    "home": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+    "personA": "522d7d303b5dcd1650642892c7ac8ce7",
+    "personM": "b5b97f08f80d6752031444f068881f8d",
+    "work": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7"
+  },
+  "generator": "scripts/q01-vectors/revocation.mjs",
+  "now": 1790000000000,
+  "set": "revocation",
+  "spec": "pq-suites.md §33.1, §30.7, §34.5"
+}

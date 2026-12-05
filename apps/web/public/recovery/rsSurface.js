@@ -26,7 +26,8 @@ export const TAG_KEY_SURFACE_WRAP = "flagship/key-surface-wrap/v1";
 export const RECOVERY_DELAY_SEC = 259_200;
 export const PASSPHRASE_MIN = 8;
 /** What the key-surface admin credential holds (plan-v2 §1.1): it administers a browser-only account. */
-export const KEY_SURFACE_PERMISSIONS = ["admin", "restore-unlock"];
+// `order:lifecycle` lets the surface write the account's display name at signup (`com.profile-write`, Q01 P28).
+export const KEY_SURFACE_PERMISSIONS = ["admin", "order:lifecycle", "restore-unlock"];
 /** Above the browser ceiling (§28.4 kind limits, §32.5 R2): never granted to a credential the app origin brings. */
 export const ABOVE_BROWSER_CEILING = ["admin", "restore-unlock"];
 /** True for a permission a browser credential may hold (any well-formed §28.4 permission below the ceiling). */
@@ -151,6 +152,52 @@ export async function buildEnrolChange({ prev, ks, added, permissions, now }) {
   // §26.8: the hop carries the record only when no entry of `prev` names it already.
   const carried = prev.body.credentials.some((c) => c.recordHash === added.recordHash);
   return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: carried ? [] : [added.record] };
+}
+
+/** A `change` on `prev` whose only difference is `credentials` (a revoke, permissions or label edit, §33.1), signed by the key surface. */
+export async function buildCredentialChange({ prev, ks, credentials, now }) {
+  const body = {
+    ...structuredClone(prev.body),
+    version: prev.body.version + 1,
+    prevHash: prev.stateHash,
+    transition: "change",
+    issuedAt: Math.max(now, prev.body.issuedAt + 1),
+    credentials,
+  };
+  return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: [] };
+}
+
+// ── names sealed under the directory key (§28.1.1; webapp lib/subRoots.js and accountMetadata.js) ─────────────
+
+const NAME_MAX_BYTES = 256;
+/** The display-name rule of every port (`validateProfileDisplayName`): trimmed, NFC, no control or direction marks. */
+export function cleanDisplayName(input) {
+  const value = String(input ?? "").trim().normalize("NFC");
+  if (!value || /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)) throw new SurfaceRefusal("bad-encoding");
+  let graphemes = 0;
+  for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value)) graphemes += 1;
+  if (graphemes > 64 || te.encode(value).length > NAME_MAX_BYTES) throw new SurfaceRefusal("bad-encoding");
+  return value;
+}
+
+/** §28.1.1: a credential's sealed name, `nonce ‖ AES-256-GCM(HKDF(directory key, "flagship/credential-label/v1"), aad = accountId ‖ credId)`. */
+export function sealCredentialLabel(directoryKey, accountId, credId, name, nonce = rand(12)) {
+  const key = hkdf(sha256, directoryKey, new Uint8Array(32), te.encode("flagship/credential-label/v1"), 32);
+  const aad = new Uint8Array([...hexToBytes(accountId), ...hexToBytes(credId)]);
+  return hex(nonce) + hex(gcm(key, nonce, aad).encrypt(te.encode(cleanDisplayName(name))));
+}
+
+/**
+ * The account display name for `com.profile-write` (§29.5): `{ nonceHex, ciphertextHex }` sealed as
+ * `encryptAccountProfile` under the directory key's profile key (`subRoots.ts directoryProfileKey`), and its digest.
+ */
+export function sealAccountProfile(directoryKey, accountId, name, revision, nonce = rand(12)) {
+  const key = hkdf(sha256, directoryKey, te.encode("flagship/account-metadata/v1"), te.encode("account-profile"), 32);
+  const aad = te.encode(["flagship/account-metadata-aad/v1", accountId, "account-profile", "", revision, 1].join("|"));
+  const pt = te.encode(`{"version":1,"displayName":${JSON.stringify(cleanDisplayName(name))}}`);
+  const nonceHex = hex(nonce);
+  const ciphertextHex = hex(gcm(key, nonce, aad).encrypt(pt));
+  return { nonceHex, ciphertextHex, profileDigest: hex(sha256(hexToBytes(nonceHex + ciphertextHex))) };
 }
 
 /** Verifies `hops` on top of `from` (null: from genesis); the accepted state, or a SurfaceRefusal with the hop's code. */
@@ -569,14 +616,19 @@ export function unpinHead(p) {
 
 /** The `com.read-token` command the key-surface credential signs to read its account's chain. */
 export async function readTokenCommand({ head, ks, now, nonce = hex(rand(16)) }) {
+  return surfaceCommand({ head, ks, now, nonce, op: "com.read-token", payload: { scope: "account" } });
+}
+
+/** A command v1 (§29.2) of `op` signed by the key-surface credential on `head`; the payload gets its opId (§29.4). */
+export async function surfaceCommand({ head, ks, now, op, payload: fields, nonce = hex(rand(16)) }) {
   // §29.4: every op carries an opId, u64be(intentAt) ‖ 8 random bytes.
   const intent = new Uint8Array(16);
   new DataView(intent.buffer).setBigUint64(0, BigInt(now));
   intent.set(rand(8), 8);
-  const payload = { scope: "account", opId: hex(intent) };
+  const payload = { ...fields, opId: hex(intent) };
   const cmd = {
     v: 1,
-    op: "com.read-token",
+    op,
     accountId: head.body.accountId,
     serverId: "*",
     signer: ks.credId,

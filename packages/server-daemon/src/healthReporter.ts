@@ -60,6 +60,8 @@ export function buildHealthReportScript(args: {
   bootMldsaPath?: string;
   /** curl config naming the outbound proxy (docs/outbound-proxy.md), used when present. */
   proxyCurlrcPath?: string;
+  /** The tunnel hub's port (`hubPortOf` of `.com`'s endpoints); 8443 when unset. */
+  tunnelPort?: number;
 }): string {
   const base = args.controlPlaneBaseUrl.replace(/\/+$/, "");
   const domain = args.serverDomain.toLowerCase();
@@ -75,10 +77,12 @@ export function buildHealthReportScript(args: {
   for (const p of [key, node, entry, socket, bootEntry, bootMldsa]) if (!/^\/[A-Za-z0-9._\/-]+$/.test(p)) throw new Error("unsafe key path");
   const curlrc = args.proxyCurlrcPath ?? "/var/flagship/outbound-proxy.curlrc";
   if (!/^\/[A-Za-z0-9._/-]+$/.test(curlrc)) throw new Error("unsafe proxy config path");
+  const hubPort = args.tunnelPort ?? 8443;
+  if (!Number.isInteger(hubPort) || hubPort < 1 || hubPort > 65535) throw new Error("bad tunnel port");
   return `#!/bin/bash
 # Flagship box health report (installed by the daemon; see healthReporter.ts).
 set -u
-tunnel_up() { ss -Htn state established '( dport = :8443 )' 2>/dev/null | grep -q .; }
+tunnel_up() { ss -Htn state established '( dport = :${hubPort} )' 2>/dev/null | grep -q .; }
 # Studio shows "Unlocking" until a report says the tunnel is up: send it within seconds of the tunnel, not a minute later.
 for _ in 1 2 3 4 5 6 7 8 9 10; do tunnel_up && break; sleep 5; done
 num() { case "\${1:-}" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
@@ -171,6 +175,7 @@ export interface HealthReporterInstallOptions {
   controlPlaneBaseUrl: string;
   serverDomain: string;
   proxyCurlrcPath?: string;
+  tunnelPort?: number;
   run: (cmd: string, args: string[]) => Promise<unknown>;
   read?: (path: string) => Promise<string | null>;
   write?: (path: string, content: string, mode: number) => Promise<void>;

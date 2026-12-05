@@ -8,7 +8,7 @@
  * `expiresAt`, so an expired credential would otherwise stay on the unlock list (P02 note).
  */
 import { join } from "node:path";
-import type { AuthHop, AuthState, RecoveryProposalHop, UnlockProjectionBody } from "@flagship/protocol";
+import type { AuthState, RecoveryProposalHop, UnlockProjectionBody } from "@flagship/protocol";
 import { defineUnlockCounter, raiseUnlockCounter, readUnlockBase, systemTpmRunner, UNLOCK_BASE_NV_INDEX, UNLOCK_COUNTER_FILE, UNLOCK_COUNTER_NV_INDEX, type TpmRunner, type UnlockCounterFile } from "../bootPqTpm.js";
 import { readStateFile, writeFileDurable } from "../durableFile.js";
 import { trustedNow } from "../trustedClock.js";
@@ -36,7 +36,7 @@ export interface UnlockProjectionWriterOptions {
   bootDir?: string;
   keyd: KeydProjector;
   /** The accepted chain from genesis (holder.chain()), or null when it is not held. */
-  chain: () => AuthHop[] | null;
+  chain: () => unknown[] | null;
   /** The pending recovery proposal, shown to keyd so its own 72 h start (holder.pendingRecovery()?.hop). */
   pending: () => RecoveryProposalHop | null;
   /** The holder's current head, for rewrites the writer schedules itself (an expiry). */

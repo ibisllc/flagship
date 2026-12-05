@@ -1,9 +1,11 @@
-// Flagship Vault from the webapp (docs/plans-and-backup-offer.md §10.4): the ids and keys from the account's UMK, the
+// Flagship Vault from the webapp (docs/plans-and-backup-offer.md §10.4): the ids and keys from the Vault root, the
 // signed calls to `.com`, setting a server up to write its slot, the included space and the restore download.
 //
-//   vaultId   = first 16 bytes of HKDF(UMK, "flagship/vault-id/v1")
-//   owner key = Ed25519 from HKDF(UMK, "flagship/vault-owner-key/v1")
-//   slot      = first 16 bytes of HKDF(UMK, "flagship/vault-slot/v1|<serverDomain>")
+//   vaultId   = first 16 bytes of HKDF(V, "flagship/vault-id/v1")
+//   owner key = Ed25519 from HKDF(V, "flagship/vault-owner-key/v1")
+//   slot      = first 16 bytes of HKDF(V, "flagship/vault-slot/v1|<serverDomain>")
+// V is the Vault root a credential holding `use:vault` was delivered (pq-suites.md §26.3.1, P15; a demo profile's UMK).
+// The `umk` parameters below name that seed.
 //
 // Must pass packages/protocol/test-vectors/vault/vectors.json.
 import { ed25519, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";

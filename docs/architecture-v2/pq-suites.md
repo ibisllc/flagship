@@ -1660,7 +1660,7 @@ the visitor root".) **Owner decision O-14 (2026-12-04):** visitor ids use the sa
 root; every member of every app is re-identified once at the cutover (a member's per-app id changes once; invites
 and grants made before 0.5 are not carried, §26.1).
 
-**Mapping of every other current UMK derivation (pending P15 confirmation; P15 owns it and may move a row only by
+**Mapping of every other current UMK derivation (confirmed by P15, as built 2026-12-05; P15 owned it and could move a row only by
 amending this table):**
 
 | Current derivation (`packages/protocol/src`) | Proposed IKM in 0.5 |
@@ -1674,6 +1674,20 @@ amending this table):**
 | `voucherWallet.ts` | the wallet key itself (unchanged formula on the UMK); **owner decision O-9:** `wallet` is a grantable permission (§28.4) and each granted credential receives its own wrap of the wallet key (`flagship/enrol-secret/v1` name `wallet`, §34.4), like the D3 backup wraps; a credential without `wallet` never sees it |
 | `orgKeyRing.ts` seat KEM seed, `orgAuthority.ts` seat member Ed25519 + ML-DSA seeds | **owner decision O-10:** deleted; org seat keys become per-device credentials scoped to the org (work package P45, plan-v2 Phase G) |
 | `deriveIRK`, `deriveBAK`, `deriveServerArchiveKey`, `deriveAccountKemSeed`, `account-irk-mldsa` | deleted (plan §5) |
+
+**[P15, as built (2026-12-05)]** `packages/protocol/src/subRoots.ts` (webapp `lib/subRoots.js`, Swift `SubRoots.swift`,
+Kotlin `SubRoots.kt`; vectors `sub-roots`) is the one place a device turns what it was delivered into what it holds
+(`heldSubRoots`: delivered sub-roots and wallet key, or, on an admin phone, the sub-roots from its SRK and the wallet key
+from its UMK) and gives each purpose's keys with the sub-root in the UMK's place. Confirmed rows, with one amendment:
+**every voi.ci derivation** (the messages secret, the owner's inbox and signing keys, drafts, messages state, call
+settings; `voiciMessages.ts`, `voiciCallSettings.ts`) starts from the thread-seed root (`use:calls`), not only the thread
+seed. The household key is the sub-root itself (the `flagship/household-key/v1` derivation from the UMK is gone). The
+account profile key is `deriveAccountProfileKey(directory key)` and seals the display name written by
+`com.profile-write`; device and person labels follow §28.1.1. A credential without the `use:*` permission is refused
+with the needs-approval sentence before anything is derived. Members of every app are re-identified once (O-14). The
+device-key (`flagship/account-device-key/v1`), share-member and org-seat derivations that still read a demo profile's
+UMK leave with P22, P29-P33, P42 and P45. An SRK rotation (P27) re-delivers the sub-roots and bumps the profile's key
+version (`PROFILE_KEY_VERSION`, 1 until then).
 
 ### 26.4 Tag registry (new in §26-§35)
 
@@ -2033,6 +2047,25 @@ offline-from-`.com` box must still start), but uses the effective head.
   `POST /api/transparency/equivocation` (rate budget `equivocation-post`) and `GET …?account=<id>`; D1 **0189**.
 - **Left to P04R/P05R:** receipts on the daemon-status reply and the doorbell, the box's elapsed clock and receipt
   store, devices attaching their newest receipt to commands, holders comparing and alerting, `equivocation` refusals.
+- **[P05R, as built (2026-12-05)] The box.** `server-daemon/src/authState/`:
+  - **Receipt keys** (`receiptKeys.ts`): the checkout's `release/head-receipt-keys.json` plus `.com`'s
+    `GET /api/receipt-keys`, each certificate kept only under `CA_LEASE_PQ_PIN` (so `.com` cannot add a key); refreshed
+    every 6 h and before each sync, re-verified against the trusted clock every minute.
+  - **Elapsed clock** (`elapsedClock.ts`, `<dataDir>/elapsed.json` `{v:1, bootId, accumulatedMs, uptimeMs,
+    tpmAnchor?}`): same boot continues exactly, a new boot continues from the last write (power-off time does not
+    count), persisted every 60 s, monotone in memory. With a TPM (`tpm2_readclock`) an accumulator moved forward on disk
+    is clamped to the TPM clock's progress + 120 s; an unsafe or reset TPM reading re-anchors.
+  - **Receipt store** (holder): every receipt from the doorbell (`doorbell.receipt` on the heartbeat reply), the head
+    read, the chain read and a sibling box's gossip frame (`headReceipt`) is verified, checked for the account, dated
+    by `firstVerifiedAt` (signed `trustedNow` only, `signedTrustedNow()`) and `firstVerifiedElapsedMs`; the newest 16
+    are kept in memory, so receipts from before a reboot do not count toward freshness (§26.7.4). A receipt dated after
+    `trustedNow` + SKEW is refused.
+  - **Cross-check**: each new receipt and decision against every held one (`crossCheck`); a proof is kept in
+    `<dataDir>/equivocation-proofs.json` (unreadable ⇒ fail closed), posted to `POST /api/transparency/equivocation`,
+    raised as Activity `auth-state.equivocation`, and turns `freshness()` into `equivocation` until cleared. The box
+    also relays its newest receipt on the heartbeat (`headReceipt`) and on gossip.
+  - **Command gate**: `holder.commandGateHooks()` gives P03R's gate `{state, refresh, acceptReceipt}`; a device's
+    attached receipt goes through `offerReceipt`.
 
 ### 26.8 Parsing rules and caps **[R2]**
 
@@ -2424,6 +2457,17 @@ R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt 
   (`doorbell.receipt`, `boxDoorbell.ts`; absent without `HEAD_RECEIPT_KEY` or on a failed read, which costs the box a
   poll, nothing else). The box's use of the doorbell receipt (verify, then `offerReceipt`) is P05R's.
 
+- **[P05R, as built (2026-12-05)]** The holder keeps the chain as served (hops and effect entries) in
+  `<dataDir>/auth-chain.json` and adopts through one walk: `effectiveHead` (decisions verified under the receipt keys;
+  a decision already in the box's own chain is checked by its fields only, so an expired receipt-key certificate does
+  not break it), then the cover (the recipe's pin, the genesis, held receipts and a trusted head, each naming the same
+  hash on this chain), the fork and floor rules, and the stop at a hop touching a person whose recovery is pending.
+  It commits `min(effective, covered)`; anything above waits as "seen, unconfirmed" (also hops pushed over the LAN,
+  `offerHops`). Until the receipt-key ceremony fills `release/head-receipt-keys.json`, the recipe's pin is the only
+  cover past genesis. A lost chain file is refetched from version 1 and replayed to the floor. Compare-and-set and
+  siblings: a hop at a held version with another hash is `auth-state-fork`, and a late proposal's base must equal the
+  box's own state at `baseVersion` (an ancestor of its head), else `auth-state-fork`.
+
 ### 28.8 What the state cannot do (documented limits)
 
 - ~~`.com` can withhold a newer state. For sensitive operations the box learns of it within 24 h (no fresh checkpoint
@@ -2671,6 +2715,9 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `com.lease-deposit` | com | `lease:<server>` | com | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int (1..16), opId }` (R2: only under effective unattended consent, §30.9) |
 | `com.unlock-wraps-read` | com | `unlock:<server>` or `lease:<server>` **[R2]** | com | R | `{ server: sid, opId }` (R2: shares on covered servers too, §30.2) |
 | `com.account-rename` | com | `order:lifecycle` | com (sensitive: judged on `.com`'s current head) | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
+| `com.profile-write` **[P15]** | com | `order:lifecycle` | com (sensitive) | R | `{ revision: uint, keyVersion: uint, profileDigest: h32, opId }`; the body carries `{ nonceHex, ciphertextHex }`, the account display name sealed as `encryptAccountProfile` under `directoryProfileKey(directory key)` (`subRoots.ts`), `profileDigest = SHA-256(nonce ‖ ciphertext)`; `.com` keeps the newest revision per accountId and serves it behind the read token (`GET /api/accounts/:id/profile`) |
+| `com.device-label` **[P15]** | com | `use:directory` | com | R | `{ labelDigest: h32, opId }`; the body carries the signer's own sealed label (§28.1.1, `labelDigest = SHA-256(label)`); `.com` keeps one label per credential and serves the set behind the read token (`GET /api/accounts/:id/device-labels`); an entry's own `label` (written by an admin in a `change`) wins over it |
+| `com.push-token` **[P15]** | com | any unexpired credential (not a share) | com | R | `{ change: register \| revoke, platform: apns \| fcm \| webpush \| unifiedpush, tokenDigest: h32, pushKey?: hex 32 B, opId }`; the body carries `providerToken` (`tokenDigest = SHA-256(utf8(providerToken))`); a register needs `pushKey` (the X25519 push key); `.com` keeps it for the signer's own credential only (device id = credId); dropping a revoked credential's tokens is P28 |
 | `wallet.reissue` **[R2]** | com | `wallet` | com | R | `{ nullifierSetDigest: h32, blindedDigest: h32, opId }` (§34.5: spend-and-reissue after a wallet holder is removed) |
 | `com.op-ack` **[R2, P06R]** | com | `admin` | com (sensitive) | R | `{ family: "com" \| "members" \| "wallet", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 
@@ -2692,7 +2739,7 @@ signed decision (§32.3).
 payload rows of chat and GPU approvals and of `members.invite`); `commandFreshClass(op, payload)` decides step 8 and
 `commandIsSensitive(op, payload)` (read by `authState.ts` `isSensitive`) is `F`, or a `com` row marked sensitive
 (`members.invite` above Member, `com.server-create`, `com.rck-register`, `com.lock-clear`, `com.recovery-totp`,
-`com.assurance-connector`, `com.account-rename`). Step 8 is never run at `.com`; `needs-fetch` answers
+`com.assurance-connector`, `com.account-rename`, `com.profile-write`). Step 8 is never run at `.com`; `needs-fetch` answers
 `auth-state-unknown` so the holder fetches once, and the freshness hook may answer `equivocation`. `recovery.cancel`,
 `canCancelRecovery` and the R1 freshness stand-in are deleted in every port. Execute-once (`commandReplay.ts`): the
 store interface is `reserve` (§29.4 rules 2-5 in one write), `markRunning` (refuses, and nothing runs, when the
@@ -3347,6 +3394,15 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   effect. `recovery_history (seq, account_id, proposal_hash, kind proposal|cancel|decision, entry_json, at)` is
   served to read-token holders at `GET /api/accounts/<id>/recovery-history`; `rp3` is stripped from every stored entry.
   D1 **0191** also drops `recovery_pending.retry`. The 24 h reminder push is P25's.
+- **[P05R, as built (2026-12-05)] The box.** `<dataDir>/recovery/pending.json` holds the record with `firstSeenAt`
+  (signed `trustedNow`) and `firstSeenElapsed`; a missing `firstSeenElapsed`, or one greater than the elapsed clock
+  now, restarts the wait. `<dataDir>/recovery/history.jsonl` appends `{event: seen|restarted|cancelled|effective, at,
+  elapsed, proposalHash, person, baseVersion, cancelBy, decision?}`. The proposal comes from `.com`'s recovery record
+  on the chain read (fetched also when a receipt's `pending` names a proposal the box does not hold) or from an effect
+  entry first seen in the chain. The effect is adopted (`tick()`, and every adoption walk) only once both clocks passed
+  the delay since first sight and the decision verifies; an offline box with the chain catches up to the effective
+  ancestor after its own wait. The cancel needs `.com`'s `cancelled` decision and the cancel itself (`verifyRecoveryCancel`
+  against the base state). Re-offering a decided proposal is refused. No D1 migration.
 
 ### 32.4 Documented limits **[R2: rewritten]**
 
@@ -3386,6 +3442,24 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   script upload to `flagship-recovery`, a route for `recovery.<apex>`, a DNS edit; every attempt must be refused, and
   the result is recorded in RESUME §10 before release. If Cloudflare cannot express the boundary inside one account,
   the recovery Worker moves to its own account (O-5 option (a)); that is an owner decision (packet §8).
+- **[R2] Same zone, residual risk accepted and monitored (owner decision 2026-12-05; supersedes the move to a
+  separate account or domain above).** The surface stays on `recovery.flagshipserver.com` in the same account and zone.
+  - Residual risk: any identity with **Workers Routes write or DNS edit on the `flagshipserver.com` zone** (or an
+    account-wide Workers Scripts edit) could repoint the recovery host or replace the script, and a page served there
+    would receive passphrases, PRF outputs and UMKs of everyone who uses it while repointed. The release signature does
+    not stop that: browsers do not check it.
+  - Mitigations: (1) per-Worker roles: the recovery deploy token is Editor on `flagship-recovery` only, and every other
+    token is narrowed to its own Workers, with no account-wide Workers Scripts edit, Workers Routes write only on the
+    zones it routes and no DNS edit on `flagshipserver.com` (`docs/runbooks/recovery-subdomain.md` "Narrow every
+    Cloudflare token"); (2) hardware-key 2FA on every Cloudflare login, token and member notifications to security@;
+    (3) **monitoring**: `npm run url-watch` (`scripts/url-watch.ts`, expectations `release/url-expectations.json`,
+    hourly GitHub workflow `url-watch.yml`) checks that the recovery host's custom domain belongs to
+    `flagship-recovery`, that no route or DNS record shadows it, that its live files hash to the latest
+    YubiKey-signed manifest committed in `release/recovery/` and the served signature verifies under
+    `RECOVERY_RELEASE_PIN`, that its CSP is intact, and that the audit log shows no route, custom-domain, guarded DNS
+    or recovery-Worker change; any deviation emails security@ a content-free notice (`docs/runbooks/url-watch.md`).
+  - Detection is hourly, not prevention: a repoint inside one window exposes whoever uses the page in it; the
+    incident steps (restore, rotate tokens, UMK-rotation notice to exposed owners) are in the url-watch runbook.
 - **[R2] RP and origins.** The recovery RP ID is exactly `recovery.<apex>`; `.com` validates every assertion's
   `rpIdHash`, the client data `origin` (`https://recovery.<apex>` or the listed Android app origins) and `type`; the UP
   flag is required. The UV flag is requested but **nothing is promised on it** (owner decision on finding 8).
@@ -3559,6 +3633,24 @@ re-derives them); the wallet key → `wallet.reissue` (the remaining unspent vou
 fresh blinding at `.com` in one D1 transaction, so copies of the old vouchers are worthless) followed by re-sealing the
 wallet under the current key; unlock wraps and boot shares → automatic (`K_boot` rotation, §30.1); backup wraps → only
 backups made later exclude it, earlier backups stay readable by it (shown).
+
+**[P28, as built]** `revocation.ts` (ports: webapp `lib/revocation.js` with a byte-identical copy in the recovery
+window, Swift `Revocation.swift`, Kotlin `Revocation.kt`; vectors `revocation`) holds the list edit
+(`credentialEdit`: revoke, permissions, label; `signer-unknown`, `bad-encoding`, `no-admin-left`), the report above
+(`revocationReport`: items `umk`, `srk`, each sub-root, `wallet-key`, `unlock-wraps`, `backup-wraps` with actions
+`umk-rotate`, `wallet-reissue`, `automatic`, `later-backups-only`; rotation `required` for a UMK holder in software
+custody or a reported compromise, `recommended` for an admin phone in hardware(-wrapped) custody, `offered` when only
+sub-roots or the vault root were delivered, else `none`) and O-11's gate (`unattendedRedeposits`). An admin phone signs
+the `change` itself (iOS and Android Trusted devices: Remove, Edit permissions, managed name = the entry's `label`). A
+browser never holds `admin`, so the webapp asks the recovery window (`#edit`, `runCredentialEdit`): the app origin sends
+the credential's kind, custody and permissions as it displayed them, can only remove, narrow (`keep` ⊆ current) or
+name, the surface confirms with the passkey bound to the transaction and publishes only when the verified head says the
+same (`enrol-mismatch` otherwise). A browser may remove itself (it then forgets its credential); the key surface may
+remove itself while another admin remains. On a head that removes credentials `.com` pushes every device first (event
+`credentials-revoked`, so the removed one wakes) and then drops their device labels, unlock wraps and push tokens
+(`dropRevoked`). The legacy device DELETE and managed-profile routes are deleted. The UMK-rotation offer is P27's entry
+point (an advice dialog until `umk-rotate` exists); the lease re-deposit itself is P20's (lease v4 comes with P18), which
+calls `unattendedRedeposits`; `wallet.reissue` is P33's.
 
 ### 33.2 `umk-rotate` **[R2: staged, verified, crash-safe; finding 7]**
 
@@ -3761,6 +3853,14 @@ otherwise; `t` unknown: `unsupported-version`).
    (the KEM secrets are erased; a second proof is `replayed`, §27.4 step 4), and `enrolResult` refuses unless that proof
    was `ok` (`enrol-mismatch`), refuses a second result for it (`replayed`), and refuses unless D's own receipt made its
    head fresh (`auth-state-stale`, §26.7.5). The result frame is sealed with the channel's `afterSas` rule.
+
+**[P15, decided (orchestrator, 2026-12-05)]** The joining phone's request names `admin` (and `restore-unlock`) as its
+ceiling, and that is accepted as built by P07/P08: the approver can grant only a subset of `requested` (step 5's check
+stays), so "Make this an admin phone" works only because the phone asked for it; a phone that did not ask for `admin`
+can never be made one in the same enrolment (the admin adds it later with a `change` hop). The admin's review starts at
+member level (§34.4 P08 note), so naming `admin` in the request grants nothing by itself. After the result a phone
+holding `use:directory` keeps its own sealed name at `.com` (`com.device-label`, §29.5), and every credential registers
+its own push token on its first refresh (`com.push-token`); neither needs the approver.
 
 **[P07, as built (2026-12-05)]** iOS: the phone joins as S (`EnrolJoinV3`) with its own credential
 (`PhoneCredentialStore`, §27.3 label = the weaker half) and asks every `use:*` plus `admin`, `order:*`,

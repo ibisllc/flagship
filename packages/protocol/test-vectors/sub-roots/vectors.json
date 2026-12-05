@@ -1,0 +1,224 @@
+{
+  "about": "Purpose sub-roots from the SRK and each downstream derivation with the sub-root in the UMK's place (P15, O-14): visitor ids, directory keys and sealed labels, household, Vault, voi.ci keys, what a device holds from its delivered secrets, and the command digests.",
+  "cases": [
+    {
+      "expect": "ok",
+      "input": {
+        "srk": "6e79011785b9b3daee93ea28514d65db57aa63d86069cdca352f1e4f8f5e6767"
+      },
+      "kind": "sub-roots",
+      "name": "sub-roots-from-srk",
+      "output": {
+        "directory-key": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "household-key": "2e185d395cbe03434fe3be9998513b881df26a43e2796b6d7a11b5842ce42649",
+        "thread-seed-root": "fcadfc9ce5318682eaf43175da3d0270a1e820681a97b97e0c41d29554c8ab94",
+        "vault-root": "ae576ff70144ea81c77c601387ccb54ab5e31753f83a83e0c3c23e7022f4f3b1",
+        "visitor-root": "76e754f45230884d52eab4790eaab3f0e6ebcf21af40d20c17b898c12500f54b"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "accountZone": "alice.flagship.services",
+        "appRef": "alice--notes",
+        "visitorRoot": "76e754f45230884d52eab4790eaab3f0e6ebcf21af40d20c17b898c12500f54b"
+      },
+      "kind": "visitor",
+      "name": "visitor-root",
+      "output": {
+        "accountIdPub": "8bd2adaeffab356ebb5a45323c5722dc8c8dbd1e5fa9d2def5da28e9295788d2",
+        "appAccountIdPub": "c9732664e11e8c949e2aadb98ce3c540eab77e97ca2e61ff34e8b75d4ad8eed5",
+        "appAccountIdSeed": "dedad8deb27bfc8284f722b01de00a1bad32280c5744d2d3bbe8b6f6ab977817"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "deviceName": "Alice's iPhone",
+        "directoryKey": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "displayName": "Alice Example",
+        "nonce": "b172650c482929d3be352a51",
+        "personId": "522d7d303b5dcd1650642892c7ac8ce7",
+        "personName": "Alice"
+      },
+      "kind": "directory",
+      "name": "directory-key",
+      "output": {
+        "credentialLabel": "b172650c482929d3be352a51612f2188c34392b0752143aa389a6b6f591b7d14136d2e1536660bcb4a92",
+        "credentialLabelDigest": "58879a50ff057cd2277a892c7bc49d9bf8e9ddcbe772cf71b93b17dc6c0a631b",
+        "deviceDirectoryKey": "d1b1215eadae67169f69492c7bd6d0c66b46e793b258b89465d8cecb2b1f18bb",
+        "personLabel": "b172650c482929d3be352a515e30dfec472fb6a791ce9397fda11637b81eb7d5bb",
+        "profileCiphertext": "139587f95baa602532c6d85c59e4a97a985db2ef1cc7acbed73944f2bf8bb0a5403f7bb611f456a3c24e6b0bb90fcdb975959b915627524032c7be",
+        "profileDigest": "7c24a3080e56ecbb3547a6d0fbdec6f05c3a5c78978637323157a17b882170ca",
+        "profileKey": "3eb2c58491f557a132ae50a35d9a09a3dbb27aa7f68250410e9603ed448bbaae"
+      }
+    },
+    {
+      "expect": "decrypt-failed",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "credId": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+        "directoryKey": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "label": "b172650c482929d3be352a51612f2188c34392b0752143aa389a6b6f591b7d14136d2e1536660bcb4a92"
+      },
+      "kind": "label-open",
+      "name": "credential-label-other-cred"
+    },
+    {
+      "expect": "decrypt-failed",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "directoryKey": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "label": "b172650c482929d3be352a51612f2188c34392b0752143aa389a6b6f591b7d14136d2e1536660bcb4a00"
+      },
+      "kind": "label-open",
+      "name": "credential-label-tampered"
+    },
+    {
+      "expect": "decrypt-failed",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "directoryKey": "ae576ff70144ea81c77c601387ccb54ab5e31753f83a83e0c3c23e7022f4f3b1",
+        "label": "b172650c482929d3be352a51612f2188c34392b0752143aa389a6b6f591b7d14136d2e1536660bcb4a92"
+      },
+      "kind": "label-open",
+      "name": "credential-label-wrong-key"
+    },
+    {
+      "expect": "bad-encoding",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+        "directoryKey": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "label": "b172650c482929d3be352a51612f2188c34392b0"
+      },
+      "kind": "label-open",
+      "name": "credential-label-short"
+    },
+    {
+      "expect": "decrypt-failed",
+      "input": {
+        "accountId": "7913ef20e9134e139d814ca540fb508f",
+        "directoryKey": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "label": "b172650c482929d3be352a51612f2188c34392b0752143aa389a6b6f591b7d14136d2e1536660bcb4a92",
+        "personId": "522d7d303b5dcd1650642892c7ac8ce7"
+      },
+      "kind": "label-open",
+      "name": "person-label-as-credential"
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "householdRoot": "2e185d395cbe03434fe3be9998513b881df26a43e2796b6d7a11b5842ce42649"
+      },
+      "kind": "household",
+      "name": "household-key",
+      "output": {
+        "householdKey": "2e185d395cbe03434fe3be9998513b881df26a43e2796b6d7a11b5842ce42649"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "serverDomain": "home.alice.flagship.services",
+        "vaultRoot": "ae576ff70144ea81c77c601387ccb54ab5e31753f83a83e0c3c23e7022f4f3b1"
+      },
+      "kind": "vault",
+      "name": "vault-root",
+      "output": {
+        "ownerPub": "b625d9ead773ed4c49c969709cd8923172343f61b1da048e1562871c7277ec7b",
+        "slot": "5a3763ac02ec585a1cf1e0cf83bd8719",
+        "vaultId": "0225e75dc944faea1674c5dfb7903fbe"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "inboxEpoch": 1,
+        "pageId": "33c93af7b1538b3ab766e95d26198c6e",
+        "threadSeedRoot": "fcadfc9ce5318682eaf43175da3d0270a1e820681a97b97e0c41d29554c8ab94"
+      },
+      "kind": "thread",
+      "name": "thread-seed-root",
+      "output": {
+        "callSettingsKey": "d0a660d95ca71fa8e22eb792d9600529682325c0a8f0dd8670e9ebce52f8def6",
+        "draftsKey": "c538d23a29d7eb4a48b67088cf21eb4397a112519892fcb378bebd4de1169a42",
+        "inboxSeed": "54eb525162dcd2937d94f72a8d2bd49d1d1937a4cbe13dc1eca8b4f348bcb38a",
+        "messagesSecret": "36f85ecc56d78418723761b70ec6ebd1fd4c0dd05680b61eb9c508cb42a47e4a",
+        "messagesStateKey": "0ec82513079cec77715d455db9e615bd99ec047150fcd21baa30379c60cc65d0",
+        "ownerSignPub": "23f1e79c699da39501e0aac3f42f1931f6ff6619d5c5123827f429e81ffaa9e2"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "delivered": {
+          "srk": "6e79011785b9b3daee93ea28514d65db57aa63d86069cdca352f1e4f8f5e6767",
+          "umk": "5151515151515151515151515151515151515151515151515151515151515151"
+        }
+      },
+      "kind": "held",
+      "name": "held-admin-phone",
+      "output": {
+        "directory-key": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "household-key": "2e185d395cbe03434fe3be9998513b881df26a43e2796b6d7a11b5842ce42649",
+        "thread-seed-root": "fcadfc9ce5318682eaf43175da3d0270a1e820681a97b97e0c41d29554c8ab94",
+        "vault-root": "ae576ff70144ea81c77c601387ccb54ab5e31753f83a83e0c3c23e7022f4f3b1",
+        "visitor-root": "76e754f45230884d52eab4790eaab3f0e6ebcf21af40d20c17b898c12500f54b",
+        "wallet": "c456d8d8ea9219881f071bf08a3a73780e9a21608a2ee9245b26dbf54f27c030"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "delivered": {
+          "directory-key": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+          "visitor-root": "76e754f45230884d52eab4790eaab3f0e6ebcf21af40d20c17b898c12500f54b",
+          "wallet": "2c04aeda70d975a13060a9620c8c6a054f4075ba8088bb0679ddc72981efbba9"
+        }
+      },
+      "kind": "held",
+      "name": "held-browser-default",
+      "output": {
+        "directory-key": "0b0038dfa1ee36d5608f5865e768ad2322d9651b0a4cd6348afffb53a401de80",
+        "visitor-root": "76e754f45230884d52eab4790eaab3f0e6ebcf21af40d20c17b898c12500f54b",
+        "wallet": "2c04aeda70d975a13060a9620c8c6a054f4075ba8088bb0679ddc72981efbba9"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "delivered": {}
+      },
+      "kind": "held",
+      "name": "held-unlock-only",
+      "output": {}
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "providerToken": "apns-token-0123"
+      },
+      "kind": "digest",
+      "name": "push-token-digest",
+      "output": {
+        "tokenDigest": "c820b2e90562e43a117fca89398a2b1b751452c6c50902cfc7e4c1dcdb8942c7"
+      }
+    }
+  ],
+  "fixtures": {
+    "accountId": "7913ef20e9134e139d814ca540fb508f",
+    "credId": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+    "personId": "522d7d303b5dcd1650642892c7ac8ce7",
+    "srk": "6e79011785b9b3daee93ea28514d65db57aa63d86069cdca352f1e4f8f5e6767",
+    "umk": "5151515151515151515151515151515151515151515151515151515151515151"
+  },
+  "generator": "scripts/q01-vectors/sub-roots.mjs",
+  "now": 1790000000000,
+  "set": "sub-roots",
+  "spec": "pq-suites.md §26.3.1, §28.1.1, §34.5"
+}

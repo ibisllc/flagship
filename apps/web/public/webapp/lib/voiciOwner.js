@@ -65,6 +65,7 @@ import { deriveVoiciCallSettingsKey, openVoiciCallSettings, sealVoiciCallSetting
 import { accountReadFetch } from "./accountRead.js";
 import { canonicalDirectoryRequest } from "./accountMetadata.js";
 import { deviceGrantCanonicalBytes } from "./adminByGrant.js";
+import { demoAccountKey, threadSeedSync } from "./sessionRoots.js";
 import { getSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { canSignAdminOrders } from "./addServerGate.js";
@@ -142,10 +143,20 @@ function ctx(deps = {}) {
 }
 
 const usernameOf = (c) => String(c.session?.username ?? "").toLowerCase();
+// P15: voi.ci's owner keys (inbox, owner signing, drafts, messages state) start from the thread-seed root.
 const umkOf = (c) => {
-  const umk = c.session?.umk;
-  if (!(umk instanceof Uint8Array)) throw new VoiciError("locked");
-  return { seed: umk };
+  try {
+    return { seed: threadSeedSync(c.session) };
+  } catch (e) {
+    if (e?.code === "needs-admin-device") throw e;
+    throw new VoiciError("locked");
+  }
+};
+/** A demo profile's pre-0.5 account key (its IRK and device key), until P33/P42 move these to the credential. */
+const accountKeyOf = (c) => {
+  const k = demoAccountKey(c.session);
+  if (!k) throw new VoiciError("locked");
+  return k;
 };
 
 // ── the account's keys ────────────────────────────────────────────────────
@@ -173,7 +184,7 @@ export async function ownPageSigner(deps = {}) {
   // Visitors check the page under the admin root itself, so an admin by grant does not publish it
   // (docs/account-key-rotation.md "Bare admin root only").
   if (isAdminByGrant(c.profile)) return null;
-  const umk = umkOf(c).seed;
+  const umk = accountKeyOf(c);
   const irk = await deriveIrkFromSeed(umk);
   return { kind: "irk", pub: bytesToHex(irk.publicKey), sign: async (bytes) => bytesToHex(await signWithIrk(umk, bytes)) };
 }
@@ -556,7 +567,7 @@ async function deviceSeed(c) {
   if (c.deviceSeed instanceof Uint8Array) return c.deviceSeed;
   const p = c.profile;
   if (!/^[0-9a-f]{32}$/.test(p?.deviceId ?? "")) throw new VoiciError("no-device-key");
-  return deriveAccountDeviceSeedFromSeed(umkOf(c).seed, p.accountId, p.deviceId);
+  return deriveAccountDeviceSeedFromSeed(accountKeyOf(c), p.accountId, p.deviceId);
 }
 
 /**

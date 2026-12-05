@@ -14,12 +14,16 @@ import { receiptKeyFromSecret, signHeadReceipt } from "../../../packages/protoco
 import { InMemoryAuthStateStorage, InMemoryRecoveryRecordV4Storage, InMemoryStorage } from "@flagship/storage";
 import { setMldsaWasmBytesForTests as webMldsa } from "../public/webapp/lib/mldsaWasm.js";
 import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/lib/mldsaWasm.js";
-import { addDeviceThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
+import { addDeviceThroughSurface, editThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
+import { deriveAccountProfileKey, decryptProfile } from "../public/webapp/lib/accountMetadata.js";
+import { openCredentialLabel } from "../public/webapp/lib/subRoots.js";
+import { InMemoryCredentialDirectoryStorage } from "@flagship/storage";
+import { handlePostProfile } from "../../../packages/control-plane/src/credentialDirectory.js";
 import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
 import { actionState } from "../public/webapp/lib/browserSession.js";
 import { setReceiptKeysForTests } from "../public/webapp/lib/receiptStore.js";
 import { credentialFromSecrets, generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
-import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
+import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
 import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
 import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState } from "../../../packages/control-plane/src/authStateService.js";
@@ -72,7 +76,9 @@ function com() {
   const authState = { store, replay: () => replay, escrow: { records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com") } };
   const readDeps = { secret: "test-secret", usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces(), authStates: store, commandReplay: () => replay };
   let served: ((hops: unknown[]) => unknown[]) | null = null;
+  const directory = new InMemoryCredentialDirectoryStorage();
   const api = {
+    profileWrite: (id: string, body: unknown) => handlePostProfile({ ...authState, directory, pushTokens: storage.pushTokens }, id, body),
     signup: (body: unknown) => handleRecoverySignup({ usernames: storage.usernames, offers: storage.usernameOffers, authState, records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com") }, body),
     head: (id: string) => handleGetAuthStateHead(authState, id),
     readToken: (id: string, command: unknown) => handleMintAccountReadToken(readDeps, id, { body: { command } }),
@@ -92,7 +98,7 @@ function com() {
       return row ? { status: 200, body: { ...row } } : { status: 404, body: { code: "recovery-retired" } };
     },
   };
-  return { storage, store, records, api, authState, serve: (f: typeof served) => (served = f) };
+  return { storage, store, records, api, authState, directory, serve: (f: typeof served) => (served = f) };
 }
 
 /** A platform authenticator: one passkey (the vector's attestation, RP ID recovery.flagshipserver.com), PRF = HMAC. */
@@ -123,7 +129,7 @@ function authenticator() {
 
 function idbStandIn() {
   const m = new Map<string, unknown>();
-  return { get: async (k: string) => structuredClone(m.get(k)), put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)), m };
+  return { get: async (k: string) => structuredClone(m.get(k)), put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)), del: async (k: string) => void m.delete(k), m };
 }
 
 /**
@@ -168,7 +174,7 @@ const PASS = "a whole sentence I will remember";
 const APP = "https://webapp.flagshipserver.com";
 const newTx = (readyAt = Date.now()) => ({ surfaceNonce: crypto.getRandomValues(new Uint8Array(32)), appOrigin: APP, readyAt });
 
-async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store = idbStandIn(), opts: { keep?: string[]; requested?: string[]; credential?: Awaited<ReturnType<typeof generateBrowserCredential>>; tx?: ReturnType<typeof newTx> } = {}) {
+async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store = idbStandIn(), opts: { keep?: string[]; requested?: string[]; credential?: Awaited<ReturnType<typeof generateBrowserCredential>>; tx?: ReturnType<typeof newTx>; displayName?: string } = {}) {
   const tx = opts.tx ?? newTx();
   await w.storage.usernameOffers.record("quiet-harbour", "browser", Date.now() - 1000);
   const seen: unknown[] = [];
@@ -178,7 +184,7 @@ async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store =
     proofFrom,
     confirm: async (req: unknown) => {
       seen.push(req);
-      return { permissions: opts.keep ?? (req as { requested: string[] }).requested, passphrase: PASS };
+      return { permissions: opts.keep ?? (req as { requested: string[] }).requested, passphrase: PASS, ...(opts.displayName ? { displayName: opts.displayName } : {}) };
     },
     deps: { api: w.api, webauthn: auth.webauthn, store, now: () => Date.now() },
     tx,
@@ -310,6 +316,82 @@ describe("check and set my recovery on the surface (§32.1 R2)", () => {
     // Another authenticator (no passkey of this surface) opens nothing.
     const stranger = { ...deps, webauthn: authenticator().webauthn };
     await expect(runSetRecovery({ account: "quiet-harbour", oldPassphrase: null, newPassphrase: "a brand new sentence here", deps: stranger })).rejects.toMatchObject({ code: "decrypt-failed" });
+  });
+});
+
+/** The webapp's `editThroughSurface` against the surface's `runCredentialEdit` over a stand-in window. */
+async function editViaSurface(w: ReturnType<typeof com>, prev: { auth: ReturnType<typeof authenticator>; store: ReturnType<typeof idbStandIn> }, edit: Record<string, unknown>, opts: { tamper?: (msg: any) => any; seen?: unknown[] } = {}) {
+  let handler: (m: unknown) => void = () => {};
+  const win = {
+    post(msg: any) {
+      if (msg.type !== "flagship-recovery-edit") return;
+      const request = opts.tamper ? opts.tamper(structuredClone(msg.msg)) : msg.msg;
+      void runCredentialEdit({
+        account: msg.account,
+        request,
+        confirm: async (view: unknown) => (opts.seen?.push(view), true),
+        deps: { api: w.api, webauthn: prev.auth.webauthn, store: prev.store, now: () => Date.now() },
+        tx: newTx(),
+      }).then(
+        (out) => queueMicrotask(() => handler({ type: "flagship-recovery-edited", version: out.version, stateHash: out.stateHash, revoked: out.revoked, rotation: out.report.rotation })),
+        (e) => queueMicrotask(() => handler({ type: "flagship-recovery-status", op: "edit", ok: false, code: e.code ?? "failed" })),
+      );
+    },
+    onMessage(h: (m: unknown) => void) {
+      handler = h;
+      queueMicrotask(() => h({ type: "flagship-recovery-ready", mode: "edit" }));
+      return () => {};
+    },
+    close() {},
+  };
+  return editThroughSurface({ account: "quiet-harbour", edit: edit as never, win });
+}
+
+describe("revoking and editing credentials on the key surface (§33.1; Q01 P28)", () => {
+  it("signup writes the account display name with com.profile-write under the directory sub-root", async () => {
+    const w = com();
+    const { out } = await signUp(w, undefined, undefined, { displayName: "Harbour family" });
+    const row = (await w.directory.getProfile(out.accountId))!;
+    expect(row.revision).toBe(1);
+    const key = await deriveAccountProfileKey(out.secrets["directory-key"]!);
+    expect(await decryptProfile({ ...row, accountId: out.accountId, recordType: "account-profile" }, key)).toBe("Harbour family");
+  });
+
+  it("narrows, names and removes the webapp's browser; what the owner confirmed is what the head says", async () => {
+    const w = com();
+    const prev = await signUp(w);
+    const device = { credId: prev.out.credId, kind: "browser", custody: "software", permissions: prev.out.permissions };
+    const seen: any[] = [];
+    // An app origin may only narrow: asking to keep something the credential does not hold is refused before anything.
+    await expect(editViaSurface(w, prev, { op: "permissions", device, keep: ["admin"] })).rejects.toMatchObject({ code: "bad-encoding" });
+    // What the webapp claims must match the head, or nothing is published.
+    await expect(editViaSurface(w, prev, { op: "revoke", device }, { tamper: (m) => ({ ...m, claimed: { ...m.claimed, kind: "watch" } }) })).rejects.toMatchObject({ code: "enrol-mismatch" });
+
+    const narrowed = await editViaSurface(w, prev, { op: "permissions", device, keep: ["unlock:*", "use:directory"] }, { seen });
+    expect(seen[0]).toMatchObject({ op: "permissions", kind: "browser", keep: ["unlock:*", "use:directory"], report: { rotation: "offered" } });
+    let head = (await w.store.head(prev.out.accountId))!;
+    expect(head.version).toBe(narrowed.version);
+    const entryOf = async () => JSON.parse((await w.store.head(prev.out.accountId))!.hopJson).body.credentials.find((c: { id: string }) => c.id === prev.out.credId);
+    expect((await entryOf()).permissions).toEqual(["unlock:*", "use:directory"]);
+
+    await editViaSurface(w, prev, { op: "label", device: { ...device, permissions: ["unlock:*", "use:directory"] }, name: "Kitchen laptop" });
+    expect(openCredentialLabel(prev.out.secrets["directory-key"]!, prev.out.accountId, prev.out.credId, (await entryOf()).label)).toBe("Kitchen laptop");
+
+    const removed = await editViaSurface(w, prev, { op: "revoke", device: { ...device, permissions: ["unlock:*", "use:directory"] } }, { seen });
+    expect(removed.revoked).toEqual([prev.out.credId]);
+    expect(removed.rotation).toBe("offered");
+    expect(seen.at(-1)).toMatchObject({ op: "revoke", self: false, report: { items: [{ item: "directory-key", action: "umk-rotate" }, { item: "unlock-wraps", action: "automatic" }] } });
+    expect(await entryOf()).toBeUndefined();
+    head = (await w.store.head(prev.out.accountId))!;
+    expect(head.version).toBe(removed.version);
+  });
+
+  it("the last admin cannot remove itself", async () => {
+    const w = com();
+    const prev = await signUp(w);
+    const body = JSON.parse((await w.store.head(prev.out.accountId))!.hopJson).body;
+    const ks = body.credentials.find((c: { kind: string }) => c.kind === "key-surface");
+    await expect(editViaSurface(w, prev, { op: "revoke", device: { credId: ks.id, kind: ks.kind, custody: ks.custody, permissions: ks.permissions } })).rejects.toMatchObject({ code: "no-admin-left" });
   });
 });
 

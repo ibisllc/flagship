@@ -43,7 +43,7 @@ public final class GymShareTransport: ServerShareTransport, @unchecked Sendable 
     public init(ownerDomains: [String]) {
         irkPub = Keystore.gymIRK()?.publicKey.rawRepresentation ?? Data()
         let seed = GymSeams.accountRootSeed ?? Data(repeating: 0x47, count: 32)
-        let household = ServiceInvite.deriveHouseholdKey(umkSeed: seed) ?? Data(repeating: 0, count: 32)
+        let household = (try? EnrolmentV3.deriveSubRoot(srk: [UInt8](seed), name: SubRoots.householdKey)).map { Data($0) } ?? Data(repeating: 0, count: 32)
 
         // Sam: active on the box; his start-up copy is not on `.com` yet.
         let samKey = Self.key(0xb2)

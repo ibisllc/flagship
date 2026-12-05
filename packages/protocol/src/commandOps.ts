@@ -133,6 +133,17 @@ const TABLE: Record<string, CommandOpSpec> = {
   "com.unlock-wraps-read": op("com", "unlock:<server> or lease:<server>", R, "com", { server: sid }),
   // Owner (2026-12-05): the paid rename stays `order:lifecycle` and sensitive, judged on `.com`'s current head.
   "com.account-rename": op("com", "order:lifecycle", R, "com", { from: { t: "str", max: 63 }, to: { t: "str", max: 63 } }, { sensitive: true }),
+  // Q01 P15: the account's display name (sealed under the directory key's profile key), as sensitive as a rename.
+  "com.profile-write": op("com", "order:lifecycle", R, "com", { revision: uint, keyVersion: uint, profileDigest: h32 }, { sensitive: true }),
+  // Q01 P15: a credential keeps its own sealed device name (§28.1.1) at .com; the entry's label, if any, wins.
+  "com.device-label": op("com", "use:directory", R, "com", { labelDigest: h32 }),
+  // Q01 P15: a credential registers or drops its own push token (any unexpired credential, for itself only).
+  "com.push-token": op("com", "any unexpired credential", R, "com", {
+    change: { t: "enum", v: ["register", "revoke"] },
+    platform: { t: "enum", v: ["apns", "fcm", "webpush", "unifiedpush"] },
+    tokenDigest: h32,
+    "pushKey?": { t: "hex32b" },
+  }),
   "wallet.reissue": op("com", "wallet", R, "com", { nullifierSetDigest: h32, blindedDigest: h32 }),
   "com.op-ack": op("com", "admin", R, "com", opAck(COM_FAMILIES), { sensitive: true }),
 };

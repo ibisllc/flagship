@@ -57,6 +57,7 @@ import { tr, dateLocale } from "../lib/i18n.js";
 import { weekdayName } from "../lib/savedBackups.js";
 import { RESTORE_ADMIN_ONLY, mergeStatus } from "../lib/restoreMerge.js";
 import { BACKUP_BUNDLE_EXTENSION, openRestoreMerge, undoListHtml, wireUndoList } from "./restore-merge.js";
+import { vaultSeed } from "../lib/sessionRoots.js";
 const GB = 1024 ** 3;
 const fmtTime = (t) => new Date(t).toLocaleString(dateLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -275,7 +276,7 @@ export function wireBackupsSection(body, deps = {}) {
     const session = getSession();
     if (!admin || !session?.umk || !policyView?.policy?.vault || policyView?.vault?.state !== "not-set-up") return;
     try {
-      const v = await setUpServerVault({ client, serverDomain: fqdn, umk: session.umk });
+      const v = await setUpServerVault({ client, serverDomain: fqdn, umk: await vaultSeed(session) });
       policyView = { ...policyView, vault: v };
       renderPolicy();
     } catch (e) {

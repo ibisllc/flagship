@@ -8,6 +8,9 @@
 //   #enrol   enrol another browser credential with the key-surface credential this browser keeps for an account.
 //   #add     "Add a device": enrol a browser elsewhere over QR pipe v3; this page is the QR's displayer and holds every
 //            key of the channel, the webapp only shows the QR and carries the sealed frames to the relay.
+//   #edit    remove a device, narrow its permissions or set its managed name (§33.1): this page signs the `change`
+//            with the key-surface admin credential (a browser never holds `admin`); the webapp can only ask to
+//            remove, narrow or name, never to grant.
 //
 // Opened directly by the owner (no webapp involved):
 //
@@ -21,7 +24,7 @@
 import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";
 import { tr } from "./recoveryI18n.js";
 import { PASSPHRASE_MIN, SurfaceRefusal, ceilingRefusal } from "./rsSurface.js";
-import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
+import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
 
 // The page serves only at its recovery host (prod recovery.flagshipserver.com, the gym recovery.gym.flagshipserver.com),
 // so its own host names the apex, the RP ID and the one webapp it talks to. RECOVERY_HOST_PREFIX is the one constant to
@@ -70,6 +73,34 @@ const REFUSALS = {
   expired: tr("This window waited too long. Close it and start again from the webapp."),
   "session-closed": tr("The other device left or the code didn't match. Nothing was changed. Start again with a new code."),
   "qr-commit-mismatch": tr("The other device's code check failed. Nothing was changed. Start again with a new code."),
+  "signer-unknown": tr("That device is no longer on the account. Nothing was changed."),
+  "no-admin-left": tr("This is the last admin device. Add another admin device first. Nothing was changed."),
+};
+
+/** What a removed device may still hold, and what ends each copy (§33.1 R2; lib/revocation.js items). */
+const DELIVERED_LINES = {
+  "umk": tr("Your account key"),
+  "srk": tr("Your account key"),
+  "visitor-root": tr("Signing in to your apps as you"),
+  "directory-key": tr("Your devices' names"),
+  "household-key": tr("Your household's shared key"),
+  "thread-seed-root": tr("Your voi.ci calls and messages"),
+  "vault-root": tr("Your Vault"),
+  "wallet-key": tr("Your voucher wallet"),
+  "unlock-wraps": tr("Starting your servers"),
+  "backup-wraps": tr("Server backups made so far"),
+};
+const ACTION_LINES = {
+  "umk-rotate": tr("Ends only with an account key change"),
+  "wallet-reissue": tr("Ends when the wallet is reissued"),
+  automatic: tr("Ends now: the servers change their start-up keys"),
+  "later-backups-only": tr("Backups made from now on leave it out; earlier ones stay readable to it"),
+};
+const ROTATION_LINES = {
+  required: tr("This device held your account key in software. Change the account key after removing it."),
+  recommended: tr("This device held your account key. Changing the account key is recommended."),
+  offered: tr("A copy of what this device received keeps working until the account key changes."),
+  none: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -197,7 +228,8 @@ async function confirmSignup(req) {
     else {
       $("signup-go").disabled = true;
       setStatus("signup-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
-      return { permissions: keptPermissions("signup"), passphrase: pp1 };
+      const displayName = $("signup-display-name").value.trim();
+      return { permissions: keptPermissions("signup"), passphrase: pp1, ...(displayName ? { displayName } : {}) };
     }
   }
 }
@@ -360,6 +392,15 @@ const store = {
       tx.onerror = () => reject(tx.error);
     });
   },
+  async del(key) {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
 };
 
 async function call(method, path, body, token) {
@@ -377,6 +418,7 @@ const api = {
   readToken: (accountId, command) => call("POST", `/accounts/${encodeURIComponent(accountId)}/read-token`, { command }),
   chain: (id, token) => call("GET", `/accounts/${id}/auth-state?after=0`, undefined, token),
   postHops: (id, hops, recovery) => call("POST", `/accounts/${id}/auth-state`, recovery ? { hops, recovery } : { hops }),
+  profileWrite: (id, body) => call("POST", `/accounts/${id}/profile`, body),
   escrowChallenge: (id, person) => call("POST", `/accounts/${id}/people/${person}/challenge`),
   escrowFetch: (id, person, body) => call("POST", `/accounts/${id}/people/${person}/fetch`, body),
 };
@@ -423,6 +465,55 @@ async function enrol() {
   } catch (e) {
     setStatus("enrol-status", refusalText(e), "err");
     post({ type: "flagship-recovery-status", op: "enrol", ok: false, code: refusalCode(e) });
+  }
+}
+
+/** What the owner confirms before a device is removed, narrowed or named (§33.1). */
+async function confirmEdit(view) {
+  const kind = { phone: tr("Phone"), browser: tr("Browser"), "key-surface": tr("Recovery window"), watch: tr("Watch"), share: tr("Shared server") }[view.kind] ?? view.kind;
+  $("edit-title").textContent = view.op === "revoke" ? (view.self ? tr("Remove this recovery window") : tr("Remove a device")) : view.op === "permissions" ? tr("Change what a device can do") : tr("Name a device");
+  $("edit-fingerprint").textContent = tr("{0}, key {1}", kind, view.fingerprint);
+  const list = $("edit-list");
+  list.replaceChildren();
+  const line = (text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.append(li);
+  };
+  if (view.op === "revoke") {
+    $("edit-lead").textContent = tr("It loses access to your account and your servers. It may still hold:");
+    for (const i of view.report.items.filter((x, n, all) => all.findIndex((y) => DELIVERED_LINES[y.item] === DELIVERED_LINES[x.item]) === n)) {
+      line(`${DELIVERED_LINES[i.item] ?? i.item}: ${ACTION_LINES[i.action] ?? ""}`);
+    }
+    $("edit-note").textContent = ROTATION_LINES[view.report.rotation] ?? "";
+  } else if (view.op === "permissions") {
+    $("edit-lead").textContent = tr("It keeps only:");
+    for (const p of view.keep) line(PERMISSION_LINES[p] ?? p);
+    $("edit-note").textContent = view.permissions.some((p) => !view.keep.includes(p)) ? ROTATION_LINES[view.report.rotation === "none" ? "none" : "offered"] : "";
+  } else {
+    $("edit-lead").textContent = view.name === null ? tr("Its managed name is removed; its own name shows again.") : tr("Managed name: {0}", view.name);
+    $("edit-note").textContent = "";
+  }
+  show("edit-form");
+  await clicked("edit-go");
+  $("edit-go").disabled = true;
+  setStatus("edit-status", tr("Confirm with your passkey…"), null);
+  return true;
+}
+
+async function edit() {
+  hide("view-idle");
+  show("view-edit");
+  setStatus("edit-status", tr("Waiting for the webapp…"), null);
+  try {
+    const start = await nextMessage("flagship-recovery-edit");
+    setStatus("edit-status", "", null);
+    const out = await runCredentialEdit({ account: String(start.account ?? ""), request: start.msg, confirm: confirmEdit, deps, tx });
+    post({ type: "flagship-recovery-edited", version: out.version, stateHash: out.stateHash, revoked: out.revoked, rotation: out.report.rotation });
+    setStatus("edit-status", tr("Done — return to the webapp to finish."), "ok");
+  } catch (e) {
+    setStatus("edit-status", refusalText(e), "err");
+    post({ type: "flagship-recovery-status", op: "edit", ok: false, code: refusalCode(e) });
   }
 }
 
@@ -493,7 +584,8 @@ function start() {
   else if (mode === "check") void check();
   else if (mode === "factors") void factors();
   else if (mode === "add") void add();
-  if (mode === "signup" || mode === "enrol" || mode === "add") {
+  else if (mode === "edit") void edit();
+  if (mode === "signup" || mode === "enrol" || mode === "add" || mode === "edit") {
     post({ type: "flagship-recovery-ready", mode, surfaceNonce: Array.from(surfaceNonce, (b) => b.toString(16).padStart(2, "0")).join("") });
   }
 }

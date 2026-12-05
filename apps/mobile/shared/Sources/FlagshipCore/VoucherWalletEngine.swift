@@ -13,11 +13,11 @@ public final class VoucherWalletEngine {
     public struct Context {
         public var username: String
         public var isAdmin: Bool
-        /// The UMK seed if this session holds it (never prompts).
-        public var umk: () -> [UInt8]?
+        /// The wallet key (`wallet` permission; Q01 P15) if this session holds it (never prompts).
+        public var walletKey: () -> [UInt8]?
         public var device: VoiciDeviceSigner?
-        public init(username: String, isAdmin: Bool, umk: @escaping () -> [UInt8]?, device: VoiciDeviceSigner?) {
-            self.username = username; self.isAdmin = isAdmin; self.umk = umk; self.device = device
+        public init(username: String, isAdmin: Bool, walletKey: @escaping () -> [UInt8]?, device: VoiciDeviceSigner?) {
+            self.username = username; self.isAdmin = isAdmin; self.walletKey = walletKey; self.device = device
         }
     }
 
@@ -55,7 +55,7 @@ public final class VoucherWalletEngine {
 
     public var config: PaymentsConfig { info?.config ?? .defaults }
     public var balance: Int { wallet?.balance ?? 0 }
-    public var canSpend: Bool { context.isAdmin && context.umk() != nil && context.device != nil }
+    public var canSpend: Bool { context.isAdmin && context.walletKey() != nil && context.device != nil }
 
     private var u: String { context.username.lowercased() }
     private var localKey: String { "flagship.payments.wallet.\(u)" }
@@ -141,8 +141,7 @@ public final class VoucherWalletEngine {
     }
 
     private func loadWallet() async {
-        guard let umk = context.umk() else { return }
-        let key = VoucherWalletSync.deriveKey(umk: umk)
+        guard let key = context.walletKey() else { return }
         var mine = localCopy(key: key)
         if let blob = try? await client.wallet(username: u) {
             version = VoucherWalletSync.version(blob)
@@ -177,8 +176,7 @@ public final class VoucherWalletEngine {
     /// Seal and put the wallet with compare-and-set; on a conflict merge the stored one in and try again.
     @discardableResult
     public func save(_ w: VoucherWallet) async -> Bool {
-        guard let umk = context.umk(), let device = context.device else { return false }
-        let key = VoucherWalletSync.deriveKey(umk: umk)
+        guard let key = context.walletKey(), let device = context.device else { return false }
         var mine = w
         wallet = mine
         storeLocal(mine, key: key)
@@ -549,8 +547,8 @@ public final class VoucherWalletEngine {
     /// What a voucher link would add, from this device alone (the wallet copy kept here, the keys remembered here).
     /// Nil when this device can't hold the wallet (not an admin device, or the account key isn't at hand).
     public func planLinkImport(_ vouchers: [Voucher]) -> VoucherLink.ImportPlan? {
-        guard canSpend, let umk = context.umk() else { return nil }
-        let w = wallet ?? localCopy(key: VoucherWalletSync.deriveKey(umk: umk)) ?? .empty(overageCapUnits: config.overage.defaultCapUnits)
+        guard canSpend, let key = context.walletKey() else { return nil }
+        let w = wallet ?? localCopy(key: key) ?? .empty(overageCapUnits: config.overage.defaultCapUnits)
         return VoucherLink.planImport(wallet: w, vouchers: vouchers, keys: knownVoucherKeys)
     }
 
@@ -558,8 +556,7 @@ public final class VoucherWalletEngine {
     /// synced copy follows now if `.com` answers, else at the next refresh. A spend still goes later, through the trickle.
     @discardableResult
     public func addFromLink(_ plan: VoucherLink.ImportPlan) async -> Bool {
-        guard canSpend, plan.outcome == .add, !plan.add.isEmpty, let umk = context.umk() else { return false }
-        let key = VoucherWalletSync.deriveKey(umk: umk)
+        guard canSpend, plan.outcome == .add, !plan.add.isEmpty, let key = context.walletKey() else { return false }
         let base = wallet ?? localCopy(key: key) ?? .empty(overageCapUnits: config.overage.defaultCapUnits)
         let next = VoucherWalletSync.add(base, plan.add)
         wallet = next

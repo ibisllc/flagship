@@ -233,7 +233,9 @@ SERVICES_BASE_URL = "https://flagship-services-gym.fly.dev:8443"
 # accounts, all on one cloud's networks, so a backup goes to one holder of the
 # other account (prod: 4 of 8, distinct accounts and networks).
 PB_NETWORK = '{"k":1,"n":1,"diversity":"account"}'
-TUNNEL_HUB_URL = "wss://flagship-services-gym.fly.dev:8443/tunnel"
+# Gym boxes dial the hub on :8080 (fly.gym*.toml open it beside 8443): the UpCloud trial firewall drops outbound
+# 8443 and allows 80/443/8080. A box uses this port for relays' direct names too (servicesEndpoints.ts hubPortOf).
+TUNNEL_HUB_URL = "wss://flagship-services-gym.fly.dev:8080/tunnel"
 # The relay mesh (relay-mesh.md): "on" publishes the relay feed and runs its 5 s head alarm, and
 # GET /api/services/endpoints defaults tunnelHub to wss://tunnel.<servicesApex>:8443/tunnel. Off until
 # rollout step 1 (§13.2): the current relay keeps using the internal routes.
@@ -283,7 +285,9 @@ DEMO_CLOUD_PROVIDER = "upcloud"
 # us-nyc1, beside the gym relay (Fly iad): from de-fra1 every box tunnel crossed the Atlantic inside Fly's network,
 # and Fly's edge-to-machine backhaul dropped connections in bursts in gyms 13-15 (dozens a minute), failing writes.
 UPCLOUD_ZONE = "us-nyc1"
-UPCLOUD_PLAN = "STARTER-4xCPU-8GB"
+# STARTER-2xCPU-4GB since 2026-12-05 (was STARTER-4xCPU-8GB): the gym's UpCloud trial account caps the fleet at
+# 6 cores, 12 GB and 2 public IPv4, so two boxes (the multi-box groups) must fit beside each other.
+UPCLOUD_PLAN = "STARTER-1xCPU-2GB"
 # Debian 13 (Trixie): what a real new box runs (the ISO pins 13.6.0) and what the 0.3 box installer's packages and
 # Podman 5 flags (--interface-name, unmanaged bridges, docker-cli) are written for. Bookworm (…20070100) has Podman 4.3.
 UPCLOUD_TEMPLATE = "01000000-0000-4000-8000-000020080100"

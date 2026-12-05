@@ -400,13 +400,18 @@ final class AccountKeyRotationClientTests: XCTestCase {
         XCTAssertTrue(root.publicKey.isValidSignature(sig, for: canonical))
     }
 
-    func testRemoveDialogAsksWhetherSomeoneCouldUnlockIt() {
-        let browser = SettingsViewModel.DirectoryDevice(deviceId: randomId(), displayName: "Laptop", platformClass: "web", supportCode: "A",
-                                                        createdAt: 1, lastSeenAt: 1, isCurrent: false, isAdministrator: false,
+    func testRemoveDialogListsWhatTheCredentialMayStillHold() {
+        var browser = SettingsViewModel.DirectoryDevice(deviceId: randomId(), displayName: "Laptop", platformClass: "browser", supportCode: "",
+                                                        createdAt: 0, lastSeenAt: 0, isCurrent: false, isAdministrator: false,
                                                         isRestricted: false, isManaged: false, isLocked: false)
-        XCTAssertEqual(RemoveDeviceCopy.message(for: browser, canChangeKey: false), RemoveDeviceCopy.message)
-        let asked = RemoveDeviceCopy.message(for: browser, canChangeKey: true)
-        XCTAssertTrue(asked.contains(RemoveDeviceCopy.question))
-        XCTAssertTrue(asked.contains(RemoveDeviceCopy.browserLine))
+        browser.kind = "browser"
+        browser.custody = "software"
+        browser.permissions = ["unlock:*"]
+        // An unlock-only browser received nothing a later copy could use: the plain sentence.
+        XCTAssertEqual(RemoveDeviceCopy.message(for: browser), RemoveDeviceCopy.message)
+        browser.permissions = ["use:apps", "use:directory", "wallet"]
+        let listed = RemoveDeviceCopy.message(for: browser)
+        XCTAssertTrue(listed.contains(RemoveDeviceCopy.mayStillHold))
+        XCTAssertTrue(listed.contains(String(localized: "Your voucher wallet")))
     }
 }

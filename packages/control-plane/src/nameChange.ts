@@ -306,7 +306,9 @@ async function handleNameChangeCommand(deps: NameChangeDeps, body: NameChangeBod
       reply = { status: 403, body: { error: "a demo account can't change its name", code: "demo" } };
     } else {
       const claim: NameChange = { aidPubHex: (userRec.aidPubHex ?? userRec.irkPubHex).toLowerCase(), oldUsername: from, newUsername: to, issuedAt: cmd.issuedAt };
-      reply = await renameAfterAuth(deps, { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now, signatureHex: (cmd.sig?.ed ?? "").toLowerCase() });
+      // The servers follow the rename on the command itself (accountRenameRehome.ts verifies it on their own state).
+      const requestJson = JSON.stringify({ ...claim, command: cmd });
+      reply = await renameAfterAuth(deps, { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now, signatureHex: (cmd.sig?.ed ?? "").toLowerCase(), requestJson });
     }
     return { status: reply.status, body: reply.body };
   });
@@ -331,6 +333,8 @@ interface AuthorizedRename {
   now: number;
   /** Kept with the rename history: the command's Ed25519 half. */
   signatureHex: string;
+  /** The rename record: the claim's fields plus the `com.account-rename` command (`command`). */
+  requestJson: string;
 }
 
 /** Everything after the signer was authorized: cooldown, grant, name checks, payment, the rename, its reply. */
@@ -357,7 +361,7 @@ async function renameAfterAuth(deps: NameChangeDeps, x: AuthorizedRename): Promi
   const signupRename = !hasServers && firstRename && now - userRec.claimedAt >= 0 && now - userRec.claimedAt <= SIGNUP_RENAME_WINDOW_MS;
 
   if (deps.nameChanges.paymentInBatch) {
-    return renamePaidInBatch(deps, { claim, signatureHex: x.signatureHex, oldUsername, newUsername, now, signupRename, kind: a.kind, priceUsd: a.priceUsd, grant, code, blindVouchers, op });
+    return renamePaidInBatch(deps, { claim, signatureHex: x.signatureHex, requestJson: x.requestJson, oldUsername, newUsername, now, signupRename, kind: a.kind, priceUsd: a.priceUsd, grant, code, blindVouchers, op });
   }
 
   // (1) Pay, then rename; refund if the rename fails. Both spends are atomic,
@@ -407,7 +411,7 @@ async function renameAfterAuth(deps: NameChangeDeps, x: AuthorizedRename): Promi
       oldNameHoldMs: signupRename ? 0 : undefined,
       ...(deps.apex ? { serverApex: deps.apex } : {}),
       // Kept so the account's servers and its other devices can follow the rename on the owner's own word.
-      requestJson: JSON.stringify(claim),
+      requestJson: x.requestJson,
       signatureHex: x.signatureHex,
     });
   } catch (e) {
@@ -477,6 +481,7 @@ async function renamePaidInBatch(
   x: {
     claim: NameChange;
     signatureHex: string;
+    requestJson: string;
     oldUsername: string;
     newUsername: string;
     now: number;
@@ -517,7 +522,7 @@ async function renamePaidInBatch(
       at: x.now,
       oldNameHoldMs: x.signupRename ? 0 : undefined,
       ...(deps.apex ? { serverApex: deps.apex } : {}),
-      requestJson: JSON.stringify(x.claim),
+      requestJson: x.requestJson,
       signatureHex: x.signatureHex,
     },
     payment,

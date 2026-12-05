@@ -39,6 +39,7 @@ import { claimIncludedSpace, VaultError, vaultErrorText, vaultKeys, vaultStatus 
 import { getSession } from "../lib/state.js";
 import { heldRights, loadRightsPolicy, rightsStatusOf } from "../lib/featureRights.js";
 import { ACCOUNT_RIGHTS_ORDER, reductionNotice, reductionNoticeHtml, rightLine, rightsStateText } from "../lib/rightsText.js";
+import { hasSessionRoots, vaultSeed } from "../lib/sessionRoots.js";
 
 registerView("view-plan");
 
@@ -378,7 +379,7 @@ async function loadModel() {
 
 /** The vault's view from `.com` (signed with the vault's owner key, from this device's UMK). */
 async function loadVault() {
-  const umk = getSession()?.umk;
+  const umk = hasSessionRoots() ? await vaultSeed().catch(() => null) : null;
   if (!(umk instanceof Uint8Array)) return { vaultView: null, vaultError: "locked" };
   try {
     return { vaultView: await vaultStatus({ umk }), vaultError: null };
@@ -414,7 +415,7 @@ function paint() {
 
 /** Pay for vault blocks from the wallet (a fresh unlock first, as a plan start). */
 async function buyVault() {
-  const umk = getSession()?.umk;
+  const umk = hasSessionRoots() ? await vaultSeed().catch(() => null) : null;
   if (!(umk instanceof Uint8Array)) return toast(planErrorText("locked"), "err");
   const blocks = model.vaultBlocks ?? (model.vaultView?.paidBlocks > 0 ? model.vaultView.paidBlocks : 1);
   const months = model.vaultMonths ?? 1;
@@ -435,12 +436,13 @@ async function buyVault() {
 /** This month's included space: blind tokens from `.com`, redeemed for the vault with no account named. */
 async function claimVault() {
   const session = getSession();
-  if (!(session?.umk instanceof Uint8Array)) return toast(planErrorText("locked"), "err");
+  const seed = hasSessionRoots(session) ? await vaultSeed(session).catch(() => null) : null;
+  if (!seed) return toast(planErrorText("locked"), "err");
   const plan = model.planState?.plan;
   const blocks = isPaidPlan(plan) ? model.config.vault.includedBlocks[plan] ?? 0 : 0;
   try {
     await claimIncludedSpace({
-      umk: session.umk,
+      umk: seed,
       username: session.username,
       blocks,
       includedKeys: model.vault.includedKeys,

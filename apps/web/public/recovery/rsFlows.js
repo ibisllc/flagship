@@ -37,6 +37,7 @@ import {
   ANCHOR_EMPTY,
   SurfaceRefusal,
   TX_WINDOW_MS,
+  buildCredentialChange,
   buildEnrolChange,
   buildFactorChange,
   buildGenesis,
@@ -63,8 +64,11 @@ import {
   recoveryRecipientKeyId,
   recoverySetOf,
   recoveryTxId,
+  sealAccountProfile,
+  sealCredentialLabel,
   sealEscrowUmk,
   sealRecordV4,
+  surfaceCommand,
   unpinHead,
   umkPublicKeys,
   unwrapKeySurfaceSeeds,
@@ -72,6 +76,7 @@ import {
   wrapKeySurface,
 } from "./rsSurface.js";
 import { openBrowserCredential } from "./lib/credential.js";
+import { credentialEdit, revocationReport } from "./lib/revocation.js";
 
 const wipe = (...xs) => {
   for (const x of xs) if (x instanceof Uint8Array) x.fill(0);
@@ -270,6 +275,9 @@ export async function runSignup({ username, request, proofFrom, confirm, deps, t
       hops: [genesis, change],
       recovery: { passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob, umkSeal },
     }));
+    // The account's display name, asked here so the first admin need not set it later (Q01 P28): sealed under the
+    // directory sub-root and written by the key surface (`com.profile-write`). The account exists either way.
+    const displayNameSaved = choice.displayName ? await writeDisplayName({ deps, head, ks, directoryKey: hexToBytes(opened.subRoots["directory-key"]), name: choice.displayName, revision: 1 }) : false;
     const result = await enrolResult({
       hops: [genesis, change],
       challenge,
@@ -281,7 +289,7 @@ export async function runSignup({ username, request, proofFrom, confirm, deps, t
       freshness: "fresh",
       channel: "none",
     });
-    return { result, accountId, personId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId };
+    return { result, accountId, personId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId, displayNameSaved };
   } finally {
     wipe(umk, srk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp);
     if (ks) wipeSecrets(ks.secrets);
@@ -411,6 +419,107 @@ export async function runAddDevice({ account, pipe, confirm, deps, tx, apexHost 
     if (e instanceof QrPipeError) throw new SurfaceRefusal(e.code);
     throw e;
   }
+}
+
+/** `com.profile-write` by the key surface on `head`; true once `.com` kept it. Never throws: the name is a nicety. */
+async function writeDisplayName({ deps, head, ks, directoryKey, name, revision }) {
+  try {
+    const profile = sealAccountProfile(directoryKey, head.body.accountId, name, revision);
+    const command = await surfaceCommand({ head, ks, now: deps.now(), op: "com.profile-write", payload: { revision, keyVersion: 1, profileDigest: profile.profileDigest } });
+    const r = await deps.api.profileWrite(head.body.accountId, { command, profile: { nonceHex: profile.nonceHex, ciphertextHex: profile.ciphertextHex } });
+    return r.status === 200;
+  } catch {
+    return false;
+  } finally {
+    wipe(directoryKey);
+  }
+}
+
+const EDIT_OPS = ["revoke", "permissions", "label"];
+const ID32 = /^[0-9a-f]{64}$/;
+
+/**
+ * The app origin's request to edit one credential (§33.1), held before anything is shown: `{ t: "credential-edit", op,
+ * credId, claimed: { kind, custody, permissions }, keep?, name? }`. `claimed` is what the webapp displayed; the surface
+ * checks it against the verified head before it publishes, so the screen the owner confirmed is the truth. An app
+ * origin can only remove or narrow (`keep` ⊆ the credential's permissions) and name; it can never grant.
+ */
+function checkEditRequest(msg) {
+  const ok =
+    msg && typeof msg === "object" && msg.t === "credential-edit" && EDIT_OPS.includes(msg.op) && ID32.test(msg.credId ?? "") &&
+    msg.claimed && typeof msg.claimed.kind === "string" && typeof msg.claimed.custody === "string" &&
+    Array.isArray(msg.claimed.permissions) && msg.claimed.permissions.every((p) => typeof p === "string") &&
+    (msg.op !== "permissions" || (Array.isArray(msg.keep) && msg.keep.length > 0 && msg.keep.every((p) => msg.claimed.permissions.includes(p)))) &&
+    (msg.op !== "label" || msg.name === null || typeof msg.name === "string");
+  if (!ok) throw new SurfaceRefusal("bad-encoding");
+  const keep = msg.op === "permissions" ? [...new Set(msg.keep)].sort() : [];
+  return { op: msg.op, credId: msg.credId, claimed: { kind: msg.claimed.kind, custody: msg.claimed.custody, permissions: [...msg.claimed.permissions].sort() }, keep, name: msg.op === "label" ? msg.name : undefined };
+}
+
+/**
+ * "Remove from account", "Edit permissions" and "Managed name" for a browser-only owner (§33.1, P28): the key surface
+ * signs the `change` (a browser never holds `admin`). `confirm(view)` shows `{ op, fingerprint, kind, permissions,
+ * keep, name, report, self }` and resolves true or false; the passkey ceremony bound to the transaction is the
+ * confirmation. Removing this key surface itself (another admin must remain) forgets it here. Resolves
+ * `{ version, stateHash, revoked, report }`.
+ */
+export async function runCredentialEdit({ account, request, confirm, deps, tx }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const req = checkEditRequest(request);
+  if (!tx?.surfaceNonce || !tx.appOrigin || !Number.isSafeInteger(tx.readyAt)) throw new SurfaceRefusal("bad-encoding");
+  const inWindow = () => {
+    if (deps.now() - tx.readyAt > TX_WINDOW_MS) throw new SurfaceRefusal("expired");
+  };
+  inWindow();
+  const report = revocationReport(req.claimed);
+  const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: req.credId, requested: { op: req.op, keep: req.keep, claimed: req.claimed }, label: req.op === "label" ? `label:${req.name ?? ""}` : req.op, appOrigin: tx.appOrigin });
+  const self = (await openKeySurfaceCredId(saved)) === req.credId;
+  if (!(await confirm({ op: req.op, fingerprint: credentialFingerprint(req.credId), kind: req.claimed.kind, permissions: req.claimed.permissions, keep: req.keep, name: req.name, report, self, username: saved.username }))) {
+    throw new SurfaceRefusal("cancelled");
+  }
+  inWindow();
+  let ks = null;
+  let prf = null;
+  try {
+    prf = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId), challenge: confirmChallenge(txId, req.keep) });
+    if (!prf?.second) throw new SurfaceRefusal("prf-unsupported");
+    ks = await openKeySurface(saved, prf.second);
+    const now = deps.now();
+    const { head } = await verifiedChain(deps, saved, ks, now);
+    const entry = head.body.credentials.find((c) => c.id === req.credId);
+    if (!entry) throw new SurfaceRefusal("signer-unknown");
+    // The screen showed what the webapp claimed; the head must say the same, or nothing is published.
+    if (entry.kind !== req.claimed.kind || entry.custody !== req.claimed.custody || [...entry.permissions].sort().join(" ") !== req.claimed.permissions.join(" ")) {
+      throw new SurfaceRefusal("enrol-mismatch");
+    }
+    let label = null;
+    if (req.op === "label" && req.name !== null) {
+      if (!ks.subRoots["directory-key"]) throw new SurfaceRefusal("permission-denied");
+      label = sealCredentialLabel(hexToBytes(ks.subRoots["directory-key"]), saved.accountId, req.credId, req.name);
+    }
+    let credentials;
+    try {
+      credentials = credentialEdit(head.body.credentials, req.op === "revoke" ? { type: "revoke", credId: req.credId } : req.op === "permissions" ? { type: "permissions", credId: req.credId, permissions: req.keep } : { type: "label", credId: req.credId, label });
+    } catch (e) {
+      throw new SurfaceRefusal(e?.code ?? "bad-encoding");
+    }
+    const change = await buildCredentialChange({ prev: head, ks, credentials, now });
+    const next = chainFrom(head, [change], now);
+    inWindow();
+    okOrThrow(await deps.api.postHops(saved.accountId, [change]));
+    if (self && req.op === "revoke") await deps.store.del?.(storeKey(saved.accountId));
+    else await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
+    return { version: next.body.version, stateHash: next.stateHash, revoked: req.op === "revoke" ? [req.credId] : [], report };
+  } finally {
+    closeKeySurface(ks);
+    if (prf) wipe(prf.first, prf.second);
+  }
+}
+
+/** The key-surface credential's id from its saved public record (no secret opened). */
+async function openKeySurfaceCredId(saved) {
+  return saved.credential?.credId ?? saved.credId ?? null;
 }
 
 /**

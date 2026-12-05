@@ -263,7 +263,7 @@ public final class MessagesStore {
     }
 
     func keys(epoch: Int64? = nil) -> Keys? {
-        guard let umk = Keystore.messagesUMKIfCached().map(Array.init) else { return nil }
+        guard let umk = Keystore.threadSeedRootIfCached().map(Array.init) else { return nil }
         let e = epoch ?? index?.inboxEpoch ?? 1
         guard let inbox = try? VoiciMessages.deriveVoiciInboxKey(umk: umk, pageId: pageId, inboxEpoch: e),
               let sign = try? VoiciMessages.deriveVoiciOwnerSignKey(umk: umk, pageId: pageId, inboxEpoch: e) else { return nil }
@@ -272,7 +272,7 @@ public final class MessagesStore {
 
     func deviceKey() -> Curve25519.Signing.PrivateKey? {
         if let k = Keystore.sessionAccountDeviceKey(accountId: username, deviceId: deviceId) { return k }
-        guard let umk = Keystore.messagesUMKIfCached() else { return nil }
+        guard let umk = Keystore.accountDeviceUMKIfCached() else { return nil }
         return try? AccountMetadata.deriveAccountDeviceKey(umk: umk, accountId: username, deviceId: deviceId)
     }
 
@@ -438,7 +438,7 @@ public final class MessagesStore {
     }
 
     private func loadState(_ client: any VoiciComClient) async {
-        guard let umk = Keystore.messagesUMKIfCached() else { return }
+        guard let umk = Keystore.threadSeedRootIfCached() else { return }
         let read: JSONValue?
         do { read = try await client.messagesState(username: username) } catch { return }
         guard let blob = read else {
@@ -464,7 +464,7 @@ public final class MessagesStore {
         local.forgetApplied = live.mapValues(\.at).merging(local.forgetApplied.filter { live[$0.key] != nil }) { max($0, $1) }
         guard !fresh.isEmpty else { return }
         var pages: [String: String] = [:]
-        if let umk = Keystore.messagesUMKIfCached() {
+        if let umk = Keystore.threadSeedRootIfCached() {
             let secret = VoiciMessages.deriveMessagesSecret(umk: Array(umk))
             let candidates = Set(state.signedInSites.map(\.pageId) + VoiciCallHistory.shared.records.compactMap { $0.callablePage?.pageId })
             for pid in candidates {
@@ -499,7 +499,7 @@ public final class MessagesStore {
     }
 
     private func loadLane(_ client: any VoiciComClient, _ keys: VoiciAccountKeys) async {
-        guard let umk = Keystore.messagesUMKIfCached(), let lane = try? await client.drafts(username: username) else { return }
+        guard let umk = Keystore.threadSeedRootIfCached(), let lane = try? await client.drafts(username: username) else { return }
         let draftsKey = VoiciMessages.deriveVoiciDraftsKey(umk: Array(umk))
         let accountKeys = [keys.adminRootPub, keys.irkPub].compactMap { $0 }
         var ops: [VoiciDraftOp] = []
@@ -705,7 +705,7 @@ public final class MessagesStore {
     // MARK: handing an edit to the admin phone (non-admin devices, §5.2)
 
     private func handOff(_ op: VoiciDraftOp) async {
-        guard let client, let key = deviceKey(), let umk = Keystore.messagesUMKIfCached() else { return }
+        guard let client, let key = deviceKey(), let umk = Keystore.threadSeedRootIfCached() else { return }
         let devicePub = HexUtil.encode(key.publicKey.rawRepresentation)
         guard let grants = try? await client.deviceGrants(username: username),
               let mine = grants.first(where: { $0["devicePubHex"]?.string?.lowercased() == devicePub && ($0["expiresAt"]?.time ?? 0) > now() }),
@@ -812,7 +812,7 @@ public final class MessagesStore {
     @ObservationIgnored private var callSettingsVersion: Int64 = 0
 
     private func loadCallSettings(_ client: any VoiciComClient) async {
-        guard let umk = Keystore.messagesUMKIfCached(), let blob = try? await client.callSettings(username: username) else { return }
+        guard let umk = Keystore.threadSeedRootIfCached(), let blob = try? await client.callSettings(username: username) else { return }
         callSettingsVersion = VoiciCallSettingsSync.version(blob)
         guard let remote = VoiciCallSettingsSync.open(key: VoiciCallSettingsSync.deriveKey(umk: Array(umk)), username: username, blob: blob) else { return }
         adoptCallSettings(callSettings.map { VoiciCallSettingsSync.merge(local: $0, remote: remote) } ?? remote)
@@ -827,7 +827,7 @@ public final class MessagesStore {
     /// The call-hours editor on the Social page: any device of the owner seals the new hours and puts them with
     /// compare-and-set; on a conflict the newer change wins and the put is tried again. False when it couldn't.
     public func setCallHours(_ hours: VoiciCallHours?) async -> Bool {
-        guard let client, let umk = Keystore.messagesUMKIfCached(), let device else { return false }
+        guard let client, let umk = Keystore.threadSeedRootIfCached(), let device else { return false }
         if let hours, VoiciCallSettingsSync.parseHours(hours.json) == nil { return false }
         guard hours != callHours else { return true }
         let key = VoiciCallSettingsSync.deriveKey(umk: Array(umk))
@@ -916,7 +916,7 @@ public final class MessagesStore {
     /// turns off and erases.
     func rebuildLockedNames() {
         guard hasAccount, showsNamesWhileLocked else { return }
-        guard stateLoaded, let umk = Keystore.messagesUMKIfCached() else { return }
+        guard stateLoaded, let umk = Keystore.threadSeedRootIfCached() else { return }
         guard namesWhileLockedVisible else { setShowNamesWhileLocked(false); return }
         let includeNames = answersWhileLocked && answerWhileLockedAvailable && VoiciCallKeyStore.load(username: username) != nil
         let records = VoiciCallHistory.shared.records
@@ -1242,7 +1242,7 @@ public final class MessagesStore {
     /// A ring-back push to this account as a caller: the hint opens under this account's thread key for one of the
     /// pages it signed in to (nil while the account is locked, or when none opens).
     func openRing(_ push: VoiciRingPush, alsoPages: [String] = []) -> VoiciRingHint? {
-        guard let umk = Keystore.messagesUMKIfCached(), let sealed = CanonicalJson.b64Decode(push.hint) else { return nil }
+        guard let umk = Keystore.threadSeedRootIfCached(), let sealed = CanonicalJson.b64Decode(push.hint) else { return nil }
         let secret = VoiciMessages.deriveMessagesSecret(umk: Array(umk))
         for pageId in Set(state.signedInSites.map(\.pageId) + alsoPages).sorted() {
             guard let p = try? VoiciMessages.deriveMessagesPseudonymKey(messagesSecret: secret, pageId: pageId),
@@ -1400,7 +1400,7 @@ public final class MessagesStore {
     /// to refuse that browser, so any device can do it; the delegation, where this device kept it, also lists the
     /// sign-out on the page. The site leaves the list only once `.com` said yes.
     public func signOut(site: MessagesState.SignedInSite) async {
-        guard let client, let umk = Keystore.messagesUMKIfCached(),
+        guard let client, let umk = Keystore.threadSeedRootIfCached(),
               let p = try? VoiciMessages.deriveMessagesPseudonymKey(messagesSecret: VoiciMessages.deriveMessagesSecret(umk: Array(umk)), pageId: site.pageId)
         else { return }
         do {
@@ -1429,7 +1429,7 @@ public final class MessagesStore {
         applyForgotten()
         save()
         rebuildLockedNames()
-        guard let client, let umk = Keystore.messagesUMKIfCached(), let device else { return }
+        guard let client, let umk = Keystore.threadSeedRootIfCached(), let device else { return }
         let key = VoiciMessages.deriveMessagesStateKey(umk: Array(umk))
         for _ in 0..<3 {
             guard let sealed = try? VoiciMessages.sealMessagesState(stateKey: key, username: username, version: local.stateVersion + 1, state: state) else { return }
@@ -1467,7 +1467,7 @@ public final class MessagesStore {
     /// blob), fetch its own conversation with the app's own delegated key, check each owner reply against the page's
     /// signed key, and note a reply newer than the last one seen. The conversation itself stays on voi.ci.
     public func checkReplies() async {
-        guard hasAccount, let client, !checkingReplies, let umk = Keystore.messagesUMKIfCached() else { return }
+        guard hasAccount, let client, !checkingReplies, let umk = Keystore.threadSeedRootIfCached() else { return }
         checkingReplies = true
         defer { checkingReplies = false }
         let secret = VoiciMessages.deriveMessagesSecret(umk: Array(umk))

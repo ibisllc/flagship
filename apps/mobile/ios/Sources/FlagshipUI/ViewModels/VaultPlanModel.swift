@@ -6,7 +6,7 @@ import FlagshipCore
 /// What the Plan page's vault section needs from the payments side (PaymentsCenter in the app; fakes in tests).
 @MainActor
 public protocol VaultPayments: AnyObject {
-    func umkIfCached() -> [UInt8]?
+    func vaultRootIfCached() -> [UInt8]?
     var account: String { get }
     /// Nil once spent, else the refusal code.
     func spendForVault(vaultId: String, blocks: Int64, units: Int) async -> String?
@@ -43,7 +43,7 @@ public final class VaultPlanModel {
     }
 
     public func load() async {
-        guard let umk = payments.umkIfCached() else {
+        guard let umk = payments.vaultRootIfCached() else {
             view = nil
             loadError = "locked"
             return
@@ -66,7 +66,7 @@ public final class VaultPlanModel {
 
     /// Pay for `blocks` blocks over `months` months (the caller asked for Face ID first).
     public func buy(_ v: VaultNumbers) async {
-        guard let umk = payments.umkIfCached(), let keys = try? FlagshipVault.keys(umk: umk) else { return say(VaultText.error("locked"), false) }
+        guard let umk = payments.vaultRootIfCached(), let keys = try? FlagshipVault.keys(umk: umk) else { return say(VaultText.error("locked"), false) }
         busy = true
         notice = nil
         let code = await payments.spendForVault(vaultId: keys.vaultId, blocks: blocks, units: units(v))
@@ -77,7 +77,7 @@ public final class VaultPlanModel {
 
     /// This month's included space for `plan`.
     public func claim(_ v: VaultNumbers, plan: PaidPlan?, includedKeys: [VoucherPublicKey]) async {
-        guard let umk = payments.umkIfCached() else { return say(VaultText.error("locked"), false) }
+        guard let umk = payments.vaultRootIfCached() else { return say(VaultText.error("locked"), false) }
         busy = true
         notice = nil
         do {

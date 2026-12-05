@@ -1138,8 +1138,8 @@ setup screens say plainly that whoever holds all of an admin's factors can take 
 owners no longer get a daily checkpoint prompt.
 
 **R2 owner questions (open):** (R2-a) keep re-deriving sub-roots at each UMK rotation (every app member re-identified at
-each rotation) or decouple them onto a separately rotated random root (pq-suites §33.2); (R2-b) if the live
-privilege-boundary check fails inside one Cloudflare account, move the recovery Worker to its own account (O-5 (a));
+each rotation) or decouple them onto a separately rotated random root (pq-suites §33.2); (R2-b) **answered 2026-12-05: no move** (see
+O-5 below);
 (R2-c) the receipt key as a hot `.com` secret certified quarterly by the cold CA YubiKey.
 
 **Places UX would change; owner questions:**
@@ -1162,6 +1162,10 @@ privilege-boundary check fails inside one Cloudflare account, move the recovery 
    - (a) a separate Cloudflare account holding only `flagship-recovery` (strongest), or
    - (b) the same account, with a token scoped to that Worker alone, kept off the com and webapp CI and used only with a
      signed release manifest.
+   - **Superseded 2026-12-05 (owner):** same account **and same zone** (`recovery.flagshipserver.com`), no separate
+     domain or account even if the boundary check fails. The residual risk (Workers Routes write or DNS edit on the zone
+     can repoint the host) is accepted and monitored: per-Worker token roles, hardware-key 2FA, and the hourly
+     `npm run url-watch` monitor with security@ notices (pq-suites §32.5, `docs/runbooks/url-watch.md`).
 6. **O-6, browser-only owners doing admin actions.** Enrolling, revoking, changing permissions and changing recovery
    move from in-page to a recovery-surface popup with a passkey prompt. A browser credential can never enrol another.
    This is a UX change by design (D1).

@@ -199,3 +199,49 @@ export async function addDeviceThroughSurface({ account, win, onQr, relay, parse
     });
   });
 }
+
+/**
+ * "Remove from account", "Edit permissions" and "Managed name" through this browser's recovery surface (§33.1, P28;
+ * rsFlows.js runCredentialEdit): a browser never holds `admin`, so the surface signs the `change`. `edit` = { op:
+ * "revoke" | "permissions" | "label", device (a credentialDevices row), keep?, name? }. This page sends only what it
+ * displayed (the surface checks it against the verified head) and can only remove, narrow or name. Resolves
+ * `{ version, stateHash, revoked, rotation }`.
+ */
+export async function editThroughSurface({ account, edit, win, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const msg = {
+    t: "credential-edit",
+    op: edit.op,
+    credId: edit.device.credId,
+    claimed: { kind: edit.device.kind, custody: edit.device.custody, permissions: [...edit.device.permissions].sort() },
+    ...(edit.op === "permissions" ? { keep: [...edit.keep].sort() } : {}),
+    ...(edit.op === "label" ? { name: edit.name ?? null } : {}),
+  };
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    let unsubscribe = () => {};
+    const timer = setTimeout(() => finish(new RecoverySurfaceError("timeout")), timeoutMs);
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unsubscribe();
+      try {
+        win.close();
+      } catch {
+        /* already closed */
+      }
+      if (err) reject(err);
+      else resolve(value);
+    };
+    unsubscribe = win.onMessage((m) => {
+      if (m?.type === "flagship-recovery-ready") win.post({ type: "flagship-recovery-edit", account, msg });
+      else if (m?.type === "flagship-recovery-edited") finish(null, { version: m.version, stateHash: m.stateHash, revoked: Array.isArray(m.revoked) ? m.revoked : [], rotation: m.rotation });
+      else if (m?.type === "flagship-recovery-status" && m.ok === false) finish(new RecoverySurfaceError(typeof m.code === "string" ? m.code : "refused"));
+    });
+  });
+}
+
+/** `editThroughSurface` in a popup of the surface opened at `#edit`. */
+export async function editWithRecoverySurface({ account, edit }) {
+  return editThroughSurface({ account, edit, win: openRecoverySurface("edit") });
+}

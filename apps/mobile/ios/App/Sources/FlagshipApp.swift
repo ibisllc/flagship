@@ -970,6 +970,7 @@ struct FlagshipApp: App {
                     appDelegate.push = push
                     appDelegate.pushRegistrar = registrar
                     pushRegistrar = registrar
+                    PushRegistrar.current = registrar
                 }
                 .task {
                     await restorePersistedIdentity()

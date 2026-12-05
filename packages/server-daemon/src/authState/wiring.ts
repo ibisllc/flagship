@@ -4,7 +4,11 @@
  * without the pin runs as before; P06/P10/P33 make the recipe carry it.
  */
 import type { AuthState } from "@flagship/protocol";
-import { tpmAvailable } from "../bootPqTpm.js";
+import { join } from "node:path";
+import { systemTpmRunner, tpmAvailable } from "../bootPqTpm.js";
+import { trustedNow } from "../trustedClock.js";
+import { ELAPSED_FILE, ElapsedClock, tpmClockReader } from "./elapsedClock.js";
+import { ReceiptKeyRing } from "./receiptKeys.js";
 import { BoxAuthStateHolder, type AuthStateAlert, type AuthStatePin } from "./holder.js";
 import { BootShareCoordinator, bootShareCustody, httpDeposit, type KeydBootShare } from "./bootShare.js";
 import { TpmUnlockCounter, UnlockProjectionWriter, type KeydProjector } from "./projection.js";
@@ -31,10 +35,14 @@ export interface StartAuthStateOptions {
   bootDir?: string;
   /** The STK's hybrid public key (hex) for `/boot/flagship-stk-hybrid.pub`; null while keyd holds no ML-DSA key. */
   stkHybridPub?: () => string | null;
+  /** The box's checkout (`/opt/flagship`), for `release/head-receipt-keys.json`; null to read none. */
+  repoPath?: string | null;
 }
 
 export interface RunningAuthState {
   holder: BoxAuthStateHolder;
+  elapsed: ElapsedClock;
+  receiptKeys: ReceiptKeyRing;
   writer: UnlockProjectionWriter | null;
   shares: BootShareCoordinator | null;
   stop: () => void;
@@ -45,7 +53,24 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
     controlOrigin: o.controlOrigin.replace(/\/+$/, ""),
     authorization: async () => null,
     fetchImpl: ((url: string, init?: RequestInit) => o.readFetch(url, init ?? {})) as typeof fetch,
+    ...(o.postFetch ? { postImpl: o.postFetch as typeof fetch } : {}),
   });
+  const tpm = await tpmAvailable().catch(() => false);
+  // §26.7.4: the elapsed clock (CLOCK_BOOTTIME + accumulator, bounded by the TPM clock where present).
+  const elapsed = new ElapsedClock({
+    path: join(o.dataDir, ELAPSED_FILE),
+    ...(tpm ? { readTpm: tpmClockReader(systemTpmRunner) } : {}),
+    log: (m) => console.warn(m),
+  });
+  await elapsed.load();
+  elapsed.start();
+  const receiptKeys = new ReceiptKeyRing({
+    repoPath: o.repoPath === undefined ? "/opt/flagship" : o.repoPath,
+    fetchCerts: () => source.receiptKeyCerts(),
+    now: trustedNow,
+    log: (m) => console.warn(m),
+  });
+  await receiptKeys.load();
   let writer: UnlockProjectionWriter | null = null;
   let shares: BootShareCoordinator | null = null;
   const onHead = (s: AuthState): void => {
@@ -56,12 +81,13 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
     dataDir: o.dataDir,
     pin: o.pin,
     source,
+    elapsed: () => elapsed.now(),
+    receiptKeys: () => receiptKeys.keys(),
     ...(o.gym ? { gym: true } : {}),
     alert: (a: AuthStateAlert) => o.note(a.kind, a.detail, a.ok),
     onHead,
   });
   if (o.keyd) {
-    const tpm = await tpmAvailable().catch(() => false);
     const bootDir = o.bootDir ?? "/boot";
     const w = new UnlockProjectionWriter({
       ...(o.bootDir ? { bootDir: o.bootDir } : {}),
@@ -89,7 +115,7 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
   }
   const status = await holder.load();
   if (status === "closed") o.note("server.state.corrupt", `The authorization state was set aside: ${holder.closedBecause()}. Owner orders wait until it is fetched again.`, false);
-  const sync = () => void holder.sync().catch((e: Error) => console.warn(`[auth-state] sync failed: ${e.message}`));
+  const sync = () => void receiptKeys.refresh().then(() => holder.sync()).catch((e: Error) => console.warn(`[auth-state] sync failed: ${e.message}`));
   sync();
   const head = holder.head();
   if (head) onHead(head);
@@ -99,11 +125,14 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
   tickTimer.unref?.();
   return {
     holder,
+    elapsed,
+    receiptKeys,
     writer,
     shares,
     stop: () => {
       clearInterval(syncTimer);
       clearInterval(tickTimer);
+      elapsed.stop();
       writer?.stop();
       shares?.stop();
     },

@@ -164,8 +164,8 @@ struct ServerBackupsSection: View {
                 },
                 openVault: { writer in
                     guard let service = VaultService.shared else { throw VaultError("vault-off") }
-                    let umk = try await Keystore.currentUMK(reason: String(localized: "Set up Flagship Vault for this server"))
-                    let keys = try FlagshipVault.keys(umk: umk.withUnsafeBytes { Array($0) }, serverDomain: fqdn)
+                    let root = try await Keystore.subRoot(SubRoots.vaultRoot, reason: String(localized: "Set up Flagship Vault for this server"))
+                    let keys = try SubRoots.vaultKeys(root, serverDomain: fqdn)
                     try await service.openFor(keys, slot: keys.slot ?? "", writerPub: writer)
                     return (keys.vaultId, keys.slot ?? "")
                 })

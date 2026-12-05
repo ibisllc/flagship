@@ -89,7 +89,7 @@ describe("the Calls sheet's helpers and what a publish signs", () => {
     expect(carriedCalls({ index: { acceptsMessages: 1 } })).toEqual({});
   });
 
-  it("another device's delete drops this browser's placed calls to that page from before it, never later ones", () => {
+  it("another device's delete drops this browser's placed calls to that page from before it, never later ones", async () => {
     const storage = memStorage();
     const session = { umk: hexToBytes(D.visitorUmk), username: "visitor" };
     const page = { kind: "page", username: "alice", pageId: D.pageId };
@@ -98,7 +98,7 @@ describe("the Calls sheet's helpers and what a publish signs", () => {
     recordCall({ id: "c2", at: NOW + 10, direction: "out", outcome: "browser", video: false, peer: page }, { storage, session });
     recordCall({ id: "c3", at: NOW - 10, direction: "out", outcome: "browser", video: false, peer: other }, { storage, session });
     expect(M.stateForget.pseudonymPub).toBe(D.pseudonymPub);
-    forgetPlacedCalls({ [M.stateForget.conv]: { at: NOW, pseudonymPub: D.pseudonymPub } }, { storage, session });
+    await forgetPlacedCalls({ [M.stateForget.conv]: { at: NOW, pseudonymPub: D.pseudonymPub } }, { storage, session });
     expect(callHistory([], { storage, session }).map((r) => r.id)).toEqual(["c2", "c3"]);
   });
 });

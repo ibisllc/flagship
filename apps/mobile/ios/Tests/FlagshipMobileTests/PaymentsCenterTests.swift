@@ -16,7 +16,7 @@ final class PaymentsCenterTests: XCTestCase {
         m.now = { [unowned self] in self.clock }
         let device = self.device
         let c = PaymentsCenter(defaults: UserDefaults(suiteName: UUID().uuidString)!) { u in
-            .init(username: u, isAdmin: admin, umk: { key ? [UInt8](repeating: 7, count: 32) : nil }, device: key ? device : nil)
+            .init(username: u, isAdmin: admin, walletKey: { key ? [UInt8](repeating: 7, count: 32) : nil }, device: key ? device : nil)
         }
         c.now = { [unowned self] in self.clock }
         c.random = { 0.25 }

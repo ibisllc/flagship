@@ -42,6 +42,10 @@ import java.security.SecureRandom
 interface PaymentsKeyring {
     fun username(): String?
     fun umk(): ByteArray?
+    /** P15: the voucher wallet key a credential holding `wallet` was delivered; a profile without one derives it. */
+    fun walletKey(): ByteArray? = umk()?.let(VoucherWallets::deriveKey)
+    /** P15: the Vault root (`use:vault`); a profile without its own credential uses its UMK. */
+    fun vaultSeed(): ByteArray? = umk()
     fun device(): VoiciDeviceSigner?
     /** This device holds the account's admin root (only admin devices spend). */
     fun isAdmin(): Boolean
@@ -280,7 +284,7 @@ class PaymentsCenter(
         } else runCatching { client.plan(u) }.getOrNull()
         val policy = if (trust != null) runCatching { client.rightsPolicy() }.getOrNull()?.let(::parsePolicy) else null
         val allowance = client.allowance(u)
-        val umk = keyring.umk()
+        val umk = keyring.walletKey()
         var wallet: VoucherWallet? = null
         var version = 0L
         if (keys.isNotEmpty()) local.setVoucherKeys(keys.map { it.first })
@@ -297,7 +301,7 @@ class PaymentsCenter(
             val blob = fetched.getOrNull()
             version = VoucherWallets.version(blob)
             // A stored wallet this device can't open is never replaced by an empty one (it would lose the vouchers).
-            val remote = if (blob == null) VoucherWallets.empty(cfg.overage.defaultCapUnits) else VoucherWallets.open(VoucherWallets.deriveKey(umk), blob)
+            val remote = if (blob == null) VoucherWallets.empty(cfg.overage.defaultCapUnits) else VoucherWallets.open(umk, blob)
             wallet = remote
             // Merging is safe whatever the versions: vouchers are a set and a spent one stays spent.
             if (remote != null && mine != null) {
@@ -344,25 +348,25 @@ class PaymentsCenter(
 
     private fun localCopy(u: String, umk: ByteArray): Pair<VoucherWallet, Long>? {
         val blob = VoiciJs.parseJson(local.sealedWallet(u) ?: return null) ?: return null
-        val w = VoucherWallets.open(VoucherWallets.deriveKey(umk), blob) ?: return null
+        val w = VoucherWallets.open(umk, blob) ?: return null
         return w to VoucherWallets.version(blob)
     }
 
     /** Keep this device's sealed copy of the wallet (only when the UMK is at hand). */
     private fun persist() {
         val u = user() ?: return
-        val umk = keyring.umk() ?: return
+        val umk = keyring.walletKey() ?: return
         val w = _state.value.wallet ?: return
-        val sealed = runCatching { VoucherWallets.seal(VoucherWallets.deriveKey(umk), maxOf(1, _state.value.version), w) }.getOrNull() ?: return
+        val sealed = runCatching { VoucherWallets.seal(umk, maxOf(1, _state.value.version), w) }.getOrNull() ?: return
         local.setSealedWallet(u, sealed.toString())
     }
 
     /** Change the wallet and write it as the next version; on a conflict merge with the stored copy and try again. */
     private suspend fun write(change: (VoucherWallet) -> VoucherWallet): Boolean {
         val u = user() ?: return false
-        val umk = keyring.umk() ?: return false
+        val umk = keyring.walletKey() ?: return false
         val device = keyring.device() ?: return false
-        val key = VoucherWallets.deriveKey(umk)
+        val key = umk
         var base = _state.value.wallet ?: return false
         var version = _state.value.version
         for (attempt in 0 until 3) {
@@ -738,7 +742,7 @@ class PaymentsCenter(
     }
 
     /** The account key (null when locked), for the vault's ids; and the account's name. */
-    fun umk(): ByteArray? = keyring.umk()
+    fun vaultSeed(): ByteArray? = keyring.vaultSeed()
     fun username(): String? = user()
 
     /** Asks for the biometric before a spend the owner starts (the vault's blocks). */
@@ -787,7 +791,7 @@ class PaymentsCenter(
         if (parsed is VoucherLinkParse.Failed) return VoucherLinkPreview.Refused(if (parsed.code == "not-a-link") "damaged" else parsed.code)
         parsed as VoucherLinkParse.Ok
         if (!keyring.isAdmin()) return VoucherLinkPreview.Refused("not-admin")
-        val umk = keyring.umk() ?: return VoucherLinkPreview.Refused("signed-out")
+        val umk = keyring.walletKey() ?: return VoucherLinkPreview.Refused("signed-out")
         val s = _state.value
         val wallet = (if (walletUser == u) s.wallet else null) ?: localCopy(u, umk)?.first ?: VoucherWallets.empty(s.config.overage.defaultCapUnits)
         val keys = (s.keys + local.voucherKeys()).distinctBy { it.keyId }
@@ -801,7 +805,7 @@ class PaymentsCenter(
      */
     suspend fun addFromLink(plan: VoucherLinkPlan): Boolean = mutex.withLock {
         val u = user() ?: return false
-        val umk = keyring.umk() ?: return false
+        val umk = keyring.walletKey() ?: return false
         if (!keyring.isAdmin() || keyring.device() == null || plan.add.isEmpty()) return false
         if (_state.value.wallet == null || walletUser != u) {
             val (w, v) = localCopy(u, umk) ?: (VoucherWallets.empty(_state.value.config.overage.defaultCapUnits) to 0L)

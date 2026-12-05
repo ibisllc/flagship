@@ -31,6 +31,8 @@ export interface RelayMeshWiringOptions {
   regGen: () => number;
   sign: (msg: Bytes) => Bytes | Promise<Bytes>;
   note: (kind: string, detail: string, ok: boolean) => void;
+  /** The hub port `.com`'s endpoints name (relays' direct names use it too). */
+  tunnelPort?: number;
   /** Test seams. */
   caKeys?: () => Promise<readonly string[]>;
   fetchDirectory?: () => Promise<unknown>;
@@ -67,6 +69,7 @@ export async function buildRelayMeshBox(o: RelayMeshWiringOptions): Promise<Rela
         return r.json();
       }),
     statePath: join(o.dataDir, "relay-mesh.json"),
+    ...(o.tunnelPort ? { tunnelPort: o.tunnelPort } : {}),
     now,
     log,
   });

@@ -149,28 +149,33 @@ export async function knockIdentity(umk, serverId, opts = {}) {
   const host = normHost(serverId);
   if (!host) return null;
   const own = new Set([...(opts.ownServers ?? [])].map(normHost));
+  // P15: `umk` is the visitor seed (the visitor root of a credential session). The device and share keys below are the
+  // pre-0.5 account keys, only a demo profile still has (`opts.accountKey`); a credential signs its own servers' and
+  // shared servers' sign-ins with its own credential (P29-P33, P22).
+  const accountKey = opts.accountKey === undefined ? umk : opts.accountKey;
   if (own.has(host)) {
     const accountId = opts.device?.accountId;
     const deviceId = opts.device?.deviceId;
-    if (typeof accountId !== "string" || !accountId || typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) {
+    if (!(accountKey instanceof Uint8Array) || typeof accountId !== "string" || !accountId || typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) {
       const e = new Error(NO_DEVICE_KEY);
       e.code = "no-device";
       throw e;
     }
-    const key = await deriveAccountDeviceKeyFromSeed(umk, accountId, deviceId);
+    const key = await deriveAccountDeviceKeyFromSeed(accountKey, accountId, deviceId);
     return {
       kind: "device",
       visitorAID: key.publicKey,
-      sign: (u, bytes) => signWithAccountDeviceKey(u, accountId, deviceId, bytes),
+      sign: (_u, bytes) => signWithAccountDeviceKey(accountKey, accountId, deviceId, bytes),
     };
   }
   const share = shareFor(host, opts.sharedServers);
   if (share) {
-    const key = await deriveShareMemberKey(umk, share.shareId);
+    if (!(accountKey instanceof Uint8Array)) return null;
+    const key = await deriveShareMemberKey(accountKey, share.shareId);
     return {
       kind: "share",
       visitorAID: key.publicKey,
-      sign: (u, bytes) => signWithShareMemberKey(u, share.shareId, bytes),
+      sign: (_u, bytes) => signWithShareMemberKey(accountKey, share.shareId, bytes),
     };
   }
   const global = await deriveAccountIdFromSeed(umk);

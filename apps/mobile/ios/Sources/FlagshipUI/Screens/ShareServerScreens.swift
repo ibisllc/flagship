@@ -84,7 +84,7 @@ struct ShareServerCard: View {
             let world = ShareAcceptMockWorld(shareId: String(repeating: "c3", count: 16), secret: Data(repeating: 0x5e, count: 32),
                                              serverDomain: fqdn,
                                              accountAdminPub: Data(repeating: 0, count: 32))
-            if let household = GymSeams.accountRootSeed.flatMap({ ServiceInvite.deriveHouseholdKey(umkSeed: $0) }) {
+            if let household = GymSeams.accountRootSeed.flatMap({ try? EnrolmentV3.deriveSubRoot(srk: [UInt8]($0), name: SubRoots.householdKey) }).map({ Data($0) }) {
                 try? world.seedOldAcceptance(householdKey: household, label: String(localized: "Riley"))
             }
             model = ShareServerCardModel(
