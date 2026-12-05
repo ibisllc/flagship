@@ -3,18 +3,23 @@ import {
   ed,
   signBoxReadTokenRequest,
   signPutSealedLuksKey,
-  accountBackupRecipient,
-  sealDiskBackup,
+  diskBackupManifestFields,
+  diskKeyslotStatement,
+  hybridSign,
+  signDiskBackupManifest,
+  PURPOSE_DISK_KEYSLOT,
+  type DiskBackupManifestWire,
   type DiskBackupWire,
   type Keypair,
 } from "@flagship/protocol";
-import { InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
+import { InMemoryAuthStateStorage, InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
+import { readFileSync } from "node:fs";
 import { handleMintAccountReadToken } from "../src/accountReadToken.js";
-import { handleGetSealedLuksKey, handlePutSealedLuksKey } from "../src/luksKeys.js";
+import { handleDiskKeyslotReport, handleGetSealedLuksKey, handlePutSealedLuksKey } from "../src/luksKeys.js";
 import { credentialReadToken, fixtureCredential, withCredentialReads } from "./support/credentialAccount.js";
 
-const HOST = "home.alice.flagship.services";
-const USERNAME = "alice";
+const HOST = "home.q01-fixture.flagship.services";
+const USERNAME = "q01-fixture";
 
 function makeKey(): Keypair {
   const priv = new Uint8Array(32);
@@ -40,25 +45,48 @@ async function setup(opts: { irk: Keypair; identity: Keypair }): Promise<InMemor
     identityPubKeyHex: bytesToHex(opts.identity.publicKey),
     registeredAt: 2,
   });
+  await withHead(s);
   return s;
 }
 
-const ACCOUNT_ID = "a1".repeat(16);
-const SERVER_ID = "5e".repeat(32);
-const RECIPIENT = accountBackupRecipient(new Uint8Array(32).fill(0x71));
-/** A flagship/disk-backup/v3 copy of a 64-byte passphrase (pq-suites.md §31.2). */
-function backup(umkEpoch = 1): DiskBackupWire {
-  return sealDiskBackup({ recipient: RECIPIENT, accountId: ACCOUNT_ID, serverId: SERVER_ID, umkEpoch, issuedAt: 1_790_000_000_000, passphrase: new Uint8Array(64).fill(1) });
-}
+/** The shared vectors (pq-suites.md §31.2 R2): heads g1 (umkEpoch 1) and ur (umkEpoch 2), copies and STK seeds. */
+const MV = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/disk-backup-manifest/vectors.json", import.meta.url), "utf8"));
+const AS = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/auth-state/vectors.json", import.meta.url), "utf8"));
+type Case = { name: string; input: Record<string, any>; output?: Record<string, any> };
+const signCase = (n: string): Case => MV.cases.find((c: Case) => c.name === n);
+const HOME = signCase("sign-home-gen1").input;
+const WORK = signCase("sign-work-gen1").input;
+const UMK2 = signCase("sign-home-umk2-gen4").input;
+const P = hexBytes(MV.fixtures.passphrase);
+const ACCOUNT_ID: string = MV.fixtures.accountId;
+const SERVER_ID: string = MV.fixtures.servers.home;
+const stkSecret = (c: Record<string, any>) => hexBytes(c.stkEdSeed + c.stkMldsaXi);
 function hexBytes(h: string): Uint8Array {
   return Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 }
-/** The server's signed PUT body for `wire`. */
-function putBody(wire: unknown, signer: Keypair, host = HOST, issuedAt = Date.now()) {
-  const sealed = (wire as { sealed?: string }).sealed ?? "";
-  return { request: { serverId: host, backup: wire, issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: host, sealedKey: hexBytes(sealed), issuedAt }, signer)) };
+function backup(umkEpoch = 1): DiskBackupWire {
+  return (umkEpoch === 2 ? UMK2 : HOME).backup;
 }
-const putDeps = (storage: InMemoryStorage) => ({ servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys });
+/** The box's manifest for `wire` at `gen`, signed with `signer`'s STK (home by default). */
+function manifest(wire: DiskBackupWire, gen: number, signer: Record<string, any> = HOME, issuedAt = 1_790_000_000_000): DiskBackupManifestWire {
+  return signDiskBackupManifest(diskBackupManifestFields(wire, gen, P, issuedAt), stkSecret(signer), { deterministic: true });
+}
+/** The server's signed PUT body for `wire`. */
+function putBody(wire: unknown, signer: Keypair, host = HOST, issuedAt = Date.now(), m: unknown = manifest(wire as DiskBackupWire, 1)) {
+  const sealed = (wire as { sealed?: string }).sealed ?? "";
+  return { request: { serverId: host, backup: wire, manifest: m, issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: host, sealedKey: hexBytes(sealed), issuedAt }, signer)) };
+}
+/** Binds the account and stores `hop` (default g1) as its effective head. */
+async function withHead(storage: InMemoryStorage, hop: any = AS.fixtures.hops.g1, version = 1): Promise<InMemoryAuthStateStorage> {
+  const a = heads.get(storage) ?? new InMemoryAuthStateStorage();
+  heads.set(storage, a);
+  if (version === 1) await a.bindAccount(ACCOUNT_ID, USERNAME, 1);
+  expect(await a.appendState({ accountId: ACCOUNT_ID, version, stateHash: String(version).repeat(64).slice(0, 64), transition: version === 1 ? "genesis" : "change", hopJson: JSON.stringify(hop), acceptedAt: version }, [])).toBe(true);
+  return a;
+}
+const heads = new WeakMap<InMemoryStorage, InMemoryAuthStateStorage>();
+const putDeps = (storage: InMemoryStorage) => ({ servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys, authStates: heads.get(storage)! });
+const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
 describe("LUKS sealed key", () => {
   it("server stores sealed key with valid identity sig and gets it back", async () => {
@@ -130,7 +158,7 @@ async function ownerToken(storage: InMemoryStorage, cred?: string): Promise<stri
 
 async function deposit(storage: InMemoryStorage): Promise<DiskBackupWire> {
   const wire = backup();
-  await storage.luksKeys.putSealed({ serverDomain: HOST, serverId: SERVER_ID, accountId: ACCOUNT_ID, umkEpoch: 1, wireJson: JSON.stringify(wire), storedAt: 3 });
+  await storage.luksKeys.putSealed({ serverDomain: HOST, keyslotGen: 1, serverId: SERVER_ID, accountId: ACCOUNT_ID, umkEpoch: 1, wireJson: JSON.stringify(wire), manifestJson: JSON.stringify(manifest(wire, 1)), storedAt: 3 });
   return wire;
 }
 
@@ -190,38 +218,105 @@ describe("downloading the sealed disk key", () => {
   });
 });
 
-describe("the disk-key backup v3 (pq-suites.md §31.2)", () => {
-  it("refuses the §24 deposit form, another version and a malformed copy", async () => {
+describe("the disk-key backup v3 and its manifest (pq-suites.md §31.2 R2)", () => {
+  it("refuses the §24 deposit form, another version, a malformed copy and a deposit without a manifest", async () => {
     const identity = makeKey();
     const storage = await setup({ irk: makeKey(), identity });
     const issuedAt = Date.now();
     const old = { request: { serverId: HOST, sealedKey: backup().sealed, issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: HOST, sealedKey: hexBytes(backup().sealed), issuedAt }, identity)) };
     const r1 = await handlePutSealedLuksKey(putDeps(storage), HOST, old);
     expect(r1.status).toBe(400);
-    expect((r1.body as { code: string }).code).toBe("bad-encoding");
-    const r2 = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), v: 2 }, identity));
-    expect((r2.body as { code: string }).code).toBe("unsupported-version");
-    const r3 = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), issuedAt: 5 }, identity));
-    expect((r3.body as { code: string }).code).toBe("bad-encoding");
-    expect(await storage.luksKeys.getSealed(HOST)).toBeUndefined();
+    expect(code(r1)).toBe("bad-encoding");
+    expect(code(await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), v: 2 }, identity, HOST, Date.now(), manifest(backup(), 1))))).toBe("unsupported-version");
+    expect(code(await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), issuedAt: 5 }, identity, HOST, Date.now(), manifest(backup(), 1))))).toBe("bad-encoding");
+    const bare = putBody(backup(), identity);
+    delete (bare.request as { manifest?: unknown }).manifest;
+    expect(code(await handlePutSealedLuksKey(putDeps(storage), HOST, bare))).toBe("bad-encoding");
+    expect(await storage.luksKeys.listSealed(HOST)).toEqual([]);
   });
 
-  it("keeps one copy per server: the same or a newer account key replaces it, an older one is refused", async () => {
+  it("verifies the manifest under the STK the effective head lists", async () => {
     const identity = makeKey();
     const storage = await setup({ irk: makeKey(), identity });
-    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(2), identity))).status).toBe(200);
-    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(1), identity))).status).toBe(409);
-    expect((await storage.luksKeys.getSealed(HOST))?.umkEpoch).toBe(2);
-    const same = backup(2);
-    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(same, identity))).status).toBe(200);
-    expect(JSON.parse((await storage.luksKeys.getSealed(HOST))!.wireJson)).toEqual(same);
-    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(3), identity))).status).toBe(200);
-    expect((await storage.luksKeys.getSealed(HOST))?.umkEpoch).toBe(3);
+    const byWork = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now(), manifest(backup(), 1, WORK)));
+    expect([byWork.status, code(byWork)]).toEqual([403, "bad-signature"]);
+    const t = { ...manifest(backup(), 1), keyslotGen: 2 };
+    expect(code(await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now(), t)))).toBe("bad-signature");
+    const workCopy = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(WORK.backup, identity, HOST, Date.now(), manifest(WORK.backup, 1, WORK)));
+    expect([workCopy.status, code(workCopy)]).toEqual([403, "wrong-server"]);
+    const ok = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity));
+    expect(ok).toEqual({ status: 200, body: { ok: true, keyslotGen: 1 } });
+  });
+
+  it("checks the account, the recipient and the epoch against the head", async () => {
+    const identity = makeKey();
+    const storage = await setup({ irk: makeKey(), identity });
+    // umkEpoch 2's copy against the g1 head (umkEpoch 1).
+    const r = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(2), identity, HOST, Date.now(), manifest(backup(2), 1)));
+    expect([r.status, code(r)]).toEqual([409, "backup-recipient"]);
+    const other = await setup({ irk: makeKey(), identity });
+    await heads.get(other)!.renameAccount(ACCOUNT_ID, "bob");
+    expect(code(await handlePutSealedLuksKey(putDeps(other), HOST, putBody(backup(), identity)))).toBe("wrong-account");
+    const none = new InMemoryStorage();
+    await none.usernames.put({ username: USERNAME, irkPubHex: bytesToHex(makeKey().publicKey), claimedAt: 1 });
+    await none.servers.put({ serverDomain: HOST, username: USERNAME, identityPubKeyHex: bytesToHex(identity.publicKey), registeredAt: 2 });
+    const bare = new InMemoryAuthStateStorage();
+    await bare.bindAccount(ACCOUNT_ID, USERNAME, 1);
+    heads.set(none, bare);
+    expect(code(await handlePutSealedLuksKey(putDeps(none), HOST, putBody(backup(), identity)))).toBe("no-auth-state");
+  });
+
+  it("at install (no head lists the server yet) checks only that the manifest describes the copy", async () => {
+    const identity = makeKey();
+    const storage = new InMemoryStorage();
+    await storage.usernames.put({ username: USERNAME, irkPubHex: bytesToHex(makeKey().publicKey), claimedAt: 1 });
+    await storage.servers.put({ serverDomain: HOST, username: USERNAME, identityPubKeyHex: bytesToHex(identity.publicKey), registeredAt: 2 });
+    const g1 = AS.fixtures.hops.g1;
+    await withHead(storage, { ...g1, body: { ...g1.body, servers: g1.body.servers.filter((x: { serverId: string }) => x.serverId !== SERVER_ID) } });
+    const other = manifest(WORK.backup, 1, WORK);
+    expect(code(await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now(), other)))).toBe("bad-encoding");
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity))).status).toBe(200);
+  });
+
+  it("keeps the current and the previous keyslot generation and refuses an older one", async () => {
+    const identity = makeKey();
+    const storage = await setup({ irk: makeKey(), identity });
+    const put = (gen: number) => handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now(), manifest(backup(), gen)));
+    for (const g of [1, 2, 3]) expect((await put(g)).status).toBe(200);
+    expect((await storage.luksKeys.listSealed(HOST)).map((c) => c.keyslotGen)).toEqual([3, 2]);
+    const older = await put(1);
+    expect([older.status, code(older)]).toEqual([409, "backup-generation"]);
+    expect((await put(3)).status).toBe(200);
+    const got = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await ownerToken(storage)}`);
+    const body = got.body as { keyslotGen: number; manifest: DiskBackupManifestWire; copies: Array<{ keyslotGen: number }>; status: string };
+    expect([body.keyslotGen, body.manifest.keyslotGen, body.copies.map((c) => c.keyslotGen), body.status]).toEqual([3, 3, [3, 2], "unchecked"]);
   });
 
   it("refuses a stale copy", async () => {
     const identity = makeKey();
     const storage = await setup({ irk: makeKey(), identity });
     expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now() - 10 * 60_000))).status).toBe(403);
+  });
+});
+
+describe("keyd's keyslot report on the heartbeat", () => {
+  const report = (gen: number, signer: Record<string, any> = HOME, serverId = SERVER_ID) => {
+    const r = { serverId, keyslotGen: gen, issuedAt: 1_790_000_000_000 };
+    return { ...r, sig: bytesToHex(hybridSign(stkSecret(signer), PURPOSE_DISK_KEYSLOT, diskKeyslotStatement(r))) };
+  };
+  it("keeps a report verified under the head's STK, the highest generation, and serves it with the copy", async () => {
+    const storage = await setup({ irk: makeKey(), identity: makeKey() });
+    const deps = { luksKeys: storage.luksKeys, authStates: heads.get(storage)! };
+    const reg = { serverDomain: HOST, username: USERNAME };
+    expect(await handleDiskKeyslotReport(deps, reg, report(4, WORK))).toBe(false);
+    expect(await handleDiskKeyslotReport(deps, reg, report(4, HOME, MV.fixtures.servers.work))).toBe(false);
+    expect(await handleDiskKeyslotReport(deps, reg, { ...report(4), keyslotGen: 5 })).toBe(false);
+    expect(await handleDiskKeyslotReport(deps, { ...reg, username: "bob" }, report(4))).toBe(false);
+    expect(await handleDiskKeyslotReport(deps, reg, report(4))).toBe(true);
+    expect(await handleDiskKeyslotReport(deps, reg, report(2))).toBe(true);
+    expect((await storage.luksKeys.getKeyslot(HOST))?.keyslotGen).toBe(4);
+    await deposit(storage);
+    const got = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await ownerToken(storage)}`);
+    expect((got.body as { keyslotReport: { keyslotGen: number } }).keyslotReport.keyslotGen).toBe(4);
   });
 });

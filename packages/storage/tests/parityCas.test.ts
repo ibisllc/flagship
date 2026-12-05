@@ -1044,24 +1044,35 @@ describe("D1 ↔ InMemory parity — CAS / conditional surface", () => {
   // luksKeys — idempotent sealed-blob overwrite + delete-absent no-op.
   // ────────────────────────────────────────────────────────────────────
   describe("luksKeys", () => {
-    it("putSealed keeps the newest umkEpoch; getSealed round-trips; deleteSealed is idempotent", async () => {
+    it("putSealed keeps the current and previous keyslotGen and the newest epoch within one; deleteSealed drops the report too", async () => {
       const r = await parityCase(async (s) => {
-        const rec = (umkEpoch: number, wireJson: string) => ({ serverDomain: "box.alice", serverId: "5e".repeat(32), accountId: "a1".repeat(16), umkEpoch, wireJson, storedAt: umkEpoch });
-        const first = await s.luksKeys.putSealed(rec(2, "v2"));
-        const older = await s.luksKeys.putSealed(rec(1, "v1"));
-        const same = await s.luksKeys.putSealed(rec(2, "v2b"));
-        const got = await s.luksKeys.getSealed("box.alice");
+        const rec = (keyslotGen: number, umkEpoch: number, wireJson: string) => ({ serverDomain: "box.alice", keyslotGen, serverId: "5e".repeat(32), accountId: "a1".repeat(16), umkEpoch, wireJson, manifestJson: `m${keyslotGen}`, storedAt: keyslotGen * 10 + umkEpoch });
+        const out: unknown[] = [];
+        out.push(await s.luksKeys.putSealed(rec(1, 2, "g1e2")));
+        out.push(await s.luksKeys.putSealed(rec(1, 1, "g1e1")));
+        out.push(await s.luksKeys.putSealed(rec(1, 2, "g1e2b")));
+        out.push(await s.luksKeys.putSealed(rec(2, 2, "g2")));
+        out.push(await s.luksKeys.putSealed(rec(3, 2, "g3")));
+        out.push(await s.luksKeys.putSealed(rec(1, 3, "late")));
+        const list = (await s.luksKeys.listSealed("box.alice")).map((c) => [c.keyslotGen, c.wireJson, c.manifestJson]);
+        await s.luksKeys.putKeyslot({ serverDomain: "box.alice", keyslotGen: 3, reportJson: "r3", reportedAt: 1 });
+        await s.luksKeys.putKeyslot({ serverDomain: "box.alice", keyslotGen: 2, reportJson: "r2", reportedAt: 2 });
+        const report = (await s.luksKeys.getKeyslot("box.alice"))?.reportJson;
         await s.luksKeys.deleteSealed("box.alice");
         await s.luksKeys.deleteSealed("box.alice"); // absent → no-op
-        const afterDelete = await s.luksKeys.getSealed("box.alice");
-        const missing = await s.luksKeys.getSealed("ghost.alice");
-        return { first, older, same, wire: got?.wireJson, epoch: got?.umkEpoch, afterDeleteDefined: afterDelete !== undefined, missingDefined: missing !== undefined };
+        const after = [(await s.luksKeys.listSealed("box.alice")).length, await s.luksKeys.getKeyslot("box.alice")];
+        return { out, list, report, after, missing: (await s.luksKeys.listSealed("ghost.alice")).length };
       });
-      expect(r).toEqual({ first: true, older: false, same: true, wire: "v2b", epoch: 2, afterDeleteDefined: false, missingDefined: false });
+      expect(r).toEqual({
+        out: ["kept", "older-epoch", "kept", "kept", "kept", "older-generation"],
+        list: [[3, "g3", "m3"], [2, "g2", "m2"]],
+        report: "r3",
+        after: [0, undefined],
+        missing: 0,
+      });
     });
   });
 
-  // ────────────────────────────────────────────────────────────────────
   // installEvents — per-serial seq assignment + sinceSeq filter (the
   // history-cap behavior is documented; here we pin seq + ordering parity).
   // ────────────────────────────────────────────────────────────────────

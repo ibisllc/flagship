@@ -143,6 +143,7 @@ import {
   handleGetAssurancePolicyCarries,
   handlePostAssurancePolicyChange,
   handlePutSealedLuksKey,
+  handleDiskKeyslotReport,
   handlePostInstallEvent,
   handlePostProvisionStatus,
   handleGetProvisionStatus,
@@ -2431,6 +2432,7 @@ export async function tryControlPlane(
           servers: storage.servers,
           usernames: storage.usernames,
           luksKeys: storage.luksKeys,
+          authStates: new D1AuthStateStorage(env.DB as D1Database),
         },
         decodeURIComponent(m[1]!),
         await readJson(request),
@@ -3800,6 +3802,8 @@ export async function tryControlPlane(
           serverOrders: storage.serverOrders,
           pqTrust: storage.pqTrust,
           serving: (server) => servingForBox(requestDb, server),
+          diskKeyslot: (reg, report) =>
+            handleDiskKeyslotReport({ luksKeys: storage.luksKeys, authStates: new D1AuthStateStorage(env.DB as D1Database) }, reg, report),
           doorbell: (server) =>
             buildBoxDoorbell(
               {

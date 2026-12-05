@@ -64,6 +64,8 @@ import {
 } from "./types.js";
 
 export interface PodInventoryDeps {
+  /** keyd's disk-keyslot report on the heartbeat (luksKeys.ts `handleDiskKeyslotReport`, bound by the route). */
+  diskKeyslot?: (reg: { serverDomain: string; username: string }, report: unknown) => Promise<unknown>;
   /** The feature-rights policy: its active revision rides back on the heartbeat as a hint to fetch fresh rights. */
   rights?: RightsPolicyStorage;
   /** The outbound proxy's fallback lane: `proxyAlert` per server (docs/outbound-proxy.md "Failure handling"). */
@@ -634,6 +636,8 @@ interface DaemonStatusBody {
    * the locally-derived STK. Tolerant of absence: an old daemon omits it.
    */
   trustStatus?: { report: BoxTrustStatusReport; signatureHex: string };
+  /** SIBLING signed report: keyd's `flagship/disk-keyslot/v1` (pq-suites.md §31.2 R2), verified by `deps.diskKeyslot`. */
+  diskKeyslot?: unknown;
 }
 
 /**
@@ -739,6 +743,12 @@ export async function handlePostDaemonStatus(
       });
       if (refused) return forbidden(`signature refused: ${refused}`);
     }
+  }
+
+  // keyd's keyslot report (§31.2 R2): its own hybrid signature, checked under the STK the account's head lists; a bad
+  // one is dropped, never the heartbeat.
+  if (deps.diskKeyslot && body.diskKeyslot !== undefined) {
+    await deps.diskKeyslot({ serverDomain: r.serverDomain, username: server.username }, body.diskKeyslot).catch(() => false);
   }
 
   // SIBLING box-trust-status envelope — verify its OWN signature against the

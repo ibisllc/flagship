@@ -89,6 +89,8 @@ import type {
   LlmPromoStorage,
   LlmPromoUsageRecord,
   LuksKeyStorage,
+  DiskKeyslotRecord,
+  PutSealedOutcome,
   MarketplaceListingRecord,
   MarketplaceReportReason,
   MarketplaceReportRecord,
@@ -1405,33 +1407,89 @@ export class D1VoiciNameStorage implements VoiciNameStorage {
   }
 }
 
+type DiskBackupRow = {
+  server_domain: string;
+  keyslot_gen: number;
+  server_id: string;
+  account_id: string;
+  umk_epoch: number;
+  wire_json: string;
+  manifest_json: string;
+  stored_at: number;
+};
+
+const diskBackupRec = (r: DiskBackupRow): SealedLuksKeyRecord => ({
+  serverDomain: r.server_domain,
+  keyslotGen: r.keyslot_gen,
+  serverId: r.server_id,
+  accountId: r.account_id,
+  umkEpoch: r.umk_epoch,
+  wireJson: r.wire_json,
+  manifestJson: r.manifest_json,
+  storedAt: r.stored_at,
+});
+
 export class D1LuksKeyStorage implements LuksKeyStorage {
   constructor(private db: D1Database) {}
-  async putSealed(rec: SealedLuksKeyRecord): Promise<boolean> {
-    const r = await this.db
-      .prepare(
-        `INSERT INTO disk_backups (server_domain, server_id, account_id, umk_epoch, wire_json, stored_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(server_domain) DO UPDATE SET
-           server_id = excluded.server_id, account_id = excluded.account_id, umk_epoch = excluded.umk_epoch,
-           wire_json = excluded.wire_json, stored_at = excluded.stored_at
-         WHERE excluded.umk_epoch >= disk_backups.umk_epoch`,
-      )
-      .bind(rec.serverDomain, rec.serverId, rec.accountId, rec.umkEpoch, rec.wireJson, rec.storedAt)
-      .run();
-    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
+  async putSealed(rec: SealedLuksKeyRecord): Promise<PutSealedOutcome> {
+    const newest = await this.db
+      .prepare("SELECT MAX(keyslot_gen) AS g FROM disk_backups WHERE server_domain = ?")
+      .bind(rec.serverDomain)
+      .first<{ g: number | null }>();
+    if (newest?.g != null && rec.keyslotGen < newest.g) return "older-generation";
+    // The insert lands only for a new generation, or a re-seal of the same one for an epoch at least as new; the
+    // prune in the same batch keeps this generation and the one before it.
+    const [put] = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO disk_backups (server_domain, keyslot_gen, server_id, account_id, umk_epoch, wire_json, manifest_json, stored_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(server_domain, keyslot_gen) DO UPDATE SET
+             server_id = excluded.server_id, account_id = excluded.account_id, umk_epoch = excluded.umk_epoch,
+             wire_json = excluded.wire_json, manifest_json = excluded.manifest_json, stored_at = excluded.stored_at
+           WHERE excluded.umk_epoch >= disk_backups.umk_epoch`,
+        )
+        .bind(rec.serverDomain, rec.keyslotGen, rec.serverId, rec.accountId, rec.umkEpoch, rec.wireJson, rec.manifestJson, rec.storedAt),
+      this.db
+        .prepare(
+          `DELETE FROM disk_backups WHERE server_domain = ?1 AND keyslot_gen < (
+             SELECT MAX(keyslot_gen) FROM disk_backups WHERE server_domain = ?1) - 1`,
+        )
+        .bind(rec.serverDomain),
+    ]);
+    const changed = put?.meta?.changes;
+    return changed === undefined || changed > 0 ? "kept" : "older-epoch";
   }
-  async getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined> {
+  async listSealed(serverDomain: string): Promise<SealedLuksKeyRecord[]> {
     const r = await this.db
-      .prepare("SELECT * FROM disk_backups WHERE server_domain = ?")
+      .prepare("SELECT * FROM disk_backups WHERE server_domain = ? ORDER BY keyslot_gen DESC LIMIT 2")
       .bind(serverDomain)
-      .first<{ server_domain: string; server_id: string; account_id: string; umk_epoch: number; wire_json: string; stored_at: number }>();
-    return r
-      ? { serverDomain: r.server_domain, serverId: r.server_id, accountId: r.account_id, umkEpoch: r.umk_epoch, wireJson: r.wire_json, storedAt: r.stored_at }
-      : undefined;
+      .all<DiskBackupRow>();
+    return (r.results ?? []).map(diskBackupRec);
   }
   async deleteSealed(serverDomain: string): Promise<void> {
-    await this.db.prepare("DELETE FROM disk_backups WHERE server_domain = ?").bind(serverDomain).run();
+    await this.db.batch([
+      this.db.prepare("DELETE FROM disk_backups WHERE server_domain = ?").bind(serverDomain),
+      this.db.prepare("DELETE FROM disk_keyslots WHERE server_domain = ?").bind(serverDomain),
+    ]);
+  }
+  async putKeyslot(rec: DiskKeyslotRecord): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO disk_keyslots (server_domain, keyslot_gen, report_json, reported_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(server_domain) DO UPDATE SET
+           keyslot_gen = excluded.keyslot_gen, report_json = excluded.report_json, reported_at = excluded.reported_at
+         WHERE excluded.keyslot_gen >= disk_keyslots.keyslot_gen`,
+      )
+      .bind(rec.serverDomain, rec.keyslotGen, rec.reportJson, rec.reportedAt)
+      .run();
+  }
+  async getKeyslot(serverDomain: string): Promise<DiskKeyslotRecord | undefined> {
+    const r = await this.db
+      .prepare("SELECT * FROM disk_keyslots WHERE server_domain = ?")
+      .bind(serverDomain)
+      .first<{ server_domain: string; keyslot_gen: number; report_json: string; reported_at: number }>();
+    return r ? { serverDomain: r.server_domain, keyslotGen: r.keyslot_gen, reportJson: r.report_json, reportedAt: r.reported_at } : undefined;
   }
 }
 
