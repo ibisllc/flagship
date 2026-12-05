@@ -50,6 +50,7 @@ const ALLOWED: Record<string, string> = {
   "apps/mobile/shared/Sources/FlagshipAPI/Client/UdpDirect.swift": "overlay udp-direct session built with the pinning delegate: requests go through a loopback forwarder into a QUIC stream to the box, whose outer key the STK binding names; the inner TLS is still checked against the box pin",
   "apps/mobile/shared/Sources/FlagshipAPI/Client/RelayFallback.swift": "relay session built with the pinning delegate; the other is the anonymous apex fetch",
   "apps/mobile/shared/Sources/FlagshipCore/SecurityNoticeCenter.swift": "anonymous GET to the control apex for signed notices",
+  "apps/mobile/shared/Sources/FlagshipCore/AuthStateClient.swift": "the default transport for the control apex's auth-state, read-token and receipt-key routes (Q01 P07); never a box",
   "apps/mobile/ios/Sources/FlagshipUI/Services/RecoveredDeviceAdoption.swift": "reads the account's device list from the control apex with an account read token; never a box",
   "apps/mobile/ios/Sources/FlagshipUI/ViewModels/TrustOverrideViewModel.swift": "posts to the control apex",
   "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ServerArchiveViewModels.swift": "reads one record from the control apex",

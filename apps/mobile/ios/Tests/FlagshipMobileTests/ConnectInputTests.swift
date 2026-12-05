@@ -1,17 +1,17 @@
 import XCTest
 @testable import FlagshipUI
+import FlagshipCore
 
 /// "Connect to an existing account": what the one field does with what's
 /// typed or pasted. Mirrors apps/web/tests/webappConnectAccount.test.ts and
 /// Android's ConnectInputTest.
 final class ConnectInputTests: XCTestCase {
-    private let pk = String(repeating: "A", count: 43)
-    private var httpsLink: String { "https://flagshipserver.com/join?sid=abc123&pk=\(pk)" }
-    private var legacyLink: String { "flagship://join?sid=abc123&pk=\(pk)" }
-    private var bareCode: String { "sid=abc123&pk=\(pk)" }
+    /// A QR pipe v3 join code (Q01 P07): the link, and its bare fragment.
+    private let httpsLink = (try? QrDisplayer(channel: "enrol").url(apex: "flagshipserver.com")) ?? ""
+    private var bareCode: String { String(httpsLink[httpsLink.index(after: httpsLink.firstIndex(of: "#")!)...]) }
 
     func testEveryPairingFormTheJoinParserReadsJoins() {
-        for link in [httpsLink, legacyLink, bareCode] {
+        for link in [httpsLink, bareCode] {
             XCTAssertEqual(ConnectInput.classify("  \(link)\n"), .pairing(link))
             XCTAssertEqual(ConnectInput.readField(link), .join(link))
         }

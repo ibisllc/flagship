@@ -56,7 +56,8 @@ public final class RecoveryCodeCheckViewModel {
     /// The record's state, read at most once per session (`RecoveryStatusCache`); a failed read changes nothing.
     public func load() async {
         guard let user = username(), !user.isEmpty else { hasRecord = false; return }
-        guard let read = try? await RecoveryStatusCache.shared.state(username: user, client: server) else { return }
+        let read: RecoveryRecordState?
+        do { read = try await RecoveryStatusCache.shared.state(username: user, client: server) } catch { return }
         hasRecord = read != nil
         isOn = read?.asksForCode == true
     }

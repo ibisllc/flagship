@@ -18927,5 +18927,233 @@
   "Downloading your cloud recovery will need only your passkey again. Your recovery passphrase is still needed to open it.": {
     "en": "Downloading your cloud recovery will need only your passkey again. Your recovery passphrase is still needed to open it.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AccountSecurityScreen.swift:816"
+  },
+  "Add and remove devices, and change who can do what": {
+    "en": "Add and remove devices, and change who can do what",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Install, change and remove apps": {
+    "en": "Install, change and remove apps",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Update, restart, move and delete servers": {
+    "en": "Update, restart, move and delete servers",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Invite people to apps as members": {
+    "en": "Invite people to apps as members",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Turn on debug access to a server": {
+    "en": "Turn on debug access to a server",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Unlock a server's disk after a restore": {
+    "en": "Unlock a server's disk after a restore",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Start your servers after a restart": {
+    "en": "Start your servers after a restart",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Sign in to your apps as you": {
+    "en": "Sign in to your apps as you",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "See your devices' names": {
+    "en": "See your devices' names",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Use your household's shared key": {
+    "en": "Use your household's shared key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Make and receive voi.ci calls and messages": {
+    "en": "Make and receive voi.ci calls and messages",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Open your Vault": {
+    "en": "Open your Vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Spend from your voucher wallet": {
+    "en": "Spend from your voucher wallet",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Start one of your servers after a restart": {
+    "en": "Start one of your servers after a restart",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Let one of your servers start on its own": {
+    "en": "Let one of your servers start on its own",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Open your server backups": {
+    "en": "Open your server backups",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Restore a backup onto a server": {
+    "en": "Restore a backup onto a server",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Phone or tablet": {
+    "en": "Phone or tablet",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Watch": {
+    "en": "Watch",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Recovery window": {
+    "en": "Recovery window",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Keys held in this device's secure hardware": {
+    "en": "Keys held in this device's secure hardware",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Keys protected by this device's secure hardware": {
+    "en": "Keys protected by this device's secure hardware",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Keys held in software": {
+    "en": "Keys held in software",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The other device ended the pairing, or the connection dropped. Show a new code to try again.": {
+    "en": "The other device ended the pairing, or the connection dropped. Show a new code to try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The code expired. Show a new code to try again.": {
+    "en": "The code expired. Show a new code to try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "This pairing didn't check out, so it was stopped. Don't continue; show a new code.": {
+    "en": "This pairing didn't check out, so it was stopped. Don't continue; show a new code.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The account's records didn't verify, so nothing was added. Try again with a new code.": {
+    "en": "The account's records didn't verify, so nothing was added. Try again with a new code.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "No permissions were kept, so nothing was added.": {
+    "en": "No permissions were kept, so nothing was added.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Only an admin phone of this account can add devices. Add this phone from your recovery window or another admin phone first.": {
+    "en": "Only an admin phone of this account can add devices. Add this phone from your recovery window or another admin phone first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Waiting for the latest account state. Check your connection and try again.": {
+    "en": "Waiting for the latest account state. Check your connection and try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "This isn't a Flagship pairing code. Ask for a new code on the admin device.": {
+    "en": "This isn't a Flagship pairing code. Ask for a new code on the admin device.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "This phone was removed from the account.": {
+    "en": "This phone was removed from the account.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Pairing didn't complete. Show a new code to try again.": {
+    "en": "Pairing didn't complete. Show a new code to try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Approve the new device": {
+    "en": "Approve the new device",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Approve this phone on the admin device. It shows what this phone asked for.": {
+    "en": "Approve this phone on the admin device. It shows what this phone asked for.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Checking the account's records and keeping this phone's keys.": {
+    "en": "Checking the account's records and keeping this phone's keys.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Point your camera at the code on the admin's \"Add a device\" screen.": {
+    "en": "Point your camera at the code on the admin's \"Add a device\" screen.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Compare the codes": {
+    "en": "Compare the codes",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Both screens should show the same six digits. If they don't, tap No: someone may be in the middle.": {
+    "en": "Both screens should show the same six digits. If they don't, tap No: someone may be in the middle.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Name of this device": {
+    "en": "Name of this device",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The admin sees this name when approving.": {
+    "en": "The admin sees this name when approving.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Codes match, join": {
+    "en": "Codes match, join",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Use a name of 1 to 64 characters.": {
+    "en": "Use a name of 1 to 64 characters.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "No, they differ": {
+    "en": "No, they differ",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "This phone is an admin device of the account.": {
+    "en": "This phone is an admin device of the account.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "This phone can do what the admin allowed. Anything else needs approval on an admin device.": {
+    "en": "This phone can do what the admin allowed. Anything else needs approval on an admin device.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Add only your own phones, tablets and browsers. To give another person access, use Share this server on the server's page. The code is for one device and expires in ten minutes.": {
+    "en": "Add only your own phones, tablets and browsers. To give another person access, use Share this server on the server's page. The code is for one device and expires in ten minutes.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Preparing a code…": {
+    "en": "Preparing a code…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Setting up a secure channel.": {
+    "en": "Setting up a secure channel.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Adding the device to the account and sending it its keys.": {
+    "en": "Adding the device to the account and sending it its keys.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The new device can now do what you allowed.": {
+    "en": "The new device can now do what you allowed.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "%@ can now do what you allowed.": {
+    "en": "%@ can now do what you allowed.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "Needs an admin device": {
+    "en": "Needs an admin device",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "The other screen shows the same code": {
+    "en": "The other screen shows the same code",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "What it may do": {
+    "en": "What it may do",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": {
+    "en": "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
+  },
+  "No, stop": {
+    "en": "No, stop",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/EnrolText.swift"
   }
 }

@@ -18256,5 +18256,33 @@
   "The other screen shows the same code": {
     "en": "The other screen shows the same code",
     "ctx": "recovery/index.html"
+  },
+  "Add and remove devices, and change who can do what": {
+    "en": "Add and remove devices, and change who can do what",
+    "ctx": "recovery/recovery.js"
+  },
+  "Unlock a server's disk after a restore": {
+    "en": "Unlock a server's disk after a restore",
+    "ctx": "recovery/recovery.js"
+  },
+  "Use your household's shared key": {
+    "en": "Use your household's shared key",
+    "ctx": "recovery/recovery.js"
+  },
+  "Make and receive voi.ci calls and messages": {
+    "en": "Make and receive voi.ci calls and messages",
+    "ctx": "recovery/recovery.js"
+  },
+  "Open your Vault": {
+    "en": "Open your Vault",
+    "ctx": "recovery/recovery.js"
+  },
+  "Phone \"{0}\", key {1}": {
+    "en": "Phone \"{0}\", key {1}",
+    "ctx": "recovery/recovery.js"
+  },
+  "Add a phone to @{0}": {
+    "en": "Add a phone to @{0}",
+    "ctx": "recovery/recovery.js"
   }
 }

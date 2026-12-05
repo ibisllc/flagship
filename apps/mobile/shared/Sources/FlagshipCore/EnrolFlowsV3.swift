@@ -50,8 +50,10 @@ public enum EnrolJoinV3 {
 
     /// Runs S's side. `onSas(code)` shows the code and resolves true when the person confirmed it matches the other
     /// screen (false ends the session for both). `receiptKeys` are the certified receipt keys (`[]`: the interim).
+    /// `labelFor` gives the device's name once the code is confirmed (the screen asks for both together).
     public static func join(link: String, label: String, requested: [String], credential: EnrolCredential, open: QrRelayV3Opener,
-                            receiptKeys: [HeadReceipt.ReceiptKey], onSas: (String) async -> Bool, onStep: (Step) -> Void = { _ in },
+                            receiptKeys: [HeadReceipt.ReceiptKey], labelFor: (@MainActor () -> String)? = nil,
+                            onSas: (String) async -> Bool, onStep: (Step) -> Void = { _ in },
                             now: @escaping () -> Int64 = QrPipeV3.nowMs) async throws -> Joined {
         guard let qr = parseLink(link) else { throw QrPipeError("bad-encoding") }
         let req = Array(Set(requested)).sorted { CanonicalJson.utf16Less($0, $1) }
@@ -69,8 +71,10 @@ public enum EnrolJoinV3 {
             try channel.confirmSas()
             let transcript = PqBin.hex(channel.transcript)
             guard let recordValue = JSONValue(any: credential.record.json) else { throw QrPipeError("bad-encoding") }
+            var name = label
+            if let labelFor { name = await labelFor() }
             try await pipe.send(try channel.seal(["t": "enrol-request", "record": recordValue,
-                                                  "requested": .array(req.map { .string($0) }), "label": .string(label)]))
+                                                  "requested": .array(req.map { .string($0) }), "label": .string(name)]))
             let challenge = try channel.open(try await pipe.next())
             onStep(.approval)
             let proof = try EnrolmentV3.prove(signer: credential.signer, kemUnlockSeed: credential.kemUnlockSeed, kemBackupSeed: credential.kemBackupSeed,
@@ -196,15 +200,26 @@ public enum EnrolApproveV3 {
             guard !permissions.isEmpty else { throw CredentialSessionError("permission-denied") }
             try channel.confirmSas()
 
-            // §34.4 step 4: D holds a fresh receipt for its effective head before it signs the change.
-            try await session.refresh(client: client, signer: signer, now: now)
-            guard session.isFresh(now: now()) else { throw CredentialSessionError("auth-state-stale") }
-            await persist(session.chain)
+            // §34.4 step 4: D holds a fresh receipt for its effective head before it signs the change. Publication is
+            // compare-and-set (§28.11): another hop that won meanwhile is `409 auth-state-conflict`, so D re-fetches the
+            // head and signs the same intent again on it (a few times at most).
             guard let recordValue = req.message["record"] else { throw EnrolError("bad-encoding") }
-            let change = try AuthStateHops.enrolChange(prev: session.state, signer: try await signer(), signerCredId: session.credId,
+            var change: JSONValue = .null
+            var posted: (head: (version: Int64, stateHash: String)?, receipt: JSONValue?) = (nil, nil)
+            for attempt in 1...3 {
+                try await session.refresh(client: client, signer: signer, now: now)
+                guard session.isFresh(now: now()) else { throw CredentialSessionError("auth-state-stale") }
+                await persist(session.chain)
+                change = try AuthStateHops.enrolChange(prev: session.state, signer: try await signer(), signerCredId: session.credId,
                                                        added: req.record, addedRecord: recordValue, permissions: permissions, now: now())
-            _ = try AuthState.verifyHop(session.state, change, records: session.state.records, now: now())
-            let posted = try await client.postHops(accountId: session.accountId, hops: [change])
+                _ = try AuthState.verifyHop(session.state, change, records: session.state.records, now: now())
+                do {
+                    posted = try await client.postHops(accountId: session.accountId, hops: [change])
+                    break
+                } catch let e as AuthStateClient.Refused where e.code == "auth-state-conflict" && attempt < 3 {
+                    continue
+                }
+            }
             let rkeys = HeadReceiptStore.keys(from: (try? await client.receiptKeyCerts()) ?? [], now: now())
             try session.adopt(published: [change], head: posted.head, receipt: posted.receipt, now: now(), keys: rkeys)
             await persist(session.chain)

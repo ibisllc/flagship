@@ -235,43 +235,6 @@ final class GymSweepOnboardingTests: GymSweepCase {
         XCTAssertTrue(any(app, "recovery-explainer").waitForExistence(timeout: 5), "It says what cloud recovery is.")
     }
 
-    /// Join an account by pairing, from the admin's link: the six-digit
-    /// code shows with the name this device will use (Confirm off while
-    /// empty). A pairing that doesn't match fails with a sentence after the
-    /// code is confirmed, and Try again goes back to Welcome.
-    func test_joinByPairingLinkFailsCleanly() throws {
-        let app = launchOnboarding(["-smoke-join-bundle"])
-        openLink(app, "flagship://join?sid=gym&pk=ERERERERERERERERERERERERERERERERERERERERERE")
-        XCTAssertTrue(app.navigationBars["Join an account"].waitForExistence(timeout: 15), "The link opens Join.")
-        let name = app.textFields["Name in this account"]
-        XCTAssertTrue(name.waitForExistence(timeout: 15), "The code shows with this device's name.")
-        let confirm = button(app, "Confirm name and join")
-        XCTAssertTrue(confirm.isEnabled)
-        clearAndType(name, "")
-        XCTAssertFalse(confirm.isEnabled, "A name is needed.")
-        name.typeText("Gym iPhone")
-        wait(confirm, "isEnabled == true")
-        shot(app, "join-pairing-code")
-        confirm.tap()
-        XCTAssertTrue(app.staticTexts["Couldn't join"].waitForExistence(timeout: 15))
-        XCTAssertTrue(text(app, containing: "the codes may not have matched").exists, "It says why.")
-        button(app, "Try again").tap()
-        XCTAssertTrue(app.buttons["Create your account"].waitForExistence(timeout: 10), "Try again returns to Welcome.")
-    }
-
-    /// Without a live pairing transport (every release build) Join says so and
-    /// points at the web app instead of waiting for a peer that can never come.
-    func test_joinByPairingLinkWithoutATransportSaysSo() throws {
-        let app = launchOnboarding(["-smoke-pairing-unavailable"])
-        openLink(app, "flagship://join?sid=gym&pk=ERERERERERERERERERERERERERERERERERERERERERE")
-        XCTAssertTrue(app.navigationBars["Join an account"].waitForExistence(timeout: 15))
-        let failed = app.staticTexts["Couldn't join"].waitForExistence(timeout: 15)
-        if !failed { print("DEBUGTREE", app.debugDescription) }
-        XCTAssertTrue(failed)
-        XCTAssertTrue(text(app, containing: "Joining an account from this phone isn't available yet. Use the web app.").exists)
-        shot(app, "join-unavailable")
-    }
-
     // MARK: - Deep links: invite, approval, knock
 
     /// An app invite (`/invite`, here its flagship:// form): Accept signs the

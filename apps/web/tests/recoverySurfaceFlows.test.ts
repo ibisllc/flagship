@@ -18,7 +18,7 @@ import { addDeviceThroughSurface, enrolThroughSurface, RecoverySurfaceError } fr
 import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
 import { actionState } from "../public/webapp/lib/browserSession.js";
 import { setReceiptKeysForTests } from "../public/webapp/lib/receiptStore.js";
-import { generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
+import { credentialFromSecrets, generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
 import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
 import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
@@ -598,6 +598,35 @@ describe("Add a device and Join over QR pipe v3 (§34; Q01 P14 part 2)", () => {
     expect(actionState(s, "server.update", "a".repeat(64))).toBe("needs-approval");
     const cmd = await signSessionCommand(s, { op: "app.install", serverId: "a".repeat(64), payload: { manifestDigest: "b".repeat(64) } });
     expect(cmd.sig.cred).toBe(joined.credId);
+  });
+
+  it("the recovery window adds a phone (a browser-only owner's first admin phone): it gets admin, the UMK and the SRK", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const hub = relayHub();
+    let shownUrl: (u: string) => void = () => {};
+    const url = new Promise<string>((r) => (shownUrl = r));
+    let shownKind = "";
+    const win = addWindow(w, first, async (req) => {
+      shownKind = (req as { kind?: string }).kind ?? "";
+      return { permissions: req.requested };
+    });
+    const adding = addDeviceThroughSurface({ account: first.out.accountId, win, onQr: shownUrl, relay: hub.relay, parseQr: parseJoinLink, apexHost: "flagshipserver.com" });
+    // A phone-kind credential in the browser's stored form (iOS and Android hold theirs in their own key stores).
+    const fields = ["edSeed", "mldsaSeed", "kemUnlockSeed", "kemBackupSeed"];
+    const secrets = Object.fromEntries(fields.map((f) => [f, crypto.getRandomValues(new Uint8Array(32))]));
+    const p = await credentialFromSecrets(secrets, "phone", "hardware-wrapped", Date.now());
+    const wrapKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = new Uint8Array(128);
+    fields.forEach((f, i) => plain.set(secrets[f], i * 32));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: Buffer.from(p.credId, "hex") }, wrapKey, plain));
+    const credential = { stored: { v: 2, record: p.record, credId: p.credId, wrapKey, iv, ct }, record: p.record, credId: p.credId, recordHash: p.recordHash };
+    const joined = await joinWithQr({ link: await url, label: "Harbour phone", relay: hub.relay, credential, requested: ["admin", "order:apps", "use:apps", "wallet"], onSas: async () => true });
+    await expect(adding).resolves.toMatchObject({ credId: p.credId });
+    expect(shownKind).toBe("phone");
+    expect(joined.permissions).toEqual(["admin", "order:apps", "use:apps", "wallet"]);
+    expect(Object.keys(joined.secrets).sort()).toEqual(["srk", "umk", "visitor-root", "wallet"]);
   });
 
   it("a No on either screen ends the session for both, with nothing added", async () => {

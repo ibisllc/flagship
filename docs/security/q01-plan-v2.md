@@ -1075,7 +1075,7 @@ From the owner's decisions:
 - The iOS and Android leave-strict screens and their `turnOff` code [P07, P08, P41]
 
 **Pairing**
-- Device pairing v2 (classical SAS; the bundle carrying the UMK to every device) [P06]
+- Device pairing v2 (classical SAS; the bundle carrying the UMK to every device) [P06] **iOS done (P07, 2026-12-05)**; the webapp in P14 part 2; Android and `devicePairingPq.ts` with its vectors in P08
 - v1 `/qr-pipe` in voi.ci sign-in, call handoff and `remote-ticket/v1` [P09]
 - `builderPairing.ts` [P10]
 

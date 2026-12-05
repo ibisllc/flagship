@@ -18,7 +18,6 @@ public struct GymMocks {
     public let migration: MockServerMigrationClient
     public let relay: MockQrRelayClient
     /// The device-pairing relay (Join an account by pairing).
-    public var pairingRelay: MockPairingRelayClient?
     /// voi.ci pages and Messages (`.com`).
     public var voici: MockVoiciComClient?
 

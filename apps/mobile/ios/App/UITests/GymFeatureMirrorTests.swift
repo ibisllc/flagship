@@ -252,16 +252,13 @@ final class GymFeatureMirrorTests: XCTestCase {
         XCTAssertFalse(app.switches["add-device-promote-admin-toggle"].exists)
         gymShot(app, "promote-absent-non-admin")
 
-        // Admin half: the toggle renders, default OFF.
+        // Admin half (Q01 P07): an old-style admin device opens Add a device, which runs only on a phone whose own
+        // credential holds `admin`; the mock world holds none, so it says so (no promote toggle: the approver
+        // ticks or unticks `admin` per request on the review screen).
         app = launch(tab: "settings", extra: ["-smoke-admin-root"])
         openAddDevice(app)
-        let promote = app.switches["add-device-promote-admin-toggle"]
-        XCTAssertTrue(promote.waitForExistence(timeout: 15), "An admin device should offer promote-to-admin.")
-        XCTAssertEqual(promote.switchValue, "0", "Promote-to-admin must default OFF.")
-        XCTAssertTrue(
-            app.staticTexts["add-device-admin-backups-note"].waitForExistence(timeout: 5),
-            "Add a device should say only an admin device manages backups and restores."
-        )
+        XCTAssertTrue(app.descendants(matching: .any)["add-device-unavailable"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.switches["add-device-promote-admin-toggle"].exists)
         gymShot(app, "promote-toggle-admin")
     }
 
@@ -287,13 +284,7 @@ final class GymFeatureMirrorTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 20), "Settings should render.")
         XCTAssertTrue(revealBySwipe(app, row), "Settings should offer the add-device row.")
         row.tap()
-        // The SAS ceremony's QR stage renders immediately (phase
-        // .waitingForDevice is set before any relay await).
-        XCTAssertTrue(
-            app.navigationBars["Add a device"].waitForExistence(timeout: 10)
-                || app.staticTexts["Waiting for the other device to scan…"].waitForExistence(timeout: 10),
-            "The add-device SAS ceremony should open."
-        )
+        XCTAssertTrue(app.navigationBars["Add a device"].waitForExistence(timeout: 10), "Add a device should open.")
     }
 }
 

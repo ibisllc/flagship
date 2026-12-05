@@ -969,27 +969,62 @@
     {
       "check": "signed-tags",
       "key": "web:flagship/device-admit/v2",
-      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/device-pairing-bundle/v2",
-      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/qr/v2",
-      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
     },
     {
       "check": "test-vectors",
       "key": "web:device-pairing",
-      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
     },
     {
       "check": "test-vectors",
       "key": "web:device-pairing-relay",
-      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/qr/v2",
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:device-pairing",
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:device-pairing-relay",
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/q01-phone-credential/v1",
+      "reason": "iOS-local: the AAD of the phone credential's seeds sealed to its own Secure Enclave wrapping key (PhoneCredentialStore); nothing else reads it."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/device-pairing-bundle/v2",
+      "reason": "iOS (Q01 P07) and the webapp (P14 part 2) moved Add a device and Join to QR pipe v3 + enrolment v3 and deleted device pairing v2; Android keeps v2 until P08, which deletes devicePairingPq.ts, these vectors and this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/q01-phone-credential/v1",
+      "reason": "iOS-local: the AAD of the phone credential's seeds sealed to its own Secure Enclave wrapping key (PhoneCredentialStore); Android's Keystore wrap is P08's."
+    },
+    {
+      "check": "deep-links",
+      "key": "ios-lacks-host:join",
+      "reason": "A QR pipe v3 join link carries its session in the fragment, which a custom scheme cannot (Q01 P07): iOS takes only https://<apex>/join#v=3…; Android's flagship://join (pairing v2) goes with P08."
     }
   ]
 }

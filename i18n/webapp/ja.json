@@ -4490,5 +4490,12 @@
   "Done. The other browser is now part of @{0}.": "完了しました。もう一方のブラウザーは @{0} の一部になりました。",
   "I forgot my current passphrase (this browser's recovery key and your passkey are enough)": "現在のパスフレーズを忘れた（このブラウザーの復元キーとパスキーで足ります）",
   "Code on the other screen:": "相手の画面のコード：",
-  "The other screen shows the same code": "相手の画面に同じコードが表示されている"
+  "The other screen shows the same code": "相手の画面に同じコードが表示されている",
+  "Add and remove devices, and change who can do what": "デバイスの追加と削除、誰が何をできるかの変更",
+  "Unlock a server's disk after a restore": "復元後にサーバーのディスクのロックを解除",
+  "Use your household's shared key": "世帯の共有キーを使う",
+  "Make and receive voi.ci calls and messages": "voi.ciの通話とメッセージの送受信",
+  "Open your Vault": "Vaultを開く",
+  "Phone \"{0}\", key {1}": "スマートフォン「{0}」、鍵 {1}",
+  "Add a phone to @{0}": "@{0} にスマートフォンを追加"
 }

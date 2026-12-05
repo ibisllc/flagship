@@ -72,12 +72,10 @@ final class EndpointsTests: XCTestCase {
 
     func test_coreTypes_followEndpoints() {
         Endpoints.setOverride(nil)
-        XCTAssertEqual(PairingQr.joinHost, "flagshipserver.com")
         XCTAssertEqual(QrRelay.qrUrlHost, "flagshipserver.com")
         XCTAssertEqual(CompanionTicketURL.webappHost, "webapp.flagshipserver.com")
 
         Endpoints.setOverride(controlHost: "gym.flagshipserver.com")
-        XCTAssertEqual(PairingQr.joinHost, "gym.flagshipserver.com")
         XCTAssertEqual(QrRelay.qrUrlHost, "gym.flagshipserver.com")
         XCTAssertEqual(CompanionTicketURL.webappHost, "webapp.gym.flagshipserver.com")
     }

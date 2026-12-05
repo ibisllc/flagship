@@ -438,7 +438,7 @@ final class SwkDepositMigrationContractTests: XCTestCase {
         XCTAssertEqual(mailbox.swkDeposits.count, 1)
     }
 
-    func test_deferStillDeliversAnOwedCgk() async {
+    func test_deferStillDeliversAnOwedCgk() async throws {
         // The defer is SWK-scoped: the CGK is per-cloud (not serverId-derived),
         // so an owed CGK still goes out on the same pass.
         let store = freshStore()

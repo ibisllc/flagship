@@ -111,6 +111,7 @@ public struct Keystore {
         _sessionContext = nil
         sessionUmkLock.unlock()
         PqKeyStore.shared.clearSession()
+        PhoneCredentialStore.shared.clearSession()
     }
 
     /// The context the user authenticated at the app lock this session, kept so work that needs
@@ -1305,6 +1306,8 @@ public struct Keystore {
             accounts.append(KCKey.pushX25519Priv)
             accounts.append(KCKey.pushTokenId)
         }
+        accounts.append(account(q01CredentialSlot, profile: id))
+        PhoneCredentialStore.shared.forgetChain(profile: id)
         for account in accounts {
             keychainDelete(account: account)
         }
@@ -1547,6 +1550,19 @@ public struct Keystore {
             throw KeystoreError.unwrapFailed("sealed seed: \(error)")
         }
     }
+
+    /// Makes this profile's Secure Enclave wrapping key if it has none yet (one prompt, `reason`), so seeds can be
+    /// sealed to its public half (Q01 P07: a phone that joins an account holds no UMK slot that would make it).
+    static func ensureWrappingKey(reason: String) async throws {
+        if (try? WrappingKeypair.publicKey()) != nil { return }
+        _ = try await WrappingKeypair.createOrLoad(reason: reason)
+    }
+
+    /// The phone credential's slot (Q01 P07, `PhoneCredentialStore`), per profile; erased by `wipe()`.
+    static let q01CredentialSlot = "com.flagship.q01.credential"
+    static func q01CredentialRead() -> Data? { keychainRead(account: account(q01CredentialSlot)) }
+    static func q01CredentialWrite(_ data: Data) throws { try keychainWrite(account: account(q01CredentialSlot), data: data, sync: .deviceLocal) }
+    static func q01CredentialDelete(profile: String? = nil) { keychainDelete(account: account(q01CredentialSlot, profile: profile ?? activeProfileId)) }
 
     static func pqRecordRead(_ base: String) -> Data? { keychainRead(account: account(base)) }
     static func pqRecordWrite(_ base: String, _ data: Data) throws { try keychainWrite(account: account(base), data: data, sync: .deviceLocal) }

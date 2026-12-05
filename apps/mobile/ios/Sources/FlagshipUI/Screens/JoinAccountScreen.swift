@@ -2,29 +2,18 @@ import SwiftUI
 import Flagship
 import FlagshipCore
 
-/// Phase 3b — INCOMING side of cross-device QR pairing (the collaborator
-/// joining a business account). Two entry shapes share this screen:
-///   - in-app scanner ("Scan a pairing code"): `joinUrl == nil`, the
-///     screen shows the camera until a `/join` QR is read;
-///   - deeplink / universal link: `joinUrl` is pre-filled and the screen
-///     connects immediately.
+/// Join an account from this phone over QR pipe v3 (Q01 P07). Two ways in: the in-app scanner (`initialJoinUrl == nil`
+/// shows the camera until a `/join` code is read) or a link (it connects at once). The six digits are compared with
+/// the admin device's screen and confirmed here, with this phone's name, before anything is sent.
 ///
-/// SAFEGUARDS: the scan surface is blanked under screen capture + the
-/// session is invalidated on screenshot (`captureProtected`); a clear
-/// "you're joining <account> as a quarantined device" warning is shown;
-/// the relay session is single-use + short-lived.
+/// SAFEGUARDS: the screen is blanked under capture and a screenshot ends the session (`captureProtected`); one
+/// attempt per code; a "No" ends it on both devices.
 public struct JoinAccountScreen: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
-    // @State: the host builds a fresh model on every re-render, which would
-    // drop a pairing in progress.
+    // @State: the host builds a fresh model on every re-render, which would drop a pairing in progress.
     @State private var vm: JoinAccountViewModel
-    /// Pre-filled when entered via a deeplink/universal link.
     let initialJoinUrl: String?
-    /// Mock seam bridge — see JoinAccountViewModel.connect. Production
-    /// passes nil.
-    let provideRawPubkeyToRelay: ((Data) -> Void)?
-    /// Called once the join completes so the host adds the new profile.
     let onJoined: (JoinAccountViewModel.AdmittedProfile) -> Void
 
     @State private var scanError: String?
@@ -32,15 +21,9 @@ public struct JoinAccountScreen: View {
     @State private var deviceDisplayName = OpenAccountScreen.osDeviceName() ?? String(localized: "This iPhone")
     @State private var deviceNameError: String?
 
-    public init(
-        vm: JoinAccountViewModel,
-        initialJoinUrl: String? = nil,
-        provideRawPubkeyToRelay: ((Data) -> Void)? = nil,
-        onJoined: @escaping (JoinAccountViewModel.AdmittedProfile) -> Void
-    ) {
+    public init(vm: JoinAccountViewModel, initialJoinUrl: String? = nil, onJoined: @escaping (JoinAccountViewModel.AdmittedProfile) -> Void) {
         _vm = State(initialValue: vm)
         self.initialJoinUrl = initialJoinUrl
-        self.provideRawPubkeyToRelay = provideRawPubkeyToRelay
         self.onJoined = onJoined
     }
 
@@ -58,20 +41,14 @@ public struct JoinAccountScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .captureProtected { vm.invalidate(reason: String(localized: "We cancelled this for your security because a screenshot was taken. Scan the admin's code again to join.")) }
         .task {
-            if let url = initialJoinUrl {
-                await vm.connect(joinUrl: url, provideRawPubkeyToRelay: provideRawPubkeyToRelay)
-            }
+            if let url = initialJoinUrl { await vm.connect(joinUrl: url) }
         }
         .onChange(of: joinedKey) { _, _ in
-            if case .joined = vm.phase, let p = vm.admittedProfile {
-                onJoined(p)
-            }
+            if case .joined = vm.phase, let p = vm.admittedProfile { onJoined(p) }
         }
         .onDisappear { Task { await vm.cancel() } }
     }
 
-    /// Stable key so `.onChange` fires exactly once when we land on
-    /// `.joined`.
     private var joinedKey: String {
         if case .joined(let acct, _) = vm.phase { return "joined:\(acct)" }
         return "pending"
@@ -81,16 +58,17 @@ public struct JoinAccountScreen: View {
     private func content(_ c: FSColors) -> some View {
         switch vm.phase {
         case .idle:
-            // In-app scanner entry: no pre-filled URL → show the camera.
             scannerCard(c)
         case .connecting:
             statusCard(c, system: "antenna.radiowaves.left.and.right", title: String(localized: "Connecting…"), detail: String(localized: "Setting up a secure channel with the admin's device."))
-        case .awaitingBundle(let matchCode):
-            confirmCard(c, matchCode: matchCode)
-        case .admitting:
-            statusCard(c, system: "lock.shield", title: String(localized: "Joining…"), detail: String(localized: "Verifying the admin's authorization and installing your account key."))
-        case .joined(let account, let quarantineUntil):
-            joinedCard(c, account: account, quarantineUntil: quarantineUntil)
+        case .confirmCode(let code):
+            confirmCard(c, code: code)
+        case .waitingForApproval:
+            statusCard(c, system: "hourglass", title: String(localized: "Waiting for approval"), detail: String(localized: "Approve this phone on the admin device. It shows what this phone asked for."))
+        case .finishing:
+            statusCard(c, system: "lock.shield", title: String(localized: "Joining…"), detail: String(localized: "Checking the account's records and keeping this phone's keys."))
+        case .joined(let account, let admin):
+            joinedCard(c, account: account, admin: admin)
         case .failed(let msg):
             statusCard(c, system: "xmark.octagon", title: String(localized: "Couldn't join"), detail: msg)
             FSSecondaryButton(String(localized: "Try again"), block: true) { dismiss() }
@@ -100,23 +78,19 @@ public struct JoinAccountScreen: View {
         }
     }
 
-    // MARK: - Scanner
-
     private func scannerCard(_ c: FSColors) -> some View {
         VStack(alignment: .leading, spacing: FS.space.s4) {
             FSCard {
                 HStack(alignment: .top, spacing: FS.space.s2) {
                     Image(systemName: "qrcode.viewfinder").foregroundColor(c.accent)
-                    Text("Point your camera at the pairing code on the admin's \"Add a device\" screen.")
+                    Text("Point your camera at the code on the admin's \"Add a device\" screen.")
                         .font(FS.font.bodySm()).foregroundColor(c.text)
                 }
             }
             QRScannerView(
-                onScan: { raw in
-                    Task { await vm.connect(joinUrl: raw, provideRawPubkeyToRelay: provideRawPubkeyToRelay) }
-                },
+                onScan: { raw in Task { await vm.connect(joinUrl: raw) } },
                 onError: { msg in scanError = msg },
-                validate: { raw in (try? PairingQr.parseJoinUrl(raw)) != nil }
+                validate: { raw in JoinAccountViewModel.isJoinLink(raw) }
             )
             .frame(height: 320)
             .clipShape(RoundedRectangle(cornerRadius: FS.radius.md, style: .continuous))
@@ -126,42 +100,43 @@ public struct JoinAccountScreen: View {
         }
     }
 
-    // MARK: - SAS confirm (read-only on the incoming side)
-
-    private func confirmCard(_ c: FSColors, matchCode: String) -> some View {
+    private func confirmCard(_ c: FSColors, code: String) -> some View {
         FSCard {
             VStack(alignment: .leading, spacing: FS.space.s3) {
-                Text("Confirm with the admin")
+                Text("Compare the codes")
                     .font(FS.font.h4()).foregroundColor(c.text)
-                Text("These six digits should match the admin's screen. Confirm the encrypted name this device will use only in this account.")
+                Text("Both screens should show the same six digits. If they don't, tap No: someone may be in the middle.")
                     .font(FS.font.bodySm()).foregroundColor(c.textMuted)
-                Text(QrRelay.formatMatchCode(matchCode))
+                Text(QrRelay.formatMatchCode(code))
                     .font(FS.font.scaled(34, weight: .semibold, design: .monospaced))
                     .tracking(6)
                     .foregroundColor(c.text)
                     .frame(maxWidth: .infinity)
-                TextField("Name in this account", text: $deviceDisplayName)
+                    .accessibilityIdentifier("join-sas")
+                TextField("Name of this device", text: $deviceDisplayName)
                     .fsInputBox()
-                Text("The suggestion stays on this phone until you confirm it.")
+                    .accessibilityIdentifier("join-device-name")
+                Text("The admin sees this name when approving.")
                     .font(FS.font.caption()).foregroundColor(c.textMuted)
                 if let deviceNameError {
                     Text(deviceNameError).font(FS.font.caption()).foregroundColor(c.danger)
                 }
-                FSPrimaryButton(String(localized: "Confirm name and join"), enabled: !deviceDisplayName.isEmpty, block: true) {
+                FSPrimaryButton(String(localized: "Codes match, join"), enabled: !deviceDisplayName.trimmingCharacters(in: .whitespaces).isEmpty, block: true) {
                     do {
-                        try vm.confirmDeviceDisplayName(deviceDisplayName)
+                        try vm.answerCode(matches: true, name: deviceDisplayName)
                         deviceNameError = nil
                     } catch {
-                        deviceNameError = HumanError.humanize(error)
+                        deviceNameError = String(localized: "Use a name of 1 to 64 characters.")
                     }
+                }
+                FSSecondaryButton(String(localized: "No, they differ"), block: true) {
+                    try? vm.answerCode(matches: false)
                 }
             }
         }
     }
 
-    // MARK: - Joined + quarantine countdown (safeguard #3)
-
-    private func joinedCard(_ c: FSColors, account: String, quarantineUntil: Int64?) -> some View {
+    private func joinedCard(_ c: FSColors, account: String, admin: Bool) -> some View {
         VStack(alignment: .leading, spacing: FS.space.s4) {
             FSCard {
                 VStack(alignment: .leading, spacing: FS.space.s2) {
@@ -169,19 +144,8 @@ public struct JoinAccountScreen: View {
                         Image(systemName: "checkmark.seal.fill").foregroundColor(c.success)
                         Text("Joined \(account)").font(FS.font.h4()).foregroundColor(c.text)
                     }
-                    Text("This device is now a peer on the account.")
+                    Text(admin ? String(localized: "This phone is an admin device of the account.") : String(localized: "This phone can do what the admin allowed. Anything else needs approval on an admin device."))
                         .font(FS.font.bodySm()).foregroundColor(c.textMuted)
-                }
-            }
-            FSCard {
-                HStack(alignment: .top, spacing: FS.space.s2) {
-                    Image(systemName: "clock.badge.exclamationmark").foregroundColor(c.warning)
-                    VStack(alignment: .leading, spacing: FS.space.s1) {
-                        Text("Under review for \(Self.quarantineCopy(quarantineUntil))")
-                            .font(FS.font.h4()).foregroundColor(c.text)
-                        Text("As a newly-added device you can't remove other devices or get admin access yet. The account owner is asked to review new devices during this window.")
-                            .font(FS.font.bodySm()).foregroundColor(c.textMuted)
-                    }
                 }
             }
             FSPrimaryButton(String(localized: "Continue"), block: true) { dismiss() }
@@ -198,13 +162,5 @@ public struct JoinAccountScreen: View {
                 Text(detail).font(FS.font.bodySm()).foregroundColor(c.textMuted)
             }
         }
-    }
-
-    /// Human "N days" copy for the quarantine deadline. Defaults to the
-    /// 14-day window when no deadline was returned.
-    static func quarantineCopy(_ until: Int64?, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String {
-        guard let until, until > now else { return "14 days" }
-        let days = Int((Double(until - now) / 86_400_000.0).rounded(.up))
-        return days <= 1 ? "1 day" : "\(days) days"
     }
 }

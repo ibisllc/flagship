@@ -783,8 +783,8 @@ final class ServerShareFlowTests: XCTestCase {
         // The app also claims the trailing-slash path (AASA, APP_LINK_PATHS).
         XCTAssertEqual(DeepLink.parse(URL(string: "https://flagshipserver.com/share/#s=\(s)&k=\(k)")!),
                        .shareServer(shareId: s, secretHex: k))
-        XCTAssertEqual(DeepLink.parse(URL(string: "https://flagshipserver.com/join/?sid=abc&pk=def")!),
-                       .joinAccount(sid: "abc", pk: "def"))
+        let join = try! QrDisplayer(channel: "enrol").url(apex: "flagshipserver.com").replacingOccurrences(of: "/join#", with: "/join/#")
+        XCTAssertEqual(DeepLink.parse(URL(string: join)!), .joinAccount(link: join))
         XCTAssertEqual(DeepLink.parse(URL(string: "flagship://share?s=\(s)&k=\(k)")!),
                        .shareServer(shareId: s, secretHex: k))
         XCTAssertEqual(DeepLink.parsePastedString("  flagship://share?s=\(s)&k=\(k.uppercased())\n"),

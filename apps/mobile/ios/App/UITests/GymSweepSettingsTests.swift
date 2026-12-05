@@ -1031,43 +1031,17 @@ final class GymSweepSettingsTests: GymSweepCase {
 
     // MARK: - Add a device
 
-    /// The new phone has scanned: both screens show the code; the admin
-    /// confirms, may make it an admin, and the device is added.
-    func test_addDeviceConfirmsTheCodeAndAdmits() throws {
-        let app = launch(tab: "settings", ["-smoke-pairing-peer"])
+    /// A phone without an admin credential of the account (the mock world holds none) cannot add devices: it says
+    /// so and sends you to an admin device (Q01 P07; QR pipe v3 Add a device runs only on an admin phone).
+    func test_addDeviceWithoutAnAdminCredentialSaysSo() throws {
+        let app = launch(tab: "settings")
         settings(app)
         let add = app.buttons["settings-add-device"]
         XCTAssertTrue(find(app, add))
         add.tap()
         XCTAssertTrue(app.navigationBars["Add a device"].waitForExistence(timeout: 10))
-        let promote = app.switches["add-device-promote-admin-toggle"]
-        XCTAssertTrue(promote.waitForExistence(timeout: 10), "An admin device may promote the new one.")
-        flip(promote)
-        wait(promote, "value == '1'")
-        flip(promote)
-        wait(promote, "value == '0'")
-        let confirm = app.buttons["Confirm codes match"]
-        XCTAssertTrue(reveal(app, confirm))
-        wait(confirm, "isEnabled == true", timeout: 10)
-        confirm.tap()
-        XCTAssertTrue(app.staticTexts["Device added"].waitForExistence(timeout: 15))
-        app.buttons["Done"].tap()
-        settings(app)
-    }
-
-    /// A build with no live pairing transport (every release build) says so in
-    /// plain words and points at the web app, not "Pairing didn't complete".
-    func test_addDeviceWithoutAPairingTransportSaysSo() throws {
-        let app = launch(tab: "settings", ["-smoke-pairing-unavailable"])
-        settings(app)
-        let add = app.buttons["settings-add-device"]
-        XCTAssertTrue(find(app, add))
-        add.tap()
-        XCTAssertTrue(app.navigationBars["Add a device"].waitForExistence(timeout: 10))
-        let sentence = text(app, containing: "Adding a device from this phone isn't available yet. Use the web app.")
+        let sentence = text(app, containing: "Only an admin phone of this account can add devices.")
         XCTAssertTrue(sentence.waitForExistence(timeout: 15), "It says why, and where to go.")
-        XCTAssertFalse(text(app, containing: "Pairing didn't complete").exists)
-        XCTAssertFalse(text(app, containing: "iOS").exists, "It doesn't name another phone.")
-        shot(app, "add-device-unavailable")
+        shot(app, "add-device-needs-admin")
     }
 }
