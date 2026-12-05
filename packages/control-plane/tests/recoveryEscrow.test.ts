@@ -21,6 +21,11 @@ import { handlePostAuthState } from "../src/authStateService.js";
 import { recoveryPasskeyPolicy } from "../src/passkeyAssertion.js";
 import { handleEscrowChallenge, handleEscrowFetch } from "../src/recoveryEscrow.js";
 import { handleRecoverySignup } from "../src/recoverySignup.js";
+import { verifyRecoveryProof } from "../src/recoveryProofV3.js";
+import { encryptTotpSecret } from "../src/totp.js";
+import { passkeyFromAttestation } from "../src/webauthnRecovery.js";
+import * as OTPAuth from "otpauth";
+import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
 import { SIGNUP_PASSKEY, signupBody } from "./support/signupBody.js";
 
 const NOW = 1_790_000_000_000;
@@ -118,5 +123,57 @@ describe("recovery records v4 per person on .com", () => {
     const ch2 = (await handleEscrowChallenge(deps, w.s.accountId, otherPerson)).body as { challenge: string };
     expect(code(await handleEscrowFetch(deps, w.s.accountId, w.s.personId, { passkey: { challenge: ch2.challenge, assertion: {} } }))).toBe("passkey-challenge");
     expect(code(await handleEscrowChallenge({}, w.s.accountId, w.s.personId))).toBe("passkey-unavailable");
+  });
+});
+
+describe("the gated download's factor grant (pq-suites.md §32.2 R2)", () => {
+  const KEK = "11".repeat(32);
+  const SECRET = "rp3-secret";
+  async function held(totp: Uint8Array | null) {
+    const pk = softPasskey("recovery.flagshipserver.com");
+    const read = await passkeyFromAttestation(pk.attestationObject, pk.credentialIdHex, recoveryPasskeyPolicy("flagshipserver.com"));
+    if (!("passkey" in read)) throw new Error("attestation");
+    const records = new InMemoryRecoveryRecordV4Storage();
+    const accountId = hex(rnd(16));
+    const personId = hex(rnd(16));
+    await records.stage({
+      accountId, personId, escrowDigest: "dd".repeat(32), state: "staged", recipientKeyId: "ee".repeat(32), passkeyCredentialId: pk.credentialIdHex,
+      passkeyCoseHex: read.passkey.coseHex, passkeyAlg: read.passkey.alg, blob: "blob", umkSeal: "seal", umkEpoch: 1, createdAt: 1, updatedAt: 1,
+    });
+    await records.activate(accountId, personId, "dd".repeat(32), 1);
+    const enc = totp ? await encryptTotpSecret(totp, KEK) : undefined;
+    const deps = {
+      records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com"), challengeSecret: "s".repeat(64), challenges: { consumeChallenge: async () => true },
+      now: () => NOW, grantSecret: SECRET, totp: { secretFor: async () => enc, kekHex: KEK },
+    };
+    const fetch = async (extra: Record<string, unknown> = {}) => {
+      const { challenge } = (await handleEscrowChallenge(deps, accountId, personId)).body as { challenge: string };
+      return handleEscrowFetch(deps, accountId, personId, { passkey: { challenge, assertion: pk.assert(challenge, "https://recovery.flagshipserver.com") }, ...extra });
+    };
+    return { accountId, personId, fetch };
+  }
+  const codeAt = (secret: Uint8Array, t: number) =>
+    new OTPAuth.TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: new OTPAuth.Secret({ buffer: secret.slice().buffer }) }).generate({ timestamp: t });
+
+  it("answers the person's passkey with their records and a grant for that person", async () => {
+    const h = await held(null);
+    const r = await h.fetch();
+    expect(r.status).toBe(200);
+    const rp3 = (r.body as { rp3: string }).rp3;
+    expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, h.personId, { recipientKeyId: "ee".repeat(32), totpRequired: false }, NOW)).toMatchObject({ personId: h.personId });
+    expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, hex(rnd(16)), { recipientKeyId: "ee".repeat(32), totpRequired: false }, NOW)).toBeNull();
+  });
+
+  it("needs the code too while TOTP is on, and the grant says so", async () => {
+    const secret = new Uint8Array(20).fill(7);
+    const h = await held(secret);
+    expect(code(await h.fetch())).toBe("recovery-totp-required");
+    const right = codeAt(secret, NOW);
+    expect(code(await h.fetch({ totpCode: right === "000000" ? "111111" : "000000" }))).toBe("recovery-totp-invalid");
+    const r = await h.fetch({ totpCode: right });
+    expect(r.status).toBe(200);
+    const rp3 = (r.body as { rp3: string }).rp3;
+    expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, h.personId, { recipientKeyId: "ee".repeat(32), totpRequired: true }, NOW)).not.toBeNull();
+    expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, h.personId, { recipientKeyId: "ee".repeat(32), totpRequired: false }, NOW)).toBeNull();
   });
 });

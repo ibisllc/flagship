@@ -202,6 +202,7 @@ import {
   handleSignedTime,
   peekAccountReadToken,
   buildBoxDoorbell,
+  issueHeadReceipt,
   checkAccountExists,
   ACCOUNT_READ_HEADERS,
   handleUserStream,
@@ -3842,6 +3843,11 @@ export async function tryControlPlane(
                 usernames: storage.usernames,
                 rotations: storage.adminRootRotations,
                 accountKeyRotations: storage.accountKeyRotations,
+                headReceipt: async (username) => {
+                  const d = authStateDeps(storage, env);
+                  const id = await d.store.accountIdFor(username);
+                  return id ? issueHeadReceipt(d, id) : null;
+                },
               },
               server,
             ),

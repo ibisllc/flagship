@@ -9,7 +9,7 @@
  * recovery authority), enrols the app origin's browser credential in a `change` hop (the key-surface credential),
  * writes the founder's record v4 and seals UMK ‖ SRK to the founder's escrow KEM key (§32.1 R2). The genesis names the
  * record's digest (`people[0].recovery.escrowDigest = SHA-256(blob)`); the record names the empty state it was written
- * against (the §32.1 anchor fix). R2: no checkpoint; the answer carries the head receipt (`null` until P46 signs one).
+ * against (the §32.1 anchor fix). R2: no checkpoint; the answer carries the head receipt (absent without a receipt key).
  * `.com` verifies the two hops, claims the name (offered to this browser within the hour), binds the
  * random accountId to it, stores the chain and the escrow. It never sees the UMK, the PRF output or any seed.
  *
@@ -21,6 +21,7 @@ import type { AuthState } from "@flagship/protocol";
 import type { OrgStorage, RecoveryRecordV4Storage, UsernameOfferStorage, UsernameStorage } from "@flagship/storage";
 import { sha256 } from "@noble/hashes/sha256";
 import { handlePostAuthState, storeGenesis, type AuthStateServiceDeps } from "./authStateService.js";
+import { receiptField } from "./headReceiptService.js";
 import { isReservedName } from "./labels.js";
 import type { PasskeyPolicy } from "./passkeyAssertion.js";
 import { conflict, forbidden, ok, type HandlerResponseWithHeaders } from "./types.js";
@@ -163,8 +164,10 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
   if (deps.offers) await deps.offers.consume(username);
   const added = h.state.body.credentials.find((c) => c.kind === "browser")!;
   return ok(
-    // `receipt`: INTERIM until P46 signs head receipts (§26.7); the surface treats its own just-published head as fresh.
-    { ok: true, username, accountId, personId: founder.id, version: h.state.body.version, stateHash: h.state.stateHash, credId: added.id, recordHash: added.recordHash, receipt: null },
+    {
+      ok: true, username, accountId, personId: founder.id, version: h.state.body.version, stateHash: h.state.stateHash, credId: added.id,
+      recordHash: added.recordHash, ...(await receiptField(deps.authState, accountId)),
+    },
     { ...NO_STORE },
   );
 }
