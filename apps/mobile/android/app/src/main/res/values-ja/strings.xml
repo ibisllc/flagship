@@ -2704,11 +2704,6 @@
     <string name="recovery_passkey_unavailable">パスキーによるリカバリーは現在利用できません。後でもう一度試してください。</string>
     <string name="recovery_passphrase_min">8 文字以上にしてください。</string>
     <string name="recovery_passphrase_hint">長いほど強く、上限はありません。覚えていられる文を丸ごと使うのがおすすめです</string>
-    <string name="recovery_update_title">アカウントのリカバリーを更新</string>
-    <string name="recovery_update_body">アカウントのリカバリーでパスキーも確認できるようになりました。これでパスフレーズだけではリカバリー用のコピーをダウンロードできません。リカバリー用のパスフレーズを入力し、パスキーで一度確認してください。</string>
-    <string name="recovery_update_body_after_recovery">アカウントのリカバリーでパスキーも確認できるようになりました。これでパスフレーズだけではリカバリー用のコピーをダウンロードできません。パスキーで一度確認してください。</string>
-    <string name="recovery_update_row">アカウントのリカバリーを更新</string>
-    <string name="recovery_update_done">アカウントのリカバリーを更新しました。</string>
     <string name="recovery_update_working">更新中…</string>
     <string name="browser_grant_title">ブラウザーへのアクセスのリクエスト</string>
     <string name="browser_grant_wants">%1$s がこのサーバーのブラウザーを使おうとしています。</string>
@@ -4760,4 +4755,24 @@
     <string name="rights_line">%1$s：%2$s</string>
     <string name="rights_reduction_line">%1$s：%2$s → %3$s</string>
     <string name="rights_notice_ok">OK</string>
+    <string name="recovery_set_up_again_refusal">このクラウドリカバリーはパスキーの確認が始まる前に設定されたため、使用できません。サインインしたままのデバイスからクラウドリカバリーを設定し直してください。</string>
+    <string name="recovery_totp_invalid">コードが正しくありません。電話の時刻を確認して、もう一度お試しください。</string>
+    <string name="recovery_totp_unavailable">コードの確認は現在利用できません。後でもう一度お試しください。</string>
+    <string name="recovery_totp_admin_only">クラウドリカバリーのコード確認を変更できるのは、このアカウントの管理者デバイスだけです。</string>
+    <string name="recovery_totp_pending_expired">設定の有効期限が切れました。最初からやり直してください。</string>
+    <string name="recovery_totp_change_failed">コード確認を変更できませんでした。もう一度お試しください。</string>
+    <string name="recovery_totp_row_title">リカバリー時にコードを求める</string>
+    <string name="recovery_totp_row_explainer">オンにすると、クラウドリカバリーのダウンロードに認証アプリのコードも必要になります。Flagship は認証アプリのシークレットを保管しますが、それでリカバリーを解除することはありません。</string>
+    <string name="recovery_totp_setup_title">認証アプリに Flagship を追加</string>
+    <string name="recovery_totp_setup_body">認証アプリでこのコードをスキャンするか、下のキーを入力してください。表示されるのは一度だけです。その後、アプリに表示される 6 桁のコードを入力してください。</string>
+    <string name="recovery_totp_off_title">コード確認をオフにしますか？</string>
+    <string name="recovery_totp_off_body">クラウドリカバリーのダウンロードには、再びパスキーだけが必要になります。</string>
+    <string name="recovery_totp_on_done">クラウドリカバリーでコードを求めるようになりました。</string>
+    <string name="recovery_totp_off_done">クラウドリカバリーでコードを求めなくなりました。</string>
+    <string name="recovery_totp_prompt_title">認証コード</string>
+    <string name="audit_recovery_totp_on">クラウドリカバリーのコード確認をオンにしました</string>
+    <string name="audit_recovery_totp_off">クラウドリカバリーのコード確認をオフにしました</string>
+    <string name="recovery_set_up_again_title">クラウドリカバリーを設定し直す</string>
+    <string name="recovery_set_up_again_body">このクラウドリカバリーは Flagship がパスキーを確認する前に設定されたため、もう使用できません。リカバリーパスフレーズを選び、新しいパスキーを保存して設定し直してください。</string>
+    <string name="recovery_set_up_again_button">設定し直す</string>
 </resources>

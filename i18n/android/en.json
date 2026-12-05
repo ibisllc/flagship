@@ -11197,26 +11197,6 @@
     "en": "Longer is stronger and there is no upper limit: a whole sentence you will remember works well",
     "ctx": "ui/screens/RecoveryUpdate.kt recovery passphrase field helper"
   },
-  "recovery_update_title": {
-    "en": "Update your account recovery",
-    "ctx": "ui/screens/RecoveryUpdate.kt one-time prompt title"
-  },
-  "recovery_update_body": {
-    "en": "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.",
-    "ctx": "ui/screens/RecoveryUpdate.kt one-time prompt body"
-  },
-  "recovery_update_body_after_recovery": {
-    "en": "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.",
-    "ctx": "ui/screens/RecoveryUpdate.kt prompt body right after a recovery (passphrase already entered)"
-  },
-  "recovery_update_row": {
-    "en": "Update account recovery",
-    "ctx": "ui/screens/RecoveryUpdate.kt Settings, cloud recovery row"
-  },
-  "recovery_update_done": {
-    "en": "Account recovery updated.",
-    "ctx": "ui/screens/RecoveryUpdate.kt toast"
-  },
   "recovery_update_working": {
     "en": "Updating…",
     "ctx": "ui/screens/RecoveryUpdate.kt button while working"
@@ -19521,5 +19501,85 @@
   "rights_notice_ok": {
     "en": "OK",
     "ctx": "RightsText.kt"
+  },
+  "recovery_set_up_again_refusal": {
+    "en": "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+    "ctx": "core/RecoveryPasskeyFlow.kt refusal recovery-set-up-again"
+  },
+  "recovery_totp_invalid": {
+    "en": "That code isn't right. Check the time on your phone and try again.",
+    "ctx": "core/RecoveryPasskeyFlow.kt refusal recovery-totp-invalid / invalid-totp-code"
+  },
+  "recovery_totp_unavailable": {
+    "en": "The code check isn't available right now. Try again later.",
+    "ctx": "core/RecoveryPasskeyFlow.kt refusal recovery-totp-unavailable"
+  },
+  "recovery_totp_admin_only": {
+    "en": "Only an admin device of this account can change the code check on cloud recovery.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt + refusal recovery-totp-admin-only"
+  },
+  "recovery_totp_pending_expired": {
+    "en": "Set-up expired. Start again.",
+    "ctx": "core/RecoveryPasskeyFlow.kt refusal recovery-totp-pending-expired"
+  },
+  "recovery_totp_change_failed": {
+    "en": "Couldn't change the code check. Try again.",
+    "ctx": "core/RecoveryPasskeyFlow.kt refusal (stale, other secret, quantum-safe half missing)"
+  },
+  "recovery_totp_row_title": {
+    "en": "Ask for a code when recovering",
+    "ctx": "ui/screens/RecoveryTotpCard.kt row title (toggle); also the biometric prompt reason"
+  },
+  "recovery_totp_row_explainer": {
+    "en": "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt row explainer"
+  },
+  "recovery_totp_setup_title": {
+    "en": "Add Flagship to your authenticator app",
+    "ctx": "ui/screens/RecoveryTotpCard.kt set-up dialog title"
+  },
+  "recovery_totp_setup_body": {
+    "en": "Scan this code with your authenticator app, or type the key below. It is shown only once. Then enter the 6-digit code the app shows.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt set-up dialog body"
+  },
+  "recovery_totp_off_title": {
+    "en": "Turn off the code check?",
+    "ctx": "ui/screens/RecoveryTotpCard.kt turn-off confirmation title"
+  },
+  "recovery_totp_off_body": {
+    "en": "Downloading your cloud recovery will need only your passkey again.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt turn-off confirmation body"
+  },
+  "recovery_totp_on_done": {
+    "en": "Cloud recovery now asks for a code.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt toast"
+  },
+  "recovery_totp_off_done": {
+    "en": "Cloud recovery no longer asks for a code.",
+    "ctx": "ui/screens/RecoveryTotpCard.kt toast"
+  },
+  "recovery_totp_prompt_title": {
+    "en": "Authenticator code",
+    "ctx": "ui/screens/RecoveryUpdate.kt code prompt during a recovery download (title)"
+  },
+  "audit_recovery_totp_on": {
+    "en": "Turned on the code check for cloud recovery",
+    "ctx": "viewmodels/AuditLogViewModel.kt activity label recovery-totp-on"
+  },
+  "audit_recovery_totp_off": {
+    "en": "Turned off the code check for cloud recovery",
+    "ctx": "viewmodels/AuditLogViewModel.kt activity label recovery-totp-off"
+  },
+  "recovery_set_up_again_title": {
+    "en": "Set up cloud recovery again",
+    "ctx": "ui/screens/RecoveryUpdate.kt one-time prompt title + Settings row"
+  },
+  "recovery_set_up_again_body": {
+    "en": "Your cloud recovery was set up before Flagship checked its passkey, so it can't be used any more. Choose a recovery passphrase and save a new passkey to set it up again.",
+    "ctx": "ui/screens/RecoveryUpdate.kt prompt body + Settings row subtitle"
+  },
+  "recovery_set_up_again_button": {
+    "en": "Set up again",
+    "ctx": "ui/screens/RecoveryUpdate.kt prompt button"
   }
 }

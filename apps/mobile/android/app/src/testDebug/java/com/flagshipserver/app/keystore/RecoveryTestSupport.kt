@@ -17,16 +17,16 @@ fun irkPubHexForUmk(umkSeed: ByteArray, version: Int = 1): String =
 private fun irkSeedForUmk(umkSeed: ByteArray, version: Int): ByteArray =
     Hkdf.computeHkdf("HMACSHA256", umkSeed, "flagship/irk/v$version".toByteArray(), "ed25519-seed".toByteArray(), 32)
 
-/** A well-formed, signed first (`genesis`) recovery upload for the mock server. */
+/** A well-formed, signed first (`genesis`) recovery upload for the mock server, with a passkey
+ *  attestation (every record needs one; null = an upload without it, which `.com` refuses). */
 fun makeRecoveryUpload(
     username: String,
     credentialIdHex: String = "aabbccddeeff00112233445566778899",
     wrappedUmk: String = java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4)),
     wrappedAdminRoot: String? = null,
     wrappedAcmeAccountKey: String? = null,
-    fetchTokenHashHex: String = "ab".repeat(32),
-    prfSaltHashHex: String = "cd".repeat(32),
     current: RecoveryRecordState? = null,
+    passkeyAttestationObject: String? = com.flagshipserver.app.core.RecoveryPasskey.base64url(byteArrayOf(0xa3.toByte(), 1, 2, 3)),
     umkSeed: ByteArray = ByteArray(32) { 7 },
 ): RecoveryEnvelopeRequest {
     val claim = RecoveryRecordChain.next(
@@ -38,8 +38,6 @@ fun makeRecoveryUpload(
         wrappedUmk = wrappedUmk,
         wrappedAdminRoot = wrappedAdminRoot,
         wrappedAcmeAccountKey = wrappedAcmeAccountKey,
-        fetchTokenHashHex = fetchTokenHashHex,
-        prfSaltHashHex = prfSaltHashHex,
         issuedAt = 1_700_000_000_000L,
     )
     return RecoveryEnvelopeRequest(
@@ -48,5 +46,6 @@ fun makeRecoveryUpload(
         wrappedUmk = wrappedUmk,
         wrappedAdminRoot = wrappedAdminRoot,
         wrappedAcmeAccountKey = wrappedAcmeAccountKey,
+        passkeyAttestationObject = passkeyAttestationObject,
     )
 }

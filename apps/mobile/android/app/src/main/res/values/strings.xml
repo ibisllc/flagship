@@ -2708,11 +2708,6 @@
     <string name="recovery_passkey_unavailable">Passkey recovery isn\'t available right now. Try again later.</string>
     <string name="recovery_passphrase_min">Use at least 8 characters.</string>
     <string name="recovery_passphrase_hint">Longer is stronger and there is no upper limit: a whole sentence you will remember works well</string>
-    <string name="recovery_update_title">Update your account recovery</string>
-    <string name="recovery_update_body">Account recovery can now also check your passkey, so your passphrase alone can\'t download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.</string>
-    <string name="recovery_update_body_after_recovery">Account recovery can now also check your passkey, so your passphrase alone can\'t download your recovery copy. Confirm with your passkey once.</string>
-    <string name="recovery_update_row">Update account recovery</string>
-    <string name="recovery_update_done">Account recovery updated.</string>
     <string name="recovery_update_working">Updating…</string>
     <string name="browser_grant_title">Browser access request</string>
     <string name="browser_grant_wants">%1$s wants to use this server\'s browser.</string>
@@ -4768,4 +4763,24 @@
     <string name="rights_line">%1$s: %2$s</string>
     <string name="rights_reduction_line">%1$s: %2$s → %3$s</string>
     <string name="rights_notice_ok">OK</string>
+    <string name="recovery_set_up_again_refusal">This cloud recovery was set up before the passkey check and can\'t be used. Set up cloud recovery again from a device that is still signed in.</string>
+    <string name="recovery_totp_invalid">That code isn\'t right. Check the time on your phone and try again.</string>
+    <string name="recovery_totp_unavailable">The code check isn\'t available right now. Try again later.</string>
+    <string name="recovery_totp_admin_only">Only an admin device of this account can change the code check on cloud recovery.</string>
+    <string name="recovery_totp_pending_expired">Set-up expired. Start again.</string>
+    <string name="recovery_totp_change_failed">Couldn\'t change the code check. Try again.</string>
+    <string name="recovery_totp_row_title">Ask for a code when recovering</string>
+    <string name="recovery_totp_row_explainer">When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.</string>
+    <string name="recovery_totp_setup_title">Add Flagship to your authenticator app</string>
+    <string name="recovery_totp_setup_body">Scan this code with your authenticator app, or type the key below. It is shown only once. Then enter the 6-digit code the app shows.</string>
+    <string name="recovery_totp_off_title">Turn off the code check?</string>
+    <string name="recovery_totp_off_body">Downloading your cloud recovery will need only your passkey again.</string>
+    <string name="recovery_totp_on_done">Cloud recovery now asks for a code.</string>
+    <string name="recovery_totp_off_done">Cloud recovery no longer asks for a code.</string>
+    <string name="recovery_totp_prompt_title">Authenticator code</string>
+    <string name="audit_recovery_totp_on">Turned on the code check for cloud recovery</string>
+    <string name="audit_recovery_totp_off">Turned off the code check for cloud recovery</string>
+    <string name="recovery_set_up_again_title">Set up cloud recovery again</string>
+    <string name="recovery_set_up_again_body">Your cloud recovery was set up before Flagship checked its passkey, so it can\'t be used any more. Choose a recovery passphrase and save a new passkey to set it up again.</string>
+    <string name="recovery_set_up_again_button">Set up again</string>
 </resources>

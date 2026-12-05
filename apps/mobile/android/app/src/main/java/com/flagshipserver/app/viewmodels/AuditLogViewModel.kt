@@ -42,6 +42,8 @@ fun auditEventLabel(kind: String): String = when (kind) {
     "wipe-restart"        -> FSStrings.get(R.string.wiped_restarted_account)
     "recovery-set-up"     -> FSStrings.get(R.string.set_up_recovery)
     "recovery-rotated"    -> FSStrings.get(R.string.rotated_recovery_passkey)
+    "recovery-totp-on"    -> FSStrings.get(R.string.audit_recovery_totp_on)
+    "recovery-totp-off"   -> FSStrings.get(R.string.audit_recovery_totp_off)
     "recovery-code-consumed" -> FSStrings.get(R.string.used_a_recovery_code)
     "app-renamed"         -> FSStrings.get(R.string.renamed_app_url)
     "voici-name-set"      -> FSStrings.get(R.string.changed_an_apps_link)

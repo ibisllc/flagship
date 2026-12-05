@@ -223,9 +223,10 @@ fun HomeTab() {
     LaunchedEffect(hasOnlinePod, currentUser) {
         val u = currentUser
         if (!u.isNullOrEmpty()) {
-            // One read per session (RecoveryStatusCache): null = no cloud recovery.
+            // One read per session (RecoveryStatusCache): null = no cloud recovery. A record from before the
+            // passkey check can never be downloaded, so it counts as none (Settings offers to set it up again).
             runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, server) }
-                .onSuccess { app.setHasCloudRecovery(it != null) }
+                .onSuccess { app.setHasCloudRecovery(it != null && !it.passkeyMissing) }
         }
     }
 

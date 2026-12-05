@@ -44,8 +44,6 @@ import com.flagshipserver.app.api.AccountResolution
 import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.api.RePairCompleteRequest
 import com.flagshipserver.app.api.RePairInitiateRequest
-import com.flagshipserver.app.core.AcmeAccountKey
-import com.flagshipserver.app.core.AdminRootEscrow
 import com.flagshipserver.app.core.AppState
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpException
@@ -56,7 +54,6 @@ import com.flagshipserver.app.core.RePairInitiateClaim
 import com.flagshipserver.app.keystore.CloudRecoveryEnrollment
 import com.flagshipserver.app.keystore.IrkLineage
 import com.flagshipserver.app.keystore.Keystore
-import com.flagshipserver.app.keystore.Recovery
 import com.flagshipserver.app.keystore.WebAuthnProvider
 import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.Dispatchers
@@ -82,10 +79,11 @@ sealed interface LoginPhase {
      *  differs by account kind; the host renders it from [single]. */
     data class NoCloudBackup(val single: Boolean) : LoginPhase
 
-    /** The account's cloud record is gated by a recovery passphrase
+    /** The account's cloud record holds the recovery passkey's key
      *  (recovery.hasFetchGate == true). The host collects the passphrase
-     *  and calls [submitPassphrase]; the Argon2id-derived fetchToken then
-     *  gates the .com ciphertext release. [single] drives the copy. */
+     *  and calls [submitPassphrase]; the passphrase selects the PRF salt on
+     *  this device and the passkey's assertion gates the .com release.
+     *  [single] drives the copy. */
     data class AwaitingPassphrase(val single: Boolean) : LoginPhase
 
     /** The PRF assertion + unwrap is running. */
@@ -169,7 +167,7 @@ class LoginViewModel(
     private var recoveredAcmeScalar: ByteArray? = null
 
     /** `.com`'s attestation that the gated restore cleared the recovery
-     *  passphrase gate. Carried into the Phase-B re-pair initiate as its
+     *  passkey gate. Carried into the Phase-B re-pair initiate as its
      *  credential — the cloud refuses to schedule an identity-key swap
      *  without one. Null for a legacy (ungated) record or a deployment
      *  that mints no proof; the initiate then fails closed. */
@@ -190,18 +188,14 @@ class LoginViewModel(
      *  into the re-pair `totpProof`. */
     private var secondFactor: RePairInitiateRequest.TotpProof? = null
 
-    /** The passphrase of a recovery `.com` released without its passkey check, held only until
-     *  the account opens (Phase A), when the update offer takes it. */
-    private var legacyPassphrase: String? = null
-
     /**
      * Entry point. Branch on the preflight:
      *   - no cloud backup → a clean STATE.
-     *   - passphrase-gated record (hasFetchGate) → collect the passphrase
-     *     first ([AwaitingPassphrase]); the gated fetch + unwrap runs in
-     *     [submitPassphrase].
-     *   - legacy record (no gate) → PRF unwrap directly (single →
-     *     TakeoverReady, multi → AwaitingSecondFactor).
+     *   - a record that holds the passkey's key (hasFetchGate) → collect the
+     *     passphrase first ([AwaitingPassphrase]); the gated fetch + unwrap
+     *     runs in [submitPassphrase].
+     *   - a record set up before the passkey check → `.com` never releases
+     *     it: say so (it must be set up again from a signed-in device).
      */
     suspend fun begin() {
         if (!resolution.recovery.present) {
@@ -211,23 +205,19 @@ class LoginViewModel(
             return
         }
         if (resolution.recovery.hasFetchGate) {
-            // Modern record: the ciphertext is gated behind the
-            // passphrase-derived fetchToken — collect the passphrase.
             _phase.value = LoginPhase.AwaitingPassphrase(single = !isMulti)
             return
         }
-        // Legacy record (predates the passphrase gate): unwrap with the
-        // fixed-salt PRF directly.
-        runRecovery()
+        _phase.value = LoginPhase.Failed(FSStrings.get(R.string.recovery_set_up_again_refusal))
     }
 
     /**
-     * Passphrase-gated restore (Task #74). Derives the secrets (Argon2id,
-     * off the main thread), runs the gated fetch, asserts the returned
-     * prfSaltHash matches the locally-derived prfSalt (refusing on
-     * mismatch), then PRF-asserts with prfSalt and unwraps the UMK + the
-     * escrowed ACME key. On success: single → TakeoverReady, multi →
-     * AwaitingSecondFactor.
+     * The gated restore. Derives the PRF salt (Argon2id, off the main
+     * thread), asks for the authenticator code when the admin turned the
+     * code check on, runs ONE passkey sheet (PRF + `.com`'s challenge), the
+     * gated fetch, then unwraps the UMK + escrows. A wrong passphrase fails
+     * the unwrap on this device. On success: single → TakeoverReady,
+     * multi → AwaitingSecondFactor.
      */
     suspend fun submitPassphrase(passphrase: String) {
         if (_phase.value !is LoginPhase.AwaitingPassphrase) return
@@ -250,11 +240,8 @@ class LoginViewModel(
             adminRootWrapKey = result.adminRootWrapKey
             adminRootDigestHex = result.adminRootDigestHex
             // The credential for the re-pair this may lead to: `.com`'s
-            // attestation that the unwrap above was passphrase-gated.
+            // attestation that the fetch above was passkey-gated.
             recoveryProofToken = result.recoveryProofToken
-            // A record from before the passkey check: once the account is open here, offer to
-            // update it without asking for the passphrase again.
-            legacyPassphrase = if (result.passkeyLegacy) passphrase else null
             _phase.value = if (isMulti) {
                 LoginPhase.AwaitingSecondFactor
             } else {
@@ -281,62 +268,6 @@ class LoginViewModel(
             override suspend fun assertForRecovery(credentialId: String, prfEvalInput: ByteArray, challenge: String): Pair<ByteArray, String?> =
                 webauthn.prfAssertWithChallenge(credentialId, prfEvalInput, challenge)
         }
-
-    /** Run the passkey-PRF assertion + unwrap. On success: single lands
-     *  on [LoginPhase.TakeoverReady]; multi gates on the second factor
-     *  first. */
-    private suspend fun runRecovery() {
-        _phase.value = LoginPhase.Recovering
-        try {
-            val seed = unwrapUmk()
-            require(seed.size == 32) { "recovered UMK isn't 32 bytes" }
-            recoveredSeed = seed
-            _phase.value = if (isMulti) {
-                LoginPhase.AwaitingSecondFactor
-            } else {
-                LoginPhase.TakeoverReady(resolution.grace)
-            }
-        } catch (t: Throwable) {
-            _phase.value = LoginPhase.Failed(humanizedError(t))
-        }
-    }
-
-    /** Fetch the cloud envelope, PRF-assert against its credentialId,
-     *  unwrap the UMK seed. The Mock WebAuthnProvider derives a stable
-     *  per-credentialId PRF secret so the wrap+unwrap round-trips. */
-    private suspend fun unwrapUmk(): ByteArray {
-        // Prefer the credentialId carried in the preflight; fall back to
-        // the envelope's own id (they agree). Without one we can't pick
-        // the passkey to assert.
-        val envelope = server.fetchRecoveryEnvelope(
-            resolution.recovery.credentialId ?: error("no recovery credential"),
-        )
-        val prfSecret = webauthn.prfAssert(envelope.credentialId)
-        // #28 — if the account escrowed its ACME account key, unwrap it now
-        // (same PRF secret, separate HKDF salt) and hold it for the
-        // confirmed takeover to import. Non-fatal: a failure here must never
-        // block the UMK recovery — cert-minting can be re-established later.
-        recoveredAcmeScalar = envelope.wrappedAcmeAccountKey?.let { wrapped ->
-            try {
-                AcmeAccountKey.unwrapFromEscrow(wrapped, prfSecret)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        // Slice D (D-3) — same treatment for the escrowed admin master root.
-        recoveredAdminRootEscrowed = envelope.wrappedAdminRoot != null
-        recoveredAdminRootSeed = envelope.wrappedAdminRoot?.let { wrapped ->
-            try {
-                AdminRootEscrow.unwrapFromEscrow(wrapped, prfSecret)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        return Recovery.unwrap(
-            wrappedUmkBase64 = envelope.wrappedUmk,
-            prfSecret = prfSecret,
-        )
-    }
 
     /**
      * MULTI only — capture the recovery TOTP (6-digit) or a single-use
@@ -486,12 +417,9 @@ class LoginViewModel(
                 app.completeOnboarding(username = username, pods = emptyList())
                 // Which device of the account this phone is now (its own former entry, or registered once).
                 com.flagshipserver.app.keystore.AccountKeyService.request()
-                legacyPassphrase?.let { com.flagshipserver.app.core.RecoveryUpdateOffer.offer(username, it) }
-                legacyPassphrase = null
                 _phase.value = LoginPhase.Opened
                 return
             }
-            legacyPassphrase = null
 
             // Phase B (or any multi takeover) — derive the NEW (next-version)
             // IRK and sign the re-pair with it; the device proves it holds
@@ -645,6 +573,7 @@ class LoginViewModel(
     private fun humanizedError(t: Throwable): String {
         RateLimitedException.messageOf(t)?.let { return it }
         if (t is com.flagshipserver.app.core.PasskeyCheckError) return t.message ?: FSStrings.get(R.string.recovery_couldnt_be_completed_please_try)
+        if (t is CloudRecoveryEnrollment.ValidationError) return t.message ?: FSStrings.get(R.string.recovery_couldnt_be_completed_please_try)
         val m = t.message?.lowercase().orEmpty()
         return when {
             // #52 — the completion window (7d past the grace deadline)

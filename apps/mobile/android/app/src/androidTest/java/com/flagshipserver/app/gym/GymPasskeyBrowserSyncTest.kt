@@ -1,8 +1,8 @@
 // GYM Android: 0.3 screens for passkey recovery (SEC-REPAIR-001), browser access beyond a
 // manifest (SEC-BROWSER-002) and syncing an imported app with its upstream (N12).
-//   Recovery: set-up sends the passkey's attestation; a record from before the check raises
-//   "Update your account recovery" once (Not now is final), and Update with the passphrase
-//   re-enrols with one passkey sheet; Settings keeps a quiet Update row.
+//   Recovery: set-up sends the passkey's attestation; a record from before the check (never
+//   downloadable since 0.5) raises "Set up cloud recovery again" once (Not now is final), and a new
+//   passphrase typed twice re-enrols with one passkey sheet; Settings keeps a quiet row.
 //   Browser: a waiting ask raises a dialog with the verified app, the exact sites and how long;
 //   Allow is an admin-signed flagship/browser-grant/v1 labelled by the ask's duration, Deny is
 //   unsigned; the same asks wait under Activity and on the app's page. The owner may grant less
@@ -13,7 +13,6 @@
 
 package com.flagshipserver.app.gym
 
-import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,7 +56,7 @@ class GymPasskeyBrowserSyncTest : GymBase() {
         waitUntilExists("recovery-active", 30_000)
         assertEquals(1, flagshipMock.recoveryAttestations.size)
         eventually(10_000, "the record holds the passkey's key") {
-            kotlinx.coroutines.runBlocking { flagshipMock.recoveryRecordState(user)?.passkeyRequired == true }
+            kotlinx.coroutines.runBlocking { flagshipMock.recoveryRecordState(user)?.passkeyMissing == false }
         }
     }
 
@@ -67,8 +66,8 @@ class GymPasskeyBrowserSyncTest : GymBase() {
         flagshipMock.seedLegacyRecovery(user, passphrase)
         recheckRecovery()
         waitUntilExists("recovery-update", 20_000)
-        assertEquals("Update your account recovery", textOfTag("recovery-update-title"))
-        assertTrue(textOfTag("recovery-update-body").startsWith("Account recovery can now also check your passkey"))
+        assertEquals("Set up cloud recovery again", textOfTag("recovery-update-title"))
+        assertTrue(textOfTag("recovery-update-body").startsWith("Your cloud recovery was set up before Flagship checked its passkey"))
         gymShot("recovery-update-prompt")
         tap("recovery-update-not-now")
         waitGone("recovery-update")
@@ -84,26 +83,19 @@ class GymPasskeyBrowserSyncTest : GymBase() {
     }
 
     @Test
-    fun recoveryUpdateWithThePassphraseReEnrolsWithThePasskey() {
+    fun settingUpAgainWithANewPassphraseReEnrolsWithThePasskey() {
         launch(tab = "home", adminRoot = true, fakePasskeys = true)
         flagshipMock.seedLegacyRecovery(user, passphrase)
         recheckRecovery()
         waitUntilExists("recovery-update", 20_000)
-        // A wrong passphrase is refused before anything is replaced.
-        type("recovery-update-passphrase", "not the passphrase at all")
-        tap("recovery-update-confirm")
-        waitUntilExists("recovery-update-error", 30_000)
-        assertEquals("That passphrase didn't match.", textOfTag("recovery-update-error"))
-        gymShot("recovery-update-wrong-passphrase")
-        assertTrue(flagshipMock.recoveryAttestations.isEmpty())
-        composeRule.onNode(
-            androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("recovery-update-passphrase")),
-        ).performTextReplacement(passphrase)
+        gymShot("recovery-set-up-again")
+        type("recovery-update-passphrase", passphrase)
+        type("recovery-update-confirm-passphrase", passphrase)
         tap("recovery-update-confirm")
         waitGone("recovery-update", 40_000)
-        waitText("Account recovery updated.", 10_000)
+        waitText("Cloud recovery configured.", 10_000)
         assertEquals(1, flagshipMock.recoveryAttestations.size)
-        assertTrue(kotlinx.coroutines.runBlocking { flagshipMock.recoveryRecordState(user)!!.passkeyRequired })
+        assertFalse(kotlinx.coroutines.runBlocking { flagshipMock.recoveryRecordState(user)!!.passkeyMissing })
     }
 
     // ---- Browser access beyond the manifest ------------------------------

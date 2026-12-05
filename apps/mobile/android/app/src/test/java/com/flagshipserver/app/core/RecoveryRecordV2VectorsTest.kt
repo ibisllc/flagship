@@ -55,11 +55,35 @@ class RecoveryRecordV2VectorsTest {
         val changed = listOf(
             rec.copy(op = "delete"), rec.copy(username = "bob"), rec.copy(credentialIdHex = "c0ffee00c0ffee01"),
             rec.copy(wrappedUmkDigestHex = "5".repeat(64)), rec.copy(adminRoot = RecoveryEscrowChange.replace("6".repeat(64))),
-            rec.copy(acmeKey = RecoveryEscrowChange.replace("7".repeat(64))), rec.copy(fetchTokenHashHex = "8".repeat(64)),
-            rec.copy(prfSaltHashHex = "9".repeat(64)), rec.copy(generation = 2), rec.copy(nonceHex = "10".repeat(16)),
+            rec.copy(acmeKey = RecoveryEscrowChange.replace("7".repeat(64))), rec.copy(irkPubHex = "9".repeat(64)),
+            rec.copy(adminRootPubHex = "none"), rec.copy(generation = 2), rec.copy(nonceHex = "10".repeat(16)),
             rec.copy(priorDigestHex = "legacy"), rec.copy(issuedAt = rec.issuedAt + 1),
         )
         for (c in changed) assertFalse(c.verify(sig, pub))
+    }
+
+    @Test
+    fun v3CanonicalCarriesNothingDerivedFromThePassphrase() {
+        val v = vectors()
+        val canonical = v["canonical"]!!.jsonPrimitive.content
+        assertTrue(canonical.startsWith("flagship/recovery-record/v3|"))
+        assertEquals(16, canonical.split("|").size)
+        val rec = v["record"]!!.jsonObject
+        assertFalse(rec.containsKey("fetchTokenHashHex"))
+        assertFalse(rec.containsKey("prfSaltHashHex"))
+        val encoded = Json.encodeToString(RecoveryRecordV2.serializer(), json.decodeFromJsonElement(RecoveryRecordV2.serializer(), v["record"]!!))
+        assertFalse(encoded.contains("fetchToken"))
+        assertFalse(encoded.contains("prfSalt"))
+    }
+
+    @Test
+    fun metadataSaysWhetherTheRecordIsUsableAndAsksForACode() {
+        val usable = json.decodeFromString(RecoveryRecordState.serializer(),
+            """{"username":"alice","credentialId":"c0ffee00c0ffee00","wrappedUmkHash":"$h64","passkeyRequired":true,"totpRequired":true,"legacy":false,"generation":2,"digestHex":"$h64","updatedAt":1}""")
+        assertTrue(usable.passkeyRequired); assertFalse(usable.passkeyMissing); assertTrue(usable.totpRequired)
+        val old = json.decodeFromString(RecoveryRecordState.serializer(),
+            """{"username":"alice","credentialId":"c0ffee00c0ffee00","wrappedUmkHash":"$h64","passkeyRequired":true,"passkeyMissing":true,"legacy":true,"updatedAt":1}""")
+        assertTrue(old.passkeyMissing); assertFalse(old.totpRequired)
     }
 
     @Test
@@ -77,16 +101,16 @@ class RecoveryRecordV2VectorsTest {
     @Test
     fun chainBuilderSaysKeepReplaceOrNoneExplicitly() {
         val umk = java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))
-        val first = RecoveryRecordChain.next("Alice", h64, null, null, "c0ffee00c0ffee00", umk, null, null, h64, h64, 1)
+        val first = RecoveryRecordChain.next("Alice", h64, null, null, "c0ffee00c0ffee00", umk, null, null, 1)
         assertEquals(1, first.generation); assertEquals("genesis", first.priorDigestHex)
         assertEquals(RecoveryEscrowChange.none, first.adminRoot); assertEquals(RecoveryEscrowChange.none, first.acmeKey)
         val state = RecoveryRecordState("c0ffee00c0ffee00", h64, false, 1, first.digestHex(), h64)
-        val second = RecoveryRecordChain.next("Alice", h64, null, state, "c0ffee00c0ffee00", umk, null, null, h64, h64, 2)
+        val second = RecoveryRecordChain.next("Alice", h64, null, state, "c0ffee00c0ffee00", umk, null, null, 2)
         assertEquals(2, second.generation); assertEquals(first.digestHex(), second.priorDigestHex)
         assertEquals(RecoveryEscrowChange.keep(h64), second.adminRoot)
         val legacy = RecoveryRecordState("c0ffee00c0ffee00", h64, true)
         val admin = java.util.Base64.getEncoder().encodeToString(byteArrayOf(9))
-        val upgrade = RecoveryRecordChain.next("Alice", h64, null, legacy, "c0ffee00c0ffee00", umk, admin, null, h64, h64, 3)
+        val upgrade = RecoveryRecordChain.next("Alice", h64, null, legacy, "c0ffee00c0ffee00", umk, admin, null, 3)
         assertEquals(1, upgrade.generation); assertEquals("legacy", upgrade.priorDigestHex)
         assertEquals("replace", upgrade.adminRoot.change)
     }
@@ -95,7 +119,7 @@ class RecoveryRecordV2VectorsTest {
     fun ciphertextMismatchIsFoundBeforeAnythingIsUnwrapped() {
         val b64 = { b: ByteArray -> java.util.Base64.getEncoder().encodeToString(b) }
         val umk = b64(byteArrayOf(1, 2, 3)); val admin = b64(byteArrayOf(4, 5))
-        val claim = RecoveryRecordChain.next("a", h64, null, null, "c0ffee00c0ffee00", umk, admin, null, h64, h64, 1)
+        val claim = RecoveryRecordChain.next("a", h64, null, null, "c0ffee00c0ffee00", umk, admin, null, 1)
         assertNull(claim.ciphertextMismatch(umk, admin, null))
         assertEquals("wrappedUmk", claim.ciphertextMismatch(b64(byteArrayOf(9)), admin, null))
         assertEquals("wrappedAdminRoot", claim.ciphertextMismatch(umk, b64(byteArrayOf(9)), null))

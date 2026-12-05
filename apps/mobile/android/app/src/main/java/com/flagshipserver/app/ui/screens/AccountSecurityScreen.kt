@@ -705,7 +705,7 @@ private fun FailedRow(message: String) {
 // bounded if the server ever hands back a much larger PNG.
 private const val QR_MAX_DECODED_DIMENSION_PX = 800
 
-private fun decodeBase64Png(base64: String): android.graphics.Bitmap? {
+internal fun decodeBase64Png(base64: String): android.graphics.Bitmap? {
     return try {
         val bytes = Base64.decode(base64, Base64.DEFAULT)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

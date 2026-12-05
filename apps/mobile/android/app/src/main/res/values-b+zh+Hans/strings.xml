@@ -2704,11 +2704,6 @@
     <string name="recovery_passkey_unavailable">通行密钥恢复目前不可用。请稍后重试。</string>
     <string name="recovery_passphrase_min">请至少使用 8 个字符。</string>
     <string name="recovery_passphrase_hint">越长越安全，且没有长度上限：一整句你记得住的话就很好</string>
-    <string name="recovery_update_title">更新你的账户恢复</string>
-    <string name="recovery_update_body">账户恢复现在还能验证你的通行密钥，这样仅凭密码短语无法下载你的恢复副本。请输入你的恢复密码短语，然后用通行密钥确认一次。</string>
-    <string name="recovery_update_body_after_recovery">账户恢复现在还能验证你的通行密钥，这样仅凭密码短语无法下载你的恢复副本。请用通行密钥确认一次。</string>
-    <string name="recovery_update_row">更新账户恢复</string>
-    <string name="recovery_update_done">账户恢复已更新。</string>
     <string name="recovery_update_working">正在更新…</string>
     <string name="browser_grant_title">浏览器访问请求</string>
     <string name="browser_grant_wants">%1$s 想要使用此服务器的浏览器。</string>
@@ -4760,4 +4755,24 @@
     <string name="rights_line">%1$s：%2$s</string>
     <string name="rights_reduction_line">%1$s：%2$s → %3$s</string>
     <string name="rights_notice_ok">好</string>
+    <string name="recovery_set_up_again_refusal">此云恢复是在通行密钥检查之前设置的，无法使用。请在仍处于登录状态的设备上重新设置云恢复。</string>
+    <string name="recovery_totp_invalid">该代码不正确。请检查手机上的时间后重试。</string>
+    <string name="recovery_totp_unavailable">代码检查目前不可用。请稍后重试。</string>
+    <string name="recovery_totp_admin_only">只有此账户的管理员设备才能更改云恢复的代码检查。</string>
+    <string name="recovery_totp_pending_expired">设置已过期。请重新开始。</string>
+    <string name="recovery_totp_change_failed">无法更改代码检查。请重试。</string>
+    <string name="recovery_totp_row_title">恢复时要求输入代码</string>
+    <string name="recovery_totp_row_explainer">开启后，下载你的云恢复还需要验证器应用中的代码。Flagship 保管验证器密钥；它永远无法解锁你的恢复。</string>
+    <string name="recovery_totp_setup_title">将 Flagship 添加到你的验证器应用</string>
+    <string name="recovery_totp_setup_body">用你的验证器应用扫描此代码，或输入下方的密钥。它只显示一次。然后输入应用显示的 6 位代码。</string>
+    <string name="recovery_totp_off_title">关闭代码检查？</string>
+    <string name="recovery_totp_off_body">下载你的云恢复将再次只需要你的通行密钥。</string>
+    <string name="recovery_totp_on_done">云恢复现在会要求输入代码。</string>
+    <string name="recovery_totp_off_done">云恢复不再要求输入代码。</string>
+    <string name="recovery_totp_prompt_title">验证器代码</string>
+    <string name="audit_recovery_totp_on">已开启云恢复的代码检查</string>
+    <string name="audit_recovery_totp_off">已关闭云恢复的代码检查</string>
+    <string name="recovery_set_up_again_title">重新设置云恢复</string>
+    <string name="recovery_set_up_again_body">你的云恢复是在 Flagship 检查其通行密钥之前设置的，因此已无法使用。请选择恢复密码短语并保存新的通行密钥来重新设置。</string>
+    <string name="recovery_set_up_again_button">重新设置</string>
 </resources>

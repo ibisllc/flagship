@@ -189,7 +189,7 @@ class RevokeServerViewModelTest {
         override suspend fun fetchProvisionStatus(serial: String): ProvisionStatusRecord? = throw error
         override suspend fun registerRecoveryEnvelope(req: RecoveryEnvelopeRequest): RecoveryEnvelopeResponse = throw error
         override suspend fun fetchRecoveryEnvelope(credentialId: String): RecoveryEnvelope = throw error
-        override suspend fun fetchWrappedUmkWithToken(username: String, fetchTokenHex: String, issuedAt: Long): GatedRecoveryEnvelope = throw error
+        override suspend fun fetchRecovery(username: String, issuedAt: Long, passkey: kotlinx.serialization.json.JsonObject, totpCode: String?): GatedRecoveryEnvelope = throw error
         override suspend fun registerPushToken(req: PushTokenRegisterRequest): PushTokenRegisterResponse = throw error
         override suspend fun revokePushToken(req: PushTokenRevokeRequest) { throw error }
         override suspend fun listAuditEvents(username: String, sinceSeq: Int, limit: Int): AuditEventListResponse = throw error

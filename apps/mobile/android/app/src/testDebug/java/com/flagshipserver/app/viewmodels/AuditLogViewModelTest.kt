@@ -48,6 +48,8 @@ class AuditLogViewModelTest {
         assertEquals("Wiped & restarted account", auditEventLabel("wipe-restart"))
         assertEquals("Set up recovery", auditEventLabel("recovery-set-up"))
         assertEquals("Rotated recovery passkey", auditEventLabel("recovery-rotated"))
+        assertEquals("Turned on the code check for cloud recovery", auditEventLabel("recovery-totp-on"))
+        assertEquals("Turned off the code check for cloud recovery", auditEventLabel("recovery-totp-off"))
         assertEquals("Renamed app URL", auditEventLabel("app-renamed"))
         assertEquals("Changed an app's link", auditEventLabel("voici-name-set"))
         assertEquals("Went back to an app's default link", auditEventLabel("voici-name-cleared"))

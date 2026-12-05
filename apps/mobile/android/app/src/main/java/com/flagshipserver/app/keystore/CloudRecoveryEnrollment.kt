@@ -7,17 +7,20 @@
 // flow mirrors its #enroll branch, the restore flow its #recover branch:
 //
 //   ENROLL:
-//     1. derivePassphraseSecrets(passphrase, username) → {fetchToken, prfSalt}
+//     1. derivePassphraseSecrets(passphrase, username) → prfSalt
 //     2. create a passkey with PRF input = prfSalt
 //     3. wrap the UMK seed under the PRF-derived secret
 //     4. escrow the ACME account key under the same secret (#28; optional)
-//     5. IRK-sign + POST the envelope with fetchTokenHash + prfSaltHash
+//     5. IRK-sign + POST the v3 record with the passkey's attestation
 //
 //   RESTORE:
-//     1. derivePassphraseSecrets(passphrase, username) → {fetchToken, prfSalt}
-//     2. gated fetch with fetchToken → {wrappedUmk, prfSaltHash?, …}
-//     3. assert sha256hex(local prfSalt) == response.prfSaltHash (refuse on mismatch)
-//     4. PRF get() with input = prfSalt → unwrap wrappedUmk → UMK seed
+//     1. derivePassphraseSecrets(passphrase, username) → prfSalt (never leaves the device)
+//     2. metadata; the authenticator code when the admin turned the code check on
+//     3. `.com`'s challenge, then ONE passkey sheet: PRF(prfSalt) + the challenge's signature
+//     4. gated fetch with the assertion (+ code) → {wrappedUmk, …}
+//     5. unwrap wrappedUmk → UMK seed; an AES-GCM failure means a wrong passphrase
+//
+// `.com` keeps nothing derived from the passphrase (owner decision 2026-12-04).
 //
 // The Argon2id step (~1-2s) is the caller's responsibility to run off the
 // main thread; these functions are plain suspend fns that block on the CPU.
@@ -31,8 +34,6 @@ import com.flagshipserver.app.api.RecoveryEnvelopeRequest
 import com.flagshipserver.app.core.AcmeAccountKey
 import com.flagshipserver.app.core.AdminRootEscrow
 import com.flagshipserver.app.core.HexUtil
-import com.flagshipserver.app.core.HttpException
-import com.flagshipserver.app.core.PasskeyCheckError
 import com.flagshipserver.app.core.RecoveryPasskey
 import com.flagshipserver.app.core.RecoveryPasskeyText
 import com.flagshipserver.app.core.RecoveryRecordChain
@@ -68,6 +69,9 @@ object CloudRecoveryEnrollment {
     }
 
     data class CreatedCredential(val credentialId: String, val prfSecret: ByteArray, val attestationObject: String?)
+
+    /** A code `.com` refused is asked for again this many times (same passkey answer each time). */
+    const val MAX_CODE_RETRIES = 3
 
     /** Result of a successful enroll — surfaced so callers can mirror the
      *  webapp's local Block Store save (Android keeps a Block Store copy). */
@@ -137,12 +141,10 @@ object CloudRecoveryEnrollment {
             }
         }
 
-        // N03 — sign the COMPLETE record: every ciphertext digest, the fetchToken/prfSalt hashes,
-        // the versions and policy, the record's generation and the digest of the record it
+        // N03 — sign the COMPLETE record: every ciphertext digest, the versions and policy, the record's generation and the digest of the record it
         // replaces. An escrow not re-sent is keep:<held digest> (or none), never silently inherited.
         postRecord(
-            server, irk, irkPubHex, username, credentialId, wrappedUmk, wrappedAdminRoot, wrappedAcme,
-            RecoveryDerivation.sha256Hex(secrets.fetchToken), RecoveryDerivation.sha256Hex(secrets.prfSalt), now,
+            server, irk, irkPubHex, username, credentialId, wrappedUmk, wrappedAdminRoot, wrappedAcme, now,
             passkeyAttestationObject = created.attestationObject,
         )
         return EnrollResult(credentialId = credentialId, wrappedUmk = wrappedUmk, passkeyChecked = created.attestationObject != null,
@@ -162,27 +164,24 @@ object CloudRecoveryEnrollment {
          *  (docs/account-key-rotation.md "Lost the device that held the admin key"), and the digest the record names. */
         val adminRootWrapKey: ByteArray? = null,
         val adminRootDigestHex: String? = null,
-        /** `.com`'s attestation that this restore cleared the passphrase
+        /** `.com`'s attestation that this restore cleared the passkey
          *  gate. The caller carries it into a follow-on re-pair, which
          *  `.com` refuses without a credential. Null on a deployment
          *  that mints none (the re-pair then fails closed). */
         val recoveryProofToken: String? = null,
         /** True when the record came from a v1 row whose escrow extras carry no signature. */
         val recordWasLegacy: Boolean = false,
-        /** SEC-REPAIR-001: `.com` released it on the passphrase alone (a record from before the
-         *  passkey check); the app offers once to update it. */
-        val passkeyLegacy: Boolean = false,
         /** The record holds an admin key (whether or not it unwrapped into [adminRootSeed]). */
         val adminRootEscrowed: Boolean = false,
     )
 
     /**
-     * Passphrase-gated restore. Derives the secrets, runs the gated fetch,
-     * asserts the returned prfSaltHash matches the locally-derived prfSalt
-     * (refusing on mismatch — defense against a malicious .com swapping the
-     * salt), then PRF-asserts with prfSalt and unwraps the UMK (+ ACME key).
+     * The gated restore: derive the PRF salt, fetch with the recovery passkey's assertion (and the
+     * authenticator code when the admin turned the code check on), check every ciphertext against
+     * the signed record, then unwrap the UMK (+ escrows). A wrong passphrase selects another PRF
+     * salt, so it shows up here as an AES-GCM failure on the device, never at `.com`.
      *
-     * @throws ValidationError on a too-short passphrase or a prfSaltHash mismatch.
+     * @throws ValidationError on a too-short or wrong passphrase.
      */
     suspend fun restore(
         server: FlagshipServerClient,
@@ -190,26 +189,16 @@ object CloudRecoveryEnrollment {
         username: String,
         passphrase: String,
         now: Long,
+        /** Where the authenticator code comes from while the admin's code check is on: called with the
+         *  sentence for a code `.com` just refused (null on the first ask); null back = the owner cancelled. */
+        codes: suspend (error: String?) -> String? = { com.flagshipserver.app.core.RecoveryCodePrompt.code(it) },
     ): RestoreResult {
         if (passphrase.length < MIN_PASSPHRASE) {
             throw ValidationError(FSStrings.get(R.string.passphrase_must_be_at_least_characters, MIN_PASSPHRASE))
         }
         val secrets = RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
 
-        val (fetched, assertedPrf) = gatedFetch(server, passkeys, username, secrets, now)
-
-        // Defense-in-depth: confirm .com returned the same prfSalt we
-        // derived locally before we trust its PRF coupling. Mirrors
-        // recovery.js's localPrfSaltHash !== prfSaltHash check.
-        val serverPrfSaltHash = fetched.prfSaltHash
-        if (serverPrfSaltHash != null) {
-            val localPrfSaltHash = RecoveryDerivation.sha256Hex(secrets.prfSalt)
-            if (localPrfSaltHash != serverPrfSaltHash.lowercase()) {
-                throw ValidationError(
-                    "Server returned a stale prfSaltHash — refusing to proceed.",
-                )
-            }
-        }
+        val (fetched, prfSecret) = gatedFetch(server, passkeys, username, secrets.prfSalt, now, codes)
 
         // N03 — a signed record names the digest of every ciphertext it covers. Refuse before any
         // unwrap if `.com` returned a different one (swapped, dropped or added). A legacy record has
@@ -221,12 +210,7 @@ object CloudRecoveryEnrollment {
             }
         }
 
-        // PRF get() input = prfSalt → unwrap (already asserted when `.com` asked for the passkey).
-        val prfSecret = assertedPrf ?: passkeys.assert(fetched.credentialId, secrets.prfSalt)
-        val umkSeed = Recovery.unwrap(
-            wrappedUmkBase64 = fetched.wrappedUmk,
-            prfSecret = prfSecret,
-        )
+        val umkSeed = unwrapOrWrongPassphrase(fetched.wrappedUmk, prfSecret)
         // …and the signature itself, now that the recovered key can verify it.
         fetched.signed?.let { signed ->
             if (!recoveredKeySigned(umkSeed, signed)) {
@@ -261,71 +245,82 @@ object CloudRecoveryEnrollment {
             adminRootDigestHex = fetched.signed?.claim?.adminRoot?.digestHex,
             recoveryProofToken = fetched.recoveryProof?.token,
             recordWasLegacy = fetched.signed == null,
-            passkeyLegacy = fetched.passkeyLegacy == true,
             adminRootEscrowed = fetched.wrappedAdminRoot != null,
         )
     }
 
+    /** The UMK under the asserted PRF secret. The passphrase picked the PRF salt, so an AES-GCM tag
+     *  failure here means the passphrase was wrong. */
+    private fun unwrapOrWrongPassphrase(wrappedUmk: String, prfSecret: ByteArray): ByteArray = try {
+        Recovery.unwrap(wrappedUmkBase64 = wrappedUmk, prfSecret = prfSecret)
+    } catch (_: javax.crypto.AEADBadTagException) {
+        throw ValidationError(FSStrings.get(R.string.that_passphrase_didnt_match))
+    }
+
     /**
-     * SEC-REPAIR-001, in the order the passphrase allows: the passphrase is already derived (it
-     * feeds the PRF), then `.com`'s challenge, then ONE passkey sheet that both evaluates the PRF
-     * and signs the challenge, then the fetch carrying that assertion. Returns the fetched record
-     * and the PRF secret when the sheet already ran (null: assert after the fetch, as before).
-     *
-     * A record from before the check (`passkeyRequired` false) still recovers when `.com` can't
-     * issue a challenge; a record that holds the passkey's key never does without one.
+     * SEC-REPAIR-001 for every record: the metadata (a record set up before the passkey check is
+     * refused here: it must be set up again), the authenticator code when the admin's code check is
+     * on (asked before the passkey sheet), `.com`'s challenge, ONE passkey sheet that evaluates the
+     * PRF and signs the challenge, then the fetch carrying that assertion. A code `.com` refuses is
+     * asked for again with the same assertion: `.com` checks the code before it spends the challenge.
+     * Returns the fetched record and the PRF secret.
      */
     private suspend fun gatedFetch(
         server: FlagshipServerClient,
         passkeys: PasskeyCeremony,
         username: String,
-        secrets: RecoveryDerivation.PassphraseSecrets,
+        prfSalt: ByteArray,
         now: Long,
-    ): Pair<com.flagshipserver.app.api.GatedRecoveryEnvelope, ByteArray?> {
-        val tokenHex = HexUtil.encode(secrets.fetchToken)
+        codes: suspend (String?) -> String?,
+    ): Pair<com.flagshipserver.app.api.GatedRecoveryEnvelope, ByteArray> {
         // A state this session already read (Home's check) saves a second GET; the credential check below
         // still catches a record that changed since.
         val known = com.flagshipserver.app.core.RecoveryStatusCache.known(username)
-        val meta = known ?: try {
-            server.recoveryRecordState(username)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
-        }
         try {
-            if (meta == null) {
-                return server.fetchWrappedUmkWithToken(username, tokenHex, now) to null
+            val meta = known ?: server.recoveryRecordState(username)
+                ?: throw ValidationError(FSStrings.get(R.string.we_couldnt_find_a_recovery_passkey))
+            if (meta.passkeyMissing) throw RecoveryPasskeyText.error(RecoveryPasskeyText.SET_UP_AGAIN)
+            var code: String? = if (meta.totpRequired) askCode(codes, null) else null
+            val challenge = server.recoveryChallenge(username)?.challenge
+                ?: throw RecoveryPasskeyText.error(RecoveryPasskeyText.UNAVAILABLE)
+            val (prf, responseJson) = passkeys.assertForRecovery(meta.credentialId, prfSalt, challenge)
+            // `.com` releases nothing without the assertion; a ceremony that can't sign one can't recover.
+            val passkeyField = RecoveryPasskey.fetchPasskeyField(challenge, responseJson ?: throw RecoveryPasskeyText.error(RecoveryPasskeyText.REQUIRED))
+            var retries = 0
+            while (true) {
+                val fetched = try {
+                    server.fetchRecovery(username, now, passkeyField, code)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    val c = RecoveryPasskeyText.codeOf(t)
+                    if ((c == RecoveryPasskeyText.TOTP_REQUIRED || c == RecoveryPasskeyText.TOTP_INVALID) && retries < MAX_CODE_RETRIES) {
+                        retries += 1
+                        code = askCode(codes, RecoveryPasskeyText.forCode(c))
+                        continue
+                    }
+                    throw t
+                }
+                if (!fetched.credentialId.equals(meta.credentialId, ignoreCase = true)) {
+                    com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
+                    throw ValidationError(FSStrings.get(R.string.the_recovery_record_changed_while_it))
+                }
+                return fetched to prf
             }
-            val challenge = try {
-                server.recoveryChallenge(username)?.challenge
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                if (meta.passkeyRequired || RecoveryPasskeyText.codeOf(t) != RecoveryPasskeyText.UNAVAILABLE) throw t
-                null
-            }
-            if (challenge == null) {
-                if (meta.passkeyRequired) throw PasskeyCheckError(RecoveryPasskeyText.UNAVAILABLE, RecoveryPasskeyText.forCode(RecoveryPasskeyText.UNAVAILABLE)!!)
-                return server.fetchWrappedUmkWithToken(username, tokenHex, now) to null
-            }
-            val (prf, responseJson) = passkeys.assertForRecovery(meta.credentialId, secrets.prfSalt, challenge)
-            val fetched = if (responseJson != null) {
-                server.fetchWrappedUmkWithPasskey(username, tokenHex, now, RecoveryPasskey.fetchPasskeyField(challenge, responseJson))
-            } else {
-                server.fetchWrappedUmkWithToken(username, tokenHex, now)
-            }
-            if (!fetched.credentialId.equals(meta.credentialId, ignoreCase = true)) {
-                com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
-                throw ValidationError(FSStrings.get(R.string.the_recovery_record_changed_while_it))
-            }
-            return fetched to prf
         } catch (t: Throwable) {
-            // A wrong passphrase or a rate limit says nothing about the record; anything else may be a stale read.
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            // A refused passkey or code, or a rate limit, says nothing about the record; anything else may be a stale read.
             val status = (t as? com.flagshipserver.app.core.HttpException)?.status
             if (known != null && status != 403 && status != 429) com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
             throw RecoveryPasskeyText.translate(t)
         }
+    }
+
+    /** Six digits from [codes], or the "enter the code" refusal when the owner gave none. */
+    private suspend fun askCode(codes: suspend (String?) -> String?, error: String?): String {
+        val typed = codes(error)?.filterNot { it.isWhitespace() }
+        if (typed == null || !Regex("^[0-9]{6}$").matches(typed)) throw RecoveryPasskeyText.error(RecoveryPasskeyText.TOTP_REQUIRED)
+        return typed
     }
 
     /** Does a key derived from the recovered UMK verify the owner's signed record? It was signed by
@@ -346,8 +341,6 @@ object CloudRecoveryEnrollment {
         wrappedUmk: String,
         wrappedAdminRoot: String?,
         wrappedAcme: String?,
-        fetchTokenHashHex: String,
-        prfSaltHashHex: String,
         now: Long,
         passkeyAttestationObject: String? = null,
     ) {
@@ -361,8 +354,6 @@ object CloudRecoveryEnrollment {
             wrappedUmk = wrappedUmk,
             wrappedAdminRoot = wrappedAdminRoot,
             wrappedAcmeAccountKey = wrappedAcme,
-            fetchTokenHashHex = fetchTokenHashHex,
-            prfSaltHashHex = prfSaltHashHex,
             issuedAt = now,
         )
         server.registerRecoveryEnvelope(
@@ -392,9 +383,9 @@ object CloudRecoveryEnrollment {
      * we post — that proves we hold the right wrap key and can't brick the
      * escrow by overwriting it with a blob wrapped under a different secret.
      *
-     * @throws ValidationError on a too-short/wrong passphrase or a
-     *   prfSaltHash mismatch; rethrows any wrap/unwrap failure WITHOUT
-     *   posting (the stored record is never touched on any failure path).
+     * @throws ValidationError on a too-short/wrong passphrase; rethrows any
+     *   wrap/unwrap failure WITHOUT posting (the stored record is never
+     *   touched on any failure path).
      */
     suspend fun reEscrowAdminRoot(
         server: FlagshipServerClient,
@@ -405,46 +396,27 @@ object CloudRecoveryEnrollment {
         passphrase: String,
         newAdminRootSeed: ByteArray,
         now: Long,
+        /** Where the authenticator code comes from while the admin's code check is on: called with the
+         *  sentence for a code `.com` just refused (null on the first ask); null back = the owner cancelled. */
+        codes: suspend (error: String?) -> String? = { com.flagshipserver.app.core.RecoveryCodePrompt.code(it) },
     ) {
         if (passphrase.length < MIN_PASSPHRASE) {
             throw ValidationError(FSStrings.get(R.string.passphrase_must_be_at_least_characters, MIN_PASSPHRASE))
         }
         val secrets = RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
 
-        val (fetched, assertedPrf) = try {
-            gatedFetch(server, passkeys, username, secrets, now)
-        } catch (e: HttpException) {
-            // The gate 403s on a fetchToken derived from the wrong passphrase.
-            if (e.status == 403) throw ValidationError(FSStrings.get(R.string.that_passphrase_didnt_match))
-            throw e
-        }
+        val (fetched, prfSecret) = gatedFetch(server, passkeys, username, secrets.prfSalt, now, codes)
 
-        // Same anti-tamper check as restore(): refuse a .com that passed the
-        // fetch gate but returned a prfSaltHash foreign to our passphrase.
-        val serverPrfSaltHash = fetched.prfSaltHash
-        if (serverPrfSaltHash != null) {
-            val localPrfSaltHash = RecoveryDerivation.sha256Hex(secrets.prfSalt)
-            if (localPrfSaltHash != serverPrfSaltHash.lowercase()) {
-                throw ValidationError(
-                    "Server returned a stale prfSaltHash — refusing to proceed.",
-                )
-            }
-        }
-
-        // EXISTING credential — assert, never create.
-        val prfSecret = assertedPrf ?: passkeys.assert(fetched.credentialId, secrets.prfSalt)
-
-        // Sanity gate BEFORE overwriting the stored record: the fetched UMK
-        // blob must unwrap under this PRF secret (AEADBadTagException aborts).
-        Recovery.unwrap(wrappedUmkBase64 = fetched.wrappedUmk, prfSecret = prfSecret)
+        // Sanity gate BEFORE overwriting the stored record: the fetched UMK blob must unwrap under
+        // this PRF secret (the EXISTING credential, asserted above; a wrong passphrase aborts here).
+        unwrapOrWrongPassphrase(fetched.wrappedUmk, prfSecret)
 
         val wrappedAdminRoot = AdminRootEscrow.wrapForEscrow(newAdminRootSeed, prfSecret)
 
         // N03 — chain a new signed record onto the stored one: the UMK is passed through
         // unchanged, the ACME escrow is keep:<digest>, the admin root is replace:<digest>.
         postRecord(
-            server, irk, irkPubHex, username, fetched.credentialId, fetched.wrappedUmk, wrappedAdminRoot, null,
-            RecoveryDerivation.sha256Hex(secrets.fetchToken), RecoveryDerivation.sha256Hex(secrets.prfSalt), now,
+            server, irk, irkPubHex, username, fetched.credentialId, fetched.wrappedUmk, wrappedAdminRoot, null, now,
         )
     }
 }

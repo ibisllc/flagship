@@ -93,25 +93,16 @@ fun RecoveryScreen(nav: NavController) {
     // Why a second passkey prompt follows the create (see createPasskey).
     var note by remember { mutableStateOf<String?>(null) }
     var savedIn by remember { mutableStateOf(RecoveryProviderStore.read(ctx)) }
-    // A record from before `.com` checked its passkey (SEC-REPAIR-001): a quiet "Update" row.
-    var passkeyLegacy by remember { mutableStateOf(false) }
-    var showUpdate by remember { mutableStateOf(false) }
+    // The account's record on `.com` (null = none): a record from before the passkey check can't be
+    // downloaded (a "Set up cloud recovery again" row), and the admin's code check shows by it.
+    var record by remember { mutableStateOf<com.flagshipserver.app.core.RecoveryRecordState?>(null) }
+    var recordReads by remember { mutableStateOf(0) }
     val currentUser by app.currentUser.collectAsState()
-    LaunchedEffect(currentUser) {
+    val totpVm = remember(flagshipServer) { com.flagshipserver.app.viewmodels.RecoveryTotpViewModel(flagshipServer, { app.currentUser.value }) }
+    LaunchedEffect(currentUser, recordReads) {
         val u = currentUser ?: return@LaunchedEffect
-        passkeyLegacy = runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, flagshipServer) }.getOrNull()?.let { !it.passkeyRequired } ?: false
-    }
-    if (showUpdate) {
-        RecoveryUpdateDialog(
-            knownPassphrase = null,
-            onDecline = { showUpdate = false },
-            onUpdated = {
-                showUpdate = false
-                passkeyLegacy = false
-                app.currentUser.value?.let { com.flagshipserver.app.core.RecoveryUpdatePromptStore.fromContext(ctx).markAsked(it) }
-                toasts.success(FSStrings.get(R.string.recovery_update_done))
-            },
-        )
+        record = runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, flagshipServer) }.getOrNull()
+        totpVm.show(record?.totpRequired == true)
     }
 
     LaunchedEffect(Unit) {
@@ -186,16 +177,22 @@ fun RecoveryScreen(nav: NavController) {
                     savedIn = savedIn,
                     onSetup = { mode = RecoveryMode.Setup },
                 )
-                if (passkeyLegacy) {
+                val rec = record
+                if (rec?.passkeyMissing == true) {
+                    // `.com` will never release this record: set-up runs again from scratch.
                     Spacer(Modifier.height(FS.space.s3))
                     FSGroup {
                         FSRow(
-                            title = stringResource(R.string.recovery_update_row),
+                            title = stringResource(R.string.recovery_set_up_again_title),
+                            subtitle = stringResource(R.string.recovery_set_up_again_body),
                             icon = Icons.Outlined.Sync,
-                            onClick = { showUpdate = true },
+                            onClick = { mode = RecoveryMode.Setup },
                             modifier = Modifier.semantics { testTag = "recovery-update-row" },
                         )
                     }
+                } else if (rec != null) {
+                    Spacer(Modifier.height(FS.space.s3))
+                    RecoveryTotpCard(totpVm, canChange = com.flagshipserver.app.keystore.Keystore.isAdminDevice())
                 }
             }
             RecoveryMode.Setup -> SetupCard(
@@ -222,7 +219,7 @@ fun RecoveryScreen(nav: NavController) {
                             )
                             passphrase = ""; passphraseConfirm = ""
                             cloudStatus = CloudStatus.Configured
-                            passkeyLegacy = false
+                            recordReads += 1
                             savedIn = done.provider
                             toasts.success(FSStrings.get(R.string.cloud_recovery_configured))
                             mode = RecoveryMode.Choose

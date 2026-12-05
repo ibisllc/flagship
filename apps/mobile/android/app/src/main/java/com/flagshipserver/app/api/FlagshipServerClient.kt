@@ -88,33 +88,31 @@ interface FlagshipServerClient {
     suspend fun pinnedAdminRoot(username: String): String? = null
     suspend fun fetchRecoveryEnvelope(credentialId: String): RecoveryEnvelope
 
-    /** Task #74 — passphrase-gated cloud-recovery fetch. POSTs
-     *  `{ fetchToken: <hex>, issuedAt: <ms> }` to
-     *  `/api/recovery/by-username/<u>/fetch`; .com releases the wrapped
-     *  UMK (+ optional escrowed ACME key + prfSaltHash) only when
-     *  SHA-256(fetchToken) matches the stored hash. Throws
-     *  [HttpException] 403 on a wrong passphrase, 429 when rate-limited,
-     *  404 when no record exists, 409 for a pre-gate (legacy) record. The
-     *  fetchToken is the Argon2id-derived value from
-     *  RecoveryDerivation.derivePassphraseSecrets. */
-    suspend fun fetchWrappedUmkWithToken(
+    /** The gated cloud-recovery fetch: `POST /api/recovery/by-username/<u>/fetch` with
+     *  `{ issuedAt, passkey: { challenge, assertion }, totpCode? }`. `.com` releases the wrapped
+     *  UMK only for the recovery passkey's assertion over a challenge from [recoveryChallenge]
+     *  (and a current authenticator code while the admin's code check is on). Nothing derived from
+     *  the recovery passphrase is sent: the passphrase only selects the PRF salt on the device.
+     *  Throws [HttpException] (403 `passkey-*` / `recovery-totp-*`, 409 `recovery-set-up-again`,
+     *  404 no record, 429 rate limited). */
+    suspend fun fetchRecovery(
         username: String,
-        fetchTokenHex: String,
-        issuedAt: Long,
-    ): GatedRecoveryEnvelope
-
-    /** SEC-REPAIR-001: the gated fetch carrying the recovery passkey's assertion over a challenge
-     *  from [recoveryChallenge]. `.com` refuses a record that holds the passkey's key without it. */
-    suspend fun fetchWrappedUmkWithPasskey(
-        username: String,
-        fetchTokenHex: String,
         issuedAt: Long,
         passkey: kotlinx.serialization.json.JsonObject,
-    ): GatedRecoveryEnvelope = fetchWrappedUmkWithToken(username, fetchTokenHex, issuedAt)
+        totpCode: String? = null,
+    ): GatedRecoveryEnvelope = throw UnsupportedOperationException("recovery fetch")
 
     /** `POST /api/recovery/by-username/<u>/challenge` → what the recovery passkey signs in the
      *  same sheet that evaluates the PRF. Null from a client that can't ask (tests, old fakes). */
     suspend fun recoveryChallenge(username: String): RecoveryChallenge? = null
+
+    /** `POST /api/users/<u>/recovery-totp/begin`: a fresh authenticator secret, shown once. Nothing is stored. */
+    suspend fun recoveryTotpBegin(username: String): RecoveryTotpBeginResponse =
+        throw UnsupportedOperationException("recovery code check")
+
+    /** `POST /api/users/<u>/recovery-totp`: the admin's signed change turning the code check on or off. */
+    suspend fun setRecoveryTotp(username: String, req: RecoveryTotpChangeRequest): RecoveryTotpChangeResponse =
+        throw UnsupportedOperationException("recovery code check")
     /** Register an FCM device token with .com so the Worker can relay
      *  encrypted push payloads. Returns a handle to later revoke. */
     suspend fun registerPushToken(req: PushTokenRegisterRequest): PushTokenRegisterResponse
@@ -1482,23 +1480,46 @@ data class RecoveryEnvelope(
     val wrappedAdminRoot: String? = null,
 )
 
-/** `POST /api/recovery/by-username/<u>/fetch` — the body the passphrase-
- *  gated fetch sends. `fetchToken` is the Argon2id-derived token (hex);
- *  the Worker rejects a `issuedAt` more than ~5 min off as stale. */
+/** `POST /api/recovery/by-username/<u>/fetch` — the gated fetch's body. The Worker rejects an
+ *  `issuedAt` more than ~5 min off as stale. No field is derived from the recovery passphrase. */
 @Serializable
 data class GatedRecoveryFetchRequest(
-    val fetchToken: String, // hex
     val issuedAt: Long,
     /** `{ challenge, assertion: { credentialId, authenticatorData, clientDataJSON, signature } }`. */
-    val passkey: kotlinx.serialization.json.JsonObject? = null,
+    val passkey: kotlinx.serialization.json.JsonObject,
+    /** The 6-digit authenticator code, only while the admin's code check is on. */
+    val totpCode: String? = null,
 )
 
-/** Success body of the gated fetch. Mirrors handleFetchWrappedUmkWithToken
- *  in control-plane/webauthnRecovery.ts: the wrapped UMK blob, the
- *  credentialId pointer, the optional escrowed ACME key, and the stored
- *  prfSaltHash (so the client can confirm its locally-derived prfSalt
- *  matches before unwrapping — defense against a malicious .com swapping
- *  the salt). `username`/`updatedAt` are returned but unused by the client. */
+/** `POST /api/users/<u>/recovery-totp/begin` — the secret to add to an authenticator app (shown once). */
+@Serializable
+data class RecoveryTotpBeginResponse(
+    val secret: String,
+    val otpauthUrl: String,
+    val qrPngBase64: String = "",
+    val issuer: String? = null,
+    /** Opaque: the same secret sealed by `.com`, sent back with the confirm. */
+    val pending: String,
+    val expiresAt: Long? = null,
+)
+
+/** `POST /api/users/<u>/recovery-totp` — `flagship/recovery-totp/v1`, signed by the admin. */
+@Serializable
+data class RecoveryTotpChangeRequest(
+    val change: com.flagshipserver.app.core.RecoveryTotpChange,
+    val signature: String,
+    val pqSignature: PqSignatureWire? = null,
+    val pending: String? = null,
+    val code: String? = null,
+)
+
+@Serializable
+data class RecoveryTotpChangeResponse(val ok: Boolean = false, val totpRequired: Boolean = false)
+
+/** Success body of the gated fetch. Mirrors handleGatedRecoveryFetch in
+ *  control-plane/webauthnRecovery.ts: the wrapped UMK blob, the credentialId
+ *  pointer and the optional escrows. `username`/`updatedAt` are returned but
+ *  unused by the client. */
 @Serializable
 data class GatedRecoveryEnvelope(
     val username: String? = null,
@@ -1510,10 +1531,9 @@ data class GatedRecoveryEnvelope(
     val wrappedAdminRoot: String? = null,
     /** On an account that pins an admin root `.com` holds the escrow back for a vetoable wait instead. */
     val adminRootHeldBack: Boolean = false,
-    val prfSaltHash: String? = null,
     val updatedAt: Long? = null,
     /** `.com`'s short-lived attestation that this fetch cleared the
-     *  passphrase gate. It is the credential a follow-on re-pair
+     *  passkey gate. It is the credential a follow-on re-pair
      *  initiate must present on a single-device account, whose request
      *  is otherwise signed only by the key it asks to install, over a
      *  publicly-readable `oldIrkPub`. Absent when the deployment has no
@@ -1525,10 +1545,9 @@ data class GatedRecoveryEnvelope(
      *  for a legacy (v1) record, whose escrow extras carry no signature. */
     val signed: com.flagshipserver.app.core.SignedRecoveryRecord? = null,
     val legacy: Boolean? = null,
-    /** SEC-REPAIR-001: true = a record from before the passkey check, released on the passphrase
-     *  alone; the apps offer once to update it. */
-    val passkeyLegacy: Boolean? = null,
     val passkeyChecked: Boolean? = null,
+    /** The admin's code check was on and the code was checked. */
+    val totpChecked: Boolean? = null,
 )
 
 /** The gated fetch's recovery-session attestation. Opaque to clients. */
@@ -1764,33 +1783,42 @@ class LiveFlagshipServerClient(
         )
     }
 
-    override suspend fun fetchWrappedUmkWithToken(
+    override suspend fun fetchRecovery(
         username: String,
-        fetchTokenHex: String,
         issuedAt: Long,
+        passkey: kotlinx.serialization.json.JsonObject,
+        totpCode: String?,
     ): GatedRecoveryEnvelope {
         val encoded = java.net.URLEncoder.encode(username, "UTF-8")
         return transport.postJsonForResponse(
             "$base/api/recovery/by-username/$encoded/fetch",
-            GatedRecoveryFetchRequest(fetchToken = fetchTokenHex, issuedAt = issuedAt),
+            GatedRecoveryFetchRequest(issuedAt = issuedAt, passkey = passkey, totpCode = totpCode),
             serializer = GatedRecoveryFetchRequest.serializer(),
             responseSerializer = GatedRecoveryEnvelope.serializer(),
         )
     }
 
-    override suspend fun fetchWrappedUmkWithPasskey(
-        username: String,
-        fetchTokenHex: String,
-        issuedAt: Long,
-        passkey: kotlinx.serialization.json.JsonObject,
-    ): GatedRecoveryEnvelope {
-        val encoded = java.net.URLEncoder.encode(username, "UTF-8")
+    override suspend fun recoveryTotpBegin(username: String): RecoveryTotpBeginResponse {
+        val encoded = java.net.URLEncoder.encode(username.lowercase(), "UTF-8")
         return transport.postJsonForResponse(
-            "$base/api/recovery/by-username/$encoded/fetch",
-            GatedRecoveryFetchRequest(fetchToken = fetchTokenHex, issuedAt = issuedAt, passkey = passkey),
-            serializer = GatedRecoveryFetchRequest.serializer(),
-            responseSerializer = GatedRecoveryEnvelope.serializer(),
+            "$base/api/users/$encoded/recovery-totp/begin",
+            kotlinx.serialization.json.JsonObject(emptyMap()),
+            serializer = kotlinx.serialization.json.JsonObject.serializer(),
+            responseSerializer = RecoveryTotpBeginResponse.serializer(),
         )
+    }
+
+    override suspend fun setRecoveryTotp(username: String, req: RecoveryTotpChangeRequest): RecoveryTotpChangeResponse {
+        val encoded = java.net.URLEncoder.encode(username.lowercase(), "UTF-8")
+        return try {
+            transport.postJsonForResponse(
+                "$base/api/users/$encoded/recovery-totp", req,
+                serializer = RecoveryTotpChangeRequest.serializer(),
+                responseSerializer = RecoveryTotpChangeResponse.serializer(),
+            )
+        } finally {
+            com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
+        }
     }
 
     override suspend fun recoveryChallenge(username: String): RecoveryChallenge {

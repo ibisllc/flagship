@@ -2704,11 +2704,6 @@
     <string name="recovery_passkey_unavailable">A recuperação com passkey não está disponível agora. Tente mais tarde.</string>
     <string name="recovery_passphrase_min">Use pelo menos 8 caracteres.</string>
     <string name="recovery_passphrase_hint">Quanto mais longa, mais forte, e não há limite: uma frase inteira de que você vai se lembrar funciona bem</string>
-    <string name="recovery_update_title">Atualize a recuperação da sua conta</string>
-    <string name="recovery_update_body">A recuperação da conta agora também pode verificar sua passkey, para que sua frase secreta sozinha não consiga baixar sua cópia de recuperação. Digite sua frase secreta de recuperação e confirme uma vez com sua passkey.</string>
-    <string name="recovery_update_body_after_recovery">A recuperação da conta agora também pode verificar sua passkey, para que sua frase secreta sozinha não consiga baixar sua cópia de recuperação. Confirme uma vez com sua passkey.</string>
-    <string name="recovery_update_row">Atualizar a recuperação da conta</string>
-    <string name="recovery_update_done">Recuperação da conta atualizada.</string>
     <string name="recovery_update_working">Atualizando…</string>
     <string name="browser_grant_title">Pedido de acesso ao navegador</string>
     <string name="browser_grant_wants">%1$s quer usar o navegador deste servidor.</string>
@@ -4761,4 +4756,24 @@
     <string name="rights_line">%1$s: %2$s</string>
     <string name="rights_reduction_line">%1$s: %2$s → %3$s</string>
     <string name="rights_notice_ok">OK</string>
+    <string name="recovery_set_up_again_refusal">Esta recuperação na nuvem foi configurada antes da verificação com passkey e não pode ser usada. Configure a recuperação na nuvem de novo em um dispositivo que ainda esteja conectado.</string>
+    <string name="recovery_totp_invalid">Esse código não está certo. Confira a hora do seu celular e tente de novo.</string>
+    <string name="recovery_totp_unavailable">A verificação por código não está disponível agora. Tente mais tarde.</string>
+    <string name="recovery_totp_admin_only">Somente um dispositivo administrador desta conta pode alterar a verificação por código da recuperação na nuvem.</string>
+    <string name="recovery_totp_pending_expired">A configuração expirou. Comece de novo.</string>
+    <string name="recovery_totp_change_failed">Não foi possível alterar a verificação por código. Tente de novo.</string>
+    <string name="recovery_totp_row_title">Pedir um código ao recuperar</string>
+    <string name="recovery_totp_row_explainer">Quando ativado, baixar sua recuperação na nuvem também exige um código de um app autenticador. A Flagship guarda o segredo do autenticador; ele nunca desbloqueia sua recuperação.</string>
+    <string name="recovery_totp_setup_title">Adicione a Flagship ao seu app autenticador</string>
+    <string name="recovery_totp_setup_body">Escaneie este código com seu app autenticador ou digite a chave abaixo. Ela aparece só uma vez. Depois digite o código de 6 dígitos que o app mostra.</string>
+    <string name="recovery_totp_off_title">Desativar a verificação por código?</string>
+    <string name="recovery_totp_off_body">Baixar sua recuperação na nuvem voltará a exigir apenas sua passkey.</string>
+    <string name="recovery_totp_on_done">A recuperação na nuvem agora pede um código.</string>
+    <string name="recovery_totp_off_done">A recuperação na nuvem não pede mais um código.</string>
+    <string name="recovery_totp_prompt_title">Código do autenticador</string>
+    <string name="audit_recovery_totp_on">Verificação por código da recuperação na nuvem ativada</string>
+    <string name="audit_recovery_totp_off">Verificação por código da recuperação na nuvem desativada</string>
+    <string name="recovery_set_up_again_title">Configure a recuperação na nuvem de novo</string>
+    <string name="recovery_set_up_again_body">Sua recuperação na nuvem foi configurada antes de a Flagship verificar a passkey dela, então não pode mais ser usada. Escolha uma frase secreta de recuperação e salve uma passkey nova para configurá-la de novo.</string>
+    <string name="recovery_set_up_again_button">Configurar de novo</string>
 </resources>

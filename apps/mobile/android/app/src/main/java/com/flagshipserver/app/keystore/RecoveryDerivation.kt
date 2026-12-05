@@ -1,20 +1,19 @@
-// Passphrase → (fetchToken, prfSalt) derivation for WebAuthn-PRF cloud
-// recovery. CANONICAL reference is the webapp sub-origin
-// apps/web/public/recovery/recovery.js (derivePassphraseSecrets) — this
-// MUST mirror it byte-for-byte so a passphrase enrolled on one surface
-// recovers on any other.
+// Passphrase → prfSalt derivation for WebAuthn-PRF cloud recovery.
+// CANONICAL reference is the webapp sub-origin
+// apps/web/public/recovery/recovery.js — this MUST mirror it byte-for-byte
+// so a passphrase enrolled on one surface recovers on any other.
 //
 //   salt       = utf8("flagship.recovery.argon2.v1|" + username.lowercase())
 //   masterKey  = Argon2id(passphrase_utf8, salt, t=3, m=46*1024 KiB, p=1, dkLen=32)
-//   fetchToken = HKDF-SHA256(ikm=masterKey, salt=<empty>,
-//                            info=utf8("flagship.recovery.fetch.v1"), L=32)
 //   prfSalt    = HKDF-SHA256(ikm=masterKey, salt=<empty>,
 //                            info=utf8("flagship.recovery.salt.v1"), L=32)
 //
-// The two halves are domain-separated: fetchToken (its SHA-256) gates the
-// .com ciphertext release; prfSalt feeds the WebAuthn `prf.eval.first`
-// input and never leaves the device. Argon2id at 46 MiB takes ~1-2s — the
-// flow is rare, so callers should run it off the main thread.
+// prfSalt feeds the WebAuthn `prf.eval.first` input and never leaves the
+// device. Since 0.5 nothing derived from the passphrase is sent to `.com`
+// (owner decision 2026-12-04): the old fetch token is gone, and a wrong
+// passphrase shows up as an AES-GCM unwrap failure on the device.
+// Argon2id at 46 MiB takes ~1-2s — the flow is rare, so callers should run
+// it off the main thread.
 //
 // Argon2id uses BouncyCastle's Argon2BytesGenerator (version 1.3 = the
 // noble-hashes / RFC 9106 default), the SAME generator Keyfile.kt uses.
@@ -39,45 +38,32 @@ object RecoveryDerivation {
      *  matching recovery.js's `${ARGON2_SALT_TAG}|${username.toLowerCase()}`. */
     const val ARGON2_SALT_TAG = "flagship.recovery.argon2.v1"
 
-    private val FETCH_TOKEN_INFO = "flagship.recovery.fetch.v1".toByteArray(Charsets.UTF_8)
     private val PRF_SALT_INFO = "flagship.recovery.salt.v1".toByteArray(Charsets.UTF_8)
 
-    /** The two passphrase-derived secrets. Both are 32-byte arrays. */
-    data class PassphraseSecrets(val fetchToken: ByteArray, val prfSalt: ByteArray) {
-        // value-semantics equals/hashCode so assertions on the data class
-        // itself behave (arrays don't get structural equality for free).
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is PassphraseSecrets) return false
-            return fetchToken.contentEquals(other.fetchToken) &&
-                prfSalt.contentEquals(other.prfSalt)
-        }
+    /** The passphrase-derived PRF salt (32 bytes). */
+    data class PassphraseSecrets(val prfSalt: ByteArray) {
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is PassphraseSecrets && prfSalt.contentEquals(other.prfSalt))
 
-        override fun hashCode(): Int =
-            31 * fetchToken.contentHashCode() + prfSalt.contentHashCode()
+        override fun hashCode(): Int = prfSalt.contentHashCode()
     }
 
     /**
      * Argon2id over [passphrase] (salt = the lowercased [username]) → a
-     * 32-byte master key, HKDF-split into (fetchToken, prfSalt). Mirrors
-     * recovery.js's derivePassphraseSecrets byte-for-byte.
+     * 32-byte master key, HKDF'd into the PRF salt. Mirrors recovery.js
+     * byte-for-byte.
      */
     fun derivePassphraseSecrets(passphrase: String, username: String): PassphraseSecrets {
         val salt = "$ARGON2_SALT_TAG|${username.lowercase()}".toByteArray(Charsets.UTF_8)
         val masterKey = argon2id(passphrase.toByteArray(Charsets.UTF_8), salt)
         try {
-            val fetchToken = hkdfSha256(masterKey, FETCH_TOKEN_INFO, ARGON2_KEY_BYTES)
-            val prfSalt = hkdfSha256(masterKey, PRF_SALT_INFO, ARGON2_KEY_BYTES)
-            return PassphraseSecrets(fetchToken = fetchToken, prfSalt = prfSalt)
+            return PassphraseSecrets(prfSalt = hkdfSha256(masterKey, PRF_SALT_INFO, ARGON2_KEY_BYTES))
         } finally {
-            // Best-effort wipe of the master key, mirroring recovery.js's
-            // masterKey.fill(0).
             masterKey.fill(0)
         }
     }
 
-    /** Lowercase SHA-256 hex of [data] — the form .com stores + compares
-     *  for both fetchTokenHash and prfSaltHash. */
+    /** Lowercase SHA-256 hex of [data]. */
     fun sha256Hex(data: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(data)
         val sb = StringBuilder(digest.size * 2)

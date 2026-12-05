@@ -1517,9 +1517,13 @@ private fun AppRoot(
         if (isPaired && isUnlocked && !showUpdateLock && !showAccountGone && browserGrantCenter != null) {
             com.flagshipserver.app.ui.screens.BrowserGrantDialogHost(browserGrantCenter)
         }
-        // A recovery record from before `.com` checked its passkey: offered once per account.
+        // A recovery record from before `.com` checked its passkey: set it up again, offered once per account.
         if (isPaired && isUnlocked && !showUpdateLock && !showAccountGone) {
             com.flagshipserver.app.ui.screens.RecoveryUpdateHost()
+        }
+        // The authenticator code a cloud-recovery download asks for (also while signing in on a new device).
+        if (!showUpdateLock) {
+            com.flagshipserver.app.ui.screens.RecoveryCodePromptHost()
         }
         // The watch's Approve reached a session without its biometric yet.
         if (isPaired && isUnlocked && !showUpdateLock && !showAccountGone) {

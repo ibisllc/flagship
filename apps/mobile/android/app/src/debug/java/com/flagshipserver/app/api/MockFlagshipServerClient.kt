@@ -67,16 +67,13 @@ class MockFlagshipServerClient(
     private val recoveryStore = mutableMapOf<String, RecoveryEnvelope>()
 
     /** Mirror of the Worker's webauthn_recovery row, keyed by lowercased
-     *  username — the unit the gated /fetch endpoint reads. Holds the
-     *  passphrase-gate hashes so [fetchWrappedUmkWithToken] can enforce the
-     *  same SHA-256(fetchToken) check the Worker does. */
+     *  username — the unit the gated /fetch endpoint reads. Like the Worker
+     *  it holds nothing derived from the recovery passphrase. */
     private data class MockRecoveryRecord(
         val credentialId: String,
         val wrappedUmk: String,
         val wrappedAcmeAccountKey: String?,
         val wrappedAdminRoot: String?,
-        val fetchTokenHashHex: String?,
-        val prfSaltHashHex: String?,
         /** N03 — null = a legacy (v1) row. */
         val signed: com.flagshipserver.app.core.SignedRecoveryRecord? = null,
         val updatedAt: Long,
@@ -331,6 +328,11 @@ class MockFlagshipServerClient(
             }
             else -> throw HttpException(400, "unknown escrow change")
         }
+        // Every record names its recovery passkey (0.5): a new attestation, or the same credential `.com` holds the key of.
+        val keepsPasskey = prior?.passkey == true && prior.credentialId == claim.credentialIdHex
+        if (req.passkeyAttestationObject == null && !keepsPasskey) {
+            throw HttpException(400, """{"error":"Cloud recovery needs a passkey. Set it up again from the newest version of Flagship.","code":"passkey-attestation-required"}""")
+        }
         val adminRoot = resolve(claim.adminRoot, req.wrappedAdminRoot, prior?.wrappedAdminRoot)
         val acme = resolve(claim.acmeKey, req.wrappedAcmeAccountKey, prior?.wrappedAcmeAccountKey)
         recoveryStore[claim.credentialIdHex] = RecoveryEnvelope(
@@ -344,15 +346,12 @@ class MockFlagshipServerClient(
             if (att == null || att.isEmpty()) throw HttpException(400, "passkeyAttestationObject must be base64")
             recoveryAttestations += req.passkeyAttestationObject
         }
-        val keepsPasskey = prior?.passkey == true && prior.credentialId == claim.credentialIdHex
         recoveryByUsername[key] = MockRecoveryRecord(
             passkey = req.passkeyAttestationObject != null || keepsPasskey,
             credentialId = claim.credentialIdHex,
             wrappedUmk = req.wrappedUmk,
             wrappedAcmeAccountKey = acme,
             wrappedAdminRoot = adminRoot,
-            fetchTokenHashHex = claim.fetchTokenHashHex,
-            prfSaltHashHex = claim.prfSaltHashHex,
             signed = com.flagshipserver.app.core.SignedRecoveryRecord(claim, req.signature, claim.digestHex(), claim.generation),
             updatedAt = nowMs(),
         )
@@ -370,7 +369,9 @@ class MockFlagshipServerClient(
             digestHex = row.signed?.digestHex,
             adminRootDigestHex = row.wrappedAdminRoot?.let { RecoveryRecordV2.sha256HexOfBase64(it) },
             acmeKeyDigestHex = row.wrappedAcmeAccountKey?.let { RecoveryRecordV2.sha256HexOfBase64(it) },
-            passkeyRequired = row.passkey,
+            passkeyRequired = true,
+            passkeyMissing = !row.passkey,
+            totpRequired = recoveryTotpSecrets.containsKey(username.lowercase()),
         )
     }
 
@@ -392,9 +393,8 @@ class MockFlagshipServerClient(
         return RecoveryChallenge(c, nowMs() + 300_000)
     }
 
-    /** Gym: a record made before the passkey check, under [passphrase] (no passkey key held). */
-    fun seedLegacyRecovery(username: String, passphrase: String, credentialId: String = "0102030405060708090a0b0c0d0e0f10") {
-        val secrets = com.flagshipserver.app.keystore.RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
+    /** Gym: a record made before the passkey check (no passkey key held): it can never be downloaded. */
+    fun seedLegacyRecovery(username: String, @Suppress("UNUSED_PARAMETER") passphrase: String = "", credentialId: String = "0102030405060708090a0b0c0d0e0f10") {
         val wrapped = java.util.Base64.getEncoder().encodeToString(ByteArray(60) { 7 })
         recoveryStore[credentialId] = RecoveryEnvelope(credentialId = credentialId, wrappedUmk = wrapped)
         recoveryByUsername[username.lowercase()] = MockRecoveryRecord(
@@ -402,11 +402,64 @@ class MockFlagshipServerClient(
             wrappedUmk = wrapped,
             wrappedAcmeAccountKey = null,
             wrappedAdminRoot = null,
-            fetchTokenHashHex = com.flagshipserver.app.keystore.RecoveryDerivation.sha256Hex(secrets.fetchToken),
-            prfSaltHashHex = com.flagshipserver.app.keystore.RecoveryDerivation.sha256Hex(secrets.prfSalt),
             signed = null,
             updatedAt = nowMs(),
         )
+    }
+
+    // ---- The admin's code check on the recovery download (recovery-totp) ----
+
+    /** Accounts whose download asks for a code: username → the base32 secret turned on. */
+    val recoveryTotpSecrets = mutableMapOf<String, String>()
+    /** The one code the mock's "authenticator" shows for any secret. */
+    var validRecoveryTotpCode = "123456"
+    /** Every change request the app sent, in order. */
+    val recoveryTotpChanges = mutableListOf<RecoveryTotpChangeRequest>()
+    /** Every code a recovery fetch carried (null = none), in order. */
+    val recoveryFetchCodes = mutableListOf<String?>()
+    /** Test hook: refuse changes as a non-admin device. */
+    var recoveryTotpAdminOnly = false
+
+    override suspend fun recoveryTotpBegin(username: String): RecoveryTotpBeginResponse {
+        tick()
+        val secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        return RecoveryTotpBeginResponse(
+            secret = secret,
+            otpauthUrl = "otpauth://totp/Flagship:${username.lowercase()}?secret=$secret&issuer=Flagship",
+            qrPngBase64 = "",
+            issuer = "Flagship",
+            pending = "mock-pending|${username.lowercase()}|$secret",
+            expiresAt = nowMs() + 3_600_000,
+        )
+    }
+
+    override suspend fun setRecoveryTotp(username: String, req: RecoveryTotpChangeRequest): RecoveryTotpChangeResponse {
+        tick()
+        recoveryTotpChanges += req
+        val u = username.lowercase()
+        if (req.change.username.lowercase() != u) throw HttpException(403, """{"error":"username / url mismatch","code":"username-mismatch"}""")
+        runCatching { req.change.canonicalBytes() }.getOrElse { throw HttpException(400, """{"error":"malformed change","code":"malformed"}""") }
+        if (!Regex("^[0-9a-f]{128}$").matches(req.signature)) throw HttpException(400, """{"error":"malformed change","code":"malformed"}""")
+        if (recoveryTotpAdminOnly) {
+            throw HttpException(403, """{"error":"Only an admin device of this account can change the code check on cloud recovery.","code":"recovery-totp-admin-only"}""")
+        }
+        if (req.change.enabled) {
+            val parts = req.pending?.split("|")
+            if (parts == null || parts.size != 3 || parts[0] != "mock-pending" || parts[1] != u) {
+                throw HttpException(409, """{"error":"set-up expired; start again","code":"recovery-totp-pending-expired"}""")
+            }
+            val secret = parts[2]
+            if (com.flagshipserver.app.core.RecoveryTotpChange.secretDigestHex(secret) != req.change.secretDigestHex) {
+                throw HttpException(403, """{"error":"the change names another secret","code":"recovery-totp-secret-mismatch"}""")
+            }
+            if (req.code != validRecoveryTotpCode) {
+                throw HttpException(401, """{"error":"that code isn't right","code":"invalid-totp-code"}""")
+            }
+            recoveryTotpSecrets[u] = secret
+        } else {
+            recoveryTotpSecrets.remove(u)
+        }
+        return RecoveryTotpChangeResponse(ok = true, totpRequired = req.change.enabled)
     }
 
     /** Test hook — the admin root `.com` would report as pinned, per account. */
@@ -419,67 +472,62 @@ class MockFlagshipServerClient(
         return recoveryStore[credentialId] ?: throw HttpException(404, "no envelope")
     }
 
-    override suspend fun fetchWrappedUmkWithToken(
+    override suspend fun fetchRecovery(
         username: String,
-        fetchTokenHex: String,
-        issuedAt: Long,
-    ): GatedRecoveryEnvelope = gatedFetch(username, fetchTokenHex, null)
-
-    override suspend fun fetchWrappedUmkWithPasskey(
-        username: String,
-        fetchTokenHex: String,
         issuedAt: Long,
         passkey: kotlinx.serialization.json.JsonObject,
-    ): GatedRecoveryEnvelope = gatedFetch(username, fetchTokenHex, passkey)
-
-    private suspend fun gatedFetch(
-        username: String,
-        fetchTokenHex: String,
-        passkey: kotlinx.serialization.json.JsonObject?,
+        totpCode: String?,
     ): GatedRecoveryEnvelope {
         tick()
-        val rec = recoveryByUsername[username.lowercase()]
+        val u = username.lowercase()
+        val rec = recoveryByUsername[u]
             ?: throw HttpException(404, "no recovery record")
-        if (passkey != null) passkeyFetches += passkey
-        if (rec.passkey) {
-            // Mirrors handleFetchWrappedUmkWithToken: a keyed record needs an assertion over a live
-            // challenge, from the credential the record names.
-            if (passkey == null) throw HttpException(403, """{"error":"this recovery needs your passkey","code":"passkey-required"}""")
-            val challenge = (passkey["challenge"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (challenge == null || !openChallenges.remove(challenge)) {
-                throw HttpException(403, """{"error":"the passkey challenge expired; try again","code":"passkey-challenge"}""")
+        passkeyFetches += passkey
+        recoveryFetchCodes += totpCode
+        // Mirrors handleGatedRecoveryFetch: a record without the passkey's key is never released.
+        if (!rec.passkey) {
+            throw HttpException(409, """{"error":"This cloud recovery was set up before the passkey check and can't be used.","code":"recovery-set-up-again"}""")
+        }
+        // An assertion over a live challenge, from the credential the record names.
+        val challenge = (passkey["challenge"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        if (challenge == null || challenge !in openChallenges) {
+            throw HttpException(403, """{"error":"the passkey challenge expired; try again","code":"passkey-challenge"}""")
+        }
+        val credB64 = ((passkey["assertion"] as? kotlinx.serialization.json.JsonObject)?.get("credentialId") as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val credHex = credB64?.let { runCatching { HexUtil.encode(com.flagshipserver.app.core.RecoveryPasskey.decode(it)) }.getOrNull() }
+        if (credHex == null || !credHex.equals(rec.credentialId, ignoreCase = true)) {
+            throw HttpException(403, """{"error":"the assertion is for another passkey","code":"passkey-invalid"}""")
+        }
+        // The admin's code check, before the challenge is spent (a mistyped code costs a retry, not another sheet).
+        val totpOn = recoveryTotpSecrets.containsKey(u)
+        if (totpOn) {
+            val code = totpCode?.filterNot { it.isWhitespace() }.orEmpty()
+            if (!Regex("^[0-9]{6}$").matches(code)) {
+                throw HttpException(403, """{"error":"this account's recovery asks for a code from your authenticator app","code":"recovery-totp-required"}""")
             }
-            val credB64 = ((passkey["assertion"] as? kotlinx.serialization.json.JsonObject)?.get("credentialId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val credHex = credB64?.let { runCatching { HexUtil.encode(com.flagshipserver.app.core.RecoveryPasskey.decode(it)) }.getOrNull() }
-            if (credHex == null || !credHex.equals(rec.credentialId, ignoreCase = true)) {
-                throw HttpException(403, """{"error":"the assertion is for another passkey","code":"passkey-invalid"}""")
+            if (code != validRecoveryTotpCode) {
+                throw HttpException(403, """{"error":"that code isn't right; check the time on your phone and try again","code":"recovery-totp-invalid"}""")
             }
         }
-        // Legacy row with no gate → the Worker refuses with 409.
-        val storedHash = rec.fetchTokenHashHex
-            ?: throw HttpException(409, "record predates passphrase gate — re-enrol cloud recovery")
-        // Enforce the SHA-256(fetchToken) gate exactly like the Worker.
-        val presented = com.flagshipserver.app.keystore.RecoveryDerivation.sha256Hex(
-            HexUtil.decode(fetchTokenHex.lowercase()) ?: throw HttpException(400, "fetchToken must be hex"),
-        )
-        if (presented != storedHash) throw HttpException(403, "invalid fetch token")
+        if (!openChallenges.remove(challenge)) {
+            throw HttpException(403, """{"error":"that passkey answer was already used; try again","code":"passkey-challenge"}""")
+        }
         // The gate was just cleared, so attest it — the Worker does the
         // same, and the follow-on re-pair initiate requires it.
-        val proofToken = "rp1.mock.${username.lowercase()}.$storedHash"
-        gatedProofsMinted += username.lowercase()
+        val proofToken = "rp1.mock.$u.${RecoveryRecordV2.sha256HexOfBase64(rec.wrappedUmk)}"
+        gatedProofsMinted += u
         return GatedRecoveryEnvelope(
-            username = username.lowercase(),
+            username = u,
             credentialId = rec.credentialId,
             wrappedUmk = rec.wrappedUmk,
             wrappedAcmeAccountKey = rec.wrappedAcmeAccountKey,
             wrappedAdminRoot = rec.wrappedAdminRoot,
-            prfSaltHash = rec.prfSaltHashHex,
             updatedAt = rec.updatedAt,
             recoveryProof = RecoveryProofToken(token = proofToken),
             signed = rec.signed,
             legacy = if (rec.signed == null) true else null,
-            passkeyLegacy = if (rec.passkey) null else true,
-            passkeyChecked = if (rec.passkey) true else null,
+            passkeyChecked = true,
+            totpChecked = if (totpOn) true else null,
         )
     }
 
@@ -591,12 +639,12 @@ class MockFlagshipServerClient(
         val registeredKeyProven = !body.oldIrkSignature.isNullOrEmpty()
         val codeEnrolled =
             totpEnrolledAtByUser[u] != null || !recoveryCodesByUser[u].isNullOrEmpty()
-        // A recovery record WITH the passphrase gate is the single-device
-        // credential (a legacy ungated row can authorize nothing — the
-        // Worker refuses its fetch too). `cloudRecoveryByUser` is the
+        // A recovery record WITH the passkey's key is the single-device
+        // credential (a row from before the passkey check can authorize
+        // nothing — the Worker refuses its fetch too). `cloudRecoveryByUser` is the
         // older scripted flag; honour both.
         val cloudEnrolled = !isMulti &&
-            ((cloudRecoveryByUser[u] ?: false) || recoveryByUsername[u]?.fetchTokenHashHex != null)
+            ((cloudRecoveryByUser[u] ?: false) || recoveryByUsername[u]?.passkey == true)
         val proof = body.totpProof
         // The Mock can't verify a code (it holds no secret), so a
         // structurally-valid one counts — the real verification lives in
@@ -1053,12 +1101,12 @@ class MockFlagshipServerClient(
         }
         val kind = if ((accountTypeByUser[u] ?: "single") == "multi") "multi" else "single"
         // A real enrolled record (recoveryByUsername, written by
-        // registerRecoveryEnvelope) is authoritative for presence + the
-        // passphrase gate; the scripted cloudRecoveryByUser map is an
+        // registerRecoveryEnvelope) is authoritative for presence + whether
+        // it holds the passkey's key (`hasFetchGate`, fetchable); the scripted cloudRecoveryByUser map is an
         // explicit override for tests that don't run a full enroll.
         val record = recoveryByUsername[u]
         val hasRecovery = (cloudRecoveryByUser[u] ?: false) || record != null
-        val hasFetchGate = record?.fetchTokenHashHex != null
+        val hasFetchGate = record?.passkey == true
         val credentialId = record?.credentialId
         return AccountResolution(
             username = u,

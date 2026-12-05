@@ -1,7 +1,9 @@
-// SEC-REPAIR-001 on Android: enrolment sends the passkey's attestation beside the signed record;
-// recovery derives the passphrase first, then asks `.com` for a challenge, runs ONE passkey sheet
-// that both evaluates the PRF and signs it, then fetches with that assertion. A record from before
-// the check still recovers and is reported as such; the refusals read as sentences.
+// SEC-REPAIR-001 on Android (0.5): enrolment sends the passkey's attestation beside the signed v3
+// record (nothing derived from the passphrase); recovery derives the PRF salt first, reads the
+// metadata, asks for the authenticator code when the admin turned the code check on, then `.com`'s
+// challenge, ONE passkey sheet that evaluates the PRF and signs it, then fetches with that assertion
+// (and the code). A record from before the passkey check is never released: set it up again. A wrong
+// passphrase fails the unwrap on the device. The refusals read as sentences.
 
 package com.flagshipserver.app.keystore
 
@@ -47,13 +49,9 @@ class RecoveryPasskeyFlowTest {
         override suspend fun registerRecoveryEnvelope(req: RecoveryEnvelopeRequest) = d.registerRecoveryEnvelope(req).also { uploaded = req }
         override suspend fun recoveryRecordState(username: String) = d.recoveryRecordState(username).also { calls += "meta" }
         override suspend fun recoveryChallenge(username: String): RecoveryChallenge = d.recoveryChallenge(username).also { calls += "challenge" }
-        override suspend fun fetchWrappedUmkWithToken(username: String, fetchTokenHex: String, issuedAt: Long): GatedRecoveryEnvelope {
-            calls += "fetch"
-            return d.fetchWrappedUmkWithToken(username, fetchTokenHex, issuedAt)
-        }
-        override suspend fun fetchWrappedUmkWithPasskey(username: String, fetchTokenHex: String, issuedAt: Long, passkey: JsonObject): GatedRecoveryEnvelope {
-            calls += "fetch+passkey"
-            return d.fetchWrappedUmkWithPasskey(username, fetchTokenHex, issuedAt, passkey)
+        override suspend fun fetchRecovery(username: String, issuedAt: Long, passkey: JsonObject, totpCode: String?): GatedRecoveryEnvelope {
+            calls += if (totpCode == null) "fetch" else "fetch+code"
+            return d.fetchRecovery(username, issuedAt, passkey, totpCode)
         }
     }
 
@@ -90,7 +88,26 @@ class RecoveryPasskeyFlowTest {
         val att = server.uploaded!!.passkeyAttestationObject
         assertNotNull(att)
         assertFalse("base64url, no padding", att!!.contains('=') || att.contains('+') || att.contains('/'))
-        assertTrue(mock.recoveryRecordState(username)!!.passkeyRequired)
+        val state = mock.recoveryRecordState(username)!!
+        assertTrue(state.passkeyRequired)
+        assertFalse(state.passkeyMissing)
+        // v3: the upload carries nothing derived from the passphrase.
+        val wire = com.flagshipserver.app.core.OkHttpJsonTransport.defaultJson.encodeToString(RecoveryEnvelopeRequest.serializer(), server.uploaded!!)
+        assertFalse(wire.contains("fetchToken"))
+        assertFalse(wire.contains("prfSalt"))
+        assertTrue(String(server.uploaded!!.claim.canonicalBytes()).startsWith("flagship/recovery-record/v3|"))
+    }
+
+    @Test fun anEnrolmentWithoutAnAttestationIsRefused() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        try {
+            enroll(mock, NoAttestation(adapter()))
+            fail("every record needs its passkey")
+        } catch (e: HttpException) {
+            assertEquals(400, e.status)
+            assertTrue(e.body.contains("passkey-attestation-required"))
+        }
+        assertNull(mock.recoveryRecordState(username))
     }
 
     @Test fun recoveryAsksForTheChallengeThenOneSheetThenFetchesWithTheAssertion() = runTest {
@@ -99,57 +116,153 @@ class RecoveryPasskeyFlowTest {
         val server = Recording(mock)
         val result = CloudRecoveryEnrollment.restore(server, Sheets(adapter(), server.calls), username, passphrase, System.currentTimeMillis())
         assertEquals(HexUtil.encode(umkSeed), HexUtil.encode(result.umkSeed))
-        assertFalse(result.passkeyLegacy)
+        assertNotNull(result.recoveryProofToken)
         assertEquals(4, server.calls.size)
         assertEquals(listOf("meta", "challenge"), server.calls.take(2))
         assertTrue("the sheet signs .com's challenge", server.calls[2].startsWith("sheet:"))
-        assertEquals("fetch+passkey", server.calls[3])
+        assertEquals("fetch", server.calls[3])
         val sent = mock.passkeyFetches.single()
         assertEquals(server.calls[2].removePrefix("sheet:"), sent["challenge"]!!.jsonPrimitive.content)
         val assertion = sent["assertion"]!!.jsonObject
         assertEquals(setOf("credentialId", "authenticatorData", "clientDataJSON", "signature"), assertion.keys)
+        assertEquals(listOf<String?>(null), mock.recoveryFetchCodes)
+    }
+
+    @Test fun theFetchBodyCarriesOnlyTheAssertionTheTimeAndTheCode() {
+        val passkey = kotlinx.serialization.json.buildJsonObject { put("challenge", kotlinx.serialization.json.JsonPrimitive("c")) }
+        val json = com.flagshipserver.app.core.OkHttpJsonTransport.defaultJson
+        val plain = json.parseToJsonElement(json.encodeToString(com.flagshipserver.app.api.GatedRecoveryFetchRequest.serializer(),
+            com.flagshipserver.app.api.GatedRecoveryFetchRequest(issuedAt = 5, passkey = passkey))).jsonObject
+        assertEquals(setOf("issuedAt", "passkey"), plain.keys)
+        val withCode = json.parseToJsonElement(json.encodeToString(com.flagshipserver.app.api.GatedRecoveryFetchRequest.serializer(),
+            com.flagshipserver.app.api.GatedRecoveryFetchRequest(issuedAt = 5, passkey = passkey, totpCode = "123456"))).jsonObject
+        assertEquals(setOf("issuedAt", "passkey", "totpCode"), withCode.keys)
+        assertEquals("123456", withCode["totpCode"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aWrongPassphraseFailsTheUnwrapOnTheDevice() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enroll(mock)
+        try {
+            CloudRecoveryEnrollment.restore(mock, adapter(), username, "not the passphrase at all", System.currentTimeMillis())
+            fail("another passphrase selects another PRF salt")
+        } catch (e: CloudRecoveryEnrollment.ValidationError) {
+            assertEquals("That passphrase didn't match.", e.message)
+        }
+        // `.com` saw the passkey's assertion and nothing about the passphrase.
+        assertEquals(1, mock.passkeyFetches.size)
     }
 
     @Test fun aKeyedRecordWithoutAnAssertionIsRefusedInASentence() = runTest {
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
         enroll(mock)
-        // A ceremony that can't sign a challenge: the fetch goes without the passkey.
+        // A ceremony that can't sign a challenge: nothing is fetched.
         try {
             CloudRecoveryEnrollment.restore(mock, NoAttestation(adapter()), username, passphrase, System.currentTimeMillis())
-            fail("a keyed record releases nothing without the passkey")
+            fail("a record releases nothing without the passkey")
         } catch (e: PasskeyCheckError) {
             assertEquals(RecoveryPasskeyText.REQUIRED, e.code)
             assertEquals("This recovery needs your passkey. Try again and choose your Flagship passkey.", e.message)
         }
+        assertTrue(mock.passkeyFetches.isEmpty())
     }
 
-    @Test fun aRecordFromBeforeTheCheckStillRecoversAndSaysSo() = runTest {
+    @Test fun aRecordFromBeforeThePasskeyCheckMustBeSetUpAgain() = runTest {
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        enroll(mock, NoAttestation(adapter()))
-        assertFalse(mock.recoveryRecordState(username)!!.passkeyRequired)
-        val result = CloudRecoveryEnrollment.restore(mock, adapter(), username, passphrase, System.currentTimeMillis())
-        assertEquals(HexUtil.encode(umkSeed), HexUtil.encode(result.umkSeed))
-        assertTrue(result.passkeyLegacy)
+        mock.seedLegacyRecovery(username)
+        val state = mock.recoveryRecordState(username)!!
+        assertTrue(state.passkeyMissing)
+        val server = Recording(mock)
+        try {
+            CloudRecoveryEnrollment.restore(server, Sheets(adapter(), server.calls), username, passphrase, System.currentTimeMillis())
+            fail("a record without the passkey's key is never released")
+        } catch (e: PasskeyCheckError) {
+            assertEquals(RecoveryPasskeyText.SET_UP_AGAIN, e.code)
+            assertEquals(
+                "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+                e.message,
+            )
+        }
+        assertEquals("no challenge, no sheet", listOf("meta"), server.calls)
     }
 
-    @Test fun withoutAChallengeALegacyRecordRecoversButAKeyedOneDoesNot() = runTest {
-        val legacy = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        enroll(legacy, NoAttestation(adapter()))
-        legacy.recoveryChallengeUnavailable = true
-        val server = Recording(legacy)
-        val ok = CloudRecoveryEnrollment.restore(server, adapter(), username, passphrase, System.currentTimeMillis())
-        assertTrue(ok.passkeyLegacy)
-        assertEquals(listOf("meta", "fetch"), server.calls)
-
+    @Test fun withoutAChallengeNothingIsReleased() = runTest {
         val keyed = MockFlagshipServerClient(simulatedLatencyMs = 0)
         enroll(keyed)
         keyed.recoveryChallengeUnavailable = true
         try {
             CloudRecoveryEnrollment.restore(keyed, adapter(), username, passphrase, System.currentTimeMillis())
-            fail("a keyed record needs the challenge")
+            fail("every record needs the challenge")
         } catch (e: PasskeyCheckError) {
             assertEquals("Passkey recovery isn't available right now. Try again later.", e.message)
         }
+    }
+
+    @Test fun theCodeIsAskedBeforeThePasskeySheetAndSentWithTheFetch() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enroll(mock)
+        mock.recoveryTotpSecrets[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        val server = Recording(mock)
+        val asked = mutableListOf<String?>()
+        val result = CloudRecoveryEnrollment.restore(
+            server, Sheets(adapter(), server.calls), username, passphrase, System.currentTimeMillis(),
+            codes = { err -> asked += err; server.calls += "code"; "123 456" },
+        )
+        assertEquals(HexUtil.encode(umkSeed), HexUtil.encode(result.umkSeed))
+        assertEquals(listOf<String?>(null), asked)
+        assertEquals(listOf("meta", "code", "challenge"), server.calls.take(3))
+        assertTrue(server.calls[3].startsWith("sheet:"))
+        assertEquals("fetch+code", server.calls[4])
+        assertEquals(listOf<String?>("123456"), mock.recoveryFetchCodes)
+    }
+
+    @Test fun withoutACodeTheRecoveryStopsBeforeThePasskeySheet() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enroll(mock)
+        mock.recoveryTotpSecrets[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        val server = Recording(mock)
+        try {
+            // No code prompt on screen: the default source answers null.
+            CloudRecoveryEnrollment.restore(server, Sheets(adapter(), server.calls), username, passphrase, System.currentTimeMillis())
+            fail("the code check is on")
+        } catch (e: PasskeyCheckError) {
+            assertEquals(RecoveryPasskeyText.TOTP_REQUIRED, e.code)
+            assertEquals("Enter the 6-digit code from your authenticator app.", e.message)
+        }
+        assertEquals(listOf("meta"), server.calls)
+        assertTrue(mock.passkeyFetches.isEmpty())
+    }
+
+    @Test fun aWrongCodeIsAskedForAgainWithTheSamePasskeyAnswer() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enroll(mock)
+        mock.recoveryTotpSecrets[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        val server = Recording(mock)
+        val answers = ArrayDeque(listOf("000000", "123456"))
+        val asked = mutableListOf<String?>()
+        val result = CloudRecoveryEnrollment.restore(
+            server, Sheets(adapter(), server.calls), username, passphrase, System.currentTimeMillis(),
+            codes = { err -> asked += err; answers.removeFirst() },
+        )
+        assertEquals(HexUtil.encode(umkSeed), HexUtil.encode(result.umkSeed))
+        assertEquals(listOf(null, "That code isn't right. Check the time on your phone and try again."), asked)
+        assertEquals("one passkey sheet", 1, server.calls.count { it.startsWith("sheet:") })
+        assertEquals(listOf<String?>("000000", "123456"), mock.recoveryFetchCodes)
+        assertEquals(mock.passkeyFetches[0]["challenge"], mock.passkeyFetches[1]["challenge"])
+    }
+
+    @Test fun aCodeRefusedEveryTimeEndsInItsSentence() = runTest {
+        val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enroll(mock)
+        mock.recoveryTotpSecrets[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        try {
+            CloudRecoveryEnrollment.restore(mock, adapter(), username, passphrase, System.currentTimeMillis(), codes = { "000000" })
+            fail("the code never matches")
+        } catch (e: PasskeyCheckError) {
+            assertEquals(RecoveryPasskeyText.TOTP_INVALID, e.code)
+            assertEquals("That code isn't right. Check the time on your phone and try again.", e.message)
+        }
+        assertEquals(1 + CloudRecoveryEnrollment.MAX_CODE_RETRIES, mock.recoveryFetchCodes.size)
     }
 
     @Test fun reEscrowAfterARotationAlsoProvesThePasskey() = runTest {
@@ -159,7 +272,7 @@ class RecoveryPasskeyFlowTest {
             mock, adapter(), irkForUmk(umkSeed), irkPubHexForUmk(umkSeed), username, passphrase, ByteArray(32) { 0x42 }, System.currentTimeMillis(),
         )
         assertEquals(1, mock.passkeyFetches.size)
-        assertTrue("the same credential keeps .com's passkey check", mock.recoveryRecordState(username)!!.passkeyRequired)
+        assertFalse("the same credential keeps .com's passkey check", mock.recoveryRecordState(username)!!.passkeyMissing)
     }
 
     /** Wipe & restart sends the NEW credential's attestation: the one register() just made. */
@@ -183,24 +296,31 @@ class RecoveryPasskeyFlowTest {
     }
 
     @Test fun refusalCodesBecomeSentences() {
-        fun body(code: String) = HttpException(403, """{"error":"x","code":"$code"}""")
+        fun body(code: String, status: Int = 403) = HttpException(status, """{"error":"x","code":"$code"}""")
         assertEquals("The passkey check expired. Try again.", (RecoveryPasskeyText.translate(body("passkey-challenge")) as PasskeyCheckError).message)
         assertEquals("That passkey isn't the one your account recovery uses.", (RecoveryPasskeyText.translate(body("passkey-invalid")) as PasskeyCheckError).message)
         assertEquals("Passkey recovery isn't available right now. Try again later.", RecoveryPasskeyText.forCode("passkey-unavailable"))
         assertEquals("This recovery needs your passkey. Try again and choose your Flagship passkey.", RecoveryPasskeyText.forCode("passkey-required"))
-        val other = HttpException(403, "invalid fetch token")
+        assertEquals("Enter the 6-digit code from your authenticator app.", (RecoveryPasskeyText.translate(body("recovery-totp-required")) as PasskeyCheckError).message)
+        assertEquals("That code isn't right. Check the time on your phone and try again.", (RecoveryPasskeyText.translate(body("recovery-totp-invalid")) as PasskeyCheckError).message)
+        assertEquals("The code check isn't available right now. Try again later.", (RecoveryPasskeyText.translate(body("recovery-totp-unavailable", 503)) as PasskeyCheckError).message)
+        assertEquals(
+            "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+            (RecoveryPasskeyText.translate(body("recovery-set-up-again", 409)) as PasskeyCheckError).message,
+        )
+        val other = HttpException(403, "forbidden")
         assertTrue(RecoveryPasskeyText.translate(other) === other)
         assertNull(RecoveryPasskeyText.codeOf(HttpException(409, """{"code":"stale"}""")))
     }
 
-    @Test fun theUpdateIsOfferedOncePerAccount() {
+    @Test fun settingUpAgainIsOfferedOncePerAccount() {
         val ctx = RuntimeEnvironment.getApplication().applicationContext as Context
         val store = RecoveryUpdatePromptStore.fromContext(ctx)
-        assertTrue(RecoveryUpdatePromptStore.shouldAsk(recordExists = true, passkeyRequired = false, asked = store.asked("Alice")))
+        assertTrue(RecoveryUpdatePromptStore.shouldAsk(recordExists = true, passkeyMissing = true, asked = store.asked("Alice")))
         store.markAsked("alice")
-        assertFalse(RecoveryUpdatePromptStore.shouldAsk(true, false, store.asked("ALICE")))
-        assertTrue("another account on this device is asked on its own", RecoveryUpdatePromptStore.shouldAsk(true, false, store.asked("bob")))
-        assertFalse(RecoveryUpdatePromptStore.shouldAsk(recordExists = true, passkeyRequired = true, asked = false))
-        assertFalse(RecoveryUpdatePromptStore.shouldAsk(recordExists = false, passkeyRequired = false, asked = false))
+        assertFalse(RecoveryUpdatePromptStore.shouldAsk(true, true, store.asked("ALICE")))
+        assertTrue("another account on this device is asked on its own", RecoveryUpdatePromptStore.shouldAsk(true, true, store.asked("bob")))
+        assertFalse(RecoveryUpdatePromptStore.shouldAsk(recordExists = true, passkeyMissing = false, asked = false))
+        assertFalse(RecoveryUpdatePromptStore.shouldAsk(recordExists = false, passkeyMissing = false, asked = false))
     }
 }

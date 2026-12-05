@@ -96,23 +96,12 @@ class LoginDecisionMatrixConformanceTest {
         )
     }
 
-    private suspend fun seedRecoveryEnvelope(server: MockFlagshipServerClient) {
-        val prfSecret = webauthn.prfAssert(credentialId)
-        val wrapped = Recovery.wrap(recoveredSeed, prfSecret)
-        server.registerRecoveryEnvelope(
-            com.flagshipserver.app.keystore.makeRecoveryUpload(
-                username = "demo", credentialIdHex = credentialId, wrappedUmk = wrapped, umkSeed = recoveredSeed,
-            ),
-        )
-    }
-
     /** The passphrase the gated-path branches use. */
     private val gatedPassphrase = "correct horse battery"
 
-    /** Seed a MODERN (passphrase-gated) record. The gate is what lets
-     *  `.com` attest the unwrap was credentialed — the attestation a
-     *  re-pair initiate must carry, since that request is otherwise
-     *  signed only by the key it asks to install. */
+    /** Seed a record the way every record is since 0.5: the passkey's key held by `.com` (it
+     *  checks the assertion and attests the fetch was credentialed — the attestation a re-pair
+     *  initiate must carry), the UMK under the PRF output over the passphrase's salt. */
     private suspend fun seedGatedRecoveryEnvelope(
         server: MockFlagshipServerClient,
         username: String,
@@ -123,8 +112,6 @@ class LoginDecisionMatrixConformanceTest {
         server.registerRecoveryEnvelope(
             com.flagshipserver.app.keystore.makeRecoveryUpload(
                 username = username, credentialIdHex = credentialId, wrappedUmk = wrapped,
-                fetchTokenHashHex = RecoveryDerivation.sha256Hex(secrets.fetchToken),
-                prfSaltHashHex = RecoveryDerivation.sha256Hex(secrets.prfSalt),
                 umkSeed = recoveredSeed,
             ),
         )
@@ -279,18 +266,19 @@ class LoginDecisionMatrixConformanceTest {
 
     @Test fun branch_multi_gatesOnSecondFactorBeforeRePair() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        seedRecoveryEnvelope(server)
+        seedGatedRecoveryEnvelope(server, "hilton")
         val app = AppState()
         val r = AccountResolution(
             username = "hilton",
             exists = true,
             kind = "multi",
-            recovery = AccountResolution.RecoveryState(true, false, credentialId),
+            recovery = AccountResolution.RecoveryState(true, true, credentialId),
             totpEnrolled = true,
             graceModel = "24h-totp",
         )
         val m = loginVm(r, server, app)
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         // INVARIANT B: the Worker REQUIRES the second factor for multi; the
         // client must collect it BEFORE touching re-pair.
         assertEquals(LoginPhase.AwaitingSecondFactor, m.phase.first())
@@ -364,21 +352,22 @@ class LoginDecisionMatrixConformanceTest {
 
     @Test fun login_recoveryEnvelopeRace_landsOnFailedNotCrash() = runTest {
         // Audit edge: preflight said recovery.present==true, but the
-        // envelope is gone server-side (a rare race). The unwrap 404s;
-        // the VM must land on Failed (a STATE), never crash.
+        // record is gone server-side (a rare race). The metadata read finds
+        // none; the VM must land on Failed (a STATE), never crash.
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        // NB: NO seedRecoveryEnvelope — fetchRecoveryEnvelope will 404.
+        // NB: NO seeded record — the gated fetch finds nothing.
         val app = AppState()
         val r = AccountResolution(
             username = "harry",
             exists = true,
             kind = "single",
-            recovery = AccountResolution.RecoveryState(true, false, credentialId),
+            recovery = AccountResolution.RecoveryState(true, true, credentialId),
             totpEnrolled = false,
             graceModel = "3d",
         )
         val m = loginVm(r, server, app)
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         assertTrue("a missing envelope is a Failed STATE, not a crash", m.phase.first() is LoginPhase.Failed)
         assertFalse(app.isPaired.first())
     }

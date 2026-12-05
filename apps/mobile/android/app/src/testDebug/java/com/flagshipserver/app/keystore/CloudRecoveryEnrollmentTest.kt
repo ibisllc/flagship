@@ -1,10 +1,11 @@
-// End-to-end tests for the passphrase-gated cloud-recovery ceremony
-// against the Mock Worker: enroll → gated fetch → unwrap round-trips
-// (incl. the #28 ACME-key escrow), the credentialId travels as HEX on the
-// wire, and a tampered prfSaltHash is refused.
+// End-to-end tests for the passkey-gated cloud-recovery ceremony against
+// the Mock Worker: enroll → gated fetch (passkey assertion) → unwrap
+// round-trips (incl. the #28 ACME-key escrow), the credentialId travels as
+// HEX on the wire, the v3 record carries nothing derived from the
+// passphrase, and a wrong passphrase fails the unwrap on the device.
 //
-// Uses the REAL RecoveryDerivation (Argon2id ~1-2s per derive) so the
-// gate hashes the Mock stores are the same the restore path re-derives.
+// Uses the REAL RecoveryDerivation (Argon2id ~1-2s per derive) so the PRF
+// salt the enrolment used is the one the restore path re-derives.
 // The passkey ceremony is faked with a deterministic PRF coupling keyed
 // by (credentialId, prfSalt) — exactly the shape MockWebAuthnProvider
 // uses — so the AES-GCM wrap round-trips.
@@ -57,13 +58,33 @@ class CloudRecoveryEnrollmentTest {
         )
 
     /** Fake passkey ceremony — `create` mints our fixed hex credentialId
-     *  and harvests the coupled secret; `assert` re-derives it. */
-    private inner class FakeCeremony : CloudRecoveryEnrollment.PasskeyCeremony {
+     *  (with an attestation, which `.com` needs on every record) and harvests
+     *  the coupled secret; `assert` re-derives it, and `assertForRecovery`
+     *  also answers `.com`'s challenge. */
+    private inner class FakeCeremony(
+        private val secretFor: (String, ByteArray) -> ByteArray = { id, salt -> prfSecret(id, salt) },
+    ) : CloudRecoveryEnrollment.PasskeyCeremony {
         override suspend fun create(username: String, prfEvalInput: ByteArray): Pair<String, ByteArray> =
-            credentialIdHex to prfSecret(credentialIdHex, prfEvalInput)
+            credentialIdHex to secretFor(credentialIdHex, prfEvalInput)
+
+        override suspend fun createWithAttestation(username: String, prfEvalInput: ByteArray) =
+            CloudRecoveryEnrollment.CreatedCredential(credentialIdHex, secretFor(credentialIdHex, prfEvalInput), fakeAttestation)
 
         override suspend fun assert(credentialId: String, prfEvalInput: ByteArray): ByteArray =
-            prfSecret(credentialId, prfEvalInput)
+            secretFor(credentialId, prfEvalInput)
+
+        override suspend fun assertForRecovery(credentialId: String, prfEvalInput: ByteArray, challenge: String): Pair<ByteArray, String?> =
+            secretFor(credentialId, prfEvalInput) to fakeAssertionJson(credentialId, challenge)
+    }
+
+    private val fakeAttestation = com.flagshipserver.app.core.RecoveryPasskey.base64url(byteArrayOf(0xa3.toByte(), 1, 2, 3))
+
+    /** CredentialManager's authenticationResponseJson shape, for [credentialId] (hex). */
+    private fun fakeAssertionJson(credentialId: String, challenge: String): String {
+        val b64 = com.flagshipserver.app.core.RecoveryPasskey::base64url
+        val clientData = """{"type":"webauthn.get","challenge":"$challenge"}""".toByteArray()
+        val id = b64(HexUtil.decode(credentialId)!!)
+        return """{"id":"$id","rawId":"$id","response":{"authenticatorData":"${b64(ByteArray(37) { 1 })}","clientDataJSON":"${b64(clientData)}","signature":"${b64(ByteArray(64) { 2 })}"}}"""
     }
 
     private fun irk(seedByte: Byte): Ed25519Sign {
@@ -171,10 +192,10 @@ class CloudRecoveryEnrollmentTest {
     }
 
     @Test
-    fun enroll_sendsCredentialIdAsHex_andGateHashes() = runTest {
+    fun enroll_sendsCredentialIdAsHex_andNothingFromThePassphrase() = runTest {
         // Assert the credentialId travels as hex (Worker regex
-        // ^[0-9a-fA-F]{16,512}$) and the gate hashes are present + 64
-        // lowercase hex chars.
+        // ^[0-9a-fA-F]{16,512}$), the record is v3 and goes up with the
+        // passkey's attestation.
         val capturing = CapturingServer(MockFlagshipServerClient(simulatedLatencyMs = 0))
         CloudRecoveryEnrollment.enroll(
             server = capturing,
@@ -194,18 +215,13 @@ class CloudRecoveryEnrollmentTest {
             "credentialId must be 16-512 hex chars",
             Regex("^[0-9a-fA-F]{16,512}$").matches(claim.credentialIdHex),
         )
-        assertTrue(
-            "fetchTokenHash must be 64 lowercase hex",
-            Regex("^[0-9a-f]{64}$").matches(claim.fetchTokenHashHex),
-        )
-        assertTrue(
-            "prfSaltHash must be 64 lowercase hex",
-            Regex("^[0-9a-f]{64}$").matches(claim.prfSaltHashHex),
-        )
-        // The signed gate hashes equal sha256 of the locally-derived tokens.
+        assertEquals(fakeAttestation, capturing.captured!!.passkeyAttestationObject)
+        val canonical = String(claim.canonicalBytes(), Charsets.UTF_8)
+        assertTrue(canonical.startsWith("flagship/recovery-record/v3|"))
+        // Neither the PRF salt nor anything else derived from the passphrase is in the signed bytes.
         val secrets = RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
-        assertEquals(RecoveryDerivation.sha256Hex(secrets.fetchToken), claim.fetchTokenHashHex)
-        assertEquals(RecoveryDerivation.sha256Hex(secrets.prfSalt), claim.prfSaltHashHex)
+        assertFalse(canonical.contains(HexUtil.encode(secrets.prfSalt)))
+        assertFalse(canonical.contains(RecoveryDerivation.sha256Hex(secrets.prfSalt)))
         // A first record: generation 1, chained onto nothing, no escrow it did not send.
         assertEquals("genesis", claim.priorDigestHex)
         assertEquals(1, claim.generation)
@@ -214,7 +230,7 @@ class CloudRecoveryEnrollmentTest {
     @Test
     fun enroll_serializedBody_keepsCredentialIdHexOnWire() = runTest {
         // Belt-and-braces: serialize exactly like the live transport and
-        // assert the JSON carries the hex id (not base64url) + both hashes.
+        // assert the JSON carries the hex id (not base64url) and no passphrase-derived field.
         val capturing = CapturingServer(MockFlagshipServerClient(simulatedLatencyMs = 0))
         CloudRecoveryEnrollment.enroll(
             server = capturing,
@@ -234,14 +250,14 @@ class CloudRecoveryEnrollmentTest {
         assertFalse("the v1 nested request is gone", body.containsKey("request"))
         val claim = body["claim"]!!.jsonObject
         assertEquals(credentialIdHex, claim["credentialIdHex"]!!.jsonPrimitive.content)
-        assertTrue(claim.containsKey("fetchTokenHashHex"))
-        assertTrue(claim.containsKey("prfSaltHashHex"))
+        assertFalse(claim.containsKey("fetchTokenHashHex"))
+        assertFalse(claim.containsKey("prfSaltHashHex"))
         // An escrow that is "none" carries no digest key at all, whatever the Json config.
         assertEquals(setOf("change"), claim["adminRoot"]!!.jsonObject.keys)
     }
 
     @Test
-    fun restore_wrongPassphrase_isRefusedByGate() = runTest {
+    fun restore_wrongPassphrase_failsTheUnwrapOnTheDevice() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         CloudRecoveryEnrollment.enroll(
             server = server,
@@ -264,55 +280,10 @@ class CloudRecoveryEnrollmentTest {
                 now = 1_700_000_000_001L,
             )
             fail("a wrong passphrase must not unwrap the UMK")
-        } catch (e: com.flagshipserver.app.core.HttpException) {
-            // The Mock gate returns 403 (mirrors the Worker) when
-            // sha256(fetchToken) doesn't match.
-            assertEquals(403, e.status)
-        }
-    }
-
-    @Test
-    fun restore_stalePrfSaltHash_isRefused() = runTest {
-        // Simulate a malicious / stale .com that passes the fetchToken gate
-        // but returns a prfSaltHash that doesn't match the locally-derived
-        // prfSalt. The helper must refuse BEFORE attempting the PRF assert
-        // (recovery.js's defense-in-depth).
-        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        CloudRecoveryEnrollment.enroll(
-            server = server,
-            passkeys = FakeCeremony(),
-            irk = irkForUmk(umkSeed),
-            irkPubHex = irkPubHexForUmk(umkSeed),
-            username = username,
-            umkSeed = umkSeed,
-            passphrase = passphrase,
-            passphraseConfirm = passphrase,
-            acmeScalar = null,
-            now = 1_700_000_000_000L,
-        )
-        // Delegate everything to the enrolled Mock but tamper the returned
-        // prfSaltHash (the gate still passes — only the salt commitment lies).
-        val poisoned = object : com.flagshipserver.app.api.FlagshipServerClient by server {
-            override suspend fun fetchWrappedUmkWithToken(
-                username: String,
-                fetchTokenHex: String,
-                issuedAt: Long,
-            ): com.flagshipserver.app.api.GatedRecoveryEnvelope {
-                val real = server.fetchWrappedUmkWithToken(username, fetchTokenHex, issuedAt)
-                return real.copy(prfSaltHash = "f".repeat(64)) // not our prfSalt
-            }
-        }
-        try {
-            CloudRecoveryEnrollment.restore(
-                server = poisoned,
-                passkeys = FakeCeremony(),
-                username = username,
-                passphrase = passphrase,
-                now = 1_700_000_000_001L,
-            )
-            fail("a stale prfSaltHash must be refused")
         } catch (e: CloudRecoveryEnrollment.ValidationError) {
-            assertTrue(e.message!!.contains("prfSaltHash"))
+            // `.com` released the ciphertext for the passkey alone; the wrong
+            // passphrase selected another PRF salt, so AES-GCM refuses here.
+            assertEquals("That passphrase didn't match.", e.message)
         }
     }
 
@@ -382,7 +353,7 @@ class CloudRecoveryEnrollmentTest {
         val reposted = capturing.captured!!
 
         // SAME credential (assert, never create) + byte-identical pass-through
-        // of the UMK / ACME ciphertexts and the gate hashes.
+        // of the UMK / ACME ciphertexts.
         assertEquals(enrolled.claim.credentialIdHex, reposted.claim.credentialIdHex)
         assertEquals(enrolled.wrappedUmk, reposted.wrappedUmk)
         // The ACME escrow is not re-sent: the new record keeps exactly the digest that was stored.
@@ -393,8 +364,8 @@ class CloudRecoveryEnrollmentTest {
             ),
             reposted.claim.acmeKey,
         )
-        assertEquals(enrolled.claim.fetchTokenHashHex, reposted.claim.fetchTokenHashHex)
-        assertEquals(enrolled.claim.prfSaltHashHex, reposted.claim.prfSaltHashHex)
+        // The same credential keeps `.com`'s passkey key: no new attestation is needed.
+        assertNull(reposted.passkeyAttestationObject)
         // …and chains onto the record it replaces.
         assertEquals(2, reposted.claim.generation)
         assertEquals(enrolled.claim.digestHex(), reposted.claim.priorDigestHex)
@@ -474,7 +445,7 @@ class CloudRecoveryEnrollmentTest {
     }
 
     @Test
-    fun reEscrow_wrongPassphrase_mapsGate403ToValidation_withoutPosting() = runTest {
+    fun reEscrow_wrongPassphrase_failsTheUnwrap_withoutPosting() = runTest {
         val capturing = CapturingServer(MockFlagshipServerClient(simulatedLatencyMs = 0))
         enrollWithAdminRoot(capturing, ByteArray(32) { 0x11 })
         capturing.captured = null
@@ -489,47 +460,11 @@ class CloudRecoveryEnrollmentTest {
                 newAdminRootSeed = ByteArray(32) { 0x42 },
                 now = 1_700_000_000_001L,
             )
-            fail("a wrong passphrase must be refused by the gate")
+            fail("a wrong passphrase must fail the sanity unwrap")
         } catch (e: CloudRecoveryEnrollment.ValidationError) {
             assertEquals("That passphrase didn't match.", e.message)
         }
         assertNull("nothing may be posted on a refused fetch", capturing.captured)
-    }
-
-    @Test
-    fun reEscrow_stalePrfSaltHash_refused_withoutPosting() = runTest {
-        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        val capturing = CapturingServer(server)
-        enrollWithAdminRoot(capturing, ByteArray(32) { 0x11 })
-        capturing.captured = null
-        // Passes the fetch gate but lies about the salt commitment — the same
-        // malicious-.com defense restore() applies.
-        val poisoned = object : com.flagshipserver.app.api.FlagshipServerClient by capturing {
-            override suspend fun fetchWrappedUmkWithToken(
-                username: String,
-                fetchTokenHex: String,
-                issuedAt: Long,
-            ): com.flagshipserver.app.api.GatedRecoveryEnvelope {
-                val real = server.fetchWrappedUmkWithToken(username, fetchTokenHex, issuedAt)
-                return real.copy(prfSaltHash = "f".repeat(64))
-            }
-        }
-        try {
-            CloudRecoveryEnrollment.reEscrowAdminRoot(
-                server = poisoned,
-                passkeys = FakeCeremony(),
-                irk = irkForUmk(umkSeed),
-                irkPubHex = irkPubHexForUmk(umkSeed),
-                username = username,
-                passphrase = passphrase,
-                newAdminRootSeed = ByteArray(32) { 0x42 },
-                now = 1_700_000_000_001L,
-            )
-            fail("a stale prfSaltHash must be refused")
-        } catch (e: CloudRecoveryEnrollment.ValidationError) {
-            assertTrue(e.message!!.contains("prfSaltHash"))
-        }
-        assertNull("nothing may be posted on a salt mismatch", capturing.captured)
     }
 
     @Test
@@ -540,13 +475,7 @@ class CloudRecoveryEnrollmentTest {
         // A ceremony that asserts a DIFFERENT PRF secret — the sanity unwrap
         // of the fetched UMK must fail BEFORE the record is overwritten (else
         // we'd brick the escrow with a blob wrapped under the wrong key).
-        val wrongSecretCeremony = object : CloudRecoveryEnrollment.PasskeyCeremony {
-            override suspend fun create(username: String, prfEvalInput: ByteArray): Pair<String, ByteArray> =
-                throw IllegalStateException("re-escrow must never create a passkey")
-
-            override suspend fun assert(credentialId: String, prfEvalInput: ByteArray): ByteArray =
-                ByteArray(32) { 0x7f }
-        }
+        val wrongSecretCeremony = FakeCeremony { _, _ -> ByteArray(32) { 0x7f } }
         try {
             CloudRecoveryEnrollment.reEscrowAdminRoot(
                 server = capturing,
@@ -559,8 +488,9 @@ class CloudRecoveryEnrollmentTest {
                 now = 1_700_000_000_001L,
             )
             fail("a failed UMK sanity-unwrap must abort")
-        } catch (e: javax.crypto.AEADBadTagException) {
-            // expected — the wrap key is wrong
+        } catch (e: CloudRecoveryEnrollment.ValidationError) {
+            // expected — the wrap key is wrong (reads as a wrong passphrase)
+            assertEquals("That passphrase didn't match.", e.message)
         }
         assertNull("nothing may be posted after a failed sanity unwrap", capturing.captured)
     }

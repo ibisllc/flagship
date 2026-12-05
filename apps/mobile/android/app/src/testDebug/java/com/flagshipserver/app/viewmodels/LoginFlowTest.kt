@@ -74,53 +74,38 @@ class LoginFlowTest {
 
     private val webauthn = MockWebAuthnProvider()
 
-    /** Seed a Mock recovery envelope wrapped under the deterministic
-     *  Mock PRF secret for [credentialId], so the VM's PRF unwrap
-     *  recovers exactly [recoveredSeed]. */
-    private suspend fun seedRecoveryEnvelope(server: MockFlagshipServerClient) {
-        val prfSecret = webauthn.prfAssert(credentialId)
-        val wrapped = Recovery.wrap(recoveredSeed, prfSecret)
-        server.registerRecoveryEnvelope(
-            com.flagshipserver.app.keystore.makeRecoveryUpload(username = "demo", credentialIdHex = credentialId, wrappedUmk = wrapped, umkSeed = recoveredSeed),
-        )
-    }
-
-    /** The passphrase every gated-path test uses. */
+    /** The passphrase every seeded record uses. */
     private val gatedPassphrase = "correct horse battery"
 
-    /** Seed a MODERN (passphrase-gated) recovery record — the shape every
-     *  account enrolled since Task #74 has. The gate is what lets `.com`
-     *  attest that an unwrap was credentialed, which is what a follow-on
-     *  re-pair initiate must present: that request is otherwise signed
-     *  only by the key it asks to install, over a public `oldIrkPub`. */
-    private suspend fun seedGatedRecoveryEnvelope(server: MockFlagshipServerClient) {
-        val secrets = RecoveryDerivation.derivePassphraseSecrets(gatedPassphrase, "harry")
+    /** Seed a recovery record for [username] the way every record is since 0.5: the UMK wrapped
+     *  under the passkey's PRF output over the passphrase's salt, the passkey's attestation held by
+     *  `.com` (so it checks the assertion), nothing derived from the passphrase stored. */
+    private suspend fun seedFor(server: MockFlagshipServerClient, username: String, acmeScalar: ByteArray? = null) {
+        val secrets = RecoveryDerivation.derivePassphraseSecrets(gatedPassphrase, username)
         val prfSecret = webauthn.prfAssertWithSalt(credentialId, secrets.prfSalt)
         val wrapped = Recovery.wrap(recoveredSeed, prfSecret)
         server.registerRecoveryEnvelope(
             com.flagshipserver.app.keystore.makeRecoveryUpload(
-                username = "harry", credentialIdHex = credentialId, wrappedUmk = wrapped,
-                fetchTokenHashHex = RecoveryDerivation.sha256Hex(secrets.fetchToken),
-                prfSaltHashHex = RecoveryDerivation.sha256Hex(secrets.prfSalt),
+                username = username, credentialIdHex = credentialId, wrappedUmk = wrapped,
+                wrappedAcmeAccountKey = acmeScalar?.let { AcmeAccountKey.wrapForEscrow(it, prfSecret) },
                 umkSeed = recoveredSeed,
             ),
         )
     }
 
-    /** Seed an envelope that ALSO escrows an ACME account key (#28),
-     *  wrapped under the same Mock PRF secret. Returns the raw scalar so
-     *  the caller can assert it's restored into the Keystore. */
+    /** A record for both accounts the tests sign in as ("harry" single, "hilton" multi). */
+    private suspend fun seedRecoveryEnvelope(server: MockFlagshipServerClient) {
+        seedFor(server, "harry")
+        seedFor(server, "hilton")
+    }
+
+    private suspend fun seedGatedRecoveryEnvelope(server: MockFlagshipServerClient) = seedFor(server, "harry")
+
+    /** Seed a record that ALSO escrows an ACME account key (#28), wrapped under the same PRF
+     *  secret. Returns the raw scalar so the caller can assert it's restored into the Keystore. */
     private suspend fun seedRecoveryEnvelopeWithAcme(server: MockFlagshipServerClient): ByteArray {
-        val prfSecret = webauthn.prfAssert(credentialId)
-        val wrapped = Recovery.wrap(recoveredSeed, prfSecret)
         val acmeScalar = AcmeAccountKey.generateScalar()
-        server.registerRecoveryEnvelope(
-            com.flagshipserver.app.keystore.makeRecoveryUpload(
-                username = "demo", credentialIdHex = credentialId, wrappedUmk = wrapped,
-                wrappedAcmeAccountKey = AcmeAccountKey.wrapForEscrow(acmeScalar, prfSecret),
-                umkSeed = recoveredSeed,
-            ),
-        )
+        seedFor(server, "harry", acmeScalar)
         return acmeScalar
     }
 
@@ -137,7 +122,7 @@ class LoginFlowTest {
         totpEnrolled: Boolean = false,
         grace: String = if (kind == "multi") "24h-totp" else "3d",
         registeredIrkPubHex: String? = mismatchedRegisteredPub,
-        hasFetchGate: Boolean = false,
+        hasFetchGate: Boolean = recoveryPresent,
     ) = AccountResolution(
         username = username,
         exists = true,
@@ -205,14 +190,19 @@ class LoginFlowTest {
 
     // ─── 1b. passphrase-gated takeover (Task #74) ─────────────────────
 
-    /** Enroll a passphrase-gated record through the shared ceremony so the
-     *  Mock stores the fetchToken / prfSalt gate hashes; the passkey
-     *  ceremony folds the prfSalt into the secret exactly like
+    /** Enroll a record through the shared ceremony (with the passkey's
+     *  attestation, which `.com` needs); the passkey ceremony folds the
+     *  prfSalt into the secret exactly like
      *  MockWebAuthnProvider.prfAssertWithSalt, so the restore round-trips. */
     private suspend fun enrollGated(server: MockFlagshipServerClient, username: String) {
         val ceremony = object : com.flagshipserver.app.keystore.CloudRecoveryEnrollment.PasskeyCeremony {
             override suspend fun create(username: String, prfEvalInput: ByteArray) =
                 credentialId to webauthn.prfAssertWithSalt(credentialId, prfEvalInput)
+            override suspend fun createWithAttestation(username: String, prfEvalInput: ByteArray) =
+                com.flagshipserver.app.keystore.CloudRecoveryEnrollment.CreatedCredential(
+                    credentialId, webauthn.prfAssertWithSalt(credentialId, prfEvalInput),
+                    com.flagshipserver.app.core.RecoveryPasskey.base64url(byteArrayOf(0xa3.toByte(), 1, 2, 3)),
+                )
             override suspend fun assert(credentialId: String, prfEvalInput: ByteArray) =
                 webauthn.prfAssertWithSalt(credentialId, prfEvalInput)
         }
@@ -270,7 +260,7 @@ class LoginFlowTest {
         assertFalse(app.isPaired.first())
     }
 
-    @Test fun gated_wrongPassphrase_failsAtGate() = runTest {
+    @Test fun gated_wrongPassphrase_failsTheUnwrap() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         enrollGated(server, "harry")
         val m = vm(gatedResolution("harry", "single"), server, AppState())
@@ -278,7 +268,37 @@ class LoginFlowTest {
         m.begin()
         m.submitPassphrase("the wrong passphrase entirely")
 
-        assertTrue(m.phase.first() is LoginPhase.Failed)
+        // `.com` released the ciphertext for the passkey; the wrong passphrase picked another PRF salt.
+        assertEquals(LoginPhase.Failed("That passphrase didn't match."), m.phase.first())
+    }
+
+    /** A record set up before the passkey check (`hasFetchGate` false) can never be downloaded. */
+    @Test fun begin_recordWithoutThePasskeysKey_saysSetUpAgain() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        server.seedLegacyRecovery("harry")
+        val m = vm(resolution("harry", "single", recoveryPresent = true, hasFetchGate = false), server, AppState())
+
+        m.begin()
+
+        assertEquals(
+            LoginPhase.Failed("This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in."),
+            m.phase.first(),
+        )
+        assertTrue(server.passkeyFetches.isEmpty())
+    }
+
+    /** The admin's code check: the code goes with the fetch, asked through the prompt before the passkey. */
+    @Test fun gated_codeCheckOn_withoutAPrompt_failsInItsSentence() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        enrollGated(server, "harry")
+        server.recoveryTotpSecrets["harry"] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        val m = vm(gatedResolution("harry", "single"), server, AppState())
+
+        m.begin()
+        m.submitPassphrase(GATED_PASSPHRASE)
+
+        assertEquals(LoginPhase.Failed("Enter the 6-digit code from your authenticator app."), m.phase.first())
+        assertTrue("no passkey sheet without the code", server.passkeyFetches.isEmpty())
     }
 
     @Test fun gated_multi_unwraps_thenGatesOnSecondFactor() = runTest {
@@ -304,6 +324,7 @@ class LoginFlowTest {
         val m = vm(resolution("harry", "single", recoveryPresent = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
 
         assertEquals(
             LoginPhase.TakeoverReady(AccountResolution.GraceModel.ThreeDay),
@@ -367,6 +388,7 @@ class LoginFlowTest {
         val m = vm(resolution("harry", "single", recoveryPresent = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         // No account key on this fresh device before the takeover.
         Keystore.setActiveProfile("harry")
         assertFalse(Keystore.hasAcmeAccountKey())
@@ -391,6 +413,7 @@ class LoginFlowTest {
         val m = vm(resolution("harry", "single", recoveryPresent = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.confirmTakeover()
 
         assertArrayEquals(recoveredSeed, Keystore.currentUmkSeed())
@@ -419,6 +442,7 @@ class LoginFlowTest {
         )
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.confirmTakeover()
 
         // Phase A: instant pair — no grace, no re-pair, no staged rotation.
@@ -454,6 +478,7 @@ class LoginFlowTest {
             val registered = com.flagshipserver.app.keystore.IrkLineage.key(recoveredSeed, scheme, version).pubHex
             val m = vm(resolution("harry", "single", recoveryPresent = true, registeredIrkPubHex = registered), server, app)
             m.begin()
+            m.submitPassphrase(gatedPassphrase)
             m.confirmTakeover()
             assertEquals("$scheme v$version", LoginPhase.Opened, m.phase.first())
             assertNull("$scheme v$version: no re-pair", server.lastRePairInitiate)
@@ -472,6 +497,7 @@ class LoginFlowTest {
         val webV1 = com.flagshipserver.app.keystore.IrkLineage.key(recoveredSeed, com.flagshipserver.app.keystore.IrkLineage.Scheme.WEB, 1).pubHex
         val m = vm(resolution("harry", "multi", recoveryPresent = true, totpEnrolled = true, registeredIrkPubHex = webV1), server, app)
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.submitSecondFactor("123456", isRecoveryCode = false)
         m.confirmTakeover()
         assertTrue(m.phase.first() is LoginPhase.Grace)
@@ -497,6 +523,7 @@ class LoginFlowTest {
         )
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.confirmTakeover()
 
         assertEquals(LoginPhase.Opened, m.phase.first())
@@ -555,6 +582,7 @@ class LoginFlowTest {
         )
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.confirmTakeover()
 
         assertEquals(
@@ -595,6 +623,7 @@ class LoginFlowTest {
         )
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.confirmTakeover()
         assertEquals(LoginPhase.AwaitingSecondFactor, m.phase.first())
 
@@ -641,6 +670,7 @@ class LoginFlowTest {
         val m = vm(resolution("hilton", "multi", recoveryPresent = true, totpEnrolled = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
 
         // The passkey unwrapped, but the Worker requires a second factor
         // first — we must NOT have initiated re-pair yet.
@@ -656,6 +686,7 @@ class LoginFlowTest {
         val m = vm(resolution("hilton", "multi", recoveryPresent = true, totpEnrolled = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         // Defensive: a confirm with no factor staged must not re-pair.
         m.confirmTakeover()
 
@@ -671,6 +702,7 @@ class LoginFlowTest {
         val m = vm(resolution("hilton", "multi", recoveryPresent = true, totpEnrolled = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.submitSecondFactor("123456", isRecoveryCode = false)
         assertEquals(
             LoginPhase.TakeoverReady(AccountResolution.GraceModel.TwentyFourHourTotp),
@@ -706,6 +738,7 @@ class LoginFlowTest {
         val m = vm(resolution("hilton", "multi", recoveryPresent = true, totpEnrolled = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.submitSecondFactor("AAAA-BBBB", isRecoveryCode = true)
         m.confirmTakeover()
 
@@ -721,6 +754,7 @@ class LoginFlowTest {
         val m = vm(resolution("hilton", "multi", recoveryPresent = true, totpEnrolled = true), server, app)
 
         m.begin()
+        m.submitPassphrase(gatedPassphrase)
         m.submitSecondFactor("   ", isRecoveryCode = false)
 
         assertTrue(m.phase.first() is LoginPhase.Failed)

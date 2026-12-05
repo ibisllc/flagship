@@ -175,7 +175,7 @@ class RateLimitedTest {
             assertEquals("Too many tries for this account name. Try again in about 2 hours.", e.message)
         }
         try {
-            client.fetchWrappedUmkWithToken("plucky-avocet", "00", 1L)
+            client.fetchRecovery("plucky-avocet", 1L, kotlinx.serialization.json.JsonObject(emptyMap()))
             fail("expected a rate limit")
         } catch (e: HttpException) {
             assertEquals(429, e.status)

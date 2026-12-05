@@ -2,9 +2,9 @@
 // Kotlin mirror of FlagshipAPI/RecoveryRecordV2.swift and @flagship/protocol recoveryRecord.ts;
 // the shared vectors are packages/protocol/test-vectors/recovery-record/vectors.json.
 //
-// Every behaviour-changing value is signed: the ciphertext digests, the fetch-token and PRF-salt
-// hashes, the versions and policy, the record's generation and the digest of the record it
-// replaces. Optional escrows are never omitted: each is keep:<digest>, replace:<digest>, remove or
+// Every behaviour-changing value is signed: the ciphertext digests, the versions and policy, the
+// record's generation and the digest of the record it replaces. v3 (0.5) drops the passphrase-derived
+// fetch-token and PRF-salt hashes: `.com` keeps nothing derived from the recovery passphrase. Optional escrows are never omitted: each is keep:<digest>, replace:<digest>, remove or
 // none, so inheriting security state is a signed act.
 
 package com.flagshipserver.app.core
@@ -54,8 +54,6 @@ data class RecoveryRecordV2(
     val wrappedUmkDigestHex: String,
     val adminRoot: RecoveryEscrowChange,
     val acmeKey: RecoveryEscrowChange,
-    val fetchTokenHashHex: String,
-    val prfSaltHashHex: String,
     val kdfVersion: Int,
     val algVersion: Int,
     val policy: String,
@@ -73,9 +71,7 @@ data class RecoveryRecordV2(
         require(HEX64.matches(irkPubHex)) { "bad irkPubHex" }
         require(adminRootPubHex == "none" || HEX64.matches(adminRootPubHex)) { "bad adminRootPubHex" }
         require(Regex("^[0-9a-f]{16,512}$").matches(credentialIdHex)) { "bad credentialIdHex" }
-        for ((n, v) in listOf("wrappedUmkDigestHex" to wrappedUmkDigestHex, "fetchTokenHashHex" to fetchTokenHashHex, "prfSaltHashHex" to prfSaltHashHex)) {
-            require(HEX64.matches(v)) { "bad $n" }
-        }
+        require(HEX64.matches(wrappedUmkDigestHex)) { "bad wrappedUmkDigestHex" }
         require(kdfVersion == KDF_VERSION) { "bad kdfVersion" }
         require(algVersion == ALG_VERSION) { "bad algVersion" }
         require(policy == POLICY) { "bad policy" }
@@ -86,7 +82,7 @@ data class RecoveryRecordV2(
         require(!(priorDigestHex == "genesis" && generation != 1)) { "a genesis record is generation 1" }
         return listOf(
             TAG, op, username.lowercase(), irkPubHex, adminRootPubHex, credentialIdHex, wrappedUmkDigestHex,
-            adminRoot.canonical("adminRoot"), acmeKey.canonical("acmeKey"), fetchTokenHashHex, prfSaltHashHex,
+            adminRoot.canonical("adminRoot"), acmeKey.canonical("acmeKey"),
             kdfVersion.toString(), algVersion.toString(), policy, generation.toString(), nonceHex, priorDigestHex,
             issuedAt.toString(),
         ).joinToString("|").toByteArray(Charsets.UTF_8)
@@ -116,7 +112,7 @@ data class RecoveryRecordV2(
     }
 
     companion object {
-        const val TAG = "flagship/recovery-record/v2"
+        const val TAG = "flagship/recovery-record/v3"
         const val KDF_VERSION = 1
         const val ALG_VERSION = 1
         const val POLICY = "passkey-and-passphrase"
@@ -139,9 +135,12 @@ data class RecoveryRecordState(
     val digestHex: String? = null,
     val adminRootDigestHex: String? = null,
     val acmeKeyDigestHex: String? = null,
-    /** SEC-REPAIR-001: `.com` checks a passkey signature before releasing this record. False on a
-     *  record from before the check, which the apps offer once to update. */
-    val passkeyRequired: Boolean = false,
+    /** SEC-REPAIR-001: `.com` checks a passkey signature before releasing every record (0.5). */
+    val passkeyRequired: Boolean = true,
+    /** A record set up before the passkey check: it can never be fetched; set cloud recovery up again. */
+    val passkeyMissing: Boolean = false,
+    /** The admin's code check is on: the fetch needs a 6-digit authenticator code. */
+    val totpRequired: Boolean = false,
 )
 
 /** The signed claim `.com` serves with the ciphertext on the gated fetch. */
@@ -167,8 +166,6 @@ object RecoveryRecordChain {
         wrappedUmk: String,
         wrappedAdminRoot: String?,
         wrappedAcmeAccountKey: String?,
-        fetchTokenHashHex: String,
-        prfSaltHashHex: String,
         issuedAt: Long,
         op: String = "put",
         nonce: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) },
@@ -188,8 +185,6 @@ object RecoveryRecordChain {
             wrappedUmkDigestHex = requireNotNull(RecoveryRecordV2.sha256HexOfBase64(wrappedUmk)) { "bad wrappedUmk" },
             adminRoot = change(wrappedAdminRoot, current?.adminRootDigestHex),
             acmeKey = change(wrappedAcmeAccountKey, current?.acmeKeyDigestHex),
-            fetchTokenHashHex = fetchTokenHashHex,
-            prfSaltHashHex = prfSaltHashHex,
             kdfVersion = RecoveryRecordV2.KDF_VERSION,
             algVersion = RecoveryRecordV2.ALG_VERSION,
             policy = RecoveryRecordV2.POLICY,
