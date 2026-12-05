@@ -9,6 +9,7 @@ pub mod auth_state;
 pub mod authority_records;
 pub mod command;
 pub mod credential;
+pub mod disk_unlock_wrap;
 mod ed25519_strict;
 pub mod entitlements;
 pub mod error;
