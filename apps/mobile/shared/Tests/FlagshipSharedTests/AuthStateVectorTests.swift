@@ -1,9 +1,9 @@
 import XCTest
 @testable import FlagshipCore
 
-/// Pins the Swift `AuthState` (pq-suites.md §28, §32.3) to packages/protocol/test-vectors/auth-state
-/// (scripts/q01-vectors/auth-state.mjs): every hop, freshness, recovery and holder case. The projection cases are
-/// the box's (Rust keyd, Go premount) and are skipped here.
+/// Pins the Swift `AuthState` (pq-suites.md §28 R2, §32) to packages/protocol/test-vectors/auth-state
+/// (scripts/q01-vectors/auth-state.mjs): every hop, proposal, effective, cancel, recovery, touches, freshness and holder
+/// case. The projection cases are the box's (Rust keyd, Go premount) and are skipped here.
 final class AuthStateVectorTests: XCTestCase {
     private func vectors() throws -> JSONValue {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -20,6 +20,10 @@ final class AuthStateVectorTests: XCTestCase {
         return h!
     }
 
+    private func nameOf(_ v: JSONValue, _ h: JSONValue) -> String {
+        v["fixtures"]!["hops"]!.object!.first { $0.value == h }?.key ?? "?"
+    }
+
     private func chain(_ v: JSONValue, _ names: JSONValue?, now: Int64) throws -> AuthState.State? {
         var st: AuthState.State?
         for n in names?.array ?? [] { st = try AuthState.verifyHop(st, v["fixtures"]!["hops"]![n.string!]!, now: now) }
@@ -30,84 +34,134 @@ final class AuthStateVectorTests: XCTestCase {
         do { try body(); return "ok" } catch let r as AuthState.Refusal { return r.code } catch { return "\(error)" }
     }
 
+    private func recordJSON(_ v: JSONValue, _ r: AuthState.RecoveryRecord) -> JSONValue {
+        var o: [String: JSONValue] = ["proposalHash": .string(r.proposalHash), "person": .string(r.person), "baseVersion": .int(r.baseVersion),
+                                      "baseHash": .string(r.baseHash), "hop": .string(nameOf(v, r.hop)), "cancelBy": .int(r.cancelBy),
+                                      "firstSeenAt": .int(r.firstSeenAt), "state": .string(r.state)]
+        if let e = r.firstSeenElapsed { o["firstSeenElapsed"] = .int(e) }
+        if let d = r.decision { o["decision"] = d }
+        return .object(o)
+    }
+
+    private func proposal(_ v: JSONValue, _ p: JSONValue) -> AuthState.Proposal {
+        AuthState.Proposal(hop: hop(v, p["hop"]), proposalHash: p["proposalHash"]!.string!, person: p["person"]!.string!,
+                           baseVersion: p["baseVersion"]!.safeInt!, baseHash: p["baseHash"]!.string!, cancelBy: p["cancelBy"]!.safeInt!)
+    }
+
+    private func bool(_ v: JSONValue?) -> Bool? { if case .bool(let b)? = v { return b }; return nil }
+
     func testAuthStateVectors() throws {
         let v = try vectors()
         let now = v["now"]!.safeInt!
+        // `effect` names the state an effect entry produces; it has no hop of its own.
         for (n, h) in v["fixtures"]!["stateHashes"]!.object! {
-            XCTAssertEqual(try AuthState.stateHash(v["fixtures"]!["hops"]![n]!["body"]!), h.string, n)
+            guard let fixture = v["fixtures"]!["hops"]![n] else { continue }
+            XCTAssertEqual(try AuthState.stateHash(fixture["body"]!), h.string, n)
+        }
+        for (n, h) in v["fixtures"]!["proposalHashes"]!.object! {
+            XCTAssertEqual(try AuthState.proposalHash(v["fixtures"]!["hops"]![n]!), h.string, n)
         }
         var ran = 0
         for c in v["cases"]!.array! where c["kind"]?.string != "projection" {
             let name = c["name"]!.string!, expect = c["expect"]!.string!, input = c["input"]!
+            var out: JSONValue?
+            let got: String
             switch c["kind"]!.string! {
             case "hop":
                 let prev = try chain(v, input["chain"], now: now)
-                var out: JSONValue?
-                let got = code {
+                got = code {
                     let st = try input["hopJson"].flatMap(\.string).map { try AuthState.verifyHop(prev, text: $0, now: now) }
                         ?? AuthState.verifyHop(prev, hop(v, input["hop"]), now: now)
                     out = ["version": .int(st.body["version"]!.safeInt!), "stateHash": .string(st.stateHash)]
                 }
-                XCTAssertEqual(got, expect, name)
-                if let out { XCTAssertEqual(out, c["output"], name) }
-            case "freshness":
-                let head = try chain(v, input["head"], now: now)!
-                let cmd = input["command"].map { (signer: $0["signer"]!.string!, issuedAt: $0["issuedAt"]!.safeInt!) }
-                let cps = input["checkpoints"]!.array!
-                let d = AuthState.freshnessDetail(head, checkpoints: cps, now: now, command: cmd)
-                XCTAssertEqual(d == "fresh" ? "ok" : d, expect, name)
-                XCTAssertEqual(AuthState.freshness(head, checkpoints: cps, now: now, command: cmd),
-                               d == "fresh" || d == "needs-fetch" ? d : "auth-state-stale", name)
+            case "proposal":
+                let base = try chain(v, input["base"], now: now)!
+                got = code {
+                    let p = try AuthState.verifyProposal(base, hop(v, input["hop"]), now: now)
+                    out = ["proposalHash": .string(p.proposalHash), "person": .string(p.person), "cancelBy": .int(p.cancelBy)]
+                }
+            case "effective":
+                let entries = input["entries"]!.array!.map { hop(v, $0) }
+                let verify: ((JSONValue?) throws -> JSONValue)? = bool(input["decisions"]) == false ? nil : { try AuthState.decisionFields($0) }
+                let holder: AuthState.ChainHolder = input["holder"]?.string == "box" ? .box : input["holder"]?.string == "com" ? .com : .client
+                let wait = bool(input["waitPassed"]) == true
+                got = code {
+                    let r = try AuthState.effectiveHead(entries, now: now, holder: holder, verifyDecision: verify, waitPassed: { _ in wait },
+                                                        receiptVersion: input["receiptVersion"]?.safeInt)
+                    var o: [String: JSONValue] = ["version": .int(r.head.body["version"]!.safeInt!), "stateHash": .string(r.head.stateHash),
+                                                  "at": .int(Int64(r.at)), "pending": .int(Int64(r.pending))]
+                    if let s = r.stop { o["stop"] = .string(s) }
+                    out = .object(o)
+                }
+            case "cancel":
+                let base = try chain(v, input["base"], now: now)!
+                let p = try AuthState.verifyProposal(base, v["fixtures"]!["hops"]![input["proposal"]!.string!]!, now: now)
+                let head = input["head"]?.array != nil ? try chain(v, input["head"], now: now) : nil
+                got = code {
+                    let r = try AuthState.verifyRecoveryCancel(base: base, proposal: p, input["cancel"]!, head: head, now: now)
+                    var o: [String: JSONValue] = ["canceller": .string(r.canceller)]
+                    if let s = r.retired { o["retiredHash"] = .string(s.stateHash) }
+                    out = .object(o)
+                }
             case "recovery":
                 let head = try chain(v, input["head"], now: now)!
                 var rec: AuthState.RecoveryRecord?
                 if let r = input["record"], !r.isNull {
-                    rec = AuthState.RecoveryRecord(proposalHash: r["proposalHash"]!.string!, baseVersion: r["baseVersion"]!.safeInt!,
-                                                   baseHash: r["baseHash"]!.string!, hop: hop(v, r["hop"]), firstSeenAt: r["firstSeenAt"]!.safeInt!,
-                                                   cancelBy: r["cancelBy"]!.safeInt!, effectAt: r["effectAt"]!.safeInt!, retry: r["retry"] == .bool(true),
-                                                   state: r["state"]!.string!, cancelledAt: r["cancelledAt"]?.safeInt)
+                    rec = AuthState.RecoveryRecord(proposalHash: r["proposalHash"]!.string!, person: r["person"]!.string!,
+                                                   baseVersion: r["baseVersion"]!.safeInt!, baseHash: r["baseHash"]!.string!, hop: hop(v, r["hop"]),
+                                                   cancelBy: r["cancelBy"]!.safeInt!, firstSeenAt: r["firstSeenAt"]!.safeInt!,
+                                                   firstSeenElapsed: r["firstSeenElapsed"]?.safeInt, state: r["state"]!.string!,
+                                                   decision: r["decision"])
                 }
                 let at = input["now"]?.safeInt ?? now
                 let e = input["event"]!
-                let qualified = { AuthState.canCancelRecoveryIn(head, e["signer"]!.string!, now: at) }
                 let ev: AuthState.RecoveryEvent
                 switch e["type"]!.string! {
-                case "proposal": ev = .proposal(hop(v, e["hop"]))
-                case "cancel": ev = .cancel(proposalHash: e["proposalHash"]!.string!, issuedAt: e["issuedAt"]!.safeInt!, qualified: qualified())
-                case "hop": ev = .hop(qualified: qualified())
-                default: ev = .tick(comHead: e["comHead"] == .bool(true))
+                case "proposal": ev = .proposal(proposal(v, e["proposal"]!), grant: bool(e["grant"]) == true, elapsed: e["elapsed"]?.safeInt)
+                case "cancel": ev = .cancel(proposalHash: e["proposalHash"]!.string!, issuedAt: e["issuedAt"]!.safeInt!,
+                                            grant: bool(e["grant"]) == true, decision: e["decision"])
+                case "hop": ev = .hop(touches: bool(e["touches"]) == true)
+                default: ev = .tick(elapsed: e["elapsed"]?.safeInt, decision: e["decision"], receiptCovers: bool(e["receiptCovers"]) == true)
                 }
                 let holder: AuthState.RecoveryHolder = input["holder"]?.string == "com" ? .com : .box
-                var out: JSONValue?
-                let got = code {
-                    let (r, accept) = try AuthState.recoveryStep(rec, head: head, event: ev, now: at, holder: holder)
-                    let record: JSONValue = r.map { r in
-                        let name = v["fixtures"]!["hops"]!.object!.first { $0.value == r.hop }?.key ?? "?"
-                        var o: [String: JSONValue] = ["proposalHash": .string(r.proposalHash), "baseVersion": .int(r.baseVersion), "baseHash": .string(r.baseHash),
-                                                      "hop": .string(name), "firstSeenAt": .int(r.firstSeenAt), "cancelBy": .int(r.cancelBy),
-                                                      "effectAt": .int(r.effectAt), "retry": .bool(r.retry), "state": .string(r.state)]
-                        if let c = r.cancelledAt { o["cancelledAt"] = .int(c) }
-                        return .object(o)
-                    } ?? .null
-                    out = ["record": record, "accept": .bool(accept)]
+                do {
+                    let r = try AuthState.recoveryStep(rec, head: head, event: ev, now: at, holder: holder)
+                    got = r.record?.state ?? "ok"
+                    out = ["record": r.record.map { recordJSON(v, $0) } ?? .null, "effect": .bool(r.effect), "retire": .bool(r.retire)]
+                } catch let r as AuthState.Refusal {
+                    got = r.code
                 }
-                XCTAssertEqual(got, expect, name)
-                if let out { XCTAssertEqual(out, c["output"], name) }
+            case "touches":
+                let prev = try chain(v, input["chain"], now: now)!
+                let t = AuthState.hopTouchesPerson(prev.body, v["fixtures"]!["hops"]![input["hop"]!.string!]!["body"]!, input["person"]!.string!)
+                got = "ok"
+                out = ["touches": .bool(t)]
+            case "freshness":
+                let h = input["head"]!
+                let receipts = input["receipts"]!.array!.map {
+                    AuthState.VerifiedHeadReceipt(accountId: $0["accountId"]!.string!, version: $0["version"]!.safeInt!, stateHash: $0["stateHash"]!.string!,
+                                                  pending: $0["pending"]?.string ?? "none", issuedAt: $0["issuedAt"]!.safeInt!,
+                                                  firstVerifiedAt: $0["firstVerifiedAt"]!.safeInt!,
+                                                  elapsedSinceVerifyMs: $0["elapsedSinceVerifyMs"]!.safeInt!, verifiedThisBoot: bool($0["verifiedThisBoot"]))
+                }
+                got = AuthState.receiptFreshness(accountId: h["accountId"]!.string!, version: h["version"]!.safeInt!,
+                                                 stateHash: h["stateHash"]!.string!, receipts: receipts)
+                out = ["result": .string(got)]
             case "holder":
                 let f = input["floor"].flatMap { $0.isNull ? nil : (version: $0["version"]!.safeInt!, stateHash: $0["stateHash"]!.string!) }
                 let off = (version: input["offered"]!["version"]!.safeInt!, stateHash: input["offered"]!["stateHash"]!.string!)
                 var acc: [Int64: String] = [:]
                 for (k, x) in input["accepted"]?.object ?? [:] { acc[Int64(k)!] = x.string! }
-                var out: JSONValue?
-                let got = code { out = ["result": .string(try AuthState.holderCheck(floor: f, offered: off, accepted: acc))] }
-                XCTAssertEqual(got, expect, name)
-                if let out { XCTAssertEqual(out, c["output"], name) }
+                got = code { out = ["result": .string(try AuthState.holderCheck(floor: f, offered: off, accepted: acc))] }
             default:
                 XCTFail("unknown kind \(c["kind"]!)")
+                continue
             }
+            XCTAssertEqual(got, expect, name)
+            if let want = c["output"] { XCTAssertEqual(out, want, name) }
             ran += 1
         }
-        XCTAssertGreaterThan(ran, 50)
+        XCTAssertGreaterThan(ran, 150)
     }
 
     func testUnsupportedVersionNamesWhatItGot() throws {

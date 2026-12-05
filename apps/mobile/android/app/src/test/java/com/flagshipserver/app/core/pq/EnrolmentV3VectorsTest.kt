@@ -4,7 +4,6 @@ import com.flagshipserver.app.core.pq.PqVectors.h
 import com.flagshipserver.app.core.pq.PqVectors.x
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -107,7 +106,7 @@ class EnrolmentV3VectorsTest {
         assertEquals("ok", EnrolmentV3.verifyProof(rec, secret, transcript, proof))
         assertEquals("pop-bad-signature", EnrolmentV3.verifyProof(rec, secret, x(ByteArray(32)), proof))
         val hops = cases("result-member-phone")["input"]!!.jsonObject["message"]!!.jsonObject["hops"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("enrol-mismatch", code { EnrolmentV3.result(hops, JsonNull, rec.credIdHex, rec.credIdHex, rec) })
+        assertEquals("enrol-mismatch", code { EnrolmentV3.result(hops, rec.credIdHex, rec.credIdHex, rec) })
     }
 
     private fun cases(name: String) = v["cases"]!!.jsonArray.map { it.jsonObject }.first { it.s("name") == name }

@@ -109,7 +109,7 @@ final class EnrolmentV3VectorTests: XCTestCase {
         XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: ch.secret, transcript: PqBin.hex(PqBin.random(32)), proof: proof), "pop-bad-signature")
         let hops = c["input"]!["message"]!["hops"]!.array!
         XCTAssertEqual(code {
-            _ = try EnrolmentV3.result(hops: hops, checkpoint: .null, approverCredId: rec.credIdHex, credId: rec.credIdHex, record: rec)
+            _ = try EnrolmentV3.result(hops: hops, approverCredId: rec.credIdHex, credId: rec.credIdHex, record: rec)
         }, "enrol-mismatch")
     }
 }

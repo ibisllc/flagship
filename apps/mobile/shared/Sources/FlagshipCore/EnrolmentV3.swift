@@ -195,7 +195,7 @@ extension EnrolmentV3 {
     /// D, step 5. `hops` ends with the hop D just signed adding the credential; `approverCredId` is D's own
     /// credential. A secret the entry allows but the caller did not pass throws. `eseeds` and `issuedAt` are for
     /// vectors only.
-    public static func result(hops: [JSONValue], checkpoint: JSONValue, approverCredId: String, credId: String, record r: CredentialRecord,
+    public static func result(hops: [JSONValue], approverCredId: String, credId: String, record r: CredentialRecord,
                               subRoots: [String: String]? = nil, walletKey: [UInt8]? = nil, umk: [UInt8]? = nil, issuedAt: UInt64? = nil,
                               eseeds: (subRoots: [UInt8]?, wallet: [UInt8]?, umk: [UInt8]?)? = nil) throws -> JSONValue {
         guard let first = hops.first?["body"], let head = hops.last?["body"],
@@ -203,7 +203,7 @@ extension EnrolmentV3 {
         let allow = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: entry["permissions"]?.array?.compactMap(\.string) ?? [])
         guard let kb = r.kemBackupPub else {
             if allow.subRoots || allow.wallet || allow.umk { throw EnrolError("enrol-mismatch") }
-            return .object(["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops), "checkpoint": checkpoint])
+            return .object(["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops)])
         }
         let ctx = sealContext(accountId: head["accountId"]?.string ?? "", credId: credId, umkEpoch: head["umkEpoch"]?.safeInt ?? 0)
         let at = issuedAt ?? UInt64(Date().timeIntervalSince1970 * 1000)
@@ -213,7 +213,7 @@ extension EnrolmentV3 {
                 ?? PqHybrid.hybridSeal(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt)
             return .string(PqBin.hex(sealed))
         }
-        var out: [String: JSONValue] = ["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops), "checkpoint": checkpoint]
+        var out: [String: JSONValue] = ["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops)]
         if allow.subRoots {
             guard let sr = subRoots else { throw EnrolError("enrol-mismatch") }
             var obj: [String: JSONValue] = [:]
@@ -231,14 +231,14 @@ extension EnrolmentV3 {
         return .object(out)
     }
 
-    /// S, after step 5: verifies the chain from `genesisHash` (§28.3 codes), the checkpoint of the head (§28.7), that
+    /// S, after step 5: verifies the chain from `genesisHash` (§28.3 codes; R2: the head receipt replaces the checkpoint), that
     /// the head holds this credential with its record and at most the requested permissions, that exactly the allowed
     /// secrets are present and were sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
     public static func acceptResult(message: JSONValue, credId: String, recordHash: String, requested: [String],
                                     kemBackupSeed: [UInt8]?, now: Int64) throws -> Accepted {
         guard let m = message.object else { throw EnrolError("bad-encoding") }
         if m["t"]?.string != "enrol-result" { throw EnrolError(m["t"]?.isJSString == true ? "unsupported-version" : "bad-encoding") }
-        try exactKeys(m, ["t", "genesisHash", "hops", "checkpoint"], ["subRoots", "wallet", "umk"])
+        try exactKeys(m, ["t", "genesisHash", "hops"], ["subRoots", "wallet", "umk"])
         guard let genesis = m["genesisHash"]?.string, CanonicalJson.isLowerHex(genesis, bytes: 32),
               let hops = m["hops"]?.array, !hops.isEmpty else { throw EnrolError("bad-encoding") }
         for k in ["subRoots", "wallet", "umk"] where m[k] != nil && !CanonicalJson.isLowerHex(m[k]) { throw EnrolError("bad-encoding") }
@@ -250,8 +250,6 @@ extension EnrolmentV3 {
         }
         guard let state = st else { throw EnrolError("bad-encoding") }
         if (try? AuthState.stateHash(hops[0]["body"] ?? .null)) != genesis { throw EnrolError("auth-state-chain") }
-        let cp = AuthState.verifyCheckpoint(state, m["checkpoint"]!, now: now)
-        if cp != "ok" { throw EnrolError(cp == "needs-fetch" ? "auth-state-unknown" : cp) }
         guard let entry = AuthState.credentialIn(state.body, credId, now: now), entry["recordHash"]?.string == recordHash else {
             throw EnrolError("enrol-mismatch")
         }

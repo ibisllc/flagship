@@ -172,7 +172,7 @@ object EnrolmentV3 {
      * A secret the entry allows but the caller did not pass throws. [issuedAt] and the eseeds are for vectors only.
      */
     fun result(
-        hops: List<JsonObject>, checkpoint: JsonElement, approverCredId: String, credId: String, record: CredentialRecord,
+        hops: List<JsonObject>, approverCredId: String, credId: String, record: CredentialRecord,
         subRoots: Map<String, String>? = null, walletKey: ByteArray? = null, umk: ByteArray? = null, issuedAt: Long? = null,
         subRootsEseed: ByteArray? = null, walletEseed: ByteArray? = null, umkEseed: ByteArray? = null,
     ): JsonObject {
@@ -191,7 +191,7 @@ object EnrolmentV3 {
             return s(PqHex.encode(sealed))
         }
         val out = linkedMapOf<String, JsonElement>(
-            "t" to s("enrol-result"), "genesisHash" to s(AuthState.stateHash(first)), "hops" to JsonArray(hops), "checkpoint" to checkpoint,
+            "t" to s("enrol-result"), "genesisHash" to s(AuthState.stateHash(first)), "hops" to JsonArray(hops),
         )
         if (allow.subRoots) {
             val sr = subRoots ?: throw EnrolException("enrol-mismatch")
@@ -204,14 +204,14 @@ object EnrolmentV3 {
     }
 
     /**
-     * S, after step 5: verifies the chain from `genesisHash` (§28.3 codes), the checkpoint of the head (§28.7), that the
+     * S, after step 5: verifies the chain from `genesisHash` (§28.3 codes; R2: the head receipt replaces the checkpoint), that the
      * head holds this credential with its record and at most the requested permissions, that exactly the allowed secrets
      * are present and were sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
      */
     fun acceptResult(message: JsonElement, credId: String, recordHash: String, requested: List<String>, kemBackupSeed: ByteArray?, now: Long): Accepted {
         val m = message as? JsonObject ?: bad()
         if (m["t"].str() != "enrol-result") refusedType(m["t"])
-        exactKeys(m, listOf("t", "genesisHash", "hops", "checkpoint"), listOf("subRoots", "wallet", "umk"))
+        exactKeys(m, listOf("t", "genesisHash", "hops"), listOf("subRoots", "wallet", "umk"))
         val genesis = m["genesisHash"].str()
         val hops = m["hops"] as? JsonArray
         if (!isHex(genesis, 32) || hops == null || hops.isEmpty()) bad()
@@ -225,8 +225,6 @@ object EnrolmentV3 {
         val state = st ?: bad()
         val firstBody = (hops[0] as? JsonObject)?.get("body")
         if (firstBody == null || AuthState.stateHash(firstBody) != genesis) throw EnrolException("auth-state-chain")
-        val cp = AuthState.verifyCheckpoint(state, m["checkpoint"]!!, now)
-        if (cp != "ok") throw EnrolException(if (cp == "needs-fetch") "auth-state-unknown" else cp)
         val entry = AuthState.credentialIn(state.body, credId, now)
         if (entry == null || entry["recordHash"].str() != recordHash) throw EnrolException("enrol-mismatch")
         val permissions = perms(entry)

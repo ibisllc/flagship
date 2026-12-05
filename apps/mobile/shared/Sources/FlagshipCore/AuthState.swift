@@ -1,40 +1,44 @@
 import Foundation
 
-/// Verify-only Swift port of packages/protocol/src/authState.ts: the account's authorization state
-/// (`flagship/auth-state/v1`, pq-suites.md §28), checkpoints and the 24-hour rule (§28.7), the recovery-replace
-/// machine (§32.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
+/// Verify-only Swift port of packages/protocol/src/authState.ts (spec R2): the account's authorization state
+/// (`flagship/auth-state/v1`, pq-suites.md §28: people, per-person recovery factors), the recovery-replace delta, its
+/// effect entry and the effective head (§28.10), the cancel (§32.6), the recovery machine (§32.3), the receipt
+/// freshness hook (§26.7.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
 /// Pinned by packages/protocol/test-vectors/auth-state (AuthStateVectorTests). Clean cutover (§26.1): one version;
 /// any other is refused with `unsupported-version`.
 ///
-/// Public API: AuthState.State, AuthState.Refusal, verifyHop, stateHash, verifyCheckpoint, freshnessDetail,
-/// freshness, holderCheck, RecoveryRecord, RecoveryEvent, recoveryStep, parsePermission, isSensitive,
-/// credentialId, recordHash, verifyCredentialSignature.
+/// Public API: AuthState.State, AuthState.Refusal, verifyHop, verifyChain, stateHash, proposalHash, hopTouchesPerson,
+/// verifyProposal, applyRecoveryDelta, decisionFields, effectiveHead, requireEffective, receiptFreshness, holderCheck,
+/// verifyRecoveryCancel, RecoveryRecord, RecoveryEvent, recoveryStep, parsePermission, isSensitive, credentialId,
+/// recordHash, verifyCredentialSignature.
 public enum AuthState {
     public static let tagAuthState = "flagship/auth-state/v1"
-    public static let tagAuthCheckpoint = "flagship/auth-checkpoint/v1"
+    public static let tagRecoveryProposal = "flagship/recovery-proposal/v1"
+    public static let tagRecoveryCancel = "flagship/recovery-cancel/v1"
     public static let tagCredentialId = "flagship/credential-id/v1"
     public static let tagCredentialRecord = "flagship/credential-record/v1"
     public static let skewMs: Int64 = 300_000
-    public static let checkpointMaxAgeMs: Int64 = 86_400_000
+    public static let receiptMaxAgeMs: Int64 = 86_400_000
     public static let recoveryDelaySec: Int64 = 259_200
-    /// §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled.
-    public static let recoveryRetryDelayMs: Int64 = 604_800_000
-    public static let recoveryRetryWindowMs: Int64 = 2_592_000_000
-    static let commandWindowR: Int64 = 600_000
+    public static let maxSafe: Int64 = 9_007_199_254_740_991
     static let adminKinds = ["phone", "key-surface"]
     /// §26.8 caps (`bad-encoding` above them).
-    static let capCredentials = 128, capServers = 64, capPermissions = 64, capRecords = 16, capSigs = 3, capBodyBytes = 262_144
+    static let capCredentials = 128, capPeople = 64, capServers = 64, capPermissions = 64, capRecords = 16, capSigs = 3, capBodyBytes = 262_144
     static let zeroHash = String(repeating: "0", count: 64)
-    static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate"]
-    static let roles = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"]
+    static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire"]
+    static let roles = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new"]
+    static let levels = ["admin", "member"]
     static let kinds = ["phone", "watch", "browser", "key-surface", "share"]
     static let custody = ["software", "hardware-wrapped", "hardware"]
+    static let fixedPerms = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet",
+                             "use:apps", "use:directory", "use:household", "use:calls", "use:vault"]
 
-    /// A §26.5 refusal; `got` names the version received for `unsupported-version`.
+    /// A §26.5 refusal; `got` names the version received for `unsupported-version`; `at` the entry index of a chain walk.
     public struct Refusal: Error, Equatable {
         public let code: String
         public let got: String?
-        init(_ code: String, got: String? = nil) { self.code = code; self.got = got }
+        public var at: Int?
+        init(_ code: String, got: String? = nil, at: Int? = nil) { self.code = code; self.got = got; self.at = at }
     }
 
     /// An accepted state: its body, hash and the records (by recordHash) its credentials name.
@@ -68,6 +72,21 @@ public enum AuthState {
         return (try? CanonicalJson.canonicalJson(v)) ?? "?"
     }
     static func canon(_ v: JSONValue?) -> String? { try? CanonicalJson.canonicalJson(v ?? .null) }
+    static func same(_ a: JSONValue?, _ b: JSONValue?) -> Bool { canon(a) == canon(b) }
+    static func canonBytes(_ v: JSONValue) throws -> [UInt8] {
+        do { return try CanonicalJson.canonicalJsonBytes(v) } catch { throw Refusal("bad-encoding") }
+    }
+    static func arr(_ v: JSONValue?, _ k: String) -> [JSONValue] { v?[k]?.array ?? [] }
+    static func with(_ v: JSONValue, _ changes: [String: JSONValue]) -> JSONValue {
+        var o = v.object ?? [:]
+        for (k, x) in changes { o[k] = x }
+        return .object(o)
+    }
+    static func without(_ v: JSONValue, _ key: String) -> JSONValue {
+        var o = v.object ?? [:]
+        o[key] = nil
+        return .object(o)
+    }
 
     public static func credentialId(edPub: [UInt8], mldsaPub: [UInt8]) -> String {
         CanonicalJson.hex(Array(CanonicalJson.sha256(Array(tagCredentialId.utf8) + edPub + mldsaPub)))
@@ -77,6 +96,11 @@ public enum AuthState {
     }
     public static func stateHash(_ body: JSONValue) throws -> String {
         lpTagHash(tagAuthState, try CanonicalJson.canonicalJsonBytes(body))
+    }
+    /// §32.2: the recovery-replace hop without its `rp3`.
+    public static func proposalHash(_ hop: JSONValue) throws -> String {
+        let o: JSONValue = ["body": hop["body"] ?? .null, "records": hop["records"] ?? .null, "sigs": hop["sigs"] ?? .null]
+        return lpTagHash(tagRecoveryProposal, try CanonicalJson.canonicalJsonBytes(o))
     }
     static func recordId(_ r: JSONValue) -> String { credentialId(edPub: unhex(str(r, "edPub")), mldsaPub: unhex(str(r, "mldsaPub"))) }
 
@@ -95,11 +119,13 @@ public enum AuthState {
         if edOk && mlOk { return "ok" }
         return edOk || mlOk ? "mixed-credential" : "bad-signature"
     }
+    static func verifySig(_ keys: JSONValue?, _ purpose: String, _ payload: [UInt8], _ s: JSONValue) -> String {
+        verifyCredentialSignature(edPub: str(keys, "edPub"), mldsaPub: str(keys, "mldsaPub"), purpose: purpose, payload: payload, sig: s)
+    }
 
     /// §28.4 grammar: (name, server).
     public static func parsePermission(_ p: String) -> (name: String, server: String?)? {
-        let fixed = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet"]
-        if fixed.contains(p) { return (p, nil) }
+        if fixedPerms.contains(p) { return (p, nil) }
         guard let i = p.firstIndex(of: ":") else { return nil }
         let name = String(p[..<i]), server = String(p[p.index(after: i)...])
         let hex64 = server.utf8.count == 64 && CanonicalJson.isLowerHex(server)
@@ -116,8 +142,13 @@ public enum AuthState {
     }
     static func perms(_ c: JSONValue) -> [String] { c["permissions"]?.array?.compactMap(\.string) ?? [] }
     static func active(_ c: JSONValue, _ now: Int64) -> Bool { c["expiresAt"].flatMap(\.safeInt).map { now <= $0 } ?? true }
+    /// The entry for `id` if it is unexpired at `now` (§28.1 R2): the hop's `issuedAt` for historical validation.
     public static func credentialIn(_ body: JSONValue, _ id: String, now: Int64) -> JSONValue? {
-        body["credentials"]?.array?.first { str($0, "id") == id && active($0, now) }
+        guard let c = body["credentials"]?.array?.first(where: { str($0, "id") == id }), active(c, now) else { return nil }
+        return c
+    }
+    public static func personIn(_ body: JSONValue, _ id: String) -> JSONValue? {
+        body["people"]?.array?.first { str($0, "id") == id }
     }
 
     // MARK: parsing (§28.1, §28.2)
@@ -129,12 +160,41 @@ public enum AuthState {
     static func hexOk(_ v: JSONValue?, _ n: Int? = nil) -> Bool { CanonicalJson.isLowerHex(v, bytes: n) }
     static func time(_ v: JSONValue?) -> Bool { v?.time != nil }
     static func pos(_ v: JSONValue?) -> Bool { (v?.safeInt ?? 0) >= 1 }
+    static func labelOk(_ l: JSONValue) -> Bool { hexOk(l) && (l.string?.utf8.count ?? 0) >= 56 }
+    /// `rp3` is `.com`'s own factor grant (§32.2); verifiers only bound its shape.
+    static func rp3Ok(_ v: JSONValue) -> Bool {
+        guard let s = v.string, s.hasPrefix("rp3.") else { return false }
+        let rest = s.utf8.dropFirst(4)
+        return (1...256).contains(rest.count) && rest.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x7a).contains($0) || $0 == 0x2e }
+    }
+    /// Wire text is read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`.
+    static func textOrObj(_ v: JSONValue) throws -> JSONValue {
+        guard case .string(let t) = v else { return v }
+        guard !StrictJson.hasDuplicateMember(Data(t.utf8)), let p = JSONValue.parse(t) else { throw Refusal("bad-encoding") }
+        return p
+    }
 
-    static func parseSignerKey(_ v: JSONValue?) throws {
+    static func parseSignerKey(_ v: JSONValue?, extra: [String] = []) throws {
         let o = try obj(v)
-        try exactKeys(o, ["id", "edPub", "mldsaPub"])
+        try exactKeys(o, ["id", "edPub", "mldsaPub"] + extra)
         try ensure(hexOk(o["id"], 32) && hexOk(o["edPub"], 32) && hexOk(o["mldsaPub"], 1952))
         try ensure(credentialId(edPub: unhex(str(v, "edPub")), mldsaPub: unhex(str(v, "mldsaPub"))) == str(v, "id"))
+    }
+    static func parseRecoverySet(_ v: JSONValue?) throws {
+        try parseSignerKey(v, extra: ["escrowKemPub", "escrowKemKeyId", "escrowDigest"])
+        try ensure(hexOk(v?["escrowKemPub"], 1216) && hexOk(v?["escrowKemKeyId"], 32) && hexOk(v?["escrowDigest"], 32))
+        try ensure(CanonicalJson.hex(PqHybrid.pqKeyId(suite: 0x0001, publicKey: unhex(str(v, "escrowKemPub")))) == str(v, "escrowKemKeyId"))
+    }
+    static func parsePeople(_ v: JSONValue?) throws {
+        guard let people = v?.array, people.count <= capPeople else { throw Refusal("bad-encoding") }
+        for p in people {
+            let o = try obj(p)
+            try exactKeys(o, ["id", "level"], ["label", "recovery"])
+            try ensure(hexOk(o["id"], 16) && levels.contains(o["level"]?.string ?? ""))
+            if let l = o["label"] { try ensure(labelOk(l)) }
+            if let r = o["recovery"] { try parseRecoverySet(r) }
+        }
+        try ensure(sorted(people.map { str($0, "id") }))
     }
     static func isDnsName(_ d: String) -> Bool {
         let labels = d.split(separator: ".", omittingEmptySubsequences: false)
@@ -144,21 +204,46 @@ public enum AuthState {
                 l.utf8.allSatisfy { (0x61...0x7a).contains($0) || (0x30...0x39).contains($0) || $0 == 0x2d }
         }
     }
+    @discardableResult
+    static func parseEntries(_ v: JSONValue?, cap: Int) throws -> [JSONValue] {
+        guard let creds = v?.array, creds.count <= cap else { throw Refusal("bad-encoding") }
+        for e in creds {
+            let m = try obj(e)
+            guard kinds.contains(str(e, "kind")) else { throw Refusal("unsupported-version", got: gotString(m["kind"])) }
+            let share = str(e, "kind") == "share"
+            try exactKeys(m, ["id", "kind", "recordHash", "custody", "permissions"] + (share ? ["servers"] : ["person"]), ["label", "expiresAt"])
+            if share {
+                guard let sv = m["servers"]?.array, !sv.isEmpty else { throw Refusal("bad-encoding") }
+                let ids = sv.compactMap(\.string)
+                try ensure(ids.count == sv.count && sv.allSatisfy { hexOk($0, 32) } && sorted(ids))
+            } else {
+                try ensure(hexOk(m["person"], 16))
+            }
+            try ensure(hexOk(m["id"], 32) && hexOk(m["recordHash"], 32) && custody.contains(str(e, "custody")))
+            guard let ps = m["permissions"]?.array, !ps.isEmpty, ps.count <= capPermissions else { throw Refusal("bad-encoding") }
+            let names = ps.compactMap(\.string)
+            try ensure(names.count == ps.count && names.allSatisfy { parsePermission($0) != nil } && sorted(names))
+            if let l = m["label"] { try ensure(labelOk(l)) }
+            if let x = m["expiresAt"] { try ensure(time(x)) }
+        }
+        try ensure(sorted(creds.map { str($0, "id") }))
+        return creds
+    }
     static func parseBody(_ b: JSONValue?, gym: Bool) throws {
         let o = try obj(b)
         guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
         guard transitions.contains(str(b, "transition")) else { throw Refusal("unsupported-version", got: gotString(o["transition"])) }
         try exactKeys(o, ["v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-                          "recoveryAuthority", "recoveryDelaySec", "servers", "credentials"], ["policy"])
+                          "people", "recoveryDelaySec", "servers", "credentials"], ["policy"])
         try ensure(hexOk(o["accountId"], 16) && pos(o["version"]) && hexOk(o["prevHash"], 32) && time(o["issuedAt"]) && pos(o["umkEpoch"]))
         try parseSignerKey(o["umkProofKey"])
-        try parseSignerKey(o["recoveryAuthority"])
         let r = try obj(o["accountBackupRecipient"])
         try exactKeys(r, ["keyId", "xwingPub"])
         try ensure(hexOk(r["keyId"], 32) && hexOk(r["xwingPub"], 1216))
         try ensure(CanonicalJson.hex(PqHybrid.pqKeyId(suite: 0x0001, publicKey: unhex(str(o["accountBackupRecipient"], "xwingPub")))) ==
             str(o["accountBackupRecipient"], "keyId"))
         try ensure(gym ? pos(o["recoveryDelaySec"]) : o["recoveryDelaySec"]?.safeInt == recoveryDelaySec)
+        try parsePeople(o["people"])
         guard let servers = o["servers"]?.array, servers.count <= capServers else { throw Refusal("bad-encoding") }
         var domains = Set<String>()
         for e in servers {
@@ -171,31 +256,27 @@ public enum AuthState {
             try ensure(domains.insert(str(e, "domain")).inserted)
         }
         try ensure(sorted(servers.map { str($0, "serverId") }))
-        guard let creds = o["credentials"]?.array, creds.count <= capCredentials else { throw Refusal("bad-encoding") }
-        for e in creds {
-            let m = try obj(e)
-            guard kinds.contains(str(e, "kind")) else { throw Refusal("unsupported-version", got: gotString(m["kind"])) }
-            let share = str(e, "kind") == "share"
-            try exactKeys(m, ["id", "kind", "recordHash", "custody", "permissions"] + (share ? ["servers"] : []), ["label", "expiresAt"])
-            if share {
-                guard let sv = m["servers"]?.array, !sv.isEmpty else { throw Refusal("bad-encoding") }
-                let ids = sv.compactMap(\.string)
-                try ensure(ids.count == sv.count && sv.allSatisfy { hexOk($0, 32) } && sorted(ids))
-            }
-            try ensure(hexOk(m["id"], 32) && hexOk(m["recordHash"], 32) && custody.contains(str(e, "custody")))
-            guard let ps = m["permissions"]?.array, !ps.isEmpty, ps.count <= capPermissions else { throw Refusal("bad-encoding") }
-            let names = ps.compactMap(\.string)
-            try ensure(names.count == ps.count && names.allSatisfy { parsePermission($0) != nil } && sorted(names))
-            if let l = m["label"] { try ensure(hexOk(l) && (l.string?.utf8.count ?? 0) >= 56) }
-            if let x = m["expiresAt"] { try ensure(time(x)) }
-        }
-        try ensure(sorted(creds.map { str($0, "id") }))
+        try parseEntries(o["credentials"], cap: capCredentials)
         try ensure(((try? CanonicalJson.canonicalJsonBytes(b ?? .null))?.count ?? Int.max) <= capBodyBytes)
         if let p = o["policy"] {
             let pm = try obj(p)
             try exactKeys(pm, ["minCustody"])
             for (k, v) in try obj(pm["minCustody"]) { try ensure(parsePermission(k) != nil && custody.contains(v.string ?? "")) }
         }
+    }
+    static func parseDelta(_ b: JSONValue?) throws {
+        let o = try obj(b)
+        guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
+        guard str(b, "transition") == "recovery-replace" else { throw Refusal("unsupported-version", got: gotString(o["transition"])) }
+        try exactKeys(o, ["v", "accountId", "transition", "issuedAt", "baseVersion", "baseHash", "person", "add", "remove"], ["recovery"])
+        try ensure(hexOk(o["accountId"], 16) && time(o["issuedAt"]) && pos(o["baseVersion"]) && hexOk(o["baseHash"], 32) && hexOk(o["person"], 16))
+        let add = try parseEntries(o["add"], cap: capRecords)
+        for a in add where str(a, "kind") == "share" || str(a, "person") != str(b, "person") { throw Refusal("bad-encoding") }
+        guard let rm = o["remove"]?.array, rm.count <= capCredentials, rm.allSatisfy({ hexOk($0, 32) }),
+              sorted(rm.compactMap(\.string)) else { throw Refusal("bad-encoding") }
+        if let r = o["recovery"] { try parseRecoverySet(r) }
+        try ensure(!(add.isEmpty && rm.isEmpty && o["recovery"] == nil))
+        try ensure(((try? CanonicalJson.canonicalJsonBytes(b ?? .null))?.count ?? Int.max) <= capBodyBytes)
     }
     static func parseSig(_ v: JSONValue) throws {
         let o = try obj(v)
@@ -204,11 +285,16 @@ public enum AuthState {
         if role == "credential" {
             try exactKeys(o, ["role", "cred"], ["ed", "mldsa"])
             try ensure(hexOk(o["cred"], 32))
+        } else if role == "recovery-authority" || role == "recovery-authority-new" {
+            try exactKeys(o, ["role", "person"], ["ed", "mldsa"])
+            try ensure(hexOk(o["person"], 16))
         } else {
             try exactKeys(o, ["role"], ["ed", "mldsa"])
         }
         for k in ["ed", "mldsa"] { if let x = o[k] { try ensure(x.string.map(hexDigits) ?? false) } }
     }
+    /// Signatures sort by role\0(cred|person).
+    static func sigKey(_ s: JSONValue) -> String { str(s, "role") + "\u{0}" + (s["cred"]?.string ?? s["person"]?.string ?? "") }
     static func parseRecord(_ r: JSONValue) throws {
         let o = try obj(r)
         guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
@@ -218,62 +304,65 @@ public enum AuthState {
         let backupOk = o["kemBackupPub"].map { hexOk($0, 1216) } ?? (str(r, "kind") == "watch")
         try ensure(backupOk && custody.contains(str(r, "custody")) && time(o["createdAt"]))
     }
-    static func parseHop(_ h: JSONValue, gym: Bool) throws {
-        let o = try obj(h)
-        try parseBody(o["body"], gym: gym)
-        try exactKeys(o, ["body", "sigs", "records"], ["rp3"])
-        if let rp3 = o["rp3"] {
-            let parts = (rp3.string ?? "").split(separator: ".", omittingEmptySubsequences: false)
-            let ok = str(o["body"], "transition") == "recovery-replace" && parts.count == 3 && parts[0] == "rp3" &&
-                !parts[1].isEmpty && parts[1].utf8.count <= 16 && parts[1].utf8.allSatisfy { (0x30...0x39).contains($0) } &&
-                parts[2].utf8.count == 64 && CanonicalJson.isLowerHex(String(parts[2]))
-            try ensure(ok)
-        }
+    static func parseSigsAndRecords(_ o: [String: JSONValue]) throws {
         guard let sigs = o["sigs"]?.array, let records = o["records"]?.array, sigs.count <= capSigs, records.count <= capRecords else {
             throw Refusal("bad-encoding")
         }
         for s in sigs { try parseSig(s) }
-        try ensure(sorted(sigs.map { str($0, "role") + "\u{0}" + str($0, "cred") }))
+        try ensure(sorted(sigs.map(sigKey)))
         for r in records { try parseRecord(r) }
         try ensure(sorted(records.map(recordId)))
+    }
+    /// A full-state hop (§28.2); a `recovery-replace` delta is never a chain hop (`auth-state-chain`).
+    static func parseHopValue(_ h: JSONValue, gym: Bool) throws -> JSONValue {
+        let h = try textOrObj(h)
+        let o = try obj(h)
+        if let b = o["body"]?.object, b["v"]?.isOne == true, b["transition"]?.string == "recovery-replace" { throw Refusal("auth-state-chain") }
+        try parseBody(o["body"], gym: gym)
+        try exactKeys(o, ["body", "sigs", "records"], ["rp3"])
+        if let rp3 = o["rp3"] { try ensure(str(o["body"], "transition") == "recovery-retire" && rp3Ok(rp3)) }
+        try parseSigsAndRecords(o)
+        return h
+    }
+    static func parseProposalValue(_ h: JSONValue) throws -> JSONValue {
+        let h = try textOrObj(h)
+        let o = try obj(h)
+        try parseDelta(o["body"])
+        try exactKeys(o, ["body", "sigs", "records"], ["rp3"])
+        if let rp3 = o["rp3"] { try ensure(rp3Ok(rp3)) }
+        try parseSigsAndRecords(o)
+        return h
     }
     static func sigKeyOk(_ ed: String, _ ml: String) -> Bool {
         (try? PqHybrid.parseHybridSigPublicKey(unhex(ed) + unhex(ml))) != nil && ml.utf8.count == 3904
     }
-
-    // MARK: verifying a hop (§28.3)
-
-    static func requiredRoles(_ t: String) -> [String] {
-        switch t {
-        case "genesis": return ["credential", "recovery-authority"]
-        case "change": return ["credential"]
-        case "recovery-replace": return ["recovery-authority", "umk-proof"]
-        default: return ["credential", "umk-proof", "umk-proof-new"]
-        }
+    static func requireHalves(_ s: JSONValue) throws {
+        if str(s, "ed").isEmpty || str(s, "mldsa").isEmpty { throw Refusal("signature-missing") }
     }
-
-    /// `verifyHop` of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`.
-    public static func verifyHop(_ prev: State?, text: String, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
-        guard !StrictJson.hasDuplicateMember(Data(text.utf8)), let v = JSONValue.parse(text) else { throw Refusal("bad-encoding") }
-        return try verifyHop(prev, v, records: records, now: now, gym: gym)
+    static func recordKeysOk(_ r: JSONValue) throws {
+        if !sigKeyOk(str(r, "edPub"), str(r, "mldsaPub")) { throw Refusal("bad-public-key") }
+        do {
+            _ = try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemUnlockPub")))
+            if r["kemBackupPub"] != nil { _ = try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemBackupPub"))) }
+        } catch { throw Refusal("bad-public-key") }
+        if r["kemBackupPub"] != nil && str(r, "kemBackupPub") == str(r, "kemUnlockPub") { throw Refusal("bad-public-key") }
     }
-
-    /// Verifies `hop` after `prev` (nil for a genesis) in the order of §28.3; throws the first failing check's Refusal.
-    public static func verifyHop(_ prev: State?, _ hop: JSONValue, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
-        try parseHop(hop, gym: gym)
-        let store = records ?? prev?.records ?? [:]
-        let body = hop["body"]!
+    static func recoverySetKeysOk(_ set: JSONValue) throws {
+        if !sigKeyOk(str(set, "edPub"), str(set, "mldsaPub")) { throw Refusal("bad-public-key") }
+        do { _ = try PqHybrid.parseHybridSealPublicKey(unhex(str(set, "escrowKemPub"))) } catch { throw Refusal("bad-public-key") }
+    }
+    /// §26.8 deterministic delivery: exactly the records the entries name that no entry of `prevCreds` names.
+    static func resolveRecords(_ entries: [JSONValue], _ prevCreds: [JSONValue], _ carried: [JSONValue],
+                               _ store: [String: JSONValue]) throws -> (merged: [String: JSONValue], fresh: [String: JSONValue]) {
         var fresh: [String: JSONValue] = [:]
-        for r in hop["records"]?.array ?? [] { fresh[recordId(r)] = r }
-        // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
-        let carried = Set((prev?.body["credentials"]?.array ?? []).map { str($0, "recordHash") })
+        for r in carried { fresh[recordId(r)] = r }
+        let known = Set(prevCreds.map { str($0, "recordHash") })
         var used = Set<String>()
         var merged: [String: JSONValue] = [:]
-        let creds = body["credentials"]?.array ?? []
-        for c in creds {
+        for c in entries {
             let rh = str(c, "recordHash")
             let rec: JSONValue
-            if carried.contains(rh) {
+            if known.contains(rh) {
                 guard let r = store[rh], recordId(r) == str(c, "id") else { throw Refusal("bad-encoding") }
                 rec = r
             } else {
@@ -285,22 +374,29 @@ public enum AuthState {
             merged[rh] = rec
         }
         try ensure(used.count == fresh.count)
-        for k in ["umkProofKey", "recoveryAuthority"] where !sigKeyOk(str(body[k], "edPub"), str(body[k], "mldsaPub")) {
+        return (merged, fresh)
+    }
+
+    // MARK: verifying a hop (§28.3)
+
+    /// `verifyHop` of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`.
+    public static func verifyHop(_ prev: State?, text: String, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
+        try verifyHop(prev, .string(text), records: records, now: now, gym: gym)
+    }
+
+    /// Verifies `hop` after `prev` (nil for a genesis) in the order of §28.3; throws the first failing check's Refusal.
+    public static func verifyHop(_ prev: State?, _ hopJson: JSONValue, records: [String: JSONValue]? = nil, now: Int64, gym: Bool = false) throws -> State {
+        let hop = try parseHopValue(hopJson, gym: gym)
+        let store = records ?? prev?.records ?? [:]
+        let body = hop["body"]!
+        let (merged, fresh) = try resolveRecords(arr(body, "credentials"), arr(prev?.body, "credentials"), arr(hop, "records"), store)
+        if !sigKeyOk(str(body["umkProofKey"], "edPub"), str(body["umkProofKey"], "mldsaPub")) ||
+            !arr(body, "servers").allSatisfy({ sigKeyOk(str($0, "stkEd"), str($0, "stkMldsa")) }) {
             throw Refusal("bad-public-key")
         }
-        for s in body["servers"]?.array ?? [] where !sigKeyOk(str(s, "stkEd"), str(s, "stkMldsa")) { throw Refusal("bad-public-key") }
-        do {
-            try PqHybrid.parseHybridSealPublicKey(unhex(str(body["accountBackupRecipient"], "xwingPub")))
-            for id in used {
-                let r = fresh[id]!
-                if !sigKeyOk(str(r, "edPub"), str(r, "mldsaPub")) { throw Refusal("bad-public-key") }
-                try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemUnlockPub")))
-                if r["kemBackupPub"] != nil {
-                    try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemBackupPub")))
-                    if str(r, "kemBackupPub") == str(r, "kemUnlockPub") { throw Refusal("bad-public-key") }
-                }
-            }
-        } catch { throw Refusal("bad-public-key") }
+        for p in arr(body, "people") { if let r = p["recovery"] { try recoverySetKeysOk(r) } }
+        do { _ = try PqHybrid.parseHybridSealPublicKey(unhex(str(body["accountBackupRecipient"], "xwingPub"))) } catch { throw Refusal("bad-public-key") }
+        for r in fresh.values { try recordKeysOk(r) }
 
         let transition = str(body, "transition")
         if let p = prev {
@@ -312,48 +408,85 @@ public enum AuthState {
             throw Refusal("auth-state-chain")
         }
         if int(body, "issuedAt") > now + skewMs { throw Refusal("not-yet-valid") }
-
-        let sigs = hop["sigs"]?.array ?? []
-        guard requiredRoles(transition).sorted() == sigs.map({ str($0, "role") }).sorted() else { throw Refusal("auth-state-signers") }
-        let payload = try CanonicalJson.canonicalJsonBytes(body)
-        let genesis = transition == "genesis"
-        let keyState = genesis ? body : prev!.body
-        let keyRecords = genesis ? merged : prev!.records
-        for s in sigs {
-            if str(s, "ed").isEmpty || str(s, "mldsa").isEmpty { throw Refusal("signature-missing") }
-            var keys: JSONValue?
-            var entry: JSONValue?
-            switch str(s, "role") {
-            case "credential":
-                // §28.11 historical validation: unexpired at the hop's own issuedAt.
-                entry = credentialIn(keyState, str(s, "cred"), now: int(body, "issuedAt"))
-                keys = entry.flatMap { keyRecords[str($0, "recordHash")] }
-                if keys == nil { throw Refusal("signer-unknown") }
-            case "recovery-authority": keys = keyState["recoveryAuthority"]
-            case "umk-proof": keys = prev?.body["umkProofKey"]
-            default: keys = body["umkProofKey"]
-            }
-            let r = verifyCredentialSignature(edPub: str(keys, "edPub"), mldsaPub: str(keys, "mldsaPub"), purpose: tagAuthState, payload: payload, sig: s)
-            if r != "ok" { throw Refusal(r) }
-            if let e = entry, !perms(e).contains("admin") { throw Refusal("auth-state-signers") }
-        }
-        try checkScope(prev?.body, body)
-        if !creds.contains(where: { active($0, int(body, "issuedAt")) && perms($0).contains("admin") }) { throw Refusal("no-admin-left") }
-        if let min = body["policy"]?["minCustody"]?.object {
-            for c in creds {
-                let have = custody.firstIndex(of: str(c, "custody")) ?? 0
-                for p in perms(c) {
-                    if let need = min[p]?.string, have < (custody.firstIndex(of: need) ?? 0) { throw Refusal("custody-below-policy") }
-                }
-            }
-        }
+        let sigs = arr(hop, "sigs")
+        try checkSigners(prev, body, sigs, merged)
+        try checkScope(prev?.body, body, sigs)
+        try checkInvariants(body)
         return State(body: body, stateHash: try stateHash(body), records: merged)
     }
 
-    static func checkScope(_ prev: JSONValue?, _ b: JSONValue) throws {
-        let ids = Set((b["servers"]?.array ?? []).map { str($0, "serverId") })
-        for c in b["credentials"]?.array ?? [] {
+    /// The recovery set of the person `credId` belongs to, in `body` (for a change: `credId`'s person from `prevBody`).
+    static func recoverySetOfSigner(_ body: JSONValue, _ credId: String, _ at: Int64, _ prevBody: JSONValue? = nil) -> JSONValue? {
+        guard let e = credentialIn(prevBody ?? body, credId, now: at), let person = e["person"]?.string else { return nil }
+        return personIn(body, person)?["recovery"]
+    }
+
+    /// The exact signature set of each full-state transition (§28.3 R2), checked and verified.
+    static func checkSigners(_ prev: State?, _ body: JSONValue, _ sigs: [JSONValue], _ merged: [String: JSONValue]) throws {
+        let payload = try canonBytes(body)
+        let transition = str(body, "transition")
+        let genesis = transition == "genesis"
+        let keyState = genesis ? body : prev?.body ?? .null
+        let keyRecords = genesis ? merged : prev?.records ?? [:]
+        let have = sigs.map { str($0, "role") }.sorted()
+        func only(_ want: [String]) -> Bool { want.sorted() == have }
+        let credSig = sigs.first { str($0, "role") == "credential" }
+        let issuedAt = int(body, "issuedAt")
+        switch transition {
+        case "genesis":
+            if !only(["credential", "recovery-authority"]) { throw Refusal("auth-state-signers") }
+        case "change":
+            let prevSet = credSig.flatMap { recoverySetOfSigner(prev?.body ?? .null, str($0, "cred"), issuedAt) }
+            let newSet = credSig.flatMap { recoverySetOfSigner(body, str($0, "cred"), issuedAt, prev?.body) }
+            let setting = newSet != nil && !same(prevSet, newSet)
+            if !only(setting ? ["credential", "recovery-authority-new"] : ["credential"]) { throw Refusal("auth-state-signers") }
+        case "umk-rotate":
+            if !only(["credential", "umk-proof", "umk-proof-new"]) { throw Refusal("auth-state-signers") }
+        case "recovery-retire":
+            if !only(["recovery-authority", "umk-proof"]) { throw Refusal("auth-state-signers") }
+        default:
+            throw Refusal("auth-state-chain")
+        }
+        var signerEntry: JSONValue?
+        for s in sigs {
+            try requireHalves(s)
+            var keys: JSONValue?
+            switch str(s, "role") {
+            case "credential":
+                // §28.11 historical validation: unexpired at the hop's own issuedAt.
+                signerEntry = credentialIn(keyState, str(s, "cred"), now: issuedAt)
+                keys = signerEntry.flatMap { keyRecords[str($0, "recordHash")] }
+                if keys == nil { throw Refusal("signer-unknown") }
+            case "recovery-authority":
+                guard let p = personIn(keyState, str(s, "person")), str(p, "level") == "admin" else { throw Refusal("auth-state-signers") }
+                guard let r = p["recovery"] else { throw Refusal(transition == "recovery-retire" ? "recovery-retired" : "auth-state-signers") }
+                keys = r
+            case "recovery-authority-new":
+                guard let r = personIn(body, str(s, "person"))?["recovery"] else { throw Refusal("auth-state-signers") }
+                keys = r
+            case "umk-proof": keys = prev?.body["umkProofKey"]
+            default: keys = body["umkProofKey"]
+            }
+            let r = verifySig(keys, tagAuthState, payload, s)
+            if r != "ok" { throw Refusal(r) }
+        }
+        if let e = signerEntry, !perms(e).contains("admin") { throw Refusal("auth-state-signers") }
+        // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+        let raSig = sigs.first { ["recovery-authority", "recovery-authority-new"].contains(str($0, "role")) }
+        if genesis || (transition == "change" && raSig != nil) {
+            guard let e = signerEntry, let ra = raSig, ra["person"]?.string == e["person"]?.string else { throw Refusal("auth-state-signers") }
+        }
+    }
+
+    /// §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state.
+    static func checkKindsAndPeople(_ b: JSONValue) throws {
+        let ids = Set(arr(b, "servers").map { str($0, "serverId") })
+        var people: [String: JSONValue] = [:]
+        for p in arr(b, "people") { people[str(p, "id")] = p }
+        for p in arr(b, "people") where p["recovery"] != nil && str(p, "level") != "admin" { throw Refusal("auth-state-scope") }
+        for c in arr(b, "credentials") {
             let kind = str(c, "kind")
+            if kind != "share" && people[str(c, "person")] == nil { throw Refusal("auth-state-scope") }
             let shareServers = (c["servers"]?.array ?? []).compactMap(\.string)
             for p in perms(c) {
                 guard let q = parsePermission(p) else { throw Refusal("bad-encoding") }
@@ -368,84 +501,333 @@ public enum AuthState {
                 default: bad = false
                 }
                 if bad { throw Refusal("auth-state-scope") }
-                if q.name == "admin" && !adminKinds.contains(kind) { throw Refusal("auth-state-scope") }
-                if q.name == "wallet" && (kind == "watch" || kind == "share") { throw Refusal("auth-state-scope") }
+                if q.name == "admin" && (!adminKinds.contains(kind) || str(people[str(c, "person")], "level") != "admin") { throw Refusal("auth-state-scope") }
+                if (q.name == "wallet" || q.name.hasPrefix("use:")) && (kind == "watch" || kind == "share") { throw Refusal("auth-state-scope") }
             }
             for sv in shareServers where !ids.contains(sv) { throw Refusal("auth-state-scope") }
         }
+    }
+
+    static func checkInvariants(_ body: JSONValue) throws {
+        let creds = arr(body, "credentials")
+        if !creds.contains(where: { active($0, int(body, "issuedAt")) && perms($0).contains("admin") }) { throw Refusal("no-admin-left") }
+        if let min = body["policy"]?["minCustody"]?.object {
+            for c in creds {
+                let have = custody.firstIndex(of: str(c, "custody")) ?? 0
+                for p in perms(c) {
+                    if let need = min[p]?.string, have < (custody.firstIndex(of: need) ?? 0) { throw Refusal("custody-below-policy") }
+                }
+            }
+        }
+    }
+
+    static func checkScope(_ prev: JSONValue?, _ b: JSONValue, _ sigs: [JSONValue]) throws {
+        try checkKindsAndPeople(b)
+        let credCred = str(sigs.first { str($0, "role") == "credential" }, "cred")
         guard let p = prev else {
             if int(b, "umkEpoch") != 1 { throw Refusal("auth-state-scope") }
+            // Only the founder's own person may carry a factor set at genesis.
+            let founderPerson = arr(b, "credentials").first { str($0, "id") == credCred }?["person"]?.string
+            for q in arr(b, "people") where q["recovery"] != nil && q["id"]?.string != founderPerson { throw Refusal("auth-state-scope") }
             return
         }
-        func keep(_ f: [String]) -> Bool { f.allSatisfy { canon(p[$0]) == canon(b[$0]) } }
-        func id(_ v: JSONValue, _ k: String, _ f: String) -> String { str(v[k], f) }
-        let ok: Bool
+        func keep(_ f: [String]) throws { for k in f where !same(p[k], b[k]) { throw Refusal("auth-state-scope") } }
         switch str(b, "transition") {
         case "change":
-            ok = keep(["umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec"])
-        case "recovery-replace":
-            ok = keep(["umkEpoch", "umkProofKey", "accountBackupRecipient", "servers", "policy", "recoveryDelaySec"]) &&
-                id(b, "recoveryAuthority", "id") != id(p, "recoveryAuthority", "id")
+            try keep(["umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec"])
+            // Only the signer's own person's factors may change.
+            let signerPerson = credentialIn(p, credCred, now: int(b, "issuedAt")).flatMap { $0["person"]?.string }
+            var prevPeople: [String: JSONValue] = [:]
+            for q in arr(p, "people") { prevPeople[str(q, "id")] = q }
+            for q in arr(b, "people") {
+                if q["id"]?.string == signerPerson { continue }
+                if !same(prevPeople[str(q, "id")]?["recovery"], q["recovery"]) { throw Refusal("auth-state-scope") }
+            }
+        case "umk-rotate":
+            try keep(["servers", "policy", "recoveryDelaySec", "people"])
+            if int(b, "umkEpoch") != int(p, "umkEpoch") + 1 || str(b["umkProofKey"], "id") == str(p["umkProofKey"], "id") ||
+                str(b["accountBackupRecipient"], "keyId") == str(p["accountBackupRecipient"], "keyId") {
+                throw Refusal("auth-state-scope")
+            }
+        case "recovery-retire":
+            // Exactly one person's recovery set removed, nothing else changed.
+            let removed = arr(p, "people").filter { $0["recovery"] != nil && personIn(b, str($0, "id"))?["recovery"] == nil }
+            guard removed.count == 1 else { throw Refusal("auth-state-scope") }
+            let rid = str(removed[0], "id")
+            let people = arr(p, "people").map { str($0, "id") == rid ? without($0, "recovery") : $0 }
+            let strip: (JSONValue) -> JSONValue = { with($0, ["version": .int(0), "prevHash": .string(""), "transition": .string(""), "issuedAt": .int(0)]) }
+            if !same(strip(with(p, ["people": .array(people)])), strip(b)) { throw Refusal("auth-state-scope") }
         default:
-            ok = keep(["servers", "policy", "recoveryDelaySec"]) && int(b, "umkEpoch") == int(p, "umkEpoch") + 1 &&
-                id(b, "umkProofKey", "id") != id(p, "umkProofKey", "id") &&
-                id(b, "accountBackupRecipient", "keyId") != id(p, "accountBackupRecipient", "keyId") &&
-                id(b, "recoveryAuthority", "id") != id(p, "recoveryAuthority", "id")
+            throw Refusal("auth-state-chain")
         }
-        if !ok { throw Refusal("auth-state-scope") }
     }
 
-    // MARK: checkpoints (§28.7): interim until P02R/P46 (R2 deletes them), signed by an admin credential's own pair
-
-    public static func checkpointBytes(accountId: String, version: Int64, stateHash: String, issuedAt: Int64) -> [UInt8] {
-        Array([tagAuthCheckpoint, accountId, String(version), stateHash, String(issuedAt)].joined(separator: "|").utf8)
-    }
-
-    /// "ok", "needs-fetch" or a refusal code, in the order of verifyCheckpoint in authState.ts.
-    public static func verifyCheckpoint(_ head: State, _ c: JSONValue, now: Int64) -> String {
-        guard let o = c.object else { return "bad-encoding" }
-        guard o["v"]?.isOne == true else { return "unsupported-version" }
-        do {
-            try exactKeys(o, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"])
-            try ensure(hexOk(o["accountId"], 16) && pos(o["version"]) && hexOk(o["stateHash"], 32) && time(o["issuedAt"]))
-            let sg = try obj(o["sig"])
-            try ensure(sg["role"]?.string == "credential")
-            try exactKeys(sg, ["role", "cred"], ["ed", "mldsa"])
-            try ensure(hexOk(sg["cred"], 32))
-            for k in ["ed", "mldsa"] { if let x = sg[k] { try ensure(x.string.map(hexDigits) ?? false) } }
-        } catch let r as Refusal { return r.code } catch { return "bad-encoding" }
-        let issued = int(c, "issuedAt"), version = int(c, "version"), headVersion = int(head.body, "version")
-        if str(c, "accountId") != str(head.body, "accountId") { return "bad-encoding" }
-        if issued > now + skewMs { return "not-yet-valid" }
-        if now - issued > checkpointMaxAgeMs || version < headVersion { return "auth-state-stale" }
-        if version > headVersion { return "needs-fetch" }
-        if str(c, "stateHash") != head.stateHash { return "auth-state-fork" }
-        let sig = o["sig"]
-        if str(sig, "ed").isEmpty || str(sig, "mldsa").isEmpty { return "signature-missing" }
-        guard let entry = credentialIn(head.body, str(sig, "cred"), now: now), let rec = head.records[str(entry, "recordHash")] else {
-            return "signer-unknown"
+    /// Verifies a chain of full-state hops from its genesis; the result is the head. A refusal carries `at`.
+    public static func verifyChain(_ hops: [JSONValue], now: Int64, gym: Bool = false) throws -> State {
+        var state: State?
+        for (i, h) in hops.enumerated() {
+            do { state = try verifyHop(state, h, now: now, gym: gym) } catch var r as Refusal { r.at = i; throw r }
         }
-        let bytes = checkpointBytes(accountId: str(c, "accountId"), version: version, stateHash: str(c, "stateHash"), issuedAt: issued)
-        let r = verifyCredentialSignature(edPub: str(rec, "edPub"), mldsaPub: str(rec, "mldsaPub"), purpose: tagAuthCheckpoint, payload: bytes, sig: sig)
-        if r != "ok" { return r }
-        return perms(entry).contains("admin") ? "ok" : "permission-denied"
+        guard let s = state else { throw Refusal("bad-encoding", at: 0) }
+        return s
     }
 
-    /// freshnessDetail: "fresh", "needs-fetch", or the first checkpoint's refusal ("auth-state-stale" when none).
-    /// `command` = an already verified command's (signer credId, issuedAt).
-    public static func freshnessDetail(_ head: State, checkpoints: [JSONValue], now: Int64, command: (signer: String, issuedAt: Int64)? = nil) -> String {
-        let results = checkpoints.map { verifyCheckpoint(head, $0, now: now) }
-        if results.contains("needs-fetch") { return "needs-fetch" }
-        if results.contains("ok") { return "fresh" }
-        if let cmd = command, let e = credentialIn(head.body, cmd.signer, now: now), perms(e).contains("admin"),
-           cmd.issuedAt <= now + skewMs, now - cmd.issuedAt <= checkpointMaxAgeMs {
-            return "fresh"
-        }
-        return results.first ?? "auth-state-stale"
+    /// True when the hop from `prev` to `body` touches person `personId`: its entry, factor set or credentials (§32.3).
+    public static func hopTouchesPerson(_ prev: JSONValue, _ body: JSONValue, _ personId: String) -> Bool {
+        if !same(personIn(prev, personId), personIn(body, personId)) { return true }
+        func of(_ b: JSONValue) -> JSONValue { .array(arr(b, "credentials").filter { $0["person"]?.string == personId }) }
+        return !same(of(prev), of(body))
     }
-    public static func freshness(_ head: State, checkpoints: [JSONValue], now: Int64, command: (signer: String, issuedAt: Int64)? = nil) -> String {
-        let d = freshnessDetail(head, checkpoints: checkpoints, now: now, command: command)
-        return d == "fresh" || d == "needs-fetch" ? d : "auth-state-stale"
+
+    // MARK: the recovery-replace delta (§28.3 R2, §32.2)
+
+    /// A recovery-replace delta verified against its base state: signature-valid, never usable before its effect.
+    public struct Proposal: Equatable {
+        public let hop: JSONValue
+        public let proposalHash: String
+        public let person: String
+        public let baseVersion: Int64
+        public let baseHash: String
+        /// `delta.issuedAt + recoveryDelaySec·1000` (§32.3).
+        public let cancelBy: Int64
+        public init(hop: JSONValue, proposalHash: String, person: String, baseVersion: Int64, baseHash: String, cancelBy: Int64) {
+            self.hop = hop; self.proposalHash = proposalHash; self.person = person; self.baseVersion = baseVersion
+            self.baseHash = baseHash; self.cancelBy = cancelBy
+        }
+    }
+
+    static func verifyDeltaSigs(_ base: JSONValue, _ hop: JSONValue) throws {
+        let sigs = arr(hop, "sigs")
+        let r = sigs.map { str($0, "role") }
+        if r.count != 2 || !r.contains("recovery-authority") || !r.contains("umk-proof") { throw Refusal("auth-state-signers") }
+        let payload = try canonBytes(hop["body"] ?? .null)
+        for s in sigs {
+            try requireHalves(s)
+            let keys: JSONValue?
+            if str(s, "role") == "recovery-authority" {
+                if str(s, "person") != str(hop["body"], "person") { throw Refusal("auth-state-signers") }
+                keys = personIn(base, str(s, "person"))?["recovery"]
+            } else {
+                keys = base["umkProofKey"]
+            }
+            let v = verifySig(keys, tagAuthState, payload, s)
+            if v != "ok" { throw Refusal(v) }
+        }
+    }
+    static func personView(_ b: JSONValue, _ id: String) -> JSONValue {
+        ["person": personIn(b, id) ?? .null, "creds": .array(arr(b, "credentials").filter { $0["person"]?.string == id })]
+    }
+    static func applyDelta(_ head: State, _ base: State, _ hop: JSONValue, issuedAt: Int64) throws -> State {
+        let d = hop["body"] ?? .null
+        let pid = str(d, "person")
+        // §32.3: nothing touching P was accepted while the delta waited.
+        if !same(personView(head.body, pid), personView(base.body, pid)) { throw Refusal("auth-state-scope") }
+        if !(issuedAt > int(head.body, "issuedAt")) { throw Refusal("auth-state-chain") }
+        let ofP = Set(arr(base.body, "credentials").filter { $0["person"]?.string == pid }.map { str($0, "id") })
+        let remove = arr(d, "remove").compactMap(\.string)
+        for id in remove where !ofP.contains(id) { throw Refusal("auth-state-scope") }
+        let removed = Set(remove)
+        let kept = arr(head.body, "credentials").filter { !removed.contains(str($0, "id")) }
+        let add = arr(d, "add")
+        for a in add where kept.contains(where: { str($0, "id") == str(a, "id") }) { throw Refusal("auth-state-scope") }
+        let credentials = (kept + add).sorted { CanonicalJson.utf16Less(str($0, "id"), str($1, "id")) }
+        if credentials.count > capCredentials { throw Refusal("bad-encoding") }
+        let people = arr(head.body, "people").map { p -> JSONValue in
+            if str(p, "id") == pid, let r = d["recovery"] { return with(p, ["recovery": r]) }
+            return p
+        }
+        let body = with(head.body, ["version": .int(int(head.body, "version") + 1), "prevHash": .string(head.stateHash),
+                                    "transition": .string("recovery-replace"), "issuedAt": .int(issuedAt), "people": .array(people),
+                                    "credentials": .array(credentials)])
+        var records = head.records
+        for r in arr(hop, "records") { records[try recordHash(r)] = r }
+        var merged: [String: JSONValue] = [:]
+        for c in credentials {
+            guard let r = records[str(c, "recordHash")] else { throw Refusal("bad-encoding") }
+            merged[str(c, "recordHash")] = r
+        }
+        try checkKindsAndPeople(body)
+        try checkInvariants(body)
+        return State(body: body, stateHash: try stateHash(body), records: merged)
+    }
+
+    /// verifyProposal of authState.ts: a recovery-replace delta against its base state; signature-valid only.
+    public static func verifyProposal(_ base: State, _ hopJson: JSONValue, now: Int64, gym: Bool = false) throws -> Proposal {
+        let hop = try parseProposalValue(hopJson)
+        let d = hop["body"]!
+        let (_, fresh) = try resolveRecords(arr(d, "add"), arr(base.body, "credentials"), arr(hop, "records"), base.records)
+        for r in fresh.values { try recordKeysOk(r) }
+        if let r = d["recovery"] { try recoverySetKeysOk(r) }
+        if str(d, "accountId") != str(base.body, "accountId") || int(d, "baseVersion") != int(base.body, "version") ||
+            str(d, "baseHash") != base.stateHash || !(int(d, "issuedAt") > int(base.body, "issuedAt")) {
+            throw Refusal("auth-state-chain")
+        }
+        if int(d, "issuedAt") > now + skewMs { throw Refusal("not-yet-valid") }
+        guard let p = personIn(base.body, str(d, "person")), str(p, "level") == "admin" else { throw Refusal("auth-state-scope") }
+        if p["recovery"] == nil { throw Refusal("recovery-retired") }
+        try verifyDeltaSigs(base.body, hop)
+        _ = try applyDelta(base, base, hop, issuedAt: int(d, "issuedAt"))
+        return Proposal(hop: hop, proposalHash: try proposalHash(hop), person: str(d, "person"), baseVersion: int(d, "baseVersion"),
+                        baseHash: str(d, "baseHash"), cancelBy: int(d, "issuedAt") + int(base.body, "recoveryDelaySec") * 1000)
+    }
+
+    /// applyRecoveryDelta of authState.ts: S' = apply(head, delta) at effect, `S'.issuedAt = cancelBy`.
+    public static func applyRecoveryDelta(head: State, base: State, _ hopJson: JSONValue) throws -> State {
+        let hop = try parseProposalValue(hopJson)
+        let d = hop["body"]!
+        if str(d, "accountId") != str(base.body, "accountId") || int(d, "baseVersion") != int(base.body, "version") || str(d, "baseHash") != base.stateHash {
+            throw Refusal("auth-state-chain")
+        }
+        guard let p = personIn(base.body, str(d, "person")), str(p, "level") == "admin" else { throw Refusal("auth-state-scope") }
+        if p["recovery"] == nil { throw Refusal("recovery-retired") }
+        try verifyDeltaSigs(base.body, hop)
+        return try applyDelta(head, base, hop, issuedAt: int(d, "issuedAt") + int(base.body, "recoveryDelaySec") * 1000)
+    }
+
+    /// decisionFields of authState.ts: a recovery decision's fields, encoding only (P46 adds the receipt-key
+    /// signature). Throws `bad-encoding` / `unsupported-version`; returns the fields without `v` and `sig`.
+    public static func decisionFields(_ x: JSONValue?) throws -> JSONValue {
+        guard var o = x?.object else { throw Refusal("bad-encoding") }
+        guard o["v"]?.isOne == true else { throw Refusal("unsupported-version") }
+        try exactKeys(o, ["v", "accountId", "proposalHash", "outcome", "baseVersion", "baseHash", "cancelBy", "decidedAt", "cancelDigest"], ["sig"])
+        let outcome = o["outcome"]?.string
+        try ensure(hexOk(o["accountId"], 16) && hexOk(o["proposalHash"], 32) && (outcome == "cancelled" || outcome == "effective") &&
+            pos(o["baseVersion"]) && hexOk(o["baseHash"], 32) && time(o["cancelBy"]) && time(o["decidedAt"]) &&
+            (outcome == "effective" ? o["cancelDigest"]?.string == "none" : hexOk(o["cancelDigest"], 32)))
+        o["v"] = nil
+        o["sig"] = nil
+        return .object(o)
+    }
+    static func decisionMatches(_ d: JSONValue, proposalHash: String, baseVersion: Int64, baseHash: String, cancelBy: Int64, accountId: String) -> Bool {
+        str(d, "accountId") == accountId && str(d, "proposalHash") == proposalHash && d["baseVersion"]?.safeInt == baseVersion &&
+            str(d, "baseHash") == baseHash && d["cancelBy"]?.safeInt == cancelBy
+    }
+
+    // MARK: the effective head (§28.10)
+
+    public enum ChainHolder { case client, com, box }
+    public struct EffectiveHead {
+        /// The last effective state: the only usable authority.
+        public let head: State
+        /// Index of the entry that produced `head`.
+        public let at: Int
+        /// Entries after `at` that were not taken: never usable.
+        public let pending: Int
+        /// "decision-missing", "wait" or "receipt" when the walk stopped early.
+        public let stop: String?
+    }
+
+    /// An entry of a chain response is a full-state hop or an effect entry (§28.3 R2).
+    public static func isEffectEntry(_ x: JSONValue) -> Bool {
+        guard let o = x.object else { return false }
+        return o["effect"] != nil && o["delta"] != nil
+    }
+
+    /// effectiveHead of authState.ts. `verifyDecision` returns a decision's verified fields or throws a Refusal;
+    /// without it an effect entry is never effective. A refusal carries `at`.
+    public static func effectiveHead(_ entries: [JSONValue], now: Int64, holder: ChainHolder, gym: Bool = false,
+                                     verifyDecision: ((JSONValue?) throws -> JSONValue)? = nil, waitPassed: ((String) -> Bool)? = nil,
+                                     receiptVersion: Int64? = nil, onState: ((State) -> Void)? = nil) throws -> EffectiveHead {
+        var state: State?
+        var at = -1
+        var states: [Int64: State] = [:]
+        for (i, e) in entries.enumerated() {
+            let next: State
+            do {
+                if isEffectEntry(e) {
+                    guard let head = state else { throw Refusal("auth-state-chain") }
+                    switch try verifyEffect(head, states, e, holder: holder, verifyDecision: verifyDecision, waitPassed: waitPassed) {
+                    case .stop(let why):
+                        return EffectiveHead(head: head, at: at, pending: entries.count - i, stop: why)
+                    case .state(let s):
+                        if let rv = receiptVersion, int(s.body, "version") > rv {
+                            return EffectiveHead(head: head, at: at, pending: entries.count - i, stop: "receipt")
+                        }
+                        next = s
+                    }
+                } else {
+                    let s = try verifyHop(state, e, now: now, gym: gym)
+                    if let rv = receiptVersion, int(s.body, "version") > rv {
+                        return EffectiveHead(head: state ?? s, at: at, pending: entries.count - i, stop: "receipt")
+                    }
+                    next = s
+                }
+            } catch var r as Refusal {
+                r.at = i
+                throw r
+            }
+            state = next
+            states[int(next.body, "version")] = next
+            onState?(next)
+            at = i
+        }
+        guard let s = state else { throw Refusal("bad-encoding", at: 0) }
+        return EffectiveHead(head: s, at: at, pending: 0, stop: nil)
+    }
+
+    enum EffectOutcome { case state(State), stop(String) }
+
+    static func verifyEffect(_ head: State, _ states: [Int64: State], _ e: JSONValue, holder: ChainHolder,
+                             verifyDecision: ((JSONValue?) throws -> JSONValue)?, waitPassed: ((String) -> Bool)?) throws -> EffectOutcome {
+        let o = try obj(e)
+        try exactKeys(o, ["effect", "delta", "decision"])
+        try ensure(hexOk(o["effect"], 32))
+        let hop = try parseProposalValue(o["delta"]!)
+        if hop["rp3"] != nil { throw Refusal("bad-encoding") }
+        let d = hop["body"]!
+        guard let base = states[int(d, "baseVersion")], base.stateHash == str(d, "baseHash") else { throw Refusal("auth-state-chain") }
+        let ph = try proposalHash(hop)
+        let cancelBy = int(d, "issuedAt") + int(base.body, "recoveryDelaySec") * 1000
+        guard let verify = verifyDecision else { return .stop("decision-missing") }
+        let dec = try verify(o["decision"])
+        if !decisionMatches(dec, proposalHash: ph, baseVersion: int(d, "baseVersion"), baseHash: str(d, "baseHash"), cancelBy: cancelBy,
+                            accountId: str(head.body, "accountId")) {
+            throw Refusal("auth-state-chain")
+        }
+        if str(dec, "outcome") != "effective" { throw Refusal("equivocation") }
+        if holder == .box && !(waitPassed?(ph) ?? false) { return .stop("wait") }
+        let s = try applyRecoveryDelta(head: head, base: base, hop)
+        if s.stateHash != str(e, "effect") { throw Refusal("auth-state-chain") }
+        return .state(s)
+    }
+
+    /// requireEffective of authState.ts.
+    public static func requireEffective(effective: (version: Int64, stateHash: String), used: (version: Int64, stateHash: String)) -> String {
+        if used.version > effective.version { return "authority-pending" }
+        if used.version < effective.version { return "auth-state-stale" }
+        return used.stateHash == effective.stateHash ? "ok" : "auth-state-fork"
+    }
+
+    // MARK: freshness: the receipt hook (§26.7.3)
+
+    /// A head receipt P46 verified, with this holder's first-verify time (`trustedNow`) and elapsed clock.
+    public struct VerifiedHeadReceipt: Equatable {
+        public var accountId: String
+        public var version: Int64
+        public var stateHash: String
+        public var pending: String
+        public var issuedAt: Int64
+        public var firstVerifiedAt: Int64
+        public var elapsedSinceVerifyMs: Int64
+        /// §26.7.4: `false` for a receipt verified before the holder's last restart.
+        public var verifiedThisBoot: Bool?
+        public init(accountId: String, version: Int64, stateHash: String, pending: String, issuedAt: Int64, firstVerifiedAt: Int64,
+                    elapsedSinceVerifyMs: Int64, verifiedThisBoot: Bool? = nil) {
+            self.accountId = accountId; self.version = version; self.stateHash = stateHash; self.pending = pending; self.issuedAt = issuedAt
+            self.firstVerifiedAt = firstVerifiedAt; self.elapsedSinceVerifyMs = elapsedSinceVerifyMs; self.verifiedThisBoot = verifiedThisBoot
+        }
+    }
+    /// §26.7.3 rule 1: elapsed time since first verification + max(0, firstVerifiedAt − issuedAt).
+    public static func receiptAgeMs(_ r: VerifiedHeadReceipt) -> Int64 { r.elapsedSinceVerifyMs + max(0, r.firstVerifiedAt - r.issuedAt) }
+    /// receiptFreshness of authState.ts: "fresh", "needs-fetch" or "auth-state-stale".
+    public static func receiptFreshness(accountId: String, version: Int64, stateHash: String, receipts: [VerifiedHeadReceipt]) -> String {
+        let valid = receipts.filter {
+            $0.accountId == accountId && $0.verifiedThisBoot != false && $0.issuedAt <= $0.firstVerifiedAt + skewMs &&
+                $0.elapsedSinceVerifyMs >= 0 && receiptAgeMs($0) <= receiptMaxAgeMs
+        }
+        if valid.contains(where: { $0.version > version }) { return "needs-fetch" }
+        if valid.contains(where: { $0.version == version && $0.stateHash == stateHash }) { return "fresh" }
+        return "auth-state-stale"
     }
 
     // MARK: holder floor (§28.5)
@@ -462,98 +844,165 @@ public enum AuthState {
         throw Refusal("auth-state-rollback")
     }
 
-    // MARK: recovery (§32.3)
+    // MARK: the cancel (§32.6)
+
+    /// `flagship/recovery-cancel/v1|<accountId>|<proposalHash>|<cancellerPersonId>|<baseHash>|<issuedAt>`.
+    public static func recoveryCancelBytes(accountId: String, proposalHash: String, canceller: String, baseHash: String, issuedAt: Int64) -> [UInt8] {
+        Array([tagRecoveryCancel, accountId, proposalHash, canceller, baseHash, String(issuedAt)].joined(separator: "|").utf8)
+    }
+
+    public struct VerifiedCancel {
+        public let cancel: JSONValue
+        public let canceller: String
+        /// The state after the retire hop, when the head it follows was given.
+        public let retired: State?
+    }
+
+    /// verifyRecoveryCancel of authState.ts. `head` is the state the retire hop follows, when known.
+    public static func verifyRecoveryCancel(base: State, proposal: Proposal, _ cancelJson: JSONValue, head: State? = nil,
+                                            now: Int64 = maxSafe, gym: Bool = false) throws -> VerifiedCancel {
+        let c = try textOrObj(cancelJson)
+        let o = try obj(c)
+        guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
+        try exactKeys(o, ["v", "accountId", "proposalHash", "canceller", "baseHash", "issuedAt", "sigs", "retireHop"], ["rp3"])
+        guard hexOk(o["accountId"], 16), hexOk(o["proposalHash"], 32), hexOk(o["canceller"], 16), hexOk(o["baseHash"], 32),
+              time(o["issuedAt"]), let sigs = o["sigs"]?.array, sigs.count == 2 else { throw Refusal("bad-encoding") }
+        if let rp3 = o["rp3"] { try ensure(rp3Ok(rp3)) }
+        for s in sigs { try parseSig(s) }
+        try ensure(sorted(sigs.map(sigKey)))
+        let canceller = str(c, "canceller")
+        if str(c, "accountId") != str(base.body, "accountId") || str(c, "baseHash") != base.stateHash || str(c, "baseHash") != proposal.baseHash {
+            throw Refusal("auth-state-chain")
+        }
+        if str(c, "proposalHash") != proposal.proposalHash { throw Refusal("recovery-not-pending") }
+        guard let q = personIn(base.body, canceller), str(q, "level") == "admin", let qr = q["recovery"] else { throw Refusal("auth-state-signers") }
+        if sigs.map({ str($0, "role") }).sorted() != ["recovery-authority", "umk-proof"] { throw Refusal("auth-state-signers") }
+        let bytes = recoveryCancelBytes(accountId: str(c, "accountId"), proposalHash: str(c, "proposalHash"), canceller: canceller,
+                                        baseHash: str(c, "baseHash"), issuedAt: int(c, "issuedAt"))
+        for s in sigs {
+            try requireHalves(s)
+            let ra = str(s, "role") == "recovery-authority"
+            if ra && str(s, "person") != canceller { throw Refusal("auth-state-signers") }
+            let r = verifySig(ra ? qr : base.body["umkProofKey"], tagRecoveryCancel, bytes, s)
+            if r != "ok" { throw Refusal(r) }
+        }
+        let retire = try parseHopValue(o["retireHop"]!, gym: gym)
+        if str(retire["body"], "transition") != "recovery-retire" { throw Refusal("bad-encoding") }
+        guard let rs = arr(retire, "sigs").first(where: { str($0, "role") == "recovery-authority" }), str(rs, "person") == canceller else {
+            throw Refusal("auth-state-signers")
+        }
+        var retired: State?
+        if let h = head {
+            let r = try verifyHop(h, o["retireHop"]!, now: now, gym: gym)
+            retired = r
+            if personIn(h.body, proposal.person)?["recovery"] == nil || personIn(r.body, proposal.person)?["recovery"] != nil {
+                throw Refusal("auth-state-scope")
+            }
+        }
+        return VerifiedCancel(cancel: c, canceller: canceller, retired: retired)
+    }
+
+    // MARK: recovery (§32.3 R2)
 
     public struct RecoveryRecord: Equatable {
         public var proposalHash: String
+        public var person: String
         public var baseVersion: Int64
         public var baseHash: String
         public var hop: JSONValue
-        public var firstSeenAt: Int64
-        /// `hop.body.issuedAt + delay`: a cancel must be signed before it (the same at every holder).
+        /// `delta.issuedAt + recoveryDelaySec·1000`: one deadline from signed data at every holder.
         public var cancelBy: Int64
-        public var effectAt: Int64
-        /// A retry within 30 days of a cancel: 7-day delay, cannot be cancelled, freezes the state (O-12).
-        public var retry: Bool
+        /// When this holder first saw the proposal, on `trustedNow`.
+        public var firstSeenAt: Int64
+        /// Box: the elapsed clock (§26.7.4) at first sight; power-off time never counts.
+        public var firstSeenElapsed: Int64?
+        /// "pending", "cancelled" or "effective".
         public var state: String
-        /// The accepted cancel command's `issuedAt`.
-        public var cancelledAt: Int64?
+        /// The verified decision's fields.
+        public var decision: JSONValue?
 
-        public init(proposalHash: String, baseVersion: Int64, baseHash: String, hop: JSONValue, firstSeenAt: Int64, cancelBy: Int64,
-                    effectAt: Int64, retry: Bool, state: String, cancelledAt: Int64? = nil) {
-            self.proposalHash = proposalHash; self.baseVersion = baseVersion; self.baseHash = baseHash; self.hop = hop
-            self.firstSeenAt = firstSeenAt; self.cancelBy = cancelBy; self.effectAt = effectAt; self.retry = retry
-            self.state = state; self.cancelledAt = cancelledAt
+        public init(proposalHash: String, person: String, baseVersion: Int64, baseHash: String, hop: JSONValue, cancelBy: Int64,
+                    firstSeenAt: Int64, firstSeenElapsed: Int64? = nil, state: String, decision: JSONValue? = nil) {
+            self.proposalHash = proposalHash; self.person = person; self.baseVersion = baseVersion; self.baseHash = baseHash; self.hop = hop
+            self.cancelBy = cancelBy; self.firstSeenAt = firstSeenAt; self.firstSeenElapsed = firstSeenElapsed; self.state = state
+            self.decision = decision
         }
     }
-    /// Whose rule applies: `.com` decides cancels; a box also waits its own full delay and for `.com`'s head.
+    /// Whose rule applies: `.com` judges cancels by receipt time; a box follows `.com`'s decisions and keeps its own wait.
     public enum RecoveryHolder { case com, box }
     public enum RecoveryEvent {
-        /// A recovery-replace hop the caller verified against the head.
-        case proposal(JSONValue)
-        /// A recovery.cancel command `.com`'s gate verified; `qualified` = `canCancelRecoveryIn`.
-        case cancel(proposalHash: String, issuedAt: Int64, qualified: Bool)
-        /// A change / umk-rotate hop from the head; `qualified` = its signer passes `canCancelRecoveryIn`.
-        case hop(qualified: Bool)
-        /// Time passed. Box: `comHead` = `.com` serves the proposal as its head.
-        case tick(comHead: Bool)
+        /// A proposal verified with `verifyProposal`. `.com`: `grant` = P's factor grant checked; box: its elapsed clock.
+        case proposal(Proposal, grant: Bool, elapsed: Int64?)
+        /// A cancel verified with `verifyRecoveryCancel`. `.com`: `grant` = Q's factor grant; box: the verified decision.
+        case cancel(proposalHash: String, issuedAt: Int64, grant: Bool, decision: JSONValue?)
+        /// Any other hop from the head; `touches` = `hopTouchesPerson(prev, body, record.person)`.
+        case hop(touches: Bool)
+        /// Time passed. Box: its elapsed clock, the verified decision and whether receipts cover the effect.
+        case tick(elapsed: Int64?, decision: JSONValue?, receiptCovers: Bool)
     }
 
-    /// Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware.
-    public static func canCancelRecovery(entry: JSONValue, record: JSONValue?) -> Bool {
-        perms(entry).contains("admin") && ["hardware-wrapped", "hardware"].contains(str(entry, "custody"))
-    }
-    public static func canCancelRecoveryIn(_ head: State, _ credId: String, now: Int64) -> Bool {
-        guard let e = credentialIn(head.body, credId, now: now) else { return false }
-        return canCancelRecovery(entry: e, record: head.records[str(e, "recordHash")])
-    }
-
-    /// §32.3 as a pure function: the new record and whether the proposal takes effect now.
+    /// §32.3 as a pure function: the new record, whether the delta takes effect now and whether the cancel committed.
     public static func recoveryStep(_ record: RecoveryRecord?, head: State, event: RecoveryEvent, now: Int64,
-                                    holder: RecoveryHolder = .box) throws -> (record: RecoveryRecord?, accept: Bool) {
+                                    holder: RecoveryHolder = .box) throws -> (record: RecoveryRecord?, effect: Bool, retire: Bool) {
         let pending = record?.state == "pending" ? record : nil
+        let delay = int(head.body, "recoveryDelaySec") * 1000
+        func conflict(_ d: JSONValue?) -> Bool {
+            guard let d, let r = record, let rd = r.decision else { return false }
+            return str(d, "proposalHash") == r.proposalHash && !same(d, rd)
+        }
         switch event {
-        case .proposal(let hop):
-            let body = hop["body"] ?? .null
-            guard str(body, "transition") == "recovery-replace" else { throw Refusal("bad-encoding") }
-            let ph = try stateHash(body)
-            if let p = pending {
-                if p.proposalHash == ph { return (p, false) }
+        case .proposal(let p, let grant, let elapsed):
+            if let pr = pending {
+                if pr.proposalHash == p.proposalHash { return (pr, false, false) }
                 throw Refusal("recovery-pending")
             }
-            guard int(body, "version") == int(head.body, "version") + 1, str(body, "prevHash") == head.stateHash else { throw Refusal("auth-state-chain") }
-            let issued = int(body, "issuedAt")
+            guard let person = personIn(head.body, p.person), str(person, "level") == "admin" else { throw Refusal("auth-state-scope") }
+            if person["recovery"] == nil { throw Refusal("recovery-retired") }
             if holder == .com {
-                if issued > now + skewMs { throw Refusal("not-yet-valid") }
-                if now - issued > skewMs { throw Refusal("expired") }
+                if p.baseVersion != int(head.body, "version") || p.baseHash != head.stateHash { throw Refusal("auth-state-chain") }
+                let t = int(p.hop["body"], "issuedAt")
+                if t > now + skewMs { throw Refusal("not-yet-valid") }
+                if now - t > skewMs { throw Refusal("expired") }
+                if !grant { throw Refusal("factors-required") }
+            } else if p.baseVersion > int(head.body, "version") {
+                throw Refusal("auth-state-chain")
             }
-            var retry = false
-            if let r = record, r.state == "cancelled", let c = r.cancelledAt { retry = issued - c < recoveryRetryWindowMs }
-            let delay = retry ? recoveryRetryDelayMs : int(head.body, "recoveryDelaySec") * 1000
-            let cancelBy = issued + delay
-            let comEffect = cancelBy + commandWindowR + skewMs
-            return (RecoveryRecord(proposalHash: ph, baseVersion: int(head.body, "version"), baseHash: head.stateHash, hop: hop, firstSeenAt: now,
-                                   cancelBy: cancelBy, effectAt: holder == .com ? comEffect : max(now + delay, comEffect), retry: retry,
-                                   state: "pending"), false)
-        case .cancel(let h, let issuedAt, let qualified):
-            guard qualified else { throw Refusal("permission-denied") }
-            guard var r = record, r.proposalHash == h else { throw Refusal("recovery-not-pending") }
+            return (RecoveryRecord(proposalHash: p.proposalHash, person: p.person, baseVersion: p.baseVersion, baseHash: p.baseHash, hop: p.hop,
+                                   cancelBy: p.cancelBy, firstSeenAt: now, firstSeenElapsed: holder == .box ? elapsed : nil, state: "pending"),
+                    false, false)
+        case .cancel(let h, let issuedAt, let grant, let decision):
+            if conflict(decision) { throw Refusal("equivocation") }
+            guard var r = record, r.proposalHash == h, r.state != "cancelled" else { throw Refusal("recovery-not-pending") }
             if r.state == "effective" { throw Refusal("recovery-effective") }
-            guard r.state == "pending" else { throw Refusal("recovery-not-pending") }
+            if holder == .com {
+                if now > r.cancelBy { throw Refusal("recovery-late") }
+                if issuedAt >= r.cancelBy { throw Refusal("recovery-effective") }
+                if !grant { throw Refusal("factors-required") }
+                r.state = "cancelled"
+                return (r, false, true)
+            }
             if issuedAt >= r.cancelBy { throw Refusal("recovery-effective") }
-            if r.retry { throw Refusal("recovery-not-cancellable") }
+            guard let d = decision, str(d, "proposalHash") == r.proposalHash, str(d, "outcome") == "cancelled" else { return (r, false, false) }
             r.state = "cancelled"
-            r.cancelledAt = issuedAt
-            return (r, false)
-        case .hop(let qualified):
-            guard var p = pending else { return (record, false) }
-            if p.retry || !qualified { throw Refusal("recovery-pending") }
-            p.state = "void"
-            return (p, false)
-        case .tick(let comHead):
-            guard var p = pending, now >= p.effectAt, holder == .com || comHead else { return (record, false) }
+            r.decision = d
+            return (r, false, true)
+        case .hop(let touches):
+            if pending != nil && touches { throw Refusal("recovery-pending") }
+            return (record, false, false)
+        case .tick(let elapsed, let decision, let receiptCovers):
+            if conflict(decision) { throw Refusal("equivocation") }
+            guard var p = pending else { return (record, false, false) }
+            if holder == .com {
+                if now > p.cancelBy { p.state = "effective"; return (p, true, false) }
+                return (record, false, false)
+            }
+            guard let d = decision, str(d, "proposalHash") == p.proposalHash, str(d, "outcome") == "effective" else { return (record, false, false) }
+            var waited = false
+            if now - p.firstSeenAt >= delay, let fe = p.firstSeenElapsed, let el = elapsed, el - fe >= delay { waited = true }
+            p.decision = d
+            if !waited || !receiptCovers { return (p, false, false) }
             p.state = "effective"
-            return (p, true)
+            return (p, true, false)
         }
     }
 }

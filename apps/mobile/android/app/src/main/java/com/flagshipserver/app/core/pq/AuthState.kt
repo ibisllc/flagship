@@ -8,43 +8,48 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.security.MessageDigest
 
 /**
- * Verify-only Kotlin port of packages/protocol/src/authState.ts: the account's authorization state
- * (`flagship/auth-state/v1`, pq-suites.md §28), checkpoints and the 24-hour rule (§28.7), the recovery-replace
- * machine (§32.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
+ * Verify-only Kotlin port of packages/protocol/src/authState.ts (spec R2): the account's authorization state
+ * (`flagship/auth-state/v1`, pq-suites.md §28: people, per-person recovery factors), the recovery-replace delta, its
+ * effect entry and the effective head (§28.10), the cancel (§32.6), the recovery machine (§32.3), the receipt freshness
+ * hook (§26.7.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
  * Pinned by packages/protocol/test-vectors/auth-state (AuthStateVectorsTest). Clean cutover (§26.1): one version;
  * any other is refused with `unsupported-version`.
  */
 object AuthState {
     const val TAG_AUTH_STATE = "flagship/auth-state/v1"
-    const val TAG_AUTH_CHECKPOINT = "flagship/auth-checkpoint/v1"
+    const val TAG_RECOVERY_PROPOSAL = "flagship/recovery-proposal/v1"
+    const val TAG_RECOVERY_CANCEL = "flagship/recovery-cancel/v1"
     const val TAG_CREDENTIAL_ID = "flagship/credential-id/v1"
     const val TAG_CREDENTIAL_RECORD = "flagship/credential-record/v1"
     const val SKEW_MS = 300_000L
-    const val CHECKPOINT_MAX_AGE_MS = 86_400_000L
+    const val RECEIPT_MAX_AGE_MS = 86_400_000L
     const val RECOVERY_DELAY_SEC = 259_200L
-    private const val MAX_SAFE = 9_007_199_254_740_991L
+    const val MAX_SAFE = 9_007_199_254_740_991L
     private val ZERO_HASH = "0".repeat(64)
-    private val TRANSITIONS = listOf("genesis", "change", "recovery-replace", "umk-rotate")
-    private val ROLES = listOf("credential", "recovery-authority", "umk-proof", "umk-proof-new")
+    private val TRANSITIONS = listOf("genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire")
+    private val ROLES = listOf("credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new")
+    private val LEVELS = listOf("admin", "member")
     private val KINDS = listOf("phone", "watch", "browser", "key-surface", "share")
     private val CUSTODY = listOf("software", "hardware-wrapped", "hardware")
-    private val FIXED_PERMS = setOf("admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet")
+    private val FIXED_PERMS = setOf(
+        "admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "wallet",
+        "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
+    )
     private val ADMIN_KINDS = listOf("phone", "key-surface")
     /** §26.8 caps (`bad-encoding` above them). */
     private const val CAP_CREDENTIALS = 128
+    private const val CAP_PEOPLE = 64
     private const val CAP_SERVERS = 64
     private const val CAP_PERMISSIONS = 64
     private const val CAP_RECORDS = 16
     private const val CAP_SIGS = 3
     private const val CAP_BODY_BYTES = 262_144
     private val HEX_DIGITS = Regex("^[0-9a-f]*$")
-    /** §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled. */
-    const val RECOVERY_RETRY_DELAY_MS = 604_800_000L
-    const val RECOVERY_RETRY_WINDOW_MS = 2_592_000_000L
-    private const val COMMAND_WINDOW_R = 600_000L
+    /** `rp3` is `.com`'s own factor grant (§32.2); verifiers only bound its shape. */
+    private val RP3 = Regex("^rp3\\.[0-9a-z.]{1,256}$")
 
-    /** A §26.5 refusal; [got] names the version received for `unsupported-version`. */
-    class Refusal(val code: String, val got: String? = null) : Exception(code)
+    /** A §26.5 refusal; [got] names the version received for `unsupported-version`; [at] the entry index of a chain walk. */
+    class Refusal(val code: String, val got: String? = null, val at: Int? = null) : Exception(code)
 
     /** An accepted state: its body, hash and the records (by recordHash) its credentials name. */
     class State(val body: JsonObject, val stateHash: String, val records: Map<String, JsonObject>)
@@ -65,6 +70,7 @@ object AuthState {
     private fun JsonElement?.pos(): Boolean = (safeInt() ?: 0) >= 1
     private fun s(o: JsonElement?, k: String): String = o.asObj()?.get(k).str() ?: ""
     private fun n(o: JsonElement?, k: String): Long = o.asObj()?.get(k).safeInt() ?: -1
+    private fun arr(o: JsonElement?, k: String): List<JsonObject> = (o.asObj()?.get(k) as? JsonArray)?.mapNotNull { it.asObj() } ?: emptyList()
     private fun hex(v: JsonElement?, bytes: Int? = null): Boolean {
         val t = v.str() ?: return false
         return PqHex.isHex(t) && (bytes == null || t.length == bytes * 2)
@@ -81,6 +87,9 @@ object AuthState {
         v.str() != null -> v.str()!!
         else -> v.toString()
     }
+    private fun same(a: JsonElement?, b: JsonElement?): Boolean = canonicalJson(a ?: JsonNull) == canonicalJson(b ?: JsonNull)
+    private fun with(o: JsonObject, changes: Map<String, JsonElement>): JsonObject = JsonObject(o + changes)
+    private fun without(o: JsonObject, key: String): JsonObject = JsonObject(o - key)
 
     private fun jsonString(t: String, out: StringBuilder) {
         out.append('"')
@@ -136,6 +145,11 @@ object AuthState {
         PqHex.encode(sha256(TAG_CREDENTIAL_ID.toByteArray(Charsets.UTF_8) + edPub + mldsaPub))
     fun recordHash(record: JsonElement): String = lpTagHash(TAG_CREDENTIAL_RECORD, canonBytes(record))
     fun stateHash(body: JsonElement): String = lpTagHash(TAG_AUTH_STATE, canonBytes(body))
+    /** §32.2: the recovery-replace hop without its `rp3`. */
+    fun proposalHash(hop: JsonObject): String = lpTagHash(
+        TAG_RECOVERY_PROPOSAL,
+        canonBytes(JsonObject(mapOf("body" to (hop["body"] ?: JsonNull), "records" to (hop["records"] ?: JsonNull), "sigs" to (hop["sigs"] ?: JsonNull)))),
+    )
     private fun recordId(r: JsonElement): String = credentialId(unhex(s(r, "edPub")), unhex(s(r, "mldsaPub")))
 
     /** §27.2 steps 1, 3-5: "ok", "signature-missing", "bad-encoding", "bad-signature" or "mixed-credential". */
@@ -156,6 +170,8 @@ object AuthState {
             else -> "bad-signature"
         }
     }
+    private fun verifySig(keys: JsonElement?, purpose: String, payload: ByteArray, sg: JsonElement): String =
+        verifyCredentialSignature(s(keys, "edPub"), s(keys, "mldsaPub"), purpose, payload, sg)
 
     /** §28.4 grammar: (name, server). */
     fun parsePermission(p: String): Pair<String, String?>? {
@@ -179,38 +195,86 @@ object AuthState {
     }
     private fun perms(c: JsonElement): List<String> = (c.asObj()?.get("permissions") as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
     private fun active(c: JsonElement, now: Long): Boolean = c.asObj()?.get("expiresAt").safeInt()?.let { now <= it } ?: true
+    /** The entry for [id] if it is unexpired at [now] (§28.1 R2): the hop's `issuedAt` for historical validation. */
     fun credentialIn(body: JsonObject, id: String, now: Long): JsonObject? =
-        (body["credentials"] as? JsonArray)?.mapNotNull { it.asObj() }?.firstOrNull { s(it, "id") == id && active(it, now) }
+        arr(body, "credentials").firstOrNull { s(it, "id") == id }?.takeIf { active(it, now) }
+    fun personIn(body: JsonObject, id: String): JsonObject? = arr(body, "people").firstOrNull { s(it, "id") == id }
 
     // ── parsing (§28.1, §28.2) ───────────────────────────────────────────
 
     private fun obj(v: JsonElement?): JsonObject = v.asObj() ?: no("bad-encoding")
+    private fun labelOk(l: JsonElement): Boolean = hex(l) && (l.str()?.length ?: 0) >= 56
+    /** Wire text is read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`. */
+    private fun textOrObj(v: JsonElement): JsonElement = v.str()?.let { StrictJson.parse(it) ?: no("bad-encoding") } ?: v
 
-    private fun parseSignerKey(v: JsonElement?) {
+    private fun parseSignerKey(v: JsonElement?, extra: List<String> = emptyList()) {
         val o = obj(v)
-        exactKeys(o, listOf("id", "edPub", "mldsaPub"))
+        exactKeys(o, listOf("id", "edPub", "mldsaPub") + extra)
         ensure(hex(o["id"], 32) && hex(o["edPub"], 32) && hex(o["mldsaPub"], 1952))
         ensure(credentialId(unhex(s(o, "edPub")), unhex(s(o, "mldsaPub"))) == s(o, "id"))
+    }
+    private fun parseRecoverySet(v: JsonElement?) {
+        parseSignerKey(v, listOf("escrowKemPub", "escrowKemKeyId", "escrowDigest"))
+        val o = obj(v)
+        ensure(hex(o["escrowKemPub"], 1216) && hex(o["escrowKemKeyId"], 32) && hex(o["escrowDigest"], 32))
+        ensure(PqHex.encode(PqHybrid.pqKeyId(0x0001, unhex(s(o, "escrowKemPub")))) == s(o, "escrowKemKeyId"))
+    }
+    private fun parsePeople(v: JsonElement?) {
+        val people = v as? JsonArray ?: no("bad-encoding")
+        ensure(people.size <= CAP_PEOPLE)
+        for (p in people) {
+            val o = obj(p)
+            exactKeys(o, listOf("id", "level"), listOf("label", "recovery"))
+            ensure(hex(o["id"], 16) && o["level"].str() in LEVELS)
+            o["label"]?.let { ensure(labelOk(it)) }
+            o["recovery"]?.let { parseRecoverySet(it) }
+        }
+        ensure(sorted(people.map { s(it, "id") }))
     }
     private val dnsLabel = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
     private fun isDnsName(d: String): Boolean {
         val labels = d.split(".")
         return d.isNotEmpty() && d.length <= 253 && labels.size >= 2 && labels.all { dnsLabel.matches(it) }
     }
+    private fun parseEntries(v: JsonElement?, cap: Int): List<JsonObject> {
+        val creds = v as? JsonArray ?: no("bad-encoding")
+        ensure(creds.size <= cap)
+        for (e in creds) {
+            val m = obj(e)
+            if (s(m, "kind") !in KINDS) throw Refusal("unsupported-version", gotString(m["kind"]))
+            val share = s(m, "kind") == "share"
+            exactKeys(m, listOf("id", "kind", "recordHash", "custody", "permissions") + (if (share) listOf("servers") else listOf("person")), listOf("label", "expiresAt"))
+            if (share) {
+                val sv = m["servers"] as? JsonArray ?: no("bad-encoding")
+                val ids = sv.mapNotNull { it.str() }
+                ensure(sv.isNotEmpty() && ids.size == sv.size && sv.all { hex(it, 32) } && sorted(ids))
+            } else {
+                ensure(hex(m["person"], 16))
+            }
+            ensure(hex(m["id"], 32) && hex(m["recordHash"], 32) && s(m, "custody") in CUSTODY)
+            val ps = m["permissions"] as? JsonArray ?: no("bad-encoding")
+            val names = ps.mapNotNull { it.str() }
+            ensure(ps.isNotEmpty() && ps.size <= CAP_PERMISSIONS && names.size == ps.size && names.all { parsePermission(it) != null } && sorted(names))
+            m["label"]?.let { ensure(labelOk(it)) }
+            m["expiresAt"]?.let { ensure(it.time()) }
+        }
+        ensure(sorted(creds.map { s(it, "id") }))
+        return creds.map { obj(it) }
+    }
     private fun parseBody(b: JsonElement?, gym: Boolean) {
         val o = obj(b)
         if (o["v"].safeInt() != 1L || o["v"].str() != null) throw Refusal("unsupported-version", gotString(o["v"]))
         if (s(o, "transition") !in TRANSITIONS) throw Refusal("unsupported-version", gotString(o["transition"]))
         exactKeys(o, listOf("v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-            "recoveryAuthority", "recoveryDelaySec", "servers", "credentials"), listOf("policy"))
+            "people", "recoveryDelaySec", "servers", "credentials"), listOf("policy"))
         ensure(hex(o["accountId"], 16) && o["version"].pos() && hex(o["prevHash"], 32) && o["issuedAt"].time() && o["umkEpoch"].pos())
         parseSignerKey(o["umkProofKey"])
-        parseSignerKey(o["recoveryAuthority"])
         val r = obj(o["accountBackupRecipient"])
         exactKeys(r, listOf("keyId", "xwingPub"))
         ensure(hex(r["keyId"], 32) && hex(r["xwingPub"], 1216))
         ensure(PqHex.encode(PqHybrid.pqKeyId(0x0001, unhex(s(r, "xwingPub")))) == s(r, "keyId"))
         ensure(if (gym) o["recoveryDelaySec"].pos() else o["recoveryDelaySec"].safeInt() == RECOVERY_DELAY_SEC)
+        parsePeople(o["people"])
         val servers = o["servers"] as? JsonArray ?: no("bad-encoding")
         ensure(servers.size <= CAP_SERVERS)
         val domains = HashSet<String>()
@@ -223,26 +287,7 @@ object AuthState {
             ensure(domains.add(s(m, "domain")))
         }
         ensure(sorted(servers.map { s(it, "serverId") }))
-        val creds = o["credentials"] as? JsonArray ?: no("bad-encoding")
-        ensure(creds.size <= CAP_CREDENTIALS)
-        for (e in creds) {
-            val m = obj(e)
-            if (s(m, "kind") !in KINDS) throw Refusal("unsupported-version", gotString(m["kind"]))
-            val share = s(m, "kind") == "share"
-            exactKeys(m, listOf("id", "kind", "recordHash", "custody", "permissions") + (if (share) listOf("servers") else emptyList()), listOf("label", "expiresAt"))
-            if (share) {
-                val sv = m["servers"] as? JsonArray ?: no("bad-encoding")
-                val ids = sv.mapNotNull { it.str() }
-                ensure(sv.isNotEmpty() && ids.size == sv.size && sv.all { hex(it, 32) } && sorted(ids))
-            }
-            ensure(hex(m["id"], 32) && hex(m["recordHash"], 32) && s(m, "custody") in CUSTODY)
-            val ps = m["permissions"] as? JsonArray ?: no("bad-encoding")
-            val names = ps.mapNotNull { it.str() }
-            ensure(ps.isNotEmpty() && ps.size <= CAP_PERMISSIONS && names.size == ps.size && names.all { parsePermission(it) != null } && sorted(names))
-            m["label"]?.let { ensure(hex(it) && (it.str()?.length ?: 0) >= 56) }
-            m["expiresAt"]?.let { ensure(it.time()) }
-        }
-        ensure(sorted(creds.map { s(it, "id") }))
+        parseEntries(o["credentials"], CAP_CREDENTIALS)
         ensure(canonBytes(o).size <= CAP_BODY_BYTES)
         o["policy"]?.let { p ->
             val pm = obj(p)
@@ -250,15 +295,41 @@ object AuthState {
             for ((k, v) in obj(pm["minCustody"])) ensure(parsePermission(k) != null && v.str() in CUSTODY)
         }
     }
+    private fun parseDelta(b: JsonElement?) {
+        val o = obj(b)
+        if (o["v"].safeInt() != 1L || o["v"].str() != null) throw Refusal("unsupported-version", gotString(o["v"]))
+        if (s(o, "transition") != "recovery-replace") throw Refusal("unsupported-version", gotString(o["transition"]))
+        exactKeys(o, listOf("v", "accountId", "transition", "issuedAt", "baseVersion", "baseHash", "person", "add", "remove"), listOf("recovery"))
+        ensure(hex(o["accountId"], 16) && o["issuedAt"].time() && o["baseVersion"].pos() && hex(o["baseHash"], 32) && hex(o["person"], 16))
+        val add = parseEntries(o["add"], CAP_RECORDS)
+        for (a in add) if (s(a, "kind") == "share" || s(a, "person") != s(o, "person")) no("bad-encoding")
+        val rm = o["remove"] as? JsonArray ?: no("bad-encoding")
+        ensure(rm.size <= CAP_CREDENTIALS && rm.all { hex(it, 32) } && sorted(rm.mapNotNull { it.str() }))
+        o["recovery"]?.let { parseRecoverySet(it) }
+        ensure(!(add.isEmpty() && rm.isEmpty() && o["recovery"] == null))
+        ensure(canonBytes(o).size <= CAP_BODY_BYTES)
+    }
     private fun parseSig(v: JsonElement) {
         val o = obj(v)
         val role = s(o, "role")
         ensure(role in ROLES)
-        if (role == "credential") {
-            exactKeys(o, listOf("role", "cred"), listOf("ed", "mldsa"))
-            ensure(hex(o["cred"], 32))
-        } else exactKeys(o, listOf("role"), listOf("ed", "mldsa"))
+        when (role) {
+            "credential" -> {
+                exactKeys(o, listOf("role", "cred"), listOf("ed", "mldsa"))
+                ensure(hex(o["cred"], 32))
+            }
+            "recovery-authority", "recovery-authority-new" -> {
+                exactKeys(o, listOf("role", "person"), listOf("ed", "mldsa"))
+                ensure(hex(o["person"], 16))
+            }
+            else -> exactKeys(o, listOf("role"), listOf("ed", "mldsa"))
+        }
         for (k in listOf("ed", "mldsa")) o[k]?.let { ensure(HEX_DIGITS.matches(it.str() ?: "x")) }
+    }
+    /** Signatures sort by role\0(cred|person). */
+    private fun sigKey(sg: JsonElement): String {
+        val o = sg.asObj()
+        return s(o, "role") + "\u0000" + (o?.get("cred").str() ?: o?.get("person").str() ?: "")
     }
     private fun parseRecord(r: JsonElement) {
         val o = obj(r)
@@ -269,52 +340,64 @@ object AuthState {
         val backupOk = o["kemBackupPub"]?.let { hex(it, 1216) } ?: (s(o, "kind") == "watch")
         ensure(backupOk && s(o, "custody") in CUSTODY && o["createdAt"].time())
     }
-    private val rp3 = Regex("^rp3\\.[0-9]{1,16}\\.[0-9a-f]{64}$")
-    private fun parseHop(h: JsonElement, gym: Boolean) {
-        val o = obj(h)
-        parseBody(o["body"], gym)
-        exactKeys(o, listOf("body", "sigs", "records"), listOf("rp3"))
-        o["rp3"]?.let { ensure(s(o["body"], "transition") == "recovery-replace" && rp3.matches(it.str() ?: "")) }
+    private fun parseSigsAndRecords(o: JsonObject) {
         val sigs = o["sigs"] as? JsonArray ?: no("bad-encoding")
         val records = o["records"] as? JsonArray ?: no("bad-encoding")
         ensure(sigs.size <= CAP_SIGS && records.size <= CAP_RECORDS)
         sigs.forEach(::parseSig)
-        ensure(sorted(sigs.map { s(it, "role") + "\u0000" + s(it, "cred") }))
+        ensure(sorted(sigs.map(::sigKey)))
         records.forEach(::parseRecord)
         ensure(sorted(records.map(::recordId)))
     }
+    /** A full-state hop (§28.2); a `recovery-replace` delta is never a chain hop (`auth-state-chain`). */
+    private fun parseHopValue(h: JsonElement, gym: Boolean): JsonObject {
+        val o = obj(textOrObj(h))
+        val b = o["body"].asObj()
+        if (b != null && b["v"].safeInt() == 1L && b["v"].str() == null && b["transition"].str() == "recovery-replace") no("auth-state-chain")
+        parseBody(o["body"], gym)
+        exactKeys(o, listOf("body", "sigs", "records"), listOf("rp3"))
+        o["rp3"]?.let { ensure(s(o["body"], "transition") == "recovery-retire" && RP3.matches(it.str() ?: "")) }
+        parseSigsAndRecords(o)
+        return o
+    }
+    private fun parseProposalValue(h: JsonElement): JsonObject {
+        val o = obj(textOrObj(h))
+        parseDelta(o["body"])
+        exactKeys(o, listOf("body", "sigs", "records"), listOf("rp3"))
+        o["rp3"]?.let { ensure(RP3.matches(it.str() ?: "")) }
+        parseSigsAndRecords(o)
+        return o
+    }
     private fun sigKeyOk(ed: String, ml: String): Boolean =
         ml.length == 3904 && try { PqHybrid.parseHybridSigPublicKey(unhex(ed) + unhex(ml)); true } catch (_: PqHybridException) { false }
-
-    // ── verifying a hop (§28.3) ──────────────────────────────────────────
-
-    private fun requiredRoles(t: String): List<String> = when (t) {
-        "genesis" -> listOf("credential", "recovery-authority")
-        "change" -> listOf("credential")
-        "recovery-replace" -> listOf("recovery-authority", "umk-proof")
-        else -> listOf("credential", "umk-proof", "umk-proof-new")
+    private fun requireHalves(sg: JsonElement) { if (s(sg, "ed").isEmpty() || s(sg, "mldsa").isEmpty()) no("signature-missing") }
+    private fun recordKeysOk(r: JsonObject) {
+        if (!sigKeyOk(s(r, "edPub"), s(r, "mldsaPub"))) no("bad-public-key")
+        try {
+            PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemUnlockPub")))
+            if (r["kemBackupPub"] != null) PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemBackupPub")))
+        } catch (_: PqHybridException) {
+            no("bad-public-key")
+        }
+        if (r["kemBackupPub"] != null && s(r, "kemBackupPub") == s(r, "kemUnlockPub")) no("bad-public-key")
     }
-
-    /** [verifyHop] of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`. */
-    fun verifyHopText(prev: State?, text: String, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State =
-        verifyHop(prev, StrictJson.parse(text) ?: no("bad-encoding"), records, now, gym)
-
-    /** Verifies [hop] after [prev] (null for a genesis) in the order of §28.3; throws the first failing check's [Refusal]. */
-    fun verifyHop(prev: State?, hop: JsonElement, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State {
-        parseHop(hop, gym)
-        val store = records ?: prev?.records ?: emptyMap()
-        val body = obj(obj(hop)["body"])
-        val fresh = (obj(hop)["records"] as JsonArray).associate { recordId(it) to obj(it) }
-        // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
-        val carried = (prev?.body?.get("credentials") as? JsonArray)?.map { s(it, "recordHash") }?.toSet() ?: emptySet()
+    private fun recoverySetKeysOk(set: JsonElement) {
+        if (!sigKeyOk(s(set, "edPub"), s(set, "mldsaPub"))) no("bad-public-key")
+        try { PqHybrid.parseHybridSealPublicKey(unhex(s(set, "escrowKemPub"))) } catch (_: PqHybridException) { no("bad-public-key") }
+    }
+    /** §26.8 deterministic delivery: exactly the records the entries name that no entry of [prevCreds] names. */
+    private fun resolveRecords(
+        entries: List<JsonObject>, prevCreds: List<JsonObject>, carried: List<JsonObject>, store: Map<String, JsonObject>,
+    ): Pair<Map<String, JsonObject>, Map<String, JsonObject>> {
+        val fresh = carried.associateBy { recordId(it) }
+        val known = prevCreds.map { s(it, "recordHash") }.toSet()
         val used = HashSet<String>()
         val merged = LinkedHashMap<String, JsonObject>()
-        val creds = (body["credentials"] as JsonArray).map { obj(it) }
-        for (c in creds) {
+        for (c in entries) {
             val rh = s(c, "recordHash")
-            val rec = if (rh in carried) {
+            val rec = if (rh in known) {
                 store[rh]?.also { ensure(recordId(it) == s(c, "id")) } ?: no("bad-encoding")
-            } else run {
+            } else {
                 val r = fresh[s(c, "id")] ?: no("bad-encoding")
                 ensure(recordHash(r) == rh)
                 used.add(s(c, "id"))
@@ -324,22 +407,29 @@ object AuthState {
             merged[rh] = rec
         }
         ensure(used.size == fresh.size)
-        for (k in listOf("umkProofKey", "recoveryAuthority")) if (!sigKeyOk(s(body[k], "edPub"), s(body[k], "mldsaPub"))) no("bad-public-key")
-        for (sv in body["servers"] as JsonArray) if (!sigKeyOk(s(sv, "stkEd"), s(sv, "stkMldsa"))) no("bad-public-key")
-        try {
-            PqHybrid.parseHybridSealPublicKey(unhex(s(body["accountBackupRecipient"], "xwingPub")))
-            for (id in used) {
-                val r = fresh[id]!!
-                if (!sigKeyOk(s(r, "edPub"), s(r, "mldsaPub"))) no("bad-public-key")
-                PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemUnlockPub")))
-                if (r["kemBackupPub"] != null) {
-                    PqHybrid.parseHybridSealPublicKey(unhex(s(r, "kemBackupPub")))
-                    if (s(r, "kemBackupPub") == s(r, "kemUnlockPub")) no("bad-public-key")
-                }
-            }
-        } catch (_: PqHybridException) {
+        return merged to fresh
+    }
+
+    // ── verifying a hop (§28.3) ──────────────────────────────────────────
+
+    /** [verifyHop] of a hop's wire text, read duplicate-member-safe (§26.8): a duplicate member is `bad-encoding`. */
+    fun verifyHopText(prev: State?, text: String, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State =
+        verifyHop(prev, JsonPrimitive(text), records, now, gym)
+
+    /** Verifies [hopJson] after [prev] (null for a genesis) in the order of §28.3; throws the first failing check's [Refusal]. */
+    fun verifyHop(prev: State?, hopJson: JsonElement, records: Map<String, JsonObject>? = null, now: Long, gym: Boolean = false): State {
+        val hop = parseHopValue(hopJson, gym)
+        val store = records ?: prev?.records ?: emptyMap()
+        val body = obj(hop["body"])
+        val (merged, fresh) = resolveRecords(arr(body, "credentials"), arr(prev?.body, "credentials"), arr(hop, "records"), store)
+        if (!sigKeyOk(s(body["umkProofKey"], "edPub"), s(body["umkProofKey"], "mldsaPub")) ||
+            !arr(body, "servers").all { sigKeyOk(s(it, "stkEd"), s(it, "stkMldsa")) }
+        ) {
             no("bad-public-key")
         }
+        for (p in arr(body, "people")) p["recovery"]?.let { recoverySetKeysOk(it) }
+        try { PqHybrid.parseHybridSealPublicKey(unhex(s(body["accountBackupRecipient"], "xwingPub"))) } catch (_: PqHybridException) { no("bad-public-key") }
+        for (r in fresh.values) recordKeysOk(r)
 
         val transition = s(body, "transition")
         if (prev == null) {
@@ -350,49 +440,82 @@ object AuthState {
             no("auth-state-chain")
         }
         if (n(body, "issuedAt") > now + SKEW_MS) no("not-yet-valid")
-
-        val sigs = (obj(hop)["sigs"] as JsonArray).map { obj(it) }
-        if (requiredRoles(transition).sorted() != sigs.map { s(it, "role") }.sorted()) no("auth-state-signers")
-        val payload = canonBytes(body)
-        val genesis = transition == "genesis"
-        val keyState = if (genesis) body else prev!!.body
-        val keyRecords: Map<String, JsonObject> = if (genesis) merged else prev!!.records
-        for (sg in sigs) {
-            if (s(sg, "ed").isEmpty() || s(sg, "mldsa").isEmpty()) no("signature-missing")
-            var entry: JsonObject? = null
-            val keys: JsonElement? = when (s(sg, "role")) {
-                "credential" -> {
-                    // §28.11 historical validation: unexpired at the hop's own issuedAt.
-                    entry = credentialIn(keyState, s(sg, "cred"), n(body, "issuedAt"))
-                    entry?.let { keyRecords[s(it, "recordHash")] } ?: no("signer-unknown")
-                }
-                "recovery-authority" -> keyState["recoveryAuthority"]
-                "umk-proof" -> prev?.body?.get("umkProofKey")
-                else -> body["umkProofKey"]
-            }
-            val r = verifyCredentialSignature(s(keys, "edPub"), s(keys, "mldsaPub"), TAG_AUTH_STATE, payload, sg)
-            if (r != "ok") no(r)
-            if (entry != null && "admin" !in perms(entry)) no("auth-state-signers")
-        }
-        checkScope(prev?.body, body)
-        if (creds.none { active(it, n(body, "issuedAt")) && "admin" in perms(it) }) no("no-admin-left")
-        body["policy"].asObj()?.get("minCustody").asObj()?.let { min ->
-            for (c in creds) {
-                val have = CUSTODY.indexOf(s(c, "custody"))
-                for (p in perms(c)) {
-                    val need = min[p].str() ?: continue
-                    if (have < CUSTODY.indexOf(need)) no("custody-below-policy")
-                }
-            }
-        }
+        val sigs = arr(hop, "sigs")
+        checkSigners(prev, body, sigs, merged)
+        checkScope(prev?.body, body, sigs)
+        checkInvariants(body)
         return State(body, stateHash(body), merged)
     }
 
-    private fun checkScope(prev: JsonObject?, b: JsonObject) {
-        val ids = (b["servers"] as JsonArray).map { s(it, "serverId") }.toSet()
-        for (c in b["credentials"] as JsonArray) {
+    /** The recovery set of the person [credId] belongs to, in [body] (for a change: [credId]'s person from [prevBody]). */
+    private fun recoverySetOfSigner(body: JsonObject, credId: String, at: Long, prevBody: JsonObject? = null): JsonElement? {
+        val person = credentialIn(prevBody ?: body, credId, at)?.get("person").str() ?: return null
+        return personIn(body, person)?.get("recovery")
+    }
+
+    /** The exact signature set of each full-state transition (§28.3 R2), checked and verified. */
+    private fun checkSigners(prev: State?, body: JsonObject, sigs: List<JsonObject>, merged: Map<String, JsonObject>) {
+        val payload = canonBytes(body)
+        val transition = s(body, "transition")
+        val genesis = transition == "genesis"
+        val keyState = if (genesis) body else prev?.body ?: JsonObject(emptyMap())
+        val keyRecords: Map<String, JsonObject> = if (genesis) merged else prev?.records ?: emptyMap()
+        val have = sigs.map { s(it, "role") }.sorted()
+        fun only(vararg want: String) = want.sorted() == have
+        val credSig = sigs.firstOrNull { s(it, "role") == "credential" }
+        val issuedAt = n(body, "issuedAt")
+        when (transition) {
+            "genesis" -> if (!only("credential", "recovery-authority")) no("auth-state-signers")
+            "change" -> {
+                val prevSet = credSig?.let { recoverySetOfSigner(prev?.body ?: JsonObject(emptyMap()), s(it, "cred"), issuedAt) }
+                val newSet = credSig?.let { recoverySetOfSigner(body, s(it, "cred"), issuedAt, prev?.body) }
+                val setting = newSet != null && !same(prevSet, newSet)
+                val ok = if (setting) only("credential", "recovery-authority-new") else only("credential")
+                if (!ok) no("auth-state-signers")
+            }
+            "umk-rotate" -> if (!only("credential", "umk-proof", "umk-proof-new")) no("auth-state-signers")
+            "recovery-retire" -> if (!only("recovery-authority", "umk-proof")) no("auth-state-signers")
+            else -> no("auth-state-chain")
+        }
+        var signerEntry: JsonObject? = null
+        for (sg in sigs) {
+            requireHalves(sg)
+            val keys: JsonElement? = when (s(sg, "role")) {
+                "credential" -> {
+                    // §28.11 historical validation: unexpired at the hop's own issuedAt.
+                    signerEntry = credentialIn(keyState, s(sg, "cred"), issuedAt)
+                    signerEntry?.let { keyRecords[s(it, "recordHash")] } ?: no("signer-unknown")
+                }
+                "recovery-authority" -> {
+                    val p = personIn(keyState, s(sg, "person"))
+                    if (p == null || s(p, "level") != "admin") no("auth-state-signers")
+                    p["recovery"] ?: no(if (transition == "recovery-retire") "recovery-retired" else "auth-state-signers")
+                }
+                "recovery-authority-new" -> personIn(body, s(sg, "person"))?.get("recovery") ?: no("auth-state-signers")
+                "umk-proof" -> prev?.body?.get("umkProofKey")
+                else -> body["umkProofKey"]
+            }
+            val r = verifySig(keys, TAG_AUTH_STATE, payload, sg)
+            if (r != "ok") no(r)
+        }
+        signerEntry?.let { if ("admin" !in perms(it)) no("auth-state-signers") }
+        // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+        val raSig = sigs.firstOrNull { s(it, "role") == "recovery-authority" || s(it, "role") == "recovery-authority-new" }
+        if (genesis || (transition == "change" && raSig != null)) {
+            val e = signerEntry
+            if (e == null || raSig == null || raSig["person"].str() != e["person"].str()) no("auth-state-signers")
+        }
+    }
+
+    /** §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state. */
+    private fun checkKindsAndPeople(b: JsonObject) {
+        val ids = arr(b, "servers").map { s(it, "serverId") }.toSet()
+        val people = arr(b, "people").associateBy { s(it, "id") }
+        for (p in arr(b, "people")) if (p["recovery"] != null && s(p, "level") != "admin") no("auth-state-scope")
+        for (c in arr(b, "credentials")) {
             val kind = s(c, "kind")
-            val shareServers = (c.asObj()?.get("servers") as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
+            if (kind != "share" && people[s(c, "person")] == null) no("auth-state-scope")
+            val shareServers = (c["servers"] as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
             for (p in perms(c)) {
                 val (name, server) = parsePermission(p) ?: no("bad-encoding")
                 if (server != null && server != "*" && server !in ids) no("auth-state-scope")
@@ -403,84 +526,320 @@ object AuthState {
                     else -> false
                 }
                 if (bad) no("auth-state-scope")
-                if (name == "admin" && kind !in ADMIN_KINDS) no("auth-state-scope")
-                if (name == "wallet" && (kind == "watch" || kind == "share")) no("auth-state-scope")
+                if (name == "admin" && (kind !in ADMIN_KINDS || s(people[s(c, "person")], "level") != "admin")) no("auth-state-scope")
+                if ((name == "wallet" || name.startsWith("use:")) && (kind == "watch" || kind == "share")) no("auth-state-scope")
             }
             if (shareServers.any { it !in ids }) no("auth-state-scope")
         }
+    }
+
+    private fun checkInvariants(body: JsonObject) {
+        val creds = arr(body, "credentials")
+        if (creds.none { active(it, n(body, "issuedAt")) && "admin" in perms(it) }) no("no-admin-left")
+        body["policy"].asObj()?.get("minCustody").asObj()?.let { min ->
+            for (c in creds) {
+                val have = CUSTODY.indexOf(s(c, "custody"))
+                for (p in perms(c)) {
+                    val need = min[p].str() ?: continue
+                    if (have < CUSTODY.indexOf(need)) no("custody-below-policy")
+                }
+            }
+        }
+    }
+
+    private fun checkScope(prev: JsonObject?, b: JsonObject, sigs: List<JsonObject>) {
+        checkKindsAndPeople(b)
+        val credCred = s(sigs.firstOrNull { s(it, "role") == "credential" }, "cred")
         if (prev == null) {
             if (n(b, "umkEpoch") != 1L) no("auth-state-scope")
+            // Only the founder's own person may carry a factor set at genesis.
+            val founderPerson = arr(b, "credentials").firstOrNull { s(it, "id") == credCred }?.get("person").str()
+            for (q in arr(b, "people")) if (q["recovery"] != null && q["id"].str() != founderPerson) no("auth-state-scope")
             return
         }
-        fun keep(vararg f: String) = f.all { canonicalJson(prev[it] ?: JsonNull) == canonicalJson(b[it] ?: JsonNull) }
-        fun id(v: JsonObject, k: String, f: String) = s(v[k], f)
-        val ok = when (s(b, "transition")) {
-            "change" -> keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec")
-            "recovery-replace" -> keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "servers", "policy", "recoveryDelaySec") &&
-                id(b, "recoveryAuthority", "id") != id(prev, "recoveryAuthority", "id")
-            else -> keep("servers", "policy", "recoveryDelaySec") && n(b, "umkEpoch") == n(prev, "umkEpoch") + 1 &&
-                id(b, "umkProofKey", "id") != id(prev, "umkProofKey", "id") &&
-                id(b, "accountBackupRecipient", "keyId") != id(prev, "accountBackupRecipient", "keyId") &&
-                id(b, "recoveryAuthority", "id") != id(prev, "recoveryAuthority", "id")
+        fun keep(vararg f: String) { for (k in f) if (!same(prev[k], b[k])) no("auth-state-scope") }
+        when (s(b, "transition")) {
+            "change" -> {
+                keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec")
+                // Only the signer's own person's factors may change.
+                val signerPerson = credentialIn(prev, credCred, n(b, "issuedAt"))?.get("person").str()
+                val prevPeople = arr(prev, "people").associateBy { s(it, "id") }
+                for (q in arr(b, "people")) {
+                    if (q["id"].str() == signerPerson) continue
+                    if (!same(prevPeople[s(q, "id")]?.get("recovery"), q["recovery"])) no("auth-state-scope")
+                }
+            }
+            "umk-rotate" -> {
+                keep("servers", "policy", "recoveryDelaySec", "people")
+                if (n(b, "umkEpoch") != n(prev, "umkEpoch") + 1 || s(b["umkProofKey"], "id") == s(prev["umkProofKey"], "id") ||
+                    s(b["accountBackupRecipient"], "keyId") == s(prev["accountBackupRecipient"], "keyId")
+                ) {
+                    no("auth-state-scope")
+                }
+            }
+            "recovery-retire" -> {
+                // Exactly one person's recovery set removed, nothing else changed.
+                val removed = arr(prev, "people").filter { it["recovery"] != null && personIn(b, s(it, "id"))?.get("recovery") == null }
+                if (removed.size != 1) no("auth-state-scope")
+                val rid = s(removed[0], "id")
+                val people = arr(prev, "people").map { if (s(it, "id") == rid) without(it, "recovery") else it }
+                fun strip(x: JsonObject) = with(
+                    x, mapOf("version" to JsonPrimitive(0), "prevHash" to JsonPrimitive(""), "transition" to JsonPrimitive(""), "issuedAt" to JsonPrimitive(0)),
+                )
+                if (!same(strip(with(prev, mapOf("people" to JsonArray(people)))), strip(b))) no("auth-state-scope")
+            }
+            else -> no("auth-state-chain")
         }
-        if (!ok) no("auth-state-scope")
     }
 
-    // ── checkpoints (§28.7): interim until P02R/P46 (R2 deletes them), signed by an admin credential's own pair ──
-
-    fun checkpointBytes(accountId: String, version: Long, stateHash: String, issuedAt: Long): ByteArray =
-        listOf(TAG_AUTH_CHECKPOINT, accountId, version.toString(), stateHash, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
-
-    /** "ok", "needs-fetch" or a refusal code, in the order of verifyCheckpoint in authState.ts. */
-    fun verifyCheckpoint(head: State, c: JsonElement, now: Long): String {
-        val o = c.asObj() ?: return "bad-encoding"
-        if (o["v"].safeInt() != 1L || o["v"].str() != null) return "unsupported-version"
-        try {
-            exactKeys(o, listOf("v", "accountId", "version", "stateHash", "issuedAt", "sig"))
-            ensure(hex(o["accountId"], 16) && o["version"].pos() && hex(o["stateHash"], 32) && o["issuedAt"].time())
-            val sg = obj(o["sig"])
-            ensure(sg["role"].str() == "credential")
-            exactKeys(sg, listOf("role", "cred"), listOf("ed", "mldsa"))
-            ensure(hex(sg["cred"], 32))
-            for (k in listOf("ed", "mldsa")) sg[k]?.let { ensure(HEX_DIGITS.matches(it.str() ?: "x")) }
-        } catch (r: Refusal) {
-            return r.code
+    /** Verifies a chain of full-state hops from its genesis; the result is the head. A refusal carries [Refusal.at]. */
+    fun verifyChain(hops: List<JsonElement>, now: Long, gym: Boolean = false): State {
+        var state: State? = null
+        for ((i, h) in hops.withIndex()) {
+            state = try { verifyHop(state, h, now = now, gym = gym) } catch (r: Refusal) { throw Refusal(r.code, r.got, i) }
         }
-        val issued = n(o, "issuedAt")
-        val version = n(o, "version")
-        val headVersion = n(head.body, "version")
-        if (s(o, "accountId") != s(head.body, "accountId")) return "bad-encoding"
-        if (issued > now + SKEW_MS) return "not-yet-valid"
-        if (now - issued > CHECKPOINT_MAX_AGE_MS || version < headVersion) return "auth-state-stale"
-        if (version > headVersion) return "needs-fetch"
-        if (s(o, "stateHash") != head.stateHash) return "auth-state-fork"
-        val sig = o["sig"]
-        if (s(sig, "ed").isEmpty() || s(sig, "mldsa").isEmpty()) return "signature-missing"
-        val entry = credentialIn(head.body, s(sig, "cred"), now) ?: return "signer-unknown"
-        val rec = head.records[s(entry, "recordHash")] ?: return "signer-unknown"
-        val r = verifyCredentialSignature(s(rec, "edPub"), s(rec, "mldsaPub"), TAG_AUTH_CHECKPOINT,
-            checkpointBytes(s(o, "accountId"), version, s(o, "stateHash"), issued), sig)
-        if (r != "ok") return r
-        return if ("admin" in perms(entry)) "ok" else "permission-denied"
+        return state ?: throw Refusal("bad-encoding", at = 0)
     }
 
-    /** An already verified command's signer and issuedAt (the command gate, P03, verified the rest). */
-    data class FreshnessCommand(val signer: String, val issuedAt: Long)
-
-    /** freshnessDetail: "fresh", "needs-fetch", or the first checkpoint's refusal ("auth-state-stale" when none). */
-    fun freshnessDetail(head: State, checkpoints: List<JsonElement>, now: Long, command: FreshnessCommand? = null): String {
-        val results = checkpoints.map { verifyCheckpoint(head, it, now) }
-        if ("needs-fetch" in results) return "needs-fetch"
-        if ("ok" in results) return "fresh"
-        if (command != null) {
-            val e = credentialIn(head.body, command.signer, now)
-            if (e != null && "admin" in perms(e) && command.issuedAt <= now + SKEW_MS && now - command.issuedAt <= CHECKPOINT_MAX_AGE_MS) return "fresh"
-        }
-        return results.firstOrNull() ?: "auth-state-stale"
+    /** True when the hop from [prev] to [body] touches person [personId]: its entry, factor set or credentials (§32.3). */
+    fun hopTouchesPerson(prev: JsonObject, body: JsonObject, personId: String): Boolean {
+        if (!same(personIn(prev, personId), personIn(body, personId))) return true
+        fun of(b: JsonObject) = JsonArray(arr(b, "credentials").filter { it["person"].str() == personId })
+        return !same(of(prev), of(body))
     }
-    fun freshness(head: State, checkpoints: List<JsonElement>, now: Long, command: FreshnessCommand? = null): String {
-        val d = freshnessDetail(head, checkpoints, now, command)
-        return if (d == "fresh" || d == "needs-fetch") d else "auth-state-stale"
+
+    // ── the recovery-replace delta (§28.3 R2, §32.2) ─────────────────────
+
+    /** A recovery-replace delta verified against its base state: signature-valid, never usable before its effect. */
+    data class Proposal(
+        val hop: JsonObject,
+        val proposalHash: String,
+        val person: String,
+        val baseVersion: Long,
+        val baseHash: String,
+        /** `delta.issuedAt + recoveryDelaySec·1000` (§32.3). */
+        val cancelBy: Long,
+    )
+
+    private fun verifyDeltaSigs(base: JsonObject, hop: JsonObject) {
+        val sigs = arr(hop, "sigs")
+        val r = sigs.map { s(it, "role") }
+        if (r.size != 2 || "recovery-authority" !in r || "umk-proof" !in r) no("auth-state-signers")
+        val payload = canonBytes(hop["body"] ?: JsonNull)
+        for (sg in sigs) {
+            requireHalves(sg)
+            val keys = if (s(sg, "role") == "recovery-authority") {
+                if (s(sg, "person") != s(hop["body"], "person")) no("auth-state-signers")
+                personIn(base, s(sg, "person"))?.get("recovery")
+            } else {
+                base["umkProofKey"]
+            }
+            val v = verifySig(keys, TAG_AUTH_STATE, payload, sg)
+            if (v != "ok") no(v)
+        }
+    }
+    private fun personView(b: JsonObject, id: String): JsonObject = JsonObject(
+        mapOf("person" to (personIn(b, id) ?: JsonNull), "creds" to JsonArray(arr(b, "credentials").filter { it["person"].str() == id })),
+    )
+    private fun applyDelta(head: State, base: State, hop: JsonObject, issuedAt: Long): State {
+        val d = obj(hop["body"])
+        val pid = s(d, "person")
+        // §32.3: nothing touching P was accepted while the delta waited.
+        if (!same(personView(head.body, pid), personView(base.body, pid))) no("auth-state-scope")
+        if (issuedAt <= n(head.body, "issuedAt")) no("auth-state-chain")
+        val ofP = arr(base.body, "credentials").filter { it["person"].str() == pid }.map { s(it, "id") }.toSet()
+        val remove = (d["remove"] as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
+        for (id in remove) if (id !in ofP) no("auth-state-scope")
+        val removed = remove.toSet()
+        val kept = arr(head.body, "credentials").filter { s(it, "id") !in removed }
+        val add = arr(d, "add")
+        for (a in add) if (kept.any { s(it, "id") == s(a, "id") }) no("auth-state-scope")
+        val credentials = (kept + add).sortedBy { s(it, "id") }
+        if (credentials.size > CAP_CREDENTIALS) no("bad-encoding")
+        val rec = d["recovery"]
+        val people = arr(head.body, "people").map { if (s(it, "id") == pid && rec != null) with(it, mapOf("recovery" to rec)) else it }
+        val body = with(
+            head.body,
+            mapOf(
+                "version" to JsonPrimitive(n(head.body, "version") + 1), "prevHash" to JsonPrimitive(head.stateHash),
+                "transition" to JsonPrimitive("recovery-replace"), "issuedAt" to JsonPrimitive(issuedAt),
+                "people" to JsonArray(people), "credentials" to JsonArray(credentials),
+            ),
+        )
+        val records = HashMap(head.records)
+        for (r in arr(hop, "records")) records[recordHash(r)] = r
+        val merged = LinkedHashMap<String, JsonObject>()
+        for (c in credentials) merged[s(c, "recordHash")] = records[s(c, "recordHash")] ?: no("bad-encoding")
+        checkKindsAndPeople(body)
+        checkInvariants(body)
+        return State(body, stateHash(body), merged)
+    }
+
+    /** verifyProposal of authState.ts: a recovery-replace delta against its base state; signature-valid only. */
+    fun verifyProposal(base: State, hopJson: JsonElement, now: Long, @Suppress("UNUSED_PARAMETER") gym: Boolean = false): Proposal {
+        val hop = parseProposalValue(hopJson)
+        val d = obj(hop["body"])
+        val (_, fresh) = resolveRecords(arr(d, "add"), arr(base.body, "credentials"), arr(hop, "records"), base.records)
+        for (r in fresh.values) recordKeysOk(r)
+        d["recovery"]?.let { recoverySetKeysOk(it) }
+        if (s(d, "accountId") != s(base.body, "accountId") || n(d, "baseVersion") != n(base.body, "version") ||
+            s(d, "baseHash") != base.stateHash || n(d, "issuedAt") <= n(base.body, "issuedAt")
+        ) {
+            no("auth-state-chain")
+        }
+        if (n(d, "issuedAt") > now + SKEW_MS) no("not-yet-valid")
+        val p = personIn(base.body, s(d, "person"))
+        if (p == null || s(p, "level") != "admin") no("auth-state-scope")
+        if (p["recovery"] == null) no("recovery-retired")
+        verifyDeltaSigs(base.body, hop)
+        applyDelta(base, base, hop, n(d, "issuedAt"))
+        return Proposal(hop, proposalHash(hop), s(d, "person"), n(d, "baseVersion"), s(d, "baseHash"), n(d, "issuedAt") + n(base.body, "recoveryDelaySec") * 1000)
+    }
+
+    /** applyRecoveryDelta of authState.ts: S' = apply(head, delta) at effect, `S'.issuedAt = cancelBy`. */
+    fun applyRecoveryDelta(head: State, base: State, hopJson: JsonElement): State {
+        val hop = parseProposalValue(hopJson)
+        val d = obj(hop["body"])
+        if (s(d, "accountId") != s(base.body, "accountId") || n(d, "baseVersion") != n(base.body, "version") || s(d, "baseHash") != base.stateHash) {
+            no("auth-state-chain")
+        }
+        val p = personIn(base.body, s(d, "person"))
+        if (p == null || s(p, "level") != "admin") no("auth-state-scope")
+        if (p["recovery"] == null) no("recovery-retired")
+        verifyDeltaSigs(base.body, hop)
+        return applyDelta(head, base, hop, n(d, "issuedAt") + n(base.body, "recoveryDelaySec") * 1000)
+    }
+
+    /**
+     * decisionFields of authState.ts: a recovery decision's fields, encoding only (P46 adds the receipt-key signature).
+     * Throws `bad-encoding` / `unsupported-version`; returns the fields without `v` and `sig`.
+     */
+    fun decisionFields(x: JsonElement?): JsonObject {
+        val o = x.asObj() ?: no("bad-encoding")
+        if (o["v"].safeInt() != 1L || o["v"].str() != null) no("unsupported-version")
+        exactKeys(o, listOf("v", "accountId", "proposalHash", "outcome", "baseVersion", "baseHash", "cancelBy", "decidedAt", "cancelDigest"), listOf("sig"))
+        val outcome = o["outcome"].str()
+        ensure(
+            hex(o["accountId"], 16) && hex(o["proposalHash"], 32) && (outcome == "cancelled" || outcome == "effective") &&
+                o["baseVersion"].pos() && hex(o["baseHash"], 32) && o["cancelBy"].time() && o["decidedAt"].time() &&
+                (if (outcome == "effective") o["cancelDigest"].str() == "none" else hex(o["cancelDigest"], 32)),
+        )
+        return JsonObject(o - "v" - "sig")
+    }
+    private fun decisionMatches(d: JsonObject, proposalHash: String, baseVersion: Long, baseHash: String, cancelBy: Long, accountId: String): Boolean =
+        s(d, "accountId") == accountId && s(d, "proposalHash") == proposalHash && d["baseVersion"].safeInt() == baseVersion &&
+            s(d, "baseHash") == baseHash && d["cancelBy"].safeInt() == cancelBy
+
+    // ── the effective head (§28.10) ──────────────────────────────────────
+
+    enum class ChainHolder { CLIENT, COM, BOX }
+
+    /** [head] is the only usable authority; [at] the entry that produced it; [pending] entries not taken; [stop] why. */
+    class EffectiveHead(val head: State, val at: Int, val pending: Int, val stop: String?)
+
+    /** An entry of a chain response is a full-state hop or an effect entry (§28.3 R2). */
+    fun isEffectEntry(x: JsonElement): Boolean = x is JsonObject && "effect" in x && "delta" in x
+
+    /**
+     * effectiveHead of authState.ts. [verifyDecision] returns a decision's verified fields or throws a [Refusal]; without
+     * it an effect entry is never effective. A refusal carries [Refusal.at].
+     */
+    fun effectiveHead(
+        entries: List<JsonElement>, now: Long, holder: ChainHolder, gym: Boolean = false,
+        verifyDecision: ((JsonElement?) -> JsonObject)? = null, waitPassed: ((String) -> Boolean)? = null,
+        receiptVersion: Long? = null, onState: ((State) -> Unit)? = null,
+    ): EffectiveHead {
+        var state: State? = null
+        var at = -1
+        val states = HashMap<Long, State>()
+        for ((i, e) in entries.withIndex()) {
+            val next: State = try {
+                if (isEffectEntry(e)) {
+                    val head = state ?: no("auth-state-chain")
+                    when (val r = verifyEffect(head, states, e as JsonObject, holder, verifyDecision, waitPassed)) {
+                        is EffectOutcome.Stop -> return EffectiveHead(head, at, entries.size - i, r.why)
+                        is EffectOutcome.Taken -> {
+                            if (receiptVersion != null && n(r.state.body, "version") > receiptVersion) return EffectiveHead(head, at, entries.size - i, "receipt")
+                            r.state
+                        }
+                    }
+                } else {
+                    val s = verifyHop(state, e, now = now, gym = gym)
+                    if (receiptVersion != null && n(s.body, "version") > receiptVersion) return EffectiveHead(state ?: s, at, entries.size - i, "receipt")
+                    s
+                }
+            } catch (r: Refusal) {
+                throw Refusal(r.code, r.got, i)
+            }
+            state = next
+            states[n(next.body, "version")] = next
+            onState?.invoke(next)
+            at = i
+        }
+        return EffectiveHead(state ?: throw Refusal("bad-encoding", at = 0), at, 0, null)
+    }
+
+    private sealed class EffectOutcome {
+        class Taken(val state: State) : EffectOutcome()
+        class Stop(val why: String) : EffectOutcome()
+    }
+
+    private fun verifyEffect(
+        head: State, states: Map<Long, State>, e: JsonObject, holder: ChainHolder,
+        verifyDecision: ((JsonElement?) -> JsonObject)?, waitPassed: ((String) -> Boolean)?,
+    ): EffectOutcome {
+        exactKeys(e, listOf("effect", "delta", "decision"))
+        ensure(hex(e["effect"], 32))
+        val hop = parseProposalValue(e["delta"]!!)
+        if (hop["rp3"] != null) no("bad-encoding")
+        val d = obj(hop["body"])
+        val base = states[n(d, "baseVersion")]
+        if (base == null || base.stateHash != s(d, "baseHash")) no("auth-state-chain")
+        val ph = proposalHash(hop)
+        val cancelBy = n(d, "issuedAt") + n(base.body, "recoveryDelaySec") * 1000
+        val verify = verifyDecision ?: return EffectOutcome.Stop("decision-missing")
+        val dec = verify(e["decision"])
+        if (!decisionMatches(dec, ph, n(d, "baseVersion"), s(d, "baseHash"), cancelBy, s(head.body, "accountId"))) no("auth-state-chain")
+        if (s(dec, "outcome") != "effective") no("equivocation")
+        if (holder == ChainHolder.BOX && waitPassed?.invoke(ph) != true) return EffectOutcome.Stop("wait")
+        val st = applyRecoveryDelta(head, base, hop)
+        if (st.stateHash != s(e, "effect")) no("auth-state-chain")
+        return EffectOutcome.Taken(st)
+    }
+
+    /** requireEffective of authState.ts. */
+    fun requireEffective(effective: Pair<Long, String>, used: Pair<Long, String>): String = when {
+        used.first > effective.first -> "authority-pending"
+        used.first < effective.first -> "auth-state-stale"
+        used.second == effective.second -> "ok"
+        else -> "auth-state-fork"
+    }
+
+    // ── freshness: the receipt hook (§26.7.3) ────────────────────────────
+
+    /** A head receipt P46 verified, with this holder's first-verify time (`trustedNow`) and elapsed clock. */
+    data class VerifiedHeadReceipt(
+        val accountId: String,
+        val version: Long,
+        val stateHash: String,
+        val pending: String,
+        val issuedAt: Long,
+        val firstVerifiedAt: Long,
+        val elapsedSinceVerifyMs: Long,
+        /** §26.7.4: `false` for a receipt verified before the holder's last restart. */
+        val verifiedThisBoot: Boolean? = null,
+    )
+    /** §26.7.3 rule 1: elapsed time since first verification + max(0, firstVerifiedAt − issuedAt). */
+    fun receiptAgeMs(r: VerifiedHeadReceipt): Long = r.elapsedSinceVerifyMs + maxOf(0L, r.firstVerifiedAt - r.issuedAt)
+    /** receiptFreshness of authState.ts: "fresh", "needs-fetch" or "auth-state-stale". */
+    fun receiptFreshness(accountId: String, version: Long, stateHash: String, receipts: List<VerifiedHeadReceipt>): String {
+        val valid = receipts.filter {
+            it.accountId == accountId && it.verifiedThisBoot != false && it.issuedAt <= it.firstVerifiedAt + SKEW_MS &&
+                it.elapsedSinceVerifyMs >= 0 && receiptAgeMs(it) <= RECEIPT_MAX_AGE_MS
+        }
+        if (valid.any { it.version > version }) return "needs-fetch"
+        if (valid.any { it.version == version && it.stateHash == stateHash }) return "fresh"
+        return "auth-state-stale"
     }
 
     // ── holder floor (§28.5) ─────────────────────────────────────────────
@@ -494,93 +853,159 @@ object AuthState {
         no("auth-state-rollback")
     }
 
-    // ── recovery (§32.3) ─────────────────────────────────────────────────
+    // ── the cancel (§32.6) ───────────────────────────────────────────────
+
+    /** `flagship/recovery-cancel/v1|<accountId>|<proposalHash>|<cancellerPersonId>|<baseHash>|<issuedAt>`. */
+    fun recoveryCancelBytes(accountId: String, proposalHash: String, canceller: String, baseHash: String, issuedAt: Long): ByteArray =
+        listOf(TAG_RECOVERY_CANCEL, accountId, proposalHash, canceller, baseHash, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
+
+    /** A verified cancel; [retired] is the state after its retire hop when the head it follows was given. */
+    class VerifiedCancel(val cancel: JsonObject, val canceller: String, val retired: State?)
+
+    /** verifyRecoveryCancel of authState.ts. [head] is the state the retire hop follows, when known. */
+    fun verifyRecoveryCancel(base: State, proposal: Proposal, cancelJson: JsonElement, head: State? = null, now: Long = MAX_SAFE, gym: Boolean = false): VerifiedCancel {
+        val c = obj(textOrObj(cancelJson))
+        if (c["v"].safeInt() != 1L || c["v"].str() != null) throw Refusal("unsupported-version", gotString(c["v"]))
+        exactKeys(c, listOf("v", "accountId", "proposalHash", "canceller", "baseHash", "issuedAt", "sigs", "retireHop"), listOf("rp3"))
+        val sigsArr = c["sigs"] as? JsonArray
+        ensure(hex(c["accountId"], 16) && hex(c["proposalHash"], 32) && hex(c["canceller"], 16) && hex(c["baseHash"], 32) && c["issuedAt"].time() &&
+            sigsArr != null && sigsArr.size == 2)
+        c["rp3"]?.let { ensure(RP3.matches(it.str() ?: "")) }
+        sigsArr!!.forEach(::parseSig)
+        ensure(sorted(sigsArr.map(::sigKey)))
+        val sigs = sigsArr.map { obj(it) }
+        val canceller = s(c, "canceller")
+        if (s(c, "accountId") != s(base.body, "accountId") || s(c, "baseHash") != base.stateHash || s(c, "baseHash") != proposal.baseHash) no("auth-state-chain")
+        if (s(c, "proposalHash") != proposal.proposalHash) no("recovery-not-pending")
+        val q = personIn(base.body, canceller)
+        val qr = q?.get("recovery")
+        if (q == null || s(q, "level") != "admin" || qr == null) no("auth-state-signers")
+        if (sigs.map { s(it, "role") }.sorted() != listOf("recovery-authority", "umk-proof")) no("auth-state-signers")
+        val bytes = recoveryCancelBytes(s(c, "accountId"), s(c, "proposalHash"), canceller, s(c, "baseHash"), n(c, "issuedAt"))
+        for (sg in sigs) {
+            requireHalves(sg)
+            val ra = s(sg, "role") == "recovery-authority"
+            if (ra && s(sg, "person") != canceller) no("auth-state-signers")
+            val r = verifySig(if (ra) qr else base.body["umkProofKey"], TAG_RECOVERY_CANCEL, bytes, sg)
+            if (r != "ok") no(r)
+        }
+        val retire = parseHopValue(c["retireHop"]!!, gym)
+        if (s(retire["body"], "transition") != "recovery-retire") no("bad-encoding")
+        val rs = arr(retire, "sigs").firstOrNull { s(it, "role") == "recovery-authority" }
+        if (rs == null || s(rs, "person") != canceller) no("auth-state-signers")
+        var retired: State? = null
+        if (head != null) {
+            val r = verifyHop(head, c["retireHop"]!!, now = now, gym = gym)
+            retired = r
+            if (personIn(head.body, proposal.person)?.get("recovery") == null || personIn(r.body, proposal.person)?.get("recovery") != null) no("auth-state-scope")
+        }
+        return VerifiedCancel(c, canceller, retired)
+    }
+
+    // ── recovery (§32.3 R2) ──────────────────────────────────────────────
 
     data class RecoveryRecord(
         val proposalHash: String,
+        val person: String,
         val baseVersion: Long,
         val baseHash: String,
         val hop: JsonObject,
-        val firstSeenAt: Long,
-        /** `hop.body.issuedAt + delay`: a cancel must be signed before it (the same at every holder). */
+        /** `delta.issuedAt + recoveryDelaySec·1000`: one deadline from signed data at every holder. */
         val cancelBy: Long,
-        val effectAt: Long,
-        /** A retry within 30 days of a cancel: 7-day delay, cannot be cancelled, freezes the state (O-12). */
-        val retry: Boolean,
+        /** When this holder first saw the proposal, on `trustedNow`. */
+        val firstSeenAt: Long,
+        /** Box: the elapsed clock (§26.7.4) at first sight; power-off time never counts. */
+        val firstSeenElapsed: Long? = null,
+        /** "pending", "cancelled" or "effective". */
         val state: String,
-        /** The accepted cancel command's `issuedAt`. */
-        val cancelledAt: Long? = null,
+        /** The verified decision's fields. */
+        val decision: JsonObject? = null,
     )
 
-    /** Whose rule applies: `.com` decides cancels; a box also waits its own full delay and for `.com`'s head. */
+    /** Whose rule applies: `.com` judges cancels by receipt time; a box follows `.com`'s decisions and keeps its own wait. */
     enum class RecoveryHolder { COM, BOX }
 
     sealed class RecoveryEvent {
-        /** A recovery-replace hop the caller verified against the head. */
-        data class Proposal(val hop: JsonObject) : RecoveryEvent()
-        /** A recovery.cancel command `.com`'s gate verified; [qualified] = [canCancelRecoveryIn]. */
-        data class Cancel(val proposalHash: String, val issuedAt: Long, val qualified: Boolean) : RecoveryEvent()
-        /** A change / umk-rotate hop from the head; [qualified] = its signer passes [canCancelRecoveryIn]. */
-        data class Hop(val qualified: Boolean) : RecoveryEvent()
-        /** Time passed. Box: [comHead] = `.com` serves the proposal as its head. */
-        data class Tick(val comHead: Boolean = false) : RecoveryEvent()
+        /** A proposal verified with [verifyProposal]. `.com`: [grant] = P's factor grant checked; box: its elapsed clock. */
+        data class Proposal(val proposal: AuthState.Proposal, val grant: Boolean = false, val elapsed: Long? = null) : RecoveryEvent()
+        /** A cancel verified with [verifyRecoveryCancel]. `.com`: [grant] = Q's factor grant; box: the verified decision. */
+        data class Cancel(val proposalHash: String, val issuedAt: Long, val grant: Boolean = false, val decision: JsonObject? = null) : RecoveryEvent()
+        /** Any other hop from the head; [touches] = [hopTouchesPerson] for the record's person. */
+        data class Hop(val touches: Boolean) : RecoveryEvent()
+        /** Time passed. Box: its elapsed clock, the verified decision and whether receipts cover the effect. */
+        data class Tick(val elapsed: Long? = null, val decision: JsonObject? = null, val receiptCovers: Boolean = false) : RecoveryEvent()
     }
 
-    /** Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware. */
-    @Suppress("UNUSED_PARAMETER")
-    fun canCancelRecovery(entry: JsonElement, record: JsonElement?): Boolean =
-        "admin" in perms(entry) && s(entry, "custody") in listOf("hardware-wrapped", "hardware")
+    /** The new record; [effect]: the delta takes effect now; [retire]: the cancel committed (adopt the retire hop). */
+    data class RecoveryStepResult(val record: RecoveryRecord?, val effect: Boolean = false, val retire: Boolean = false)
 
-    fun canCancelRecoveryIn(head: State, credId: String, now: Long): Boolean {
-        val e = credentialIn(head.body, credId, now) ?: return false
-        return canCancelRecovery(e, head.records[s(e, "recordHash")])
-    }
-
-    /** §32.3 as a pure function: the new record and whether the proposal takes effect now. */
+    /** §32.3 as a pure function. */
     fun recoveryStep(
         record: RecoveryRecord?, head: State, event: RecoveryEvent, now: Long, holder: RecoveryHolder = RecoveryHolder.BOX,
-    ): Pair<RecoveryRecord?, Boolean> {
+    ): RecoveryStepResult {
         val pending = record?.takeIf { it.state == "pending" }
+        val delay = n(head.body, "recoveryDelaySec") * 1000
+        fun conflict(d: JsonObject?): Boolean {
+            val r = record ?: return false
+            val rd = r.decision ?: return false
+            return d != null && s(d, "proposalHash") == r.proposalHash && !same(d, rd)
+        }
         return when (event) {
             is RecoveryEvent.Proposal -> {
-                val body = obj(event.hop["body"])
-                if (s(body, "transition") != "recovery-replace") no("bad-encoding")
-                val ph = stateHash(body)
-                if (pending != null) return if (pending.proposalHash == ph) pending to false else no("recovery-pending")
-                if (n(body, "version") != n(head.body, "version") + 1 || s(body, "prevHash") != head.stateHash) no("auth-state-chain")
-                val issued = n(body, "issuedAt")
+                val p = event.proposal
+                if (pending != null) return if (pending.proposalHash == p.proposalHash) RecoveryStepResult(pending) else no("recovery-pending")
+                val person = personIn(head.body, p.person)
+                if (person == null || s(person, "level") != "admin") no("auth-state-scope")
+                if (person["recovery"] == null) no("recovery-retired")
                 if (holder == RecoveryHolder.COM) {
-                    if (issued > now + SKEW_MS) no("not-yet-valid")
-                    if (now - issued > SKEW_MS) no("expired")
+                    if (p.baseVersion != n(head.body, "version") || p.baseHash != head.stateHash) no("auth-state-chain")
+                    val t = n(p.hop["body"], "issuedAt")
+                    if (t > now + SKEW_MS) no("not-yet-valid")
+                    if (now - t > SKEW_MS) no("expired")
+                    if (!event.grant) no("factors-required")
+                } else if (p.baseVersion > n(head.body, "version")) {
+                    no("auth-state-chain")
                 }
-                val cancelledAt = record?.takeIf { it.state == "cancelled" }?.cancelledAt
-                val retry = cancelledAt != null && issued - cancelledAt < RECOVERY_RETRY_WINDOW_MS
-                val delay = if (retry) RECOVERY_RETRY_DELAY_MS else n(head.body, "recoveryDelaySec") * 1000
-                val cancelBy = issued + delay
-                val comEffect = cancelBy + COMMAND_WINDOW_R + SKEW_MS
-                val effectAt = if (holder == RecoveryHolder.COM) comEffect else maxOf(now + delay, comEffect)
-                RecoveryRecord(ph, n(head.body, "version"), head.stateHash, event.hop, now, cancelBy, effectAt, retry, "pending") to false
+                RecoveryStepResult(
+                    RecoveryRecord(
+                        p.proposalHash, p.person, p.baseVersion, p.baseHash, p.hop, p.cancelBy, now,
+                        if (holder == RecoveryHolder.BOX) event.elapsed else null, "pending",
+                    ),
+                )
             }
             is RecoveryEvent.Cancel -> {
-                if (!event.qualified) no("permission-denied")
-                if (record == null || record.proposalHash != event.proposalHash) no("recovery-not-pending")
+                if (conflict(event.decision)) no("equivocation")
+                if (record == null || record.proposalHash != event.proposalHash || record.state == "cancelled") no("recovery-not-pending")
                 if (record.state == "effective") no("recovery-effective")
-                if (record.state != "pending") no("recovery-not-pending")
+                if (holder == RecoveryHolder.COM) {
+                    if (now > record.cancelBy) no("recovery-late")
+                    if (event.issuedAt >= record.cancelBy) no("recovery-effective")
+                    if (!event.grant) no("factors-required")
+                    return RecoveryStepResult(record.copy(state = "cancelled"), retire = true)
+                }
                 if (event.issuedAt >= record.cancelBy) no("recovery-effective")
-                if (record.retry) no("recovery-not-cancellable")
-                record.copy(state = "cancelled", cancelledAt = event.issuedAt) to false
+                val d = event.decision
+                if (d == null || s(d, "proposalHash") != record.proposalHash || s(d, "outcome") != "cancelled") return RecoveryStepResult(record)
+                RecoveryStepResult(record.copy(state = "cancelled", decision = d), retire = true)
             }
             is RecoveryEvent.Hop -> {
-                if (pending == null) return record to false
-                if (pending.retry || !event.qualified) no("recovery-pending")
-                pending.copy(state = "void") to false
+                if (pending != null && event.touches) no("recovery-pending")
+                RecoveryStepResult(record)
             }
-            is RecoveryEvent.Tick ->
-                if (pending != null && now >= pending.effectAt && (holder == RecoveryHolder.COM || event.comHead)) {
-                    pending.copy(state = "effective") to true
-                } else {
-                    record to false
+            is RecoveryEvent.Tick -> {
+                if (conflict(event.decision)) no("equivocation")
+                if (pending == null) return RecoveryStepResult(record)
+                if (holder == RecoveryHolder.COM) {
+                    return if (now > pending.cancelBy) RecoveryStepResult(pending.copy(state = "effective"), effect = true) else RecoveryStepResult(record)
                 }
+                val d = event.decision
+                if (d == null || s(d, "proposalHash") != pending.proposalHash || s(d, "outcome") != "effective") return RecoveryStepResult(record)
+                val fe = pending.firstSeenElapsed
+                val el = event.elapsed
+                val waited = now - pending.firstSeenAt >= delay && fe != null && el != null && el - fe >= delay
+                if (!waited || !event.receiptCovers) RecoveryStepResult(pending.copy(decision = d))
+                else RecoveryStepResult(pending.copy(state = "effective", decision = d), effect = true)
+            }
         }
     }
 }
