@@ -348,6 +348,9 @@ carries `S = P XOR K_boot`. A reply or a wrap alone therefore never yields `P`; 
 
 ## 3. Work packages
 
+> **R2 (2026-12-05):** the delta plan after the design re-review is §3.R2 below; it changes built packages and adds
+> P46. The package descriptions here are R1's and are read together with §3.R2.
+
 Conventions for every package:
 
 - **Start:** branch from `release/0.5`. Read §0 (paste the CLEAN CUTOVER paragraph into the agent's brief), §1, the
@@ -844,6 +847,137 @@ This is larger than the trace's 85 days plus the inventory's 55-75 (140-160 in a
 
 The cutover saves roughly 15-20 days of migration, dual-reading and backfill work the trace had counted.
 
+### 3.R2 Delta plan after the 2026-12-05 re-review (spec R2)
+
+The re-review ([q01-rereview-2026-12-05.md](q01-rereview-2026-12-05.md)) and the owner's decisions of the same day
+produced pq-suites §26-§35 **R2** (index in pq-suites §26.0; answers in the
+[packet](q01-rereview-packet.md)). R2 is open to the reviewer, so rework that touches the authorization, enrolment,
+boot or recovery wire formats should land as libraries and vectors first and be wired into flows only after the
+reviewer's next answer. Every package below keeps the conventions at the top of §3 (and the CLEAN CUTOVER paragraph).
+Agents add user strings by hand to `i18n/<surface>/*.json`: **`node scripts/i18n-pwa.mjs extract` rewrites sources**
+and must not be run as a way to add strings.
+
+**What changed in the design, in one line each** (what the packages below implement): `.com` head receipts give the
+hard 24 h freshness bound and checkpoints, the checkpoint key and `checkpoint` go; `uv` goes, custody is disclosure
+only; recovery factors are per admin person (`people[]`), one admin person's factors start a recovery (72 h, a
+per-person delta), any admin person's factors cancel it, a cancel deletes the initiating passkey, an admin device sets
+its own person's factors at once; the effective head is the only usable authority; 32-byte credential ids; every op has
+an `opId` reserved with its nonce, and an F (freshness) class; boot binds the exact projection, per-entry expiry, a
+lease verifier, request claim; a box-signed disk-backup manifest; a secret-by-permission matrix with `use:*`; staged
+rotation with per-person UMK seals.
+
+#### Built packages: rework
+
+| Package (built against R1) | Rework (new id) | Days |
+|---|---|---|
+| P01 credentials | **P01R:** `credId`/`signerKeyId` 32 bytes in all six ports and the vectors; delete `checkpointKey`, `popCheckpoint` and `uv`; `kemUnlockPub ≠ kemBackupPub`; KEM confirmation binds the ciphertext digests and the 32-byte id; malformed-signature codes (§26.2); duplicate-member-safe JSON parsing (§26.8) | 2.5 |
+| P02 auth state | **P02R:** `people[]` and `credentials[].person`, per-person `recovery` sets (escrow KEM key, `escrowDigest`); transitions per §28.3 R2 (`change` sets only the signer's own person's factors; `recovery-replace` as a per-person delta with effect entries; `recovery-retire`); `effectiveHead`; historical validation at `issuedAt`; deterministic record delivery; caps; delete checkpoints and `freshness`; `recoveryStep` rewritten (factor cancels, receipt by deadline, no retry, box elapsed wait, history); ports Rust, Go (projection), Swift, Kotlin, webapp; vectors regenerated | 6 |
+| P03 command v1 | **P03R:** `opId` on every op with intent time, `opBinding`, nonce and op reserved in one write, `op-conflict`, `op-expired`, `not-started`/`unknown`/reconcile; the F column as data (payload-conditional rows) read by `isSensitive(op, payload)`; remove `recovery.cancel`; add `server.disk-backup-verified`, `wallet.reissue`; shares may read their own wrap; `server.restore.keyEnvelopeDigest`; `app.copy` source check; delete `commandStandIn.ts`; ports and vectors | 3.5 |
+| P04 `.com` service | **P04R:** receipt key secret and certificate, receipts on every head read, `GET …/head-receipt`, decisions and `recovery_history` (D1 migration); per-person records, `rp3` as a per-person single-use grant, `POST /api/recovery/cancel` with the factor proof, atomic cancel + retire + passkey deletion, the delta effect computing `S'`; compare-and-set `409 auth-state-conflict`; `±SKEW` intake on every hop; delete the checkpoint routes and table | 5 |
+| P05 box holder | **P05R:** receipts and `freshness` on the effective head, receipt-only adoption, cross-check and equivocation proofs (heartbeat, gossip), the elapsed clock (TPM clock, persisted accumulator), conservative reboot rule, effect entries with the box's own wait, history file; projection with `expiresAt`, `unlockMode`, `recoveryAuthorities`, `projHash` (keyd TS + Rust) | 4 |
+| P06 QR pipe v3 + enrolment v3 | **P06R:** one `flagship/enrol-secret/v1` seal per secret per §34.5, a receipt instead of the checkpoint, 32-byte sender id, SAS session rules (one attempt, both devices, 10 min, new QR after interruption, counter overflow), the >256-hop rule; ports and vectors | 2.5 |
+| P11 recovery Worker | **P11R:** the per-object privilege boundary (§32.5): a per-Worker role for the recovery identity, `recovery.` as a Custom Domain of `flagship-recovery`, no route or DNS write for the `.com`/webapp identities, `scripts/recovery-boundary-check.mjs` run live and recorded | 1.5 |
+| P12 recovery surface I | **P12R:** record v4 per person (`personId` in salt, wrap info, AAD; escrow KEM seed; no UMK in the plaintext) and the UMK seal (`flagship/escrow-umk/v1`) in TS, the surface, Swift, Kotlin; signup shape (first person, `escrowDigest`, `umkSeal`, no checkpoint, receipt back); the seven-step exchange with `txId` and the ceiling on every request; device-local key-surface rules; "set my recovery" (immediate) and "Check my recovery" on the surface | 3 |
+| P14 part 1 (webapp credential) | **P14 part 2 additions:** drop the stored checkpoint in `browserSession.js`/`state.js` (keep the newest receipt instead); `opId` from the shared library; `use:*` defaults for a new browser (`use:apps`, `use:directory`, `wallet`); permission-aware UI per F class | 1 |
+| P17 (branch `0.5/q01-p17`, not merged) | **P17 finish:** wraps also for `lease:<sid>` holders; 32-byte `credId` in the wrap context; rebase onto P01R/P02R; keep its accepted decisions (below) | 1 |
+| | **Rework of built packages** | **30** |
+
+#### Pending packages: changes
+
+| Package | Change | +Days |
+|---|---|---|
+| P13 recovery surface II | the two separate actions (§30.6), the clean-device order (§32.7), effective-head inputs, manifest verification on restore | +1 |
+| P15 sub-roots | the secret-by-permission matrix, `use:*`, per-secret seals | +1 |
+| P16 compromised origin | unlock-only browser test, ceiling on every message type, txId binding | +1 |
+| P18 premount | exact agreement (`projection-mismatch`), `bootNow` with CA time in the initramfs, per-entry expiry, the lease verifier with durable counters (TPM per-lease NV), request claim, 6 h expiry and cleanup | +2.5 |
+| P19, P20 client unlock | the newer-client-older-box rule, receipts for restore | +0.5 each |
+| P22 share credential | own-wrap reads, source access on copies | +0.5 |
+| P23 account backup v3 | the box-signed manifest, `keyslotGen`, `pCommit`, `--test-passphrase`, the withheld-evidence behaviour, `server.disk-backup-verified` | +2 |
+| P24 server backups | restore binding (envelope context, `keyEnvelopeDigest`), credential wraps only under a fresh receipt | +1 |
+| P25 recovery on box and `.com` | per-person factors end to end, factor-proved cancel, decisions and history, the delta effect, the box's elapsed wait, the 24 h reminder push, its own rp3 secret | +3 |
+| P26 native recovery | per-person factor setup and immediate replace on phones, "Check my recovery", cancel with factors on a phone, the honest-consequence strings, multi-admin notices | +2 |
+| P27 rotation | staged per-server journal against the real system, UMK delivery to admin phones, per-person UMK seals, archive checkpoints and exposure, visitor rebind, wallet reseal, resume after the initiator is lost | +3 |
+| P28 revocation | what-was-delivered listing, `wallet.reissue` | +1 |
+| P29, P30 box orders | F class and `opId` reconciliation per op | +0.5 each |
+| P31, P32 native order builders | `opId` per intent, F-class UI | +0.5 each |
+| P33 `.com` ops | `opId` and the F column for its rows | +0.5 |
+| P42 reprovisioning | the gym's receipt key and fixture CA, per-person demo factors | +1 |
+| P44 acceptance | the reviewer's evidence table (packet §6) as gym groups and device runs | +2 |
+| | **Changes to pending packages** | **+24.5** |
+
+#### New package
+
+**P46. Head receipts and equivocation detection (4 d).** `packages/protocol/src/headReceipt.ts` (receipt, receipt-key
+certificate, decision, `freshness`, `crossCheck`) with ports in Rust, Go (boot time only), Swift, Kotlin and the webapp;
+vectors `head-receipt`; `scripts/head-receipt-key.mjs` (makes the key, prints the certificate statement for the cold CA
+YubiKey, never run without the owner); the apps attach their newest receipt to every command and compare receipts across
+their devices; the transparency inbox route on `.com`. Depends on P02R. P04R and P05R integrate it.
+
+(The veto-passkey package proposed during the revision is dropped: the owner chose factor-proved cancels.)
+
+#### Order and totals
+
+```
+P01R → P02R, P03R (parallel) → P46 → P04R, P05R, P06R (parallel)
+P01R → P17 finish → P18 …;   P02R + P04R → P12R → P13, P25;   P04R + P46 → P14 part 2
+P23 restarts on P02R + P17 (manifest and keyslotGen need the people model only for the recipient)
+```
+
+| | Days |
+|---|---|
+| Plan total before R2 | about 202 |
+| Rework of built packages | +30 |
+| Changes to pending packages | +24.5 |
+| New package P46 | +4 |
+| **Plan total after R2** | **about 260** (range 235-290), plus device time |
+| Left to do (was about 150) | **about 209** |
+
+#### Resume briefs for the paused jobs
+
+Each brief is complete on its own; paste it into the job's session together with the CLEAN CUTOVER paragraph.
+
+**P14 (local, Mac): webapp app-origin credential, part 2.** Base: `release/0.5` at or after the R2 commits
+(`git log --grep "pq-suites §26-§35 after the Q01"`). Part 1 is `f8859ee7c` (journal entry "Q01 P14 part 1"). Do now,
+independent of the reworked wire formats: permission-aware UI by F class (§29.5: an `F` action without a fresh receipt
+shows "Waiting for the latest account state" and retries; an action outside the credential's permissions keeps "Needs
+approval on an admin device"); `use:*` defaults for the first browser (`use:apps`, `use:directory`, `wallet`, §34.5);
+replace the stored `checkpoint` in `browserSession.js` and `state.js` with "the newest verified receipt" behind a small
+interface (stub `verifyReceipt` until P46 lands; keep the refresh-on-own-head logic); keep `com.account-rename` on
+`order:lifecycle` and sensitive (orchestrator call: it falls under the hard freshness rule at `.com`); list the legacy
+signed-request rename on `.com` in plan §5 for deletion once P07/P08 switch the native apps. Wait for P01R/P03R/P06R
+before: switching to 32-byte ids and per-op `opId` (comes from the shared port, `lib/command.js`), the v3 join/Add a
+device over P06R and deleting pairing v2. Add strings by hand to `i18n/webapp/*.json` (never run the extract tool).
+Shell: take v315. Gates: tsc, parity, i18n, vitest apps/web; a Playwright signup → enrol → order run when P12R lands.
+
+**P17 (cloud session 13afda): keyd unlock wraps, boot share, installer.** Branch `0.5/q01-p17` (`642534de6`) is not
+merged. Orchestrator review of its six decisions: (1) keyd returns `K_boot` to the daemon, never `P`: accepted;
+(2) `flagship/unlock-wraps-deposit/v1` and its shape: accepted, add it to pq-suites §26.4 and §30.2 when merging;
+(3) a revocation during an open rotation restarts it with a fresh key under the same generation: accepted (R2 §30.2:
+the projection names one `shareGen`/`shareId`, so a restarted rotation must also get a new `shareId`, which it does);
+(4) whole-set deposits replacing every row: accepted (R2 §30.2 says so); (5) `POST /api/accounts/:id/unlock-wrap` as
+the own-wrap route: accepted, name it in §30.2; (6) the TPM counter base in a second NV index: accepted (R2 §35.2
+keeps it). Changes for R2: holders are `unlock:<sid>`, `unlock:*` **and `lease:<sid>`** (§30.2); a share reads its own
+wrap for covered servers (`com.unlock-wraps-read`, P03R allows it); the wrap context uses the 32-byte `credId`; holders
+come from the **effective** head; the projection writer will gain `expiresAt`, `unlockMode`, `recoveryAuthorities` and
+`projHash` in P05R (do not add them here). Steps: rebase onto `release/0.5` after P01R lands (conflicts expected in
+pq-suites §30/§35: keep both, with R2's markers; take the TPM-base text from this branch), switch `unlockHolders`,
+regenerate `disk-unlock-wrap` vectors, rerun keyd TS/Rust differential, push, and send the report to `mac`. Do not
+start P18's premount work.
+
+**P23 (cloud session "tuesday"): account backup recipient v3 and the disk-key backup.** No branch pushed yet; if
+work exists locally, keep it and rebase. R2 adds to the R1 scope (§31.1-§31.2 unchanged where not marked): the
+box-signed **disk-backup manifest** (`flagship/disk-backup-manifest/v1`: accountId, serverId, recipientKeyId, umkEpoch,
+`keyslotGen`, `pCommit` = `SHA-256(lp8("flagship/disk-backup-pcommit/v1") ‖ serverId ‖ u64be(keyslotGen) ‖ P)`,
+`sealedDigest`, issuedAt; STK hybrid signature); keyd keeps `keyslotGen` beside `P` and checks `P` with
+`cryptsetup luksOpen --test-passphrase` before sealing; `.com` keeps the current and previous `keyslotGen` copies per
+server (never "newest umkEpoch"); the verifier takes the STK from the effective head and refuses an older generation
+than it has evidence of (`backup-generation`); the box reports `keyslotGen` in its STK-signed heartbeat; "disk
+recoverable" only after `server.disk-backup-verified` (the op is added by P03R; until then stub the status as "not yet
+checked"). The account backup recipient still comes from the verified state; context values come from the opener's
+own expectations (R-1). Vectors: `account-backup-v3` plus the new `disk-backup-manifest` set (TS, recovery surface,
+Rust keyd, Swift, Kotlin). Install-time wraps wait for the admin-signed recipe (§31.6, P10/P33): do not invent a recipe
+field. Depends on P17's keyd file (`boot-share.json` holds `P`): rebase onto P17 once merged. Report to `mac`.
+
 ## 4. Acceptance tests
 
 From the review:
@@ -970,6 +1104,17 @@ From the owner's decisions:
 **Not deleted:** release, artifact and CA-lease lineage lists (`legacyManifests`, `legacyLeases`). They belong to the
 distribution roots, not to the account protocol.
 
+**Added by R2 (2026-12-05):**
+- The legacy signed-request account rename on `.com` (the pre-command form beside `com.account-rename`): kept only until
+  P07/P08 switch the native apps to the command, then deleted [P43, or P07/P08 when the second of them lands].
+- Checkpoints: `auth_checkpoints` (D1 0185), `GET/POST …/checkpoint` and the `/api/recovery/accounts/<id>/checkpoint`
+  alias, every `checkpointKey`/`popCheckpoint` field and verifier, the `checkpoint` permission [P01R, P02R, P04R, P05R,
+  P06R, P12R].
+- `uv` in credential records and the custody-based `canCancelRecovery` [P01R, P02R, P03R, P04R, P05R].
+- The recovery retry rule (`RETRY_DELAY`, `RETRY_WINDOW`, `recovery-not-cancellable`) [P02R, P04R, P05R].
+- `recovery.cancel` as a command and its vectors [P03R]; `commandStandIn.ts` [P03R].
+- Record v4's `umk` and `umkEpoch` plaintext fields (the UMK moves to per-person seals) [P12R].
+
 ## 6. UX impact and owner questions
 
 **No UX change:**
@@ -978,6 +1123,18 @@ distribution roots, not to the account protocol.
 - adding a phone (one extra confirmation screen showing the key and custody);
 - recovery after losing everything (unlocking at once, admin after 72 h, as with today's 3-day wait);
 - members' backup restores where granted.
+
+**R2 UX changes (2026-12-05, owner decisions):** each admin sets up their own recovery factors (passkey + passphrase,
+TOTP optional) and can replace them at once from an admin device; a recovery waits 72 h with notices to every admin,
+and any admin can cancel it with their own factors (not from a device); a cancel removes the passkey that started it;
+sensitive actions pause with "Waiting for the latest account state" when no fresh receipt is available (24 h); the
+setup screens say plainly that whoever holds all of an admin's factors can take over or block a recovery. Browser-only
+owners no longer get a daily checkpoint prompt.
+
+**R2 owner questions (open):** (R2-a) keep re-deriving sub-roots at each UMK rotation (every app member re-identified at
+each rotation) or decouple them onto a separately rotated random root (pq-suites §33.2); (R2-b) if the live
+privilege-boundary check fails inside one Cloudflare account, move the recovery Worker to its own account (O-5 (a));
+(R2-c) the receipt key as a hot `.com` secret certified quarterly by the cold CA YubiKey.
 
 **Places UX would change; owner questions:**
 
