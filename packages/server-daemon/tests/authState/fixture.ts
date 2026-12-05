@@ -44,10 +44,18 @@ export function newSigner(): Signer {
 export interface Cred extends Signer {
   record: CredentialRecord;
   recordHash: string;
+  /** The no-prompt checkpoint key (§27.1, O-13), for phones and key surfaces. */
+  ckpt: Signer | null;
 }
 
-export function newCred(kind: CredentialRecord["kind"], custody: CredentialRecord["custody"], now: number): Cred {
+export function newCred(
+  kind: CredentialRecord["kind"],
+  custody: CredentialRecord["custody"],
+  now: number,
+  uv: CredentialRecord["uv"] = custody === "software" ? "none" : "per-use",
+): Cred {
   const s = newSigner();
+  const ckpt = kind === "phone" || kind === "key-surface" ? newSigner() : null;
   const record: CredentialRecord = {
     v: 1,
     kind,
@@ -56,9 +64,11 @@ export function newCred(kind: CredentialRecord["kind"], custody: CredentialRecor
     kemUnlockPub: hex(hybridSealKeygen(randomBytes(32)).publicKey),
     ...(kind === "watch" ? {} : { kemBackupPub: hex(hybridSealKeygen(randomBytes(32)).publicKey) }),
     custody,
+    uv,
+    ...(ckpt ? { checkpointKey: { edPub: ckpt.edPub, mldsaPub: ckpt.mldsaPub } } : {}),
     createdAt: now - 86_400_000,
   };
-  return { ...s, record, recordHash: recordHash(record) };
+  return { ...s, record, recordHash: recordHash(record), ckpt };
 }
 
 export interface FixtureServer {
@@ -93,6 +103,8 @@ export class Chain {
   readonly accountId = hex(randomBytes(16));
   readonly admin: Cred;
   readonly member: Cred;
+  /** A second admin on a software key (uv none): an admin that cannot cancel a recovery (O-12). */
+  readonly softAdmin: Cred;
   readonly ra: Signer;
   readonly ra2: Signer;
   readonly proof: Signer;
@@ -106,6 +118,7 @@ export class Chain {
   ) {
     this.admin = newCred("phone", "hardware", t0);
     this.member = newCred("phone", "hardware-wrapped", t0);
+    this.softAdmin = newCred("phone", "software", t0);
     this.ra = newSigner();
     this.ra2 = newSigner();
     this.proof = newSigner();
@@ -144,7 +157,7 @@ export class Chain {
   }
 
   private recordsFor(body: AuthStateBody): CredentialRecord[] {
-    const all = [this.admin, this.member];
+    const all = [this.admin, this.member, this.softAdmin];
     return body.credentials
       .filter((c) => !this.known.has(c.recordHash))
       .map((c) => all.find((x) => x.id === c.id)!.record)
@@ -165,10 +178,16 @@ export class Chain {
   }
 
   /** A `change` hop signed by the admin phone; `credentials` defaults to the head's plus the member (unlock only). */
-  change(over: Partial<AuthStateBody> = {}, issuedAt?: number): AuthHop {
+  change(over: Partial<AuthStateBody> = {}, issuedAt?: number, by: Cred = this.admin): AuthHop {
     const credentials = over.credentials ?? sortById([...this.head.body.credentials.filter((c) => c.id !== this.member.id), this.entry(this.member, ["unlock:*"])]);
     const body = this.nextBody({ ...over, credentials }, issuedAt);
-    return this.push(body, [signAuthStateBody(body, "credential", this.admin.secret, { cred: this.admin.id })]);
+    return this.push(body, [signAuthStateBody(body, "credential", by.secret, { cred: by.id })]);
+  }
+
+  /** A `change` hop that is built and signed but NOT appended (to offer while a recovery is pending). */
+  pendingChange(over: Partial<AuthStateBody>, by: Cred, issuedAt?: number): AuthHop {
+    const body = this.nextBody(over, issuedAt);
+    return { body, sigs: sortHopSigs([signAuthStateBody(body, "credential", by.secret, { cred: by.id })]), records: this.recordsFor(body) };
   }
 
   /** A `change` hop that is NOT appended (a competing hop at the head's next version, for fork tests). */
@@ -192,8 +211,8 @@ export class Chain {
   }
 
   /** A checkpoint naming the head, signed by the admin phone. */
-  checkpoint(issuedAt: number, hop: AuthHop = this.head): AuthCheckpoint {
-    return signCheckpoint({ accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt }, this.admin.id, this.admin.secret);
+  checkpoint(issuedAt: number, hop: AuthHop = this.head, by: Cred = this.admin): AuthCheckpoint {
+    return signCheckpoint({ accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt }, by.id, by.ckpt!.secret);
   }
 }
 

@@ -15,6 +15,11 @@ export interface AuthStateSource {
   hops(accountId: string, fromVersion: number): Promise<unknown[]>;
   /** Checkpoints `.com` relays, newest first. */
   checkpoints(accountId: string): Promise<unknown[]>;
+  /**
+   * The `recovery.cancel` command `.com` accepted for this proposal, if any (`GET /api/accounts/:id/recovery-pending`,
+   * P25; §32.3). Optional until P25 exists.
+   */
+  recoveryCancel?(accountId: string, proposalHash: string): Promise<unknown | null>;
 }
 
 export interface HttpAuthStateSourceOptions {
@@ -66,6 +71,12 @@ export class HttpAuthStateSource implements AuthStateSource {
     if (!j) return [];
     if (!Array.isArray(j.hops)) throw new Error("auth-state source: malformed hops");
     return j.hops;
+  }
+
+  async recoveryCancel(accountId: string, proposalHash: string): Promise<unknown | null> {
+    const j = (await this.get(`${this.base(accountId)}/recovery-pending`)) as { proposalHash?: unknown; cancel?: unknown } | null;
+    if (!j || j.proposalHash !== proposalHash || j.cancel === undefined || j.cancel === null) return null;
+    return j.cancel;
   }
 
   async checkpoints(accountId: string): Promise<unknown[]> {

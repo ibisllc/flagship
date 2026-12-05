@@ -17,6 +17,7 @@ const TOKEN = new Uint8Array(32).fill(0x7a);
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
 const SHARE = { shareGen: 1, shareId: "5a".repeat(16) };
+const R_SKEW = 600_000 + 300_000;
 
 function setup(now: { t: number }) {
   const dir = mkdtempSync(join(tmpdir(), "keyd-authority-"));
@@ -139,7 +140,8 @@ describe("keyd authority projection", () => {
       // The daemon shows keyd the pending proposal: keyd's clock starts.
       project(s, x.chain.hops, { proposal: p });
       const withRecovery = [...x.chain.hops, p];
-      now.t += 72 * HOUR - 1;
+      // The box's rule: max(firstSeen + 72 h, issuedAt + 72 h + R + SKEW).
+      now.t += 72 * HOUR + R_SKEW - 1;
       expect(() => project(s, withRecovery)).toThrow(/recovery-pending/);
       now.t += 1;
       const r = project(s, withRecovery).result as { projection: { body: { unlockers: { id: string }[] } } };
@@ -159,8 +161,31 @@ describe("keyd authority projection", () => {
       const p = x.chain.recoveryProposal(now.t);
       const withRecovery = [...x.chain.hops, p];
       expect(() => project(s, withRecovery)).toThrow(/recovery-pending/);
-      now.t += 72 * HOUR;
+      now.t += 72 * HOUR + R_SKEW;
       expect((project(s, withRecovery).result as { version: number }).version).toBe(2);
+    } finally {
+      x.cleanup();
+    }
+  });
+
+  it("a proposal after a different, unapplied one within 30 days waits the 7-day retry delay (keyd never sees cancels)", () => {
+    const now = { t: T0 + HOUR };
+    const x = setup(now);
+    try {
+      const s = x.svc();
+      x.pin(s);
+      project(s, x.chain.hops);
+      const first = x.chain.recoveryProposal(now.t);
+      project(s, x.chain.hops, { proposal: first });
+      now.t += HOUR;
+      const retry = x.chain.recoveryProposal(now.t);
+      project(s, x.chain.hops, { proposal: retry });
+      const saved = JSON.parse(readFileSync(join(x.dir, "authority.json"), "utf8"));
+      expect(saved.proposal).toMatchObject({ hash: stateHash(retry.body), retry: true });
+      now.t += 72 * HOUR + R_SKEW;
+      expect(() => project(s, [...x.chain.hops, retry])).toThrow(/recovery-pending/);
+      now.t += 7 * 24 * HOUR - 72 * HOUR;
+      expect((project(s, [...x.chain.hops, retry]).result as { version: number }).version).toBe(2);
     } finally {
       x.cleanup();
     }
