@@ -5,13 +5,16 @@
 import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
 import {
   QR_CHANNELS,
+  QR_SESSION_MS,
   QrDisplayer,
   QrPipeError,
+  QrScanner,
   QrSecureChannel,
   b64u,
   parseQrV3,
   qrCommit,
   qrKeys,
+  qrNonce,
   qrScannerAccept,
   qrUrlV3,
 } from "../../packages/protocol/src/qrPipeV3.ts";
@@ -155,8 +158,9 @@ export async function generate({ fx, now }) {
   }
 
   // the encrypted leg (opened in order by the named side; the expect is the answer to the last frame)
+  const keysOf = (k) => ({ T: k.T, kDS: Uint8Array.from(k.kDS), kSD: Uint8Array.from(k.kSD), sas: k.sas });
   const leg = (name, role, frames, expect) => {
-    const ch = new QrSecureChannel(enrolSession.kd, role);
+    const ch = new QrSecureChannel(keysOf(enrolSession.kd), role);
     let got = "ok";
     for (const f of frames) {
       got = code(() => ch.open(f));
@@ -179,6 +183,84 @@ export async function generate({ fx, now }) {
   }
   leg("open-not-a-box", "scanner", [{ t: "reveal", ek: fromD[0].c }], "bad-encoding");
 
+  // R2 session rules (§34.3, R-6). Each rule is a fixed scenario every port replays by name; the expect is the answer to
+  // its last step. `at` values are ms after `now`; the displayer shows the QR (and the scanner scans it) at `now`.
+  const rule = (name, about, expect, run) => {
+    const got = code(run);
+    if (got !== expect) throw new Error(`rule ${name}: got ${got}, want ${expect}`);
+    add({ name, kind: "rule", input: { rule: name, about, session: "session-enrol" }, expect, ...(expect === "ok" ? { output: {} } : {}) });
+  };
+  const live = () => {
+    const d = new QrDisplayer("enrol", { ekSeed, sid, now });
+    const sc = new QrScanner(d.qr(), { now });
+    const s = sc.accept(d.reveal(), now, { eseed: eseed("session-enrol") });
+    return { d, sc, s };
+  };
+  rule("rule-encap-at-deadline", "the displayer decapsulates at now + 600000 (the last moment of the session)", "ok", () => {
+    const { d, s } = live();
+    d.acceptEncap(s.encap, now + QR_SESSION_MS);
+  });
+  rule("rule-encap-after-deadline", "the displayer decapsulates at now + 600001", "expired", () => {
+    const { d, s } = live();
+    d.acceptEncap(s.encap, now + QR_SESSION_MS + 1);
+  });
+  rule("rule-scan-after-deadline", "the scanner checks the reveal at now + 600001", "expired", () => {
+    const d = new QrDisplayer("enrol", { ekSeed, sid, now });
+    new QrScanner(d.qr(), { now }).accept(d.reveal(), now + QR_SESSION_MS + 1, { eseed: eseed("session-enrol") });
+  });
+  rule("rule-second-scan", "the scanner accepts the reveal, then is offered it again", "session-closed", () => {
+    const { d, sc } = live();
+    sc.accept(d.reveal(), now, { eseed: eseed("session-enrol") });
+  });
+  rule("rule-scan-after-mismatch", "the scanner refuses another key's reveal (qr-commit-mismatch), then is offered the right one", "session-closed", () => {
+    const d = new QrDisplayer("enrol", { ekSeed, sid, now });
+    const sc = new QrScanner(d.qr(), { now });
+    if (code(() => sc.accept(other.reveal(), now, { eseed: eseed("session-enrol") })) !== "qr-commit-mismatch") throw new Error("mismatch first");
+    sc.accept(d.reveal(), now, { eseed: eseed("session-enrol") });
+  });
+  rule("rule-encap-abort", "the displayer receives {t: abort} instead of the encapsulation, then the real one", "decrypt-failed", () => {
+    const { d, s } = live();
+    if (code(() => d.acceptEncap({ t: "abort" }, now)) !== "session-closed") throw new Error("abort first");
+    d.acceptEncap(s.encap, now);
+  });
+  rule("rule-channel-abort", "the displayer's channel receives {t: abort}, then the scanner's first frame", "session-closed", () => {
+    const { d, s } = live();
+    const D = new QrSecureChannel(d.acceptEncap(s.encap, now), "displayer", { now: () => now });
+    if (code(() => D.open({ t: "abort" })) !== "session-closed") throw new Error("abort first");
+    D.open(enrolSession.frames.find((f) => f.from === "S").frame);
+  });
+  rule("rule-after-failed-frame", "the displayer's channel opens a tampered first frame (decrypt-failed), then the real one", "session-closed", () => {
+    const { d, s } = live();
+    const D = new QrSecureChannel(d.acceptEncap(s.encap, now), "displayer", { now: () => now });
+    const f = enrolSession.frames.find((x) => x.from === "S").frame;
+    const c = Buffer.from(f.c, "base64url");
+    c[3] ^= 1;
+    if (code(() => D.open({ t: "box", c: b64u(c) })) !== "decrypt-failed") throw new Error("tampered first");
+    D.open(f);
+  });
+  rule("rule-local-abort", "the displayer's channel aborts (a No on the SAS), then seals a message", "session-closed", () => {
+    const { d, s } = live();
+    const D = new QrSecureChannel(d.acceptEncap(s.encap, now), "displayer", { now: () => now });
+    D.abort();
+    D.seal({ t: "hello", n: 1 });
+  });
+  rule("rule-second-channel", "a second channel is opened from the same key set", "session-closed", () => {
+    const { d, s } = live();
+    const k = d.acceptEncap(s.encap, now);
+    new QrSecureChannel(k, "displayer", { now: () => now });
+    new QrSecureChannel(k, "displayer", { now: () => now });
+  });
+  rule("rule-channel-after-deadline", "the scanner's channel seals at now + 600001", "expired", () => {
+    const { s } = live();
+    new QrSecureChannel(s.keys, "scanner", { now: () => now + QR_SESSION_MS + 1 }).seal({ t: "hello", n: 1 });
+  });
+
+  // counters (§34.3 R2): the nonce for a counter; at 2^64 − 1 the session ends
+  for (const [name, counter] of [["counter-0", 0n], ["counter-1", 1n], ["counter-max-minus-1", (1n << 64n) - 2n], ["counter-max", (1n << 64n) - 1n]]) {
+    const got = code(() => qrNonce(counter));
+    add({ name, kind: "counter", input: { counter: counter.toString() }, expect: got, ...(got === "ok" ? { output: { nonce: hex(qrNonce(counter)) } } : {}) });
+  }
+
   // the keys are a pure function of (channel, sid, ekPub, ct, ss): a reader may check qrKeys directly
   {
     const k = qrKeys("enrol", sid, enrolD.ekPub, Buffer.from(cases.find((c) => c.name === "session-enrol").output.encap.ct, "base64url"), Buffer.from(cases.find((c) => c.name === "session-enrol").output.ss, "hex"));
@@ -195,7 +277,10 @@ export async function generate({ fx, now }) {
       "messages in order (kind session; each message's frame is what its sender seals with counter = its index among " +
       "that sender's messages), the scanner's checks of the reveal (kind reveal: commitment first, then the key), a " +
       "relay that substitutes the encapsulation (kind substitution: the two SAS differ), and opening frames in order " +
-      "(kind open: frames from the named session, opened by input.role; the expect is the answer to the last frame).",
+      "(kind open: frames from the named session, opened by input.role; the expect is the answer to the last frame), the " +
+      "R2 session rules (kind rule: a fixed scenario per name, replayed by every port, described in input.about; the " +
+      "QR is shown and scanned at `now`, deadline now + 600000), and the nonce per counter (kind counter: the decimal " +
+      "counter; at 2^64 - 1 the session ends, session-closed).",
     now,
     fixtures: { apex: APEX, ekSeed: hex(ekSeed), ekPub: hex(enrolD.ekPub), sid: hex(sid) },
     cases,

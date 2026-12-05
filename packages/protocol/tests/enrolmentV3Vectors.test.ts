@@ -1,8 +1,19 @@
-// The TypeScript reader of test-vectors/enrolment-v3 (pq-suites.md §34.4). The webapp, Swift and Kotlin read the same file.
+// The TypeScript reader of test-vectors/enrolment-v3 (pq-suites.md §34.4-§34.5, §31.5). The webapp, Swift and Kotlin read
+// the same file.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { EnrolError, acceptEnrolResult, credentialFingerprint, enrolProve, parseEnrolRequest, verifyEnrolProof } from "../src/enrolmentV3.js";
+import {
+  EnrolError,
+  acceptEnrolResult,
+  credentialFingerprint,
+  enrolProve,
+  enrolSecretsAllowed,
+  openStoredEnrolSecrets,
+  parseEnrolRequest,
+  verifyEnrolProof,
+  type EnrolChallengeSecret,
+} from "../src/enrolmentV3.js";
 import { hexToBytes } from "../src/webEnvelope.js";
 
 const ROOT = resolve(__dirname, "../../..");
@@ -28,6 +39,14 @@ function secretsOf(name: string) {
   };
 }
 
+/** The stand-in for P46 the vectors name: a receipt under the fixture key is verified at `now`. */
+function verifyReceipt(r: any) {
+  return r && typeof r === "object" && r.sig?.key === V.fixtures.receiptKeyId && r.accountId === V.fixtures.accountId
+    ? { accountId: r.accountId, version: r.version, stateHash: r.stateHash, pending: r.pending, issuedAt: r.issuedAt, firstVerifiedAt: V.now, elapsedSinceVerifyMs: 0, verifiedThisBoot: true }
+    : ("receipt-bad" as const);
+}
+const hexAll = (o: Record<string, Uint8Array | undefined>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, h(v!)]));
+
 describe("enrolment-v3 vectors", () => {
   it("are what the generator writes", async () => {
     const reg = await import("../../../scripts/q01-vectors.mjs");
@@ -46,34 +65,40 @@ describe("enrolment-v3 vectors", () => {
           expect({ credId: r.credId, recordHash: r.recordHash, fingerprint: credentialFingerprint(r.credId) }).toEqual(c.output);
         }
       } else if (c.kind === "proof") {
-        const secret = {
+        const secret: EnrolChallengeSecret = {
           accountId: i.accountId,
           challenge: i.secret.challenge,
+          credId: CV.fixtures.credentials[i.credential].credId,
           ssU: hexToBytes(i.secret.ssU),
           ctU: hexToBytes(i.challenge.ctUnlock),
           ...(i.secret.ssB ? { ssB: hexToBytes(i.secret.ssB), ctB: hexToBytes(i.challenge.ctBackup) } : {}),
+          used: false, verified: false, resultIssued: false,
         };
-        expect(verifyEnrolProof(i.record, secret, i.transcript, i.proof)).toBe(c.expect);
+        const first = verifyEnrolProof(i.record, secret, i.transcript, i.proof);
+        expect(i.twice ? verifyEnrolProof(i.record, secret, i.transcript, i.proof) : first).toBe(c.expect);
         if (c.expect === "ok") {
           const f = CV.fixtures.credentials[i.credential];
           const again = enrolProve(secretsOf(i.credential), { record: f.record, credId: f.credId, recordHash: f.recordHash }, i.challenge, i.transcript, { deterministic: true });
           expect(again).toEqual(i.proof);
         }
+      } else if (c.kind === "matrix") {
+        expect(enrolSecretsAllowed(i.kind, i.permissions)).toEqual(c.output.secrets);
       } else if (c.kind === "result") {
         const f = CV.fixtures.credentials[i.credential];
-        const run = () => acceptEnrolResult({ message: i.message, credId: f.credId, recordHash: f.recordHash, requested: i.requested, kemBackupSeed: secretsOf(i.credential).kemBackupSeed, now: V.now });
+        const run = () =>
+          acceptEnrolResult({
+            message: i.message, credId: f.credId, recordHash: f.recordHash, requested: i.requested, channel: i.channel,
+            kemBackupSeed: secretsOf(i.credential).kemBackupSeed, now: V.now, verifyReceipt,
+          });
         expect(code(run)).toBe(c.expect);
         if (c.expect === "ok") {
           const r = run();
-          expect({
-            version: r.state.body.version,
-            stateHash: r.state.stateHash,
-            permissions: r.permissions,
-            ...(r.subRoots ? { subRoots: r.subRoots } : {}),
-            ...(r.walletKey ? { walletKey: h(r.walletKey) } : {}),
-            ...(r.umk ? { umk: h(r.umk) } : {}),
-          }).toEqual(c.output);
+          expect({ version: r.state.body.version, stateHash: r.state.stateHash, permissions: r.permissions, secrets: hexAll(r.secrets), stored: r.stored }).toEqual(c.output);
         }
+      } else if (c.kind === "stored") {
+        const run = () => openStoredEnrolSecrets(i.stored, i.trusted, secretsOf(i.credential).kemBackupSeed!);
+        expect(code(run)).toBe(c.expect);
+        if (c.expect === "ok") expect({ secrets: hexAll(run()) }).toEqual(c.output);
       } else {
         throw new Error(`unknown kind ${c.kind}`);
       }

@@ -1,5 +1,5 @@
 {
-  "about": "QR pipe v3: commitment and link per channel (kind commit), link parsing (kind parse), a full session from the displayer's X-Wing seed and the scanner's 64-byte encapsulation seed with T, direction keys, SAS and sealed messages in order (kind session; each message's frame is what its sender seals with counter = its index among that sender's messages), the scanner's checks of the reveal (kind reveal: commitment first, then the key), a relay that substitutes the encapsulation (kind substitution: the two SAS differ), and opening frames in order (kind open: frames from the named session, opened by input.role; the expect is the answer to the last frame).",
+  "about": "QR pipe v3: commitment and link per channel (kind commit), link parsing (kind parse), a full session from the displayer's X-Wing seed and the scanner's 64-byte encapsulation seed with T, direction keys, SAS and sealed messages in order (kind session; each message's frame is what its sender seals with counter = its index among that sender's messages), the scanner's checks of the reveal (kind reveal: commitment first, then the key), a relay that substitutes the encapsulation (kind substitution: the two SAS differ), and opening frames in order (kind open: frames from the named session, opened by input.role; the expect is the answer to the last frame), the R2 session rules (kind rule: a fixed scenario per name, replayed by every port, described in input.about; the QR is shown and scanned at `now`, deadline now + 600000), and the nonce per counter (kind counter: the decimal counter; at 2^64 - 1 the session ends, session-closed).",
   "cases": [
     {
       "expect": "ok",
@@ -471,6 +471,158 @@
       },
       "kind": "open",
       "name": "open-not-a-box"
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "about": "the displayer decapsulates at now + 600000 (the last moment of the session)",
+        "rule": "rule-encap-at-deadline",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-encap-at-deadline",
+      "output": {}
+    },
+    {
+      "expect": "expired",
+      "input": {
+        "about": "the displayer decapsulates at now + 600001",
+        "rule": "rule-encap-after-deadline",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-encap-after-deadline"
+    },
+    {
+      "expect": "expired",
+      "input": {
+        "about": "the scanner checks the reveal at now + 600001",
+        "rule": "rule-scan-after-deadline",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-scan-after-deadline"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "the scanner accepts the reveal, then is offered it again",
+        "rule": "rule-second-scan",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-second-scan"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "the scanner refuses another key's reveal (qr-commit-mismatch), then is offered the right one",
+        "rule": "rule-scan-after-mismatch",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-scan-after-mismatch"
+    },
+    {
+      "expect": "decrypt-failed",
+      "input": {
+        "about": "the displayer receives {t: abort} instead of the encapsulation, then the real one",
+        "rule": "rule-encap-abort",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-encap-abort"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "the displayer's channel receives {t: abort}, then the scanner's first frame",
+        "rule": "rule-channel-abort",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-channel-abort"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "the displayer's channel opens a tampered first frame (decrypt-failed), then the real one",
+        "rule": "rule-after-failed-frame",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-after-failed-frame"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "the displayer's channel aborts (a No on the SAS), then seals a message",
+        "rule": "rule-local-abort",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-local-abort"
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "about": "a second channel is opened from the same key set",
+        "rule": "rule-second-channel",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-second-channel"
+    },
+    {
+      "expect": "expired",
+      "input": {
+        "about": "the scanner's channel seals at now + 600001",
+        "rule": "rule-channel-after-deadline",
+        "session": "session-enrol"
+      },
+      "kind": "rule",
+      "name": "rule-channel-after-deadline"
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "counter": "0"
+      },
+      "kind": "counter",
+      "name": "counter-0",
+      "output": {
+        "nonce": "000000000000000000000000"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "counter": "1"
+      },
+      "kind": "counter",
+      "name": "counter-1",
+      "output": {
+        "nonce": "000000000000000000000001"
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "counter": "18446744073709551614"
+      },
+      "kind": "counter",
+      "name": "counter-max-minus-1",
+      "output": {
+        "nonce": "00000000fffffffffffffffe"
+      }
+    },
+    {
+      "expect": "session-closed",
+      "input": {
+        "counter": "18446744073709551615"
+      },
+      "kind": "counter",
+      "name": "counter-max"
     }
   ],
   "fixtures": {

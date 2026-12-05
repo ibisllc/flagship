@@ -10,11 +10,16 @@ import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import { signAuthStateBody, sortHopSigs, stateHash, ZERO_HASH } from "../../packages/protocol/src/authState.ts";
 import {
+  ENROL_SECRET_NAMES,
   EnrolError,
   acceptEnrolResult,
+  deriveSubRoots,
   enrolChallenge,
   enrolProve,
   enrolResult,
+  enrolSecretsAllowed,
+  enrolSecretsDigest,
+  openStoredEnrolSecrets,
   parseEnrolRequest,
   verifyEnrolProof,
 } from "../../packages/protocol/src/enrolmentV3.ts";
@@ -73,14 +78,11 @@ export async function generate({ fixtures: F, fx, now }) {
   const ra = roleSigner(F.recoveryAuthorities.ra.edSeed, F.recoveryAuthorities.ra.mldsaXi);
   const proof = roleSigner(hex(umkDerive(F.umk, "flagship/umk-proof/ed25519/v1")), hex(umkDerive(F.umk, "flagship/umk-proof/mldsa65/v1")));
   const rcp = hybridSealKeygen(umkDerive(F.umk, "flagship/disk-backup/x-wing/v1")).publicKey;
-  const subRoots = {
-    directoryKey: hex(umkDerive(F.umk, "flagship/directory-key/v1")),
-    householdKey: hex(umkDerive(F.umk, "flagship/household-key/v2")),
-    threadSeedRoot: hex(umkDerive(F.umk, "flagship/thread-seed-root/v1")),
-    vaultRoot: hex(umkDerive(F.umk, "flagship/vault-root/v1")),
-    visitorRoot: hex(umkDerive(F.umk, "flagship/visitor-root/v1")),
-  };
-  const walletKey = umkDerive(F.umk, "flagship/voucher-wallet/v1");
+  // §26.3.1 R2: the sub-roots come from their own random root (SRK), the wallet key stays a UMK derivation.
+  const srk = fx("enrolment-v3/srk");
+  const subRoots = Object.fromEntries(Object.entries(deriveSubRoots(srk)).map(([n, v]) => [n, hex(v)]));
+  const walletKey = hkdf(sha256, unhex(F.umk), new Uint8Array(0), new TextEncoder().encode("flagship/voucher-wallet/v1"), 32);
+  const SECRETS = { umk: unhex(F.umk), srk: Uint8Array.from(srk), wallet: walletKey, ...Object.fromEntries(Object.entries(subRoots).map(([n, v]) => [n, unhex(v)])) };
 
   // R2 (§28.1): every credential but a share belongs to a person; A founds the account, B is a second admin.
   const PA = F.people.a;
@@ -122,11 +124,6 @@ export async function generate({ fixtures: F, fx, now }) {
     const body = { ...clone(g1Body), version: 2, prevHash: h1, transition: "change", issuedAt: now - 2 * 60_000, credentials: sortCreds([...g1Body.credentials, entry(n, permissions)]) };
     return { body, sigs: [credSig(body, signer)], records: [C[n].record] };
   };
-  const eseeds = (name) => ({
-    subRoots: Buffer.concat([fx(`${name}/subroots-1`), fx(`${name}/subroots-2`)]),
-    wallet: Buffer.concat([fx(`${name}/wallet-1`), fx(`${name}/wallet-2`)]),
-    umk: Buffer.concat([fx(`${name}/umk-1`), fx(`${name}/umk-2`)]),
-  });
   const transcript = hex(fx("enrolment-v3/transcript"));
   const cases = [];
 
@@ -151,32 +148,36 @@ export async function generate({ fixtures: F, fx, now }) {
   reqCase("request-extra-field", { ...memberReq, x: 1 }, "bad-encoding");
 
   // ── proof (steps 2-3) ──
-  const proofCase = (name, n, expect, mutate = {}) => {
+  const challengeFor = (name, n, extra = {}) => {
     const c = C[n];
     const challenge = hex(fx(`${name}/challenge`));
     const eu = Buffer.concat([fx(`${name}/unlock-1`), fx(`${name}/unlock-2`)]);
     const eb = Buffer.concat([fx(`${name}/backup-1`), fx(`${name}/backup-2`)]);
-    const ch = enrolChallenge(accountId, c.record, { challenge, eseeds: { unlock: eu, ...(c.record.kemBackupPub ? { backup: eb } : {}) } });
+    return enrolChallenge(accountId, c.record, { challenge, eseeds: { unlock: eu, ...(c.record.kemBackupPub ? { backup: eb } : {}) }, ...extra });
+  };
+  const proofCase = (name, n, expect, mutate = {}) => {
+    const c = C[n];
+    const ch = challengeFor(name, n);
+    const challenge = ch.message.challenge;
     const req = { record: c.record, credId: c.credId, recordHash: c.recordHash };
     let proveMsg = ch.message;
     if (mutate.otherChallenge) proveMsg = { ...ch.message, challenge: hex(fx(`${name}/other`)) };
-    if (mutate.otherCiphertext) proveMsg = enrolChallenge(accountId, c.record, { challenge, eseeds: { unlock: eu, backup: Buffer.concat([fx(`${name}/x-1`), fx(`${name}/x-2`)]) } }).message;
+    if (mutate.otherCiphertext) {
+      const eu = Buffer.concat([fx(`${name}/unlock-1`), fx(`${name}/unlock-2`)]);
+      proveMsg = enrolChallenge(accountId, c.record, { challenge, eseeds: { unlock: eu, backup: Buffer.concat([fx(`${name}/x-1`), fx(`${name}/x-2`)]) } }).message;
+    }
     let p = enrolProve(c.secrets, req, proveMsg, mutate.otherTranscript ? hex(fx(`${name}/other-transcript`)) : transcript, { deterministic: true });
     if (mutate.extraPopCheckpoint) p = { ...p, popCheckpoint: { ed: p.pop.ed, mldsa: p.pop.mldsa } };
+    const secretOut = { challenge, ssU: hex(ch.secret.ssU), ...(ch.secret.ssB ? { ssB: hex(ch.secret.ssB) } : {}) };
     const got = verifyEnrolProof(c.record, ch.secret, transcript, p);
-    if (got !== expect) throw new Error(`proof ${name}: got ${got}, want ${expect}`);
+    // §27.4 step 4 R2: the challenge is single use; a second proof against it is `replayed`.
+    const second = mutate.twice ? verifyEnrolProof(c.record, ch.secret, transcript, p) : undefined;
+    const answer = second ?? got;
+    if (answer !== expect) throw new Error(`proof ${name}: got ${answer}, want ${expect}`);
     cases.push({
       name,
       kind: "proof",
-      input: {
-        credential: n,
-        record: c.record,
-        accountId,
-        transcript,
-        challenge: ch.message,
-        secret: { challenge, ssU: hex(ch.secret.ssU), ...(ch.secret.ssB ? { ssB: hex(ch.secret.ssB) } : {}) },
-        proof: p,
-      },
+      input: { credential: n, record: c.record, accountId, transcript, challenge: ch.message, secret: secretOut, proof: p, ...(mutate.twice ? { twice: true } : {}) },
       expect,
       ...(expect === "ok" ? { output: {} } : {}),
     });
@@ -188,26 +189,60 @@ export async function generate({ fixtures: F, fx, now }) {
   proofCase("proof-other-transcript", "member-phone", "pop-bad-signature", { otherTranscript: true });
   proofCase("proof-kem-other-ciphertext", "member-phone", "kem-confirm-failed", { otherCiphertext: true });
   proofCase("proof-with-checkpoint-pop", "member-phone", "bad-encoding", { extraPopCheckpoint: true });
+  proofCase("proof-second-use-of-a-challenge", "member-phone", "replayed", { twice: true });
+
+  // ── the secret-by-permission matrix (§34.5) ──
+  const matrix = (name, kind, permissions) => {
+    cases.push({ name, kind: "matrix", input: { kind, permissions: [...permissions].sort() }, expect: "ok", output: { secrets: enrolSecretsAllowed(kind, permissions) } });
+  };
+  matrix("matrix-admin-phone-everything", "phone", ["admin", "order:apps", "unlock:*", "use:apps", "use:calls", "use:directory", "use:household", "use:vault", "wallet"]);
+  matrix("matrix-admin-phone-no-use", "phone", ["admin", "unlock:*"]);
+  matrix("matrix-member-phone-apps", "phone", ["order:apps", "use:apps"]);
+  matrix("matrix-unlock-only-browser", "browser", [`unlock:${HOME}`]);
+  matrix("matrix-browser-defaults", "browser", ["use:apps", "use:directory", "wallet"]);
+  matrix("matrix-key-surface-admin", "key-surface", ["admin", "use:apps"]);
+  matrix("matrix-watch", "watch", ["unlock:*"]);
+  matrix("matrix-share", "share", [`unlock:${HOME}`, "order:apps"]);
 
   // ── result (step 5) ──
+  const RECEIPT_KEY = hex(fx("enrolment-v3/receipt-key"));
+  const receiptFor = (version, hash, over = {}) => ({
+    v: 1, accountId, version, stateHash: hash, pending: "none", issuedAt: now - 60_000,
+    sig: { role: "head-receipt", key: RECEIPT_KEY, ed: hex(fx("enrolment-v3/receipt-ed")), mldsa: hex(fx("enrolment-v3/receipt-mldsa")) }, ...over,
+  });
+  /** The stand-in for P46 every reader uses: a receipt under the fixture key is taken as verified just now. */
+  const verifyReceipt = (r) =>
+    r && typeof r === "object" && r.sig?.key === RECEIPT_KEY && r.accountId === accountId
+      ? { accountId: r.accountId, version: r.version, stateHash: r.stateHash, pending: r.pending, issuedAt: r.issuedAt, firstVerifiedAt: now, elapsedSinceVerifyMs: 0, verifiedThisBoot: true }
+      : "receipt-bad";
   const resultCase = (name, n, permissions, requested, expect, o = {}) => {
     const hop = o.hop ?? changeHop(n, permissions);
     const hops = o.hops ?? [g1, hop];
+    const head = hops[hops.length - 1].body;
+    const approverName = o.approver ?? "admin-phone";
+    const ch = challengeFor(name, n);
+    const p = enrolProve(C[n].secrets, { record: C[n].record, credId: C[n].credId, recordHash: C[n].recordHash }, ch.message, transcript, { deterministic: true });
+    if (verifyEnrolProof(C[n].record, ch.secret, transcript, p) !== "ok") throw new Error(`result ${name}: proof`);
+    const eseeds = Object.fromEntries(ENROL_SECRET_NAMES.map((k) => [k, Buffer.concat([fx(`${name}/${k}-1`), fx(`${name}/${k}-2`)])]));
     let msg = enrolResult({
       hops,
-      approverCredId: o.approver ?? admin.credId,
+      challenge: ch.secret,
+      approver: { credId: C[approverName].credId, secrets: C[approverName].secrets },
       credId: C[n].credId,
       record: C[n].record,
-      subRoots,
-      walletKey,
-      umk: unhex(F.umk),
+      secrets: SECRETS,
+      receipt: o.receipt ?? receiptFor(head.version, stateHash(head)),
+      freshness: "fresh",
+      channel: transcript,
       issuedAt: now - 60_000,
-      eseeds: eseeds(name),
+      eseeds,
+      deterministic: true,
     });
     if (o.mutate) msg = o.mutate(clone(msg));
     const target = o.as ?? n;
+    const channel = o.channel ?? transcript;
     const run = () =>
-      acceptEnrolResult({ message: msg, credId: C[target].credId, recordHash: C[target].recordHash, requested, kemBackupSeed: C[target].secrets.kemBackupSeed, now });
+      acceptEnrolResult({ message: msg, credId: C[target].credId, recordHash: C[target].recordHash, requested, channel, kemBackupSeed: C[target].secrets.kemBackupSeed, now, verifyReceipt });
     const got = code(run);
     if (got !== expect) throw new Error(`result ${name}: got ${got}, want ${expect}`);
     let output;
@@ -217,55 +252,102 @@ export async function generate({ fixtures: F, fx, now }) {
         version: r.state.body.version,
         stateHash: r.state.stateHash,
         permissions: r.permissions,
-        ...(r.subRoots ? { subRoots: r.subRoots } : {}),
-        ...(r.walletKey ? { walletKey: hex(r.walletKey) } : {}),
-        ...(r.umk ? { umk: hex(r.umk) } : {}),
+        secrets: Object.fromEntries(Object.entries(r.secrets).map(([k, v]) => [k, hex(v)])),
+        stored: r.stored,
       };
     }
-    cases.push({ name, kind: "result", input: { credential: target, requested, message: msg }, expect, ...(output ? { output } : {}) });
+    cases.push({ name, kind: "result", input: { credential: target, requested, channel, message: msg }, expect, ...(output ? { output } : {}) });
+    return { msg, output };
   };
-  resultCase("result-member-phone", "member-phone", ["order:apps", "unlock:*"], ["order:apps", "unlock:*"], "ok");
-  resultCase("result-admin-phone-gets-umk", "admin-phone-2", ["admin", "unlock:*"], ["admin", "unlock:*"], "ok");
-  resultCase("result-watch-no-sub-roots", "watch", [`unlock:${HOME}`], [`unlock:${HOME}`], "ok");
-  resultCase("result-browser-with-wallet", "browser", ["order:apps", "wallet"], ["order:apps", "wallet"], "ok");
+  const member = resultCase("result-member-phone", "member-phone", ["order:apps", "unlock:*", "use:apps"], ["order:apps", "unlock:*", "use:apps"], "ok");
+  resultCase("result-admin-phone-gets-umk-and-srk", "admin-phone-2", ["admin", "unlock:*", "use:apps", "use:directory"], ["admin", "unlock:*", "use:apps", "use:directory"], "ok");
+  resultCase("result-watch-one-kem-no-secrets", "watch", [`unlock:${HOME}`], [`unlock:${HOME}`], "ok");
+  resultCase("result-unlock-only-browser-no-secrets", "browser", [`unlock:${HOME}`], [`unlock:${HOME}`], "ok");
+  resultCase("result-browser-defaults", "browser", ["use:apps", "use:directory", "wallet"], ["use:apps", "use:directory", "wallet"], "ok");
   resultCase("result-narrowed-permissions", "member-phone", ["order:apps"], ["order:apps", "unlock:*"], "ok");
   resultCase("result-permissions-beyond-request", "member-phone", ["order:apps", "unlock:*"], ["order:apps"], "enrol-mismatch");
   resultCase("result-head-lacks-credential", "member-phone", ["order:apps"], ["order:apps"], "enrol-mismatch", { as: "admin-phone-2" });
-  resultCase("result-umk-to-a-member", "member-phone", ["order:apps"], ["order:apps"], "enrol-mismatch", {
-    mutate: (m) => ({ ...m, umk: m.subRoots }),
+  {
+    // A sub-root the entry is not granted (finding 5): an extra seal is refused even when it opens.
+    resultCase("result-extra-secret", "member-phone", ["order:apps"], ["order:apps"], "enrol-mismatch", {
+      mutate: (m) => ({ ...m, secrets: clone(member.msg.secrets) }),
+    });
+  }
+  resultCase("result-secret-missing", "member-phone", ["use:apps", "use:directory"], ["use:apps", "use:directory"], "enrol-mismatch", {
+    mutate: (m) => ({ ...m, secrets: m.secrets.slice(1) }),
   });
-  resultCase("result-sub-roots-missing", "member-phone", ["order:apps"], ["order:apps"], "enrol-mismatch", {
-    mutate: (m) => {
-      delete m.subRoots;
-      return m;
-    },
+  resultCase("result-secrets-unsorted", "member-phone", ["use:apps", "use:directory"], ["use:apps", "use:directory"], "bad-encoding", {
+    mutate: (m) => ({ ...m, secrets: [...m.secrets].reverse() }),
   });
-  resultCase("result-tampered-seal", "member-phone", ["order:apps"], ["order:apps"], "decrypt-failed", {
-    mutate: (m) => ({ ...m, subRoots: m.subRoots.slice(0, -2) + (m.subRoots.endsWith("00") ? "01" : "00") }),
+  resultCase("result-secrets-swapped-names", "member-phone", ["use:apps", "use:directory"], ["use:apps", "use:directory"], "enrol-mismatch", {
+    // The seals are exchanged but keep the names in order: the delivery digest no longer matches.
+    mutate: (m) => ({ ...m, secrets: [{ name: m.secrets[0].name, seal: m.secrets[1].seal }, { name: m.secrets[1].name, seal: m.secrets[0].seal }] }),
   });
-  resultCase("result-sealed-by-another-credential", "member-phone", ["order:apps"], ["order:apps"], "enrol-mismatch", { approver: C.stranger.credId });
+  resultCase("result-tampered-seal", "member-phone", ["use:apps"], ["use:apps"], "enrol-mismatch", {
+    mutate: (m) => ({ ...m, secrets: [{ name: "visitor-root", seal: m.secrets[0].seal.slice(0, -2) + (m.secrets[0].seal.endsWith("00") ? "01" : "00") }] }),
+  });
+  resultCase("result-delivery-by-another-credential", "member-phone", ["use:apps"], ["use:apps"], "enrol-mismatch", { approver: "admin-phone-2" });
+  resultCase("result-delivery-other-channel", "member-phone", ["use:apps"], ["use:apps"], "enrol-mismatch", { channel: hex(fx("enrolment-v3/other-transcript")) });
   resultCase("result-wrong-genesis-hash", "member-phone", ["order:apps"], ["order:apps"], "auth-state-chain", {
     mutate: (m) => ({ ...m, genesisHash: hex(fx("enrolment-v3/other-genesis")) }),
   });
-  {
-    resultCase("result-change-signed-by-the-new-device", "member-phone", ["order:apps"], ["order:apps"], "signer-unknown", { hop: changeHop("member-phone", ["order:apps"], "member-phone") });
-  }
+  resultCase("result-change-signed-by-the-new-device", "member-phone", ["order:apps"], ["order:apps"], "signer-unknown", { hop: changeHop("member-phone", ["order:apps"], "member-phone") });
   resultCase("result-unknown-type", "member-phone", ["order:apps"], ["order:apps"], "unsupported-version", { mutate: (m) => ({ ...m, t: "enrol-done" }) });
+  resultCase("result-with-checkpoint", "member-phone", ["order:apps"], ["order:apps"], "bad-encoding", { mutate: (m) => ({ ...m, checkpoint: m.receipt }) });
+  resultCase("result-not-from-genesis-short", "member-phone", ["order:apps"], ["order:apps"], "bad-encoding", { mutate: (m) => ({ ...m, hops: m.hops.slice(1) }) });
+  // receipts (§26.7): the stand-in verifier above takes a receipt under the fixture key as verified now
+  resultCase("result-receipt-bad-key", "member-phone", ["order:apps"], ["order:apps"], "receipt-bad", {
+    mutate: (m) => ({ ...m, receipt: { ...m.receipt, sig: { ...m.receipt.sig, key: hex(fx("enrolment-v3/other-key")) } } }),
+  });
+  resultCase("result-receipt-25h-old", "member-phone", ["order:apps"], ["order:apps"], "auth-state-stale", { mutate: (m) => ({ ...m, receipt: { ...m.receipt, issuedAt: now - 25 * 3_600_000 } }) });
+  resultCase("result-receipt-names-the-old-head", "member-phone", ["order:apps"], ["order:apps"], "auth-state-stale", { mutate: (m) => ({ ...m, receipt: receiptFor(1, h1) }) });
+  resultCase("result-receipt-names-a-newer-head", "member-phone", ["order:apps"], ["order:apps"], "auth-state-unknown", {
+    mutate: (m) => ({ ...m, receipt: receiptFor(3, hex(fx("enrolment-v3/head-3"))) }),
+  });
+
+  // ── stored secrets (§31.5): the reader re-verifies the binding before opening ──
+  {
+    const stored = member.output.stored;
+    const head = member.msg.hops[member.msg.hops.length - 1].body;
+    const trusted = {
+      accountId, credId: C["member-phone"].credId, version: head.version, stateHash: stateHash(head), umkEpoch: head.umkEpoch,
+      approver: { credId: admin.credId, edPub: admin.record.edPub, mldsaPub: admin.record.mldsaPub },
+    };
+    const storedCase = (name, st, tr, expect) => {
+      const run = () => openStoredEnrolSecrets(st, tr, C["member-phone"].secrets.kemBackupSeed);
+      const got = code(run);
+      if (got !== expect) throw new Error(`stored ${name}: got ${got}, want ${expect}`);
+      const output = expect === "ok" ? { secrets: Object.fromEntries(Object.entries(run()).map(([k, v]) => [k, hex(v)])) } : undefined;
+      cases.push({ name, kind: "stored", input: { credential: "member-phone", stored: st, trusted: tr }, expect, ...(output ? { output } : {}) });
+    };
+    storedCase("stored-ok", stored, trusted, "ok");
+    storedCase("stored-other-state", stored, { ...trusted, stateHash: h1 }, "enrol-mismatch");
+    storedCase("stored-other-approver", stored, { ...trusted, approver: { credId: C["admin-phone-2"].credId, edPub: C["admin-phone-2"].record.edPub, mldsaPub: C["admin-phone-2"].record.mldsaPub } }, "enrol-mismatch");
+    const other = resultCase("stored-source-browser", "browser", ["use:apps"], ["use:apps"], "ok");
+    cases.pop();
+    storedCase("stored-substituted-seal", { ...stored, secrets: other.msg.secrets }, trusted, "enrol-mismatch");
+    if (enrolSecretsDigest(other.msg.secrets) === enrolSecretsDigest(stored.secrets)) throw new Error("stored: digests collided");
+    storedCase("stored-version-2", { ...stored, v: 2 }, trusted, "unsupported-version");
+  }
 
   return {
     set: "enrolment-v3",
-    spec: "pq-suites.md §34.4",
+    spec: "pq-suites.md §34.4-§34.5, §31.5",
     generator: "scripts/q01-vectors/enrolment-v3.mjs",
     about:
-      "Enrolment v3 over a QR pipe v3 channel. Credentials are the credential set's fixtures (records and seeds). " +
-      "Kind request: parseEnrolRequest (output credId, recordHash, fingerprint). Kind proof: the admin's check of " +
-      "the new device's proof against its own challenge (whose ctUnlock/ctBackup the KEM confirmation binds, R2) and ss values with transcript T (a signing port also " +
-      "recomputes the proof from the seeds and the challenge: deterministic). Kind result: the new device accepts " +
-      "the enrol-result with its kemBackup seed (output: head version and hash, its permissions, the opened " +
-      "secrets). Sub-roots, wallet key and UMK derive from UMK = 0x51…; seals are deterministic (eseeds from the " +
-      "case name).",
+      "Enrolment v3 R2 over a QR pipe v3 channel. Credentials are the credential set's fixtures (records and seeds). " +
+      "Kind request: parseEnrolRequest (output credId, recordHash, fingerprint). Kind proof: the admin's check of the new " +
+      "device's proof against its own single-use challenge (the KEM confirmation binds ctUnlock/ctBackup; input.twice: " +
+      "the same challenge checked a second time, replayed). Kind matrix: §34.5 secrets for a kind and permission list " +
+      "(sorted names). Kind result: the new device accepts the enrol-result with its kemBackup seed and input.channel " +
+      "(the transcript T); the receipt's signature is a placeholder and every reader stands in for P46 with the same rule: " +
+      "a receipt whose sig.key is fixtures.receiptKeyId and whose accountId matches is verified at `now` (firstVerifiedAt = " +
+      "now, elapsed 0, this boot), anything else is receipt-bad; output: head version and hash, permissions, the opened " +
+      "secrets by name and the stored binding (§31.5). Kind stored: openStoredEnrolSecrets with what the reader trusts. " +
+      "Sub-roots derive from fixtures.srk (§26.3.1), the wallet key and UMK from UMK = 0x51…; seals and signatures are " +
+      "deterministic (eseeds from the case name).",
     now,
-    fixtures: { accountId, transcript, homeServerId: HOME, subRoots, walletKey: hex(walletKey), umk: F.umk, hops: { g1 } },
+    fixtures: { accountId, transcript, homeServerId: HOME, srk: hex(srk), subRoots, walletKey: hex(walletKey), umk: F.umk, receiptKeyId: RECEIPT_KEY, hops: { g1 } },
     cases,
   };
 }

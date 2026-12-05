@@ -46,6 +46,8 @@ export const REFUSALS = new Set([
   "receipt-bad", "equivocation", "auth-state-conflict", "authority-pending", "recovery-retired", "recovery-late",
   "factors-required", "op-conflict", "op-expired", "projection-mismatch", "lease-exhausted", "request-claimed",
   "backup-generation",
+  // R2 P06R (§34.3): the QR session ended (aborted by either side, a failed frame, a second attempt, a spent counter).
+  "session-closed",
 ]);
 // R2 (§26.6 "Result schema"): `ok` is the one shared outcome; a set lists its own non-error statuses (`needs-fetch`,
 // `already-done`, …) in a top-level `statuses` array.
