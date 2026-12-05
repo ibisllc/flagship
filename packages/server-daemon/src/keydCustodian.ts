@@ -24,6 +24,7 @@ import {
   type SealedBlob,
   type SecretRequest,
   type ServerId,
+  type UnlockProjectionBody,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
 import type { BoxSigner, GossipOps, SwkOps, BootAuthArgs } from "./keyCustodian.js";
@@ -271,6 +272,14 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   /** Pin this box's org in keyd (`org.json`), with the boot ceremony's token; keyd refuses another org later. */
   pinOrg(pin: { orgId: string; genesisHash: string; serverDomain: string; cgkVersion: number; oarVersion?: number; oarHash?: string }, ceremonyToken: string): void {
     this.#client.call("org.pin", { ...pin, ceremony: ceremonyToken });
+  }
+  /** Pin the account whose authorization chain decides the `/boot` projection (`authority.json`), with the ceremony token. */
+  pinAuthority(pin: { accountId: string; genesisHash: string; headVersion?: number; headHash?: string }, ceremonyToken: string): void {
+    this.#client.call("authority.pin", { ...pin, ceremony: ceremonyToken });
+  }
+  /** The `/boot` unlock projection: keyd verifies the chain from the pinned genesis and signs (keyd authority.ts). */
+  projectAuthority(args: { chain: unknown[]; proposal?: unknown; shareGen: number; shareId: string }): { projection: { body: UnlockProjectionBody; sig: string }; version: number } {
+    return this.#client.call("authority.project", args) as { projection: { body: UnlockProjectionBody; sig: string }; version: number };
   }
   /** The org chain this box pinned: keyd replays it and moves its own pinned head forward (never back). */
   advanceOrgHead(chain: unknown[]): number {

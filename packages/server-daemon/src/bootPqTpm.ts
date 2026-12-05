@@ -139,3 +139,62 @@ export async function unsealFromTpm(dir: string, r: TpmRunner = systemTpmRunner)
     await rm(work, { recursive: true, force: true });
   }
 }
+
+// ── the /boot projection counter (pq-suites.md §30.3, §35.2; q01-plan-v2 P05) ──────────────────────
+
+/**
+ * The NV index of the unlock-projection counter, fixed by P05: owner range (0x01000000–0x013FFFFF), counter type,
+ * `TPMA_NV_COUNTER | TPMA_NV_AUTHREAD | TPMA_NV_OWNERWRITE`.
+ */
+export const UNLOCK_COUNTER_NV_INDEX = 0x01000f50;
+export const UNLOCK_COUNTER_FILE = "flagship-unlock-authority.tpm";
+const NV = `0x${UNLOCK_COUNTER_NV_INDEX.toString(16).padStart(8, "0")}`;
+
+/** What `/boot/flagship-unlock-authority.tpm` records: the index and the counter's value when it was defined. */
+export interface UnlockCounterFile {
+  v: 1;
+  index: string;
+  /**
+   * A TPM 2.0 counter starts at the highest value any counter on that TPM has reached, not at zero, so the counter
+   * cannot equal the projection's version. The premount compares `version ≥ counter − base` (open spec question:
+   * pq-suites §35.2 says "increments until equal").
+   */
+  base: string;
+}
+
+/** The counter's value, or null when the index is not defined. */
+export async function readUnlockCounter(r: TpmRunner = systemTpmRunner): Promise<bigint | null> {
+  const out = await r.run("tpm2_nvread", [NV, "-C", NV, "-s", "8"]);
+  if (out.code !== 0) return null;
+  if (out.stdout.length !== 8) throw new Error("tpm2_nvread returned a counter of the wrong size");
+  return out.stdout.readBigUInt64BE(0);
+}
+
+/** Defines the index and gives it its first increment (a counter cannot be read before that); returns the base. */
+export async function defineUnlockCounter(r: TpmRunner = systemTpmRunner): Promise<bigint> {
+  try {
+    await must(r, "tpm2_nvdefine", [NV, "-C", "o", "-s", "8", "-a", "nt=counter|authread|ownerwrite"]);
+    await must(r, "tpm2_nvincrement", [NV, "-C", "o"]);
+    const base = await readUnlockCounter(r);
+    if (base === null) throw new Error("the new counter cannot be read");
+    return base;
+  } finally {
+    await flush(r);
+  }
+}
+
+/** Increments the counter until `counter − base ≥ version` (one step per call: TPM counters only go up by one). */
+export async function raiseUnlockCounter(version: number, base: bigint, r: TpmRunner = systemTpmRunner): Promise<bigint> {
+  try {
+    let c = await readUnlockCounter(r);
+    if (c === null) throw new Error("the unlock counter is not defined");
+    for (let guard = 0; c - base < BigInt(version); guard++) {
+      if (guard > 100_000) throw new Error("the unlock counter does not move");
+      await must(r, "tpm2_nvincrement", [NV, "-C", "o"]);
+      c += 1n;
+    }
+    return c;
+  } finally {
+    await flush(r);
+  }
+}
