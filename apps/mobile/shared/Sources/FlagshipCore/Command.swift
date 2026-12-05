@@ -27,6 +27,66 @@ public enum CommandV1 {
     /// The op names of the §29.5 table (the verifiers check each op's payload, permission and window).
     public static let ops: Set<String> = Set(freshClasses.keys)
 
+    static let routineWindowMs: Int64 = 600_000
+    static let destructiveWindowMs: Int64 = 1_209_600_000
+
+    /// Per op: the permission as §29.5 names it and the window (ms). Clients read it only to avoid asking for a
+    /// signature the verifier would refuse and to pick `expiresAt`; the box and `.com` decide. A test keeps it equal to
+    /// packages/protocol/src/commandOps.ts (through the webapp's COMMAND_OP_RULES).
+    public static let rules: [String: (permission: String, windowMs: Int64)] = {
+        let R = routineWindowMs, D = destructiveWindowMs
+        return [
+            "server.update": ("order:lifecycle", D), "server.decommission": ("order:lifecycle", D), "server.migrate": ("order:lifecycle", D),
+            "server.self-delete": ("order:lifecycle", D), "server.order": ("order:lifecycle", D), "server.power": ("order:lifecycle", R),
+            "server.backup-policy": ("order:lifecycle", R), "server.backup-now": ("order:lifecycle", R), "server.restore": ("restore-to:<this sid>", R),
+            "server.rescue": ("order:lifecycle", R), "server.disk-backup-verified": ("admin or restore-unlock", R),
+            "debug.grant": ("order:debug", R), "debug.revoke": ("order:debug", R),
+            "app.install": ("order:apps", R), "app.uninstall": ("order:apps", R), "app.env": ("order:apps", R), "app.copy": ("order:apps", R),
+            "app.egress": ("order:apps", R), "app.access-list": ("order:apps", R), "app.api-key-create": ("order:apps", R),
+            "app.api-key-revoke": ("order:apps", R), "app.db-write": ("order:apps", R), "app.chat-approval": ("order:apps", R),
+            "app.gpu-approval": ("order:apps", R), "members.invite": ("order:members (rank member) / admin (higher)", R),
+            "members.invite-withdraw": ("order:members (own invites) / admin", R), "members.rank": ("admin", R),
+            "members.access-mode": ("admin", R), "members.remove": ("admin", R), "keys.swk-deliver": ("admin", D),
+            "keys.cgk-deliver": ("admin", D), "share.update": ("order:lifecycle (share credential)", R), "server.op-ack": ("admin", R),
+            "com.read-token": ("any unexpired credential", R), "com.server-create": ("admin", R), "com.rck-register": ("admin", R),
+            "com.lock-clear": ("admin", R), "com.voici-name": ("order:apps", R), "com.recovery-totp": ("admin", R),
+            "com.assurance-connector": ("admin", R), "com.lease-deposit": ("lease:<server>", R),
+            "com.unlock-wraps-read": ("unlock:<server> or lease:<server>", R), "com.account-rename": ("order:lifecycle", R),
+            "wallet.reissue": ("wallet", R), "com.op-ack": ("admin", R),
+        ]
+    }()
+
+    /// The permissions of which the signer must hold one (as packages/protocol/src/command.ts); nil = any credential.
+    public static func requiredPermissions(_ op: String, serverId: String, payload: [String: JSONValue]) throws -> [String]? {
+        guard let rule = rules[op] else { throw PqHybridError("unsupported-version") }
+        switch op {
+        case "server.restore": return ["restore-to:\(serverId)"]
+        case "members.invite": return [payload["rank"]?.string == "member" ? "order:members" : "admin"]
+        case "members.invite-withdraw": return ["order:members", "admin"]
+        case "share.update": return ["order:lifecycle"]
+        case "com.read-token": return nil
+        case "com.lease-deposit": return ["lease:\(payload["server"]?.string ?? "")"]
+        case "com.unlock-wraps-read": return ["unlock:\(payload["server"]?.string ?? "")", "lease:\(payload["server"]?.string ?? "")"]
+        case "server.disk-backup-verified": return ["admin", "restore-unlock"]
+        default: return [rule.permission]
+        }
+    }
+
+    /// A granted list covers `needed` (exact, or `<name>:*` for a server-scoped permission).
+    public static func permissionMatches(_ granted: [String], _ needed: String) -> Bool {
+        if granted.contains(needed) { return true }
+        guard let i = needed.firstIndex(of: ":") else { return false }
+        let sid = needed[needed.index(after: i)...]
+        return i > needed.startIndex && CanonicalJson.isLowerHex(String(sid), bytes: 32) && granted.contains("\(needed[..<i]):*")
+    }
+
+    /// May a credential holding `permissions` sign `op` for `serverId` with `payload`?
+    public static func maySign(_ permissions: [String], op: String, serverId: String, payload: [String: JSONValue]) -> Bool {
+        guard rules[op] != nil else { return false }
+        guard let need = try? requiredPermissions(op, serverId: serverId, payload: payload) else { return true }
+        return need.contains { permissionMatches(permissions, $0) }
+    }
+
     /// The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member).
     static let comSensitiveOps: Set<String> = [
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
@@ -146,6 +206,16 @@ public enum CommandV1 {
 
     /// Signs with this credential's two seeds (`signer` must be its credential id). `deterministic` only for vectors;
     /// CryptoKit's Ed25519 half is hedged, so only the ML-DSA half repeats byte for byte.
+    /// Signs with a credential whose halves may live apart (a Secure Enclave ML-DSA key, a wrapped seed); `signer`
+    /// must be its credential id.
+    public static func sign(_ c: Unsigned, signer: CredentialSigner) throws -> Signed {
+        guard ops.contains(c.op) else { throw PqHybridError("unsupported-version") }
+        guard c.payload["opId"]?.string != nil else { throw PqHybridError("bad-encoding") }
+        let s = try Credential.sign(signer, purpose: tag, payload: Array(try canonical(c).utf8))
+        guard s.cred == c.signer else { throw PqHybridError("signer-unknown") }
+        return Signed(command: c, sig: Sig(cred: s.cred, ed: s.ed, mldsa: s.mldsa))
+    }
+
     public static func sign(_ c: Unsigned, edSeed: [UInt8], mldsaSeed: [UInt8], deterministic: Bool = false) throws -> Signed {
         guard ops.contains(c.op) else { throw PqHybridError("unsupported-version") }
         guard c.payload["opId"]?.string != nil else { throw PqHybridError("bad-encoding") }
