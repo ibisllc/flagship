@@ -82,14 +82,14 @@ public enum RecoveryDerivation {
         return Secrets(prfSalt: prfSalt)
     }
 
-    /// Record v4's Argon2id step (pq-suites.md §32.1): `master = Argon2id(passphrase, "flagship/recovery-argon2/v4|" +
-    /// accountId)` with the same parameters; `RecoveryRecordV4.prfSalt(master:)` turns it into the PRF input. Salted by
-    /// the random accountId, not the username, so a rename keeps recovery working.
-    public static func recordV4Master(_ passphrase: String, accountId: String) throws -> [UInt8] {
+    /// Record v4's Argon2id step (pq-suites.md §32.1 R2): `master = Argon2id(passphrase, "flagship/recovery-argon2/v4|" +
+    /// accountId + "|" + personId)` with the same parameters; `RecoveryRecordV4.prfSalt(master:)` turns it into the PRF
+    /// input. Salted by the random accountId and the admin person's id, not the username, so a rename keeps recovery working.
+    public static func recordV4Master(_ passphrase: String, accountId: String, personId: String) throws -> [UInt8] {
         guard passphrase.count >= RecoveryRecordV4.passphraseMin else { throw RecoveryRecordV4.Failure.badEncoding }
         let digest = try Argon2.hash(
             password: Data(passphrase.utf8),
-            salt: Data(try RecoveryRecordV4.argon2Salt(accountId: accountId)),
+            salt: Data(try RecoveryRecordV4.argon2Salt(accountId: accountId, personId: personId)),
             iterations: argon2Iterations,
             memory: argon2MemoryKiB,
             threads: argon2Parallelism,

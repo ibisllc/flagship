@@ -34,7 +34,7 @@ final class RecoveryRecordV4VectorTests: XCTestCase {
                 } else {
                     let passphrase = i["passphrase"]!.string!
                     XCTAssertEqual(code {
-                        _ = try RecoveryRecordV4.argon2Salt(accountId: i["accountId"]!.string!)
+                        _ = try RecoveryRecordV4.argon2Salt(accountId: i["accountId"]!.string!, personId: i["personId"]!.string!)
                         if passphrase.count < RecoveryRecordV4.passphraseMin { throw RecoveryRecordV4.Failure("bad-encoding") }
                     }, expect, name)
                 }
@@ -48,15 +48,32 @@ final class RecoveryRecordV4VectorTests: XCTestCase {
                 }, expect, name)
                 if expect == "ok" {
                     XCTAssertEqual(blob, out!["blob"]!.string, name)
-                    let acct = i["plaintext"]!["accountId"]!.string!
-                    XCTAssertEqual(PqBin.hex(try RecoveryRecordV4.wrapKey(prfOut: h(i["prfOut"]), accountId: acct, recipientKeyId: i["recipientKeyId"]!.string!)), out!["wrapKey"]!.string, name)
+                    let acct = i["plaintext"]!["accountId"]!.string!, person = i["plaintext"]!["personId"]!.string!
+                    XCTAssertEqual(PqBin.hex(try RecoveryRecordV4.wrapKey(prfOut: h(i["prfOut"]), accountId: acct, personId: person, recipientKeyId: i["recipientKeyId"]!.string!)), out!["wrapKey"]!.string, name)
+                    XCTAssertEqual(try RecoveryRecordV4.escrowDigest(blobHex: blob), out!["escrowDigest"]!.string, name)
                 }
             case "open":
                 var p: RecoveryRecordV4.Plaintext?
                 XCTAssertEqual(code {
-                    p = try RecoveryRecordV4.open(blobHex: i["blob"]!.string!, prfOut: h(i["prfOut"]), accountId: i["accountId"]!.string!, recipientKeyId: i["recipientKeyId"]!.string!)
+                    p = try RecoveryRecordV4.open(blobHex: i["blob"]!.string!, prfOut: h(i["prfOut"]), accountId: i["accountId"]!.string!, personId: i["personId"]!.string!, recipientKeyId: i["recipientKeyId"]!.string!)
                 }, expect, name)
                 if expect == "ok", let p { XCTAssertEqual(RecoveryRecordV4.json(p), out!["plaintext"]!, name) }
+            case "umk-seal":
+                let seal = try RecoveryRecordV4.sealUmk(escrowKemPub: h(out!["escrowKemPub"]), accountId: i["accountId"]!.string!, personId: i["personId"]!.string!,
+                                                        umkEpoch: i["umkEpoch"]!.safeInt!, umk: h(i["umk"]), srk: h(i["srk"]), issuedAt: UInt64(i["issuedAt"]!.safeInt!), eseed: h(i["eseed"]))
+                XCTAssertEqual(seal, out!["seal"]!.string, name)
+            case "umk-open":
+                var got: (umk: [UInt8], srk: [UInt8])?
+                XCTAssertEqual(code {
+                    got = try RecoveryRecordV4.openUmk(escrowKemSeed: h(i["escrowKemSeed"]), accountId: i["accountId"]!.string!, personId: i["personId"]!.string!,
+                                                       umkEpoch: i["umkEpoch"]!.safeInt!, sealHex: i["seal"]!.string!)
+                }, expect, name)
+                if expect == "ok", let got {
+                    XCTAssertEqual(PqBin.hex(got.umk), out!["umk"]!.string, name)
+                    XCTAssertEqual(PqBin.hex(got.srk), out!["srk"]!.string, name)
+                }
+            case "compare":
+                continue // derive-and-compare: TS and the recovery surface now; the phones' "Check my recovery" is P26.
             default:
                 XCTFail("unknown kind in \(name)")
             }

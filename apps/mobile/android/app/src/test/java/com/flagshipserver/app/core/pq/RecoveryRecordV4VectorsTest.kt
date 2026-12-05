@@ -34,7 +34,7 @@ class RecoveryRecordV4VectorsTest {
                 "derive" -> {
                     var got: Pair<String, String>? = null
                     assertEquals(name, expect, code {
-                        val m = RecoveryRecordV4.master(i.s("passphrase"), i.s("accountId"))
+                        val m = RecoveryRecordV4.master(i.s("passphrase"), i.s("accountId"), i.s("personId"))
                         got = PqHex.encode(m) to PqHex.encode(RecoveryRecordV4.prfSalt(m))
                     })
                     if (expect == "ok") assertEquals(name, out!!.s("master") to out.s("prfSalt"), got)
@@ -47,17 +47,30 @@ class RecoveryRecordV4VectorsTest {
                     })
                     if (expect == "ok") {
                         assertEquals(name, out!!.s("blob"), blob)
-                        val acct = i["plaintext"]!!.jsonObject.s("accountId")
-                        assertEquals(name, out.s("wrapKey"), PqHex.encode(RecoveryRecordV4.wrapKey(h(i.s("prfOut")), acct, i.s("recipientKeyId"))))
+                        val pt = i["plaintext"]!!.jsonObject
+                        assertEquals(name, out.s("wrapKey"), PqHex.encode(RecoveryRecordV4.wrapKey(h(i.s("prfOut")), pt.s("accountId"), pt.s("personId"), i.s("recipientKeyId"))))
+                        assertEquals(name, out.s("escrowDigest"), RecoveryRecordV4.escrowDigest(blob))
                     }
                 }
                 "open" -> {
                     var p: RecoveryRecordV4.Plaintext? = null
                     assertEquals(name, expect, code {
-                        p = RecoveryRecordV4.open(i.s("blob"), h(i.s("prfOut")), i.s("accountId"), i.s("recipientKeyId"))
+                        p = RecoveryRecordV4.open(i.s("blob"), h(i.s("prfOut")), i.s("accountId"), i.s("personId"), i.s("recipientKeyId"))
                     })
                     if (expect == "ok") assertEquals(name, out!!["plaintext"], RecoveryRecordV4.json(p!!))
                 }
+                "umk-seal" -> assertEquals(name, out!!.s("seal"), RecoveryRecordV4.sealUmk(
+                    h(out.s("escrowKemPub")), i.s("accountId"), i.s("personId"), i.s("umkEpoch").toLong(), h(i.s("umk")), h(i.s("srk")), i.s("issuedAt").toLong(), h(i.s("eseed")),
+                ))
+                "umk-open" -> {
+                    var got: Pair<ByteArray, ByteArray>? = null
+                    assertEquals(name, expect, code {
+                        got = RecoveryRecordV4.openUmk(h(i.s("escrowKemSeed")), i.s("accountId"), i.s("personId"), i.s("umkEpoch").toLong(), i.s("seal"))
+                    })
+                    if (expect == "ok") assertEquals(name, out!!.s("umk") to out.s("srk"), PqHex.encode(got!!.first) to PqHex.encode(got!!.second))
+                }
+                // Derive-and-compare: TS and the recovery surface now; the phones' "Check my recovery" is P26.
+                "compare" -> Unit
                 else -> error("unknown kind in $name")
             }
         }

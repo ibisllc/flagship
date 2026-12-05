@@ -18,11 +18,11 @@ final class RecoveryDerivationV4Tests: XCTestCase {
             let i = c["input"]!
             let name = c["name"]!.string!
             if c["expect"]!.string == "ok" {
-                let master = try RecoveryDerivation.recordV4Master(i["passphrase"]!.string!, accountId: i["accountId"]!.string!)
+                let master = try RecoveryDerivation.recordV4Master(i["passphrase"]!.string!, accountId: i["accountId"]!.string!, personId: i["personId"]!.string!)
                 XCTAssertEqual(CanonicalJson.hex(master), c["output"]!["master"]!.string, name)
                 XCTAssertEqual(CanonicalJson.hex(try RecoveryRecordV4.prfSalt(master: master)), c["output"]!["prfSalt"]!.string, name)
             } else {
-                XCTAssertThrowsError(try RecoveryDerivation.recordV4Master(i["passphrase"]!.string!, accountId: i["accountId"]!.string!), name)
+                XCTAssertThrowsError(try RecoveryDerivation.recordV4Master(i["passphrase"]!.string!, accountId: i["accountId"]!.string!, personId: i["personId"]!.string!), name)
             }
         }
     }
