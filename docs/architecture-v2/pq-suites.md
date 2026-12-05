@@ -3634,6 +3634,24 @@ fresh blinding at `.com` in one D1 transaction, so copies of the old vouchers ar
 wallet under the current key; unlock wraps and boot shares → automatic (`K_boot` rotation, §30.1); backup wraps → only
 backups made later exclude it, earlier backups stay readable by it (shown).
 
+**[P28, as built]** `revocation.ts` (ports: webapp `lib/revocation.js` with a byte-identical copy in the recovery
+window, Swift `Revocation.swift`, Kotlin `Revocation.kt`; vectors `revocation`) holds the list edit
+(`credentialEdit`: revoke, permissions, label; `signer-unknown`, `bad-encoding`, `no-admin-left`), the report above
+(`revocationReport`: items `umk`, `srk`, each sub-root, `wallet-key`, `unlock-wraps`, `backup-wraps` with actions
+`umk-rotate`, `wallet-reissue`, `automatic`, `later-backups-only`; rotation `required` for a UMK holder in software
+custody or a reported compromise, `recommended` for an admin phone in hardware(-wrapped) custody, `offered` when only
+sub-roots or the vault root were delivered, else `none`) and O-11's gate (`unattendedRedeposits`). An admin phone signs
+the `change` itself (iOS and Android Trusted devices: Remove, Edit permissions, managed name = the entry's `label`). A
+browser never holds `admin`, so the webapp asks the recovery window (`#edit`, `runCredentialEdit`): the app origin sends
+the credential's kind, custody and permissions as it displayed them, can only remove, narrow (`keep` ⊆ current) or
+name, the surface confirms with the passkey bound to the transaction and publishes only when the verified head says the
+same (`enrol-mismatch` otherwise). A browser may remove itself (it then forgets its credential); the key surface may
+remove itself while another admin remains. On a head that removes credentials `.com` pushes every device first (event
+`credentials-revoked`, so the removed one wakes) and then drops their device labels, unlock wraps and push tokens
+(`dropRevoked`). The legacy device DELETE and managed-profile routes are deleted. The UMK-rotation offer is P27's entry
+point (an advice dialog until `umk-rotate` exists); the lease re-deposit itself is P20's (lease v4 comes with P18), which
+calls `unattendedRedeposits`; `wallet.reissue` is P33's.
+
 ### 33.2 `umk-rotate` **[R2: staged, verified, crash-safe; finding 7]**
 
 ~~R1's five steps (new UMK, hop, record, reseal, re-deliver).~~ R1 could reseal backups before the keyslot changed, let
