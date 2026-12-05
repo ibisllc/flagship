@@ -1,4 +1,4 @@
-/** The 0.5 display name and device names (pq-suites.md §28.1.1, §29.5 P15; migration 0192): ciphertext only. */
+/** The 0.5 display name and device names (pq-suites.md §28.1.1, §29.5 P15; migration 0194): ciphertext only. */
 import type { D1Database } from "./d1.js";
 
 export interface AccountProfileV3Row {
