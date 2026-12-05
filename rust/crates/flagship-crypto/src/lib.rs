@@ -13,6 +13,7 @@ pub mod disk_unlock_wrap;
 mod ed25519_strict;
 pub mod entitlements;
 pub mod error;
+pub mod head_receipt;
 pub mod key_id;
 pub mod relay_feed_seal;
 pub mod relay_mesh;

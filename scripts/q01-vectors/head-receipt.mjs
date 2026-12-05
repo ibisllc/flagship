@@ -93,6 +93,7 @@ export async function generate({ fixtures: F, fx, now }) {
   receiptCase("receipt-no-certs", r5, "receipt-bad", []);
   receiptCase("receipt-bad-pending", { ...clone(r5), pending: "waiting" }, "bad-encoding");
   receiptCase("receipt-pending-upper-hex", { ...clone(r5), pending: `${h("proposal").toUpperCase()}:${now}` }, "bad-encoding");
+  receiptCase("receipt-pending-cancel-by-too-long", { ...clone(r5), pending: `${h("proposal")}:1${"0".repeat(15)}` }, "bad-encoding");
   receiptCase("receipt-version-zero", { ...clone(r5), version: 0 }, "bad-encoding");
   receiptCase("receipt-decision-role", { ...clone(r5), sig: { ...clone(r5).sig, role: "recovery-decision" } }, "bad-encoding");
   receiptCase("receipt-extra-member", { ...clone(r5), note: "x" }, "bad-encoding");

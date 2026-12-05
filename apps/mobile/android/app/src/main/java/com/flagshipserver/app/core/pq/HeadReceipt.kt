@@ -22,7 +22,7 @@ object HeadReceipt {
     const val RECEIPT_KEY_MAX_SPAN_MS = 90L * 86_400_000L
     private const val MLDSA_PUB_BYTES = 1952
     private const val MAX_SAFE = 9_007_199_254_740_991L
-    private val PENDING = Regex("^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,15}))$")
+    private val PENDING = Regex("^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,14}))$")
 
     class Refusal(val code: String) : Exception(code)
 

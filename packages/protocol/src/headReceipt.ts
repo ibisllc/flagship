@@ -96,7 +96,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 1;
 const hex = (b: Bytes): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const PENDING_RE = /^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,15}))$/;
+const PENDING_RE = /^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,14}))$/;
 
 function exactKeys(o: Record<string, unknown>, required: readonly string[]): boolean {
   const keys = Object.keys(o);

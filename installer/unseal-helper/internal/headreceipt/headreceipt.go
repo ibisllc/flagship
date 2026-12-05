@@ -34,7 +34,7 @@ const (
 	roleReceipt = "head-receipt"
 )
 
-var pendingRE = regexp.MustCompile(`^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,15}))$`)
+var pendingRE = regexp.MustCompile(`^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,14}))$`)
 
 // Error carries one of the TS HeadReceiptRefusal codes: bad-encoding, unsupported-version, receipt-bad.
 type Error struct{ Code string }

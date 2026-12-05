@@ -14,7 +14,7 @@ export const TAG_EQUIVOCATION_PROOF = "flagship/equivocation-proof/v1";
 export const RECEIPT_KEY_MAX_SPAN_MS = 90 * 86_400_000;
 const SUITE_HYBRID = 0x0002;
 const MLDSA_PUB_BYTES = 1952;
-const PENDING_RE = /^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,15}))$/;
+const PENDING_RE = /^(none|[0-9a-f]{64}:(0|[1-9][0-9]{0,14}))$/;
 const te = new TextEncoder();
 
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);

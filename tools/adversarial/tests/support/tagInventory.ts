@@ -37,6 +37,11 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/app-aid-rollover/v1": "vectors: test-vectors/identity-rollover app + refuse (identityRollover.test.ts; appAidRollover.test.ts on the box: replay, forged, one side only, a rolled id signing in)",
   "flagship/rollover-key-attestation-request/v1": "vectors: test-vectors/identity-rollover request (wrong key named; .com rolloverKeyAttestation.test.ts: removed device, other device id, never-rotated account, stale)",
   "flagship/identity-rollover-key/v1": "kdf: the per-relationship rollover key under the new account key (test-vectors/identity-rollover)",
+  // ---- head receipts (pq-suites.md §26.7, §32.3; test-vectors/head-receipt, Q01 P46)
+  "flagship/head-receipt/v1": "vectors: test-vectors/head-receipt receipt + freshness + crosscheck (tampered hash/version, uncertified key, issued outside the key's certificate, decision role, future, before restart, no trusted time)",
+  "flagship/recovery-decision/v1": "vectors: test-vectors/head-receipt decision + crosscheck (outcome flipped, cancelBy tampered, unsigned, receipt role, uncertified key, conflicting outcomes)",
+  "flagship/head-receipt-key/v1": "vectors: test-vectors/head-receipt cert (unpinned CA, CA key swapped, key id mismatch, key swapped, Ed25519 half only, over 90 days, expired, not yet valid)",
+  "flagship/equivocation-proof/v1": "hash: the id domain of an equivocation proof (equivocationProofId; test-vectors/head-receipt proof)",
   // ---- admin-key recovery after the device holding the admin root is lost (test-vectors/admin-root-recovery)
   "flagship/admin-root-recovery/v1": "vectors: test-vectors/admin-root-recovery request + refuse (adminRootRecovery.test.ts; .com adminRootRecovery.test.ts: no recovery proof, another root, veto-blocked key, a second request)",
   "flagship/admin-root-recovery-veto/v1": "vectors: test-vectors/admin-root-recovery veto (.com: a non-admin vetoer, another attempt, after release)",

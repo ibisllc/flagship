@@ -60,7 +60,7 @@ public enum HeadReceipt {
         let parts = p.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2, CanonicalJson.isLowerHex(parts[0], bytes: 32) else { return false }
         let d = parts[1].utf8
-        guard (1...16).contains(d.count), d.allSatisfy({ (0x30...0x39).contains($0) }) else { return false }
+        guard (1...15).contains(d.count), d.allSatisfy({ (0x30...0x39).contains($0) }) else { return false }
         return d.count == 1 || d.first != 0x30
     }
 
