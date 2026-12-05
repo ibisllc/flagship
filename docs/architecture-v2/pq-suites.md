@@ -2586,7 +2586,8 @@ The relay (`/qr-pipe/<sid>?role=browser|phone`) is unchanged and sees only publi
    (`bad-public-key`, §4.2). The two key-agreement frames are plain JSON text frames on the relay; any other `t`
    before the key agreement is done: `bad-encoding`.
 2. S: `(ss, ct) = X-Wing.Encapsulate(ekPub)`. S → D: `{ "t": "encap", "ct": base64url(ct) }`.
-3. D: `ss = X-Wing.Decapsulate(ekSk, ct)` (refusal: `decrypt-failed`).
+3. D: `ss = X-Wing.Decapsulate(ekSk, ct)` (refusal: `decrypt-failed`), then erases `ekSk`; a second `encap` in the same
+   session is refused (`decrypt-failed`).
 
 ### 34.3 Keys, SAS, messages
 
@@ -2632,7 +2633,8 @@ otherwise; `t` unknown: `unsupported-version`).
      purpose "flagship/enrol-umk/v1", same sender and context, plaintext = UMK)`.
    - `checkpoint` is a checkpoint (§28.7) of the new head signed by D's checkpoint key.
    S verifies the chain from `genesisHash` to the head (§28.3 codes) and the checkpoint, then refuses with
-   `enrol-mismatch` when the head has no unexpired entry for its `credId` with its `recordHash`, when the entry's
+   `enrol-mismatch` when a seal's sender key id is not the credId (padded) of the credential that signed the last hop,
+   when the head has no unexpired entry for its `credId` with its `recordHash`, when the entry's
    permissions are not a subset of `requested`, or when a secret is present that the entry does not allow (`umk`
    without kind `phone` + `admin`, `wallet` without `wallet`, `subRoots` for `watch`/`share`) or absent that it does
    allow. Opening a seal: `decrypt-failed`. D's own checks of S's proof are §27.4's.
