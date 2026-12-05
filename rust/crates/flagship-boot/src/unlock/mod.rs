@@ -8,18 +8,20 @@
 //! flagship-boot unlock --handoff cryptsetup --device DEV --name NAME [options]
 //! flagship-boot unlock --handoff stdout [options] | cryptsetup luksOpen --key-file - DEV NAME
 //!
-//!   --boot-dir DIR            /boot (server-domain, flagship-boot-key.pem, flagship-boot-host,
-//!                             flagship-boot-unlock-mode, flagship-boot-allowed-hosts,
-//!                             flagship-owner-key.pub, flagship-debug-mode)
-//!   --lock-once-marker PATH   presence forces approve (default DIR/flagship-lock-once);
+//!   --boot-dir DIR            the initrd's /boot (server-domain, flagship-boot-key.pem,
+//!                             flagship-boot-host, flagship-boot-unlock-mode,
+//!                             flagship-boot-allowed-hosts, flagship-debug-mode)
+//!   --live-boot DIR           the mounted boot partition: the unlock authority, its floors,
+//!                             the v3 keys and the lease use counts are read there (each
+//!                             file falls back to DIR); without it no lease is opened
+//!   --run-dir DIR             the live request, on tmpfs (default /run/flagship-boot)
+//!   --lock-once-marker PATH   presence forces approve (default LIVE or DIR/flagship-lock-once);
 //!                             the caller removes it after a successful mount
 //!   --boot-host URL           instead of DIR/flagship-boot-host; https on an approved host
 //!   --mode auto|approve       instead of DIR/flagship-boot-unlock-mode (anything else
 //!                             in the file, or no file, means approve)
 //!   --allow-host HOST         approve another worker host (repeatable); built in:
 //!                             boot.flagshipserver.com, boot.gym.flagshipserver.com
-//!   --owner-key PATH          owner key file (64 hex); default the marker's directory,
-//!                             then DIR, flagship-owner-key.pub; none means no lease
 //!   --ca-bundle PEM           trust these roots instead of the built-in Mozilla set
 //!   --http-timeout-secs N     per exchange (30, curl --max-time)
 //!   --relay-window-secs N     FLAGSHIP_RELAY_WINDOW_SECS, else 604800 (1..604800)
@@ -46,7 +48,7 @@ pub mod system;
 pub mod transport;
 
 use crate::identity::BoxIdentity;
-use flow::{Mode, OsRandom, RelayTiming, Unlocker};
+use flow::{BootV3, Custody, Mode, OsRandom, RelayTiming, TpmFloor, Unlocker};
 use handoff::Handoff;
 use policy::{Endpoint, EndpointPolicy};
 use std::ffi::OsStr;
@@ -64,8 +66,12 @@ pub const EXIT_RESTART: i32 = 75;
 /// Parsed `unlock` options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// The `/boot` directory.
+    /// The initrd's `/boot` directory.
     pub boot_dir: PathBuf,
+    /// The mounted boot partition.
+    pub live_boot: Option<PathBuf>,
+    /// The live request's directory.
+    pub run_dir: PathBuf,
     /// One-shot lock marker.
     pub lock_once_marker: Option<PathBuf>,
     /// Worker origin override.
@@ -84,8 +90,6 @@ pub struct Options {
     pub heartbeat_secs: Option<u64>,
     /// Request lifetime override.
     pub request_lifetime_secs: Option<u64>,
-    /// Owner key file override.
-    pub owner_key: Option<PathBuf>,
     /// Console fallback source.
     pub console: Option<PathBuf>,
     /// Where the key goes.
@@ -108,6 +112,8 @@ pub fn parse_options(args: &[Vec<u8>]) -> Result<Options, String> {
     let mut boot_dir = PathBuf::from("/boot");
     let mut o = Options {
         boot_dir: boot_dir.clone(),
+        live_boot: None,
+        run_dir: PathBuf::from("/run/flagship-boot"),
         lock_once_marker: None,
         boot_host: None,
         mode: None,
@@ -117,7 +123,6 @@ pub fn parse_options(args: &[Vec<u8>]) -> Result<Options, String> {
         relay_window_secs: None,
         heartbeat_secs: None,
         request_lifetime_secs: None,
-        owner_key: None,
         console: None,
         handoff: Handoff::Stdout,
         allow_loopback_http: false,
@@ -159,7 +164,8 @@ pub fn parse_options(args: &[Vec<u8>]) -> Result<Options, String> {
                     v => return Err(format!("--mode must be auto or approve, got {v:?}")),
                 })
             }
-            "--owner-key" => o.owner_key = Some(path()),
+            "--live-boot" => o.live_boot = Some(path()),
+            "--run-dir" => o.run_dir = path(),
             "--allow-host" => o.allow_hosts.push(utf8(&flag, value)?.to_ascii_lowercase()),
             "--ca-bundle" => o.ca_bundle = Some(path()),
             "--http-timeout-secs" => o.http_timeout_secs = number(&flag, &utf8(&flag, value)?)?,
@@ -220,30 +226,73 @@ fn env_secs(name: &str) -> Option<u64> {
     Some(v.parse::<u64>().unwrap_or(u64::MAX))
 }
 
-/// The premount's `owner_key_hex`: spaces, CR and LF removed, then exactly 64
-/// lowercase hex digits.
-fn read_owner_key(path: &Path) -> Option<[u8; 32]> {
-    let raw = std::fs::read(path).ok()?;
-    let k: Vec<u8> = raw
-        .into_iter()
-        .filter(|b| !matches!(b, b' ' | b'\n' | b'\r'))
-        .collect();
-    if k.len() != 64 || !k.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return None;
+/// A decimal file (epoch ms or a counter): at most 16 digits, one optional trailing newline.
+fn read_decimal(path: &Path) -> std::io::Result<u64> {
+    let raw = std::fs::read(path)?;
+    let t = raw.strip_suffix(b"\n").unwrap_or(&raw);
+    let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "not a decimal");
+    if t.is_empty() || t.len() > 16 || !t.iter().all(u8::is_ascii_digit) {
+        return Err(bad());
     }
-    crate::gohex::decode(&k).ok()?.try_into().ok()
+    std::str::from_utf8(t)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(bad)
 }
 
-/// `/boot/flagship-time-floor`: the daemon's last authenticated time (epoch ms, decimal, at most
-/// 16 digits, an optional trailing newline). Anything else is ignored: the floor only ever makes
-/// the clock read later, and an unreadable one leaves the system clock as it was.
+/// `/boot/flagship-time-floor`: the daemon's last authenticated time (epoch ms). Anything else is
+/// ignored: the floor only ever makes the clock read later.
 pub fn read_time_floor(path: &Path) -> Option<u64> {
-    let raw = std::fs::read(path).ok()?;
+    read_decimal(path).ok()
+}
+
+/// A hex file of exactly `n` bytes (one optional trailing newline).
+fn read_hex(path: &Path, n: usize) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+    let raw = zeroize::Zeroizing::new(
+        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+    );
     let t = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    if t.is_empty() || t.len() > 16 || !t.iter().all(u8::is_ascii_digit) {
-        return None;
+    let b = zeroize::Zeroizing::new(
+        crate::gohex::decode(t).map_err(|_| format!("{} is not hex", path.display()))?,
+    );
+    if b.len() != n {
+        return Err(format!("{} must hold {n} bytes", path.display()));
     }
-    std::str::from_utf8(t).ok()?.parse().ok()
+    Ok(b)
+}
+
+/// `K_boot` and the lease key from `/boot`: the TPM-sealed object when its directory exists,
+/// else the software custody file.
+#[derive(Debug, Clone)]
+pub struct BootCustody {
+    /// Where the `/boot` files are.
+    pub dir: PathBuf,
+}
+
+impl Custody for BootCustody {
+    fn k_boot(&self, gen_: u64) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+        let tpm = self.dir.join(format!("flagship-boot-share.tpm/{gen_}"));
+        if tpm.is_dir() {
+            let k = crate::tpm::unseal_hex(&tpm)?;
+            if k.len() != crate::v3::BOOT_SECRET_LEN {
+                return Err("the TPM's K_boot is not 64 bytes".into());
+            }
+            return Ok(k);
+        }
+        crate::v3::read_boot_share(&self.dir.join("flagship-boot-share.key"), gen_)
+            .map_err(|e| e.to_string())
+    }
+
+    fn lease_seed(&self) -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
+        let tpm = self.dir.join("flagship-lease-kem.tpm");
+        if tpm.is_dir() {
+            return crate::tpm::unseal_seed(&tpm);
+        }
+        let b = read_hex(&self.dir.join("flagship-lease-kem.key"), 32)?;
+        <[u8; 32]>::try_from(b.as_slice())
+            .map(zeroize::Zeroizing::new)
+            .map_err(|_| "the lease key is not 32 bytes".to_owned())
+    }
 }
 
 /// What the run resolved from the options and `/boot`.
@@ -253,8 +302,6 @@ pub struct Plan {
     pub server_domain: String,
     /// The boot key.
     pub identity: BoxIdentity,
-    /// The owner key leases must be signed by.
-    pub owner_pub: Option<[u8; 32]>,
     /// Whether this is a debug burn (the console fallback is allowed).
     pub debug_burn: bool,
     /// The worker.
@@ -267,57 +314,65 @@ pub struct Plan {
     pub notes: Vec<String>,
     /// The persisted time floor (`flagship-time-floor`), epoch ms; 0 when there is none.
     pub time_floor_ms: u64,
-    /// v2 material on /boot, when the box has it.
-    pub pq: Option<flow::PqBoot>,
-    /// `flagship-unlock-policy`.
-    pub policy: crate::v2::UnlockPolicy,
+    /// The verified unlock authority and the v3 keys.
+    pub boot: BootV3,
 }
 
-/// A 32-byte seed written as hex (one trailing newline), or nothing.
-fn read_seed(path: &Path) -> Option<zeroize::Zeroizing<[u8; 32]>> {
-    let raw = zeroize::Zeroizing::new(std::fs::read(path).ok()?);
-    let t = raw.strip_suffix(b"\n").unwrap_or(&raw);
-    let b = zeroize::Zeroizing::new(crate::gohex::decode(t).ok()?);
-    <[u8; 32]>::try_from(b.as_slice())
-        .ok()
-        .map(zeroize::Zeroizing::new)
-}
-
-/// The boot key's v2 files: `flagship-boot-mldsa.key`, `flagship-owner-pq.pub`, and the lease
-/// key from the TPM (`flagship-lease-kem.tpm/`) or `flagship-lease-kem.key`.
-fn read_pq(dir: &Path, notes: &mut Vec<String>) -> Option<flow::PqBoot> {
-    let mldsa_seed = read_seed(&dir.join("flagship-boot-mldsa.key"))?;
-    let owner_pq = std::fs::read(dir.join("flagship-owner-pq.pub"))
-        .ok()
-        .and_then(|b| {
-            let t = b.strip_suffix(b"\n").unwrap_or(&b).to_vec();
-            crate::gohex::decode(&t)
-                .ok()
-                .filter(|k| k.len() == crate::v2::HYBRID_PK_LEN)
-        });
-    let tpm_dir = dir.join("flagship-lease-kem.tpm");
-    let lease_seed = if tpm_dir.is_dir() {
-        match crate::tpm::unseal_seed(&tpm_dir) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                notes.push(format!(
-                    "lease key not released by the TPM ({e}); asking the phone"
-                ));
-                None
-            }
+/// The unlock authority and v3 keys on `dir` (the helper's `/boot`). `tpm_floor` reads the TPM
+/// counter; it is asked only when `/boot` has the counter's hint.
+///
+/// # Errors
+/// A message when a file is missing or the projection does not verify.
+pub fn read_boot_v3(
+    dir: &Path,
+    live: bool,
+    run_dir: &Path,
+    tpm_floor: &dyn Fn() -> Result<u64, String>,
+) -> Result<BootV3, String> {
+    let tpm_floor = if dir.join("flagship-unlock-authority.tpm").exists() {
+        match tpm_floor() {
+            Ok(f) => TpmFloor::Read(f),
+            Err(_) => TpmFloor::Unreadable,
         }
     } else {
-        read_seed(&dir.join("flagship-lease-kem.key"))
+        TpmFloor::None
     };
-    Some(flow::PqBoot {
+    let mut floor = match read_decimal(&dir.join("flagship-unlock-authority.floor")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return Err("the projection floor is unreadable".into()),
+    };
+    if let TpmFloor::Read(t) = tpm_floor {
+        floor = floor.max(t);
+    }
+    let stk_pub = read_hex(&dir.join("flagship-stk-hybrid.pub"), 1984)?.to_vec();
+    let path = dir.join("flagship-unlock-authority");
+    let projection =
+        std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let proj = crate::v3::verify_projection(&projection, &stk_pub, floor)
+        .map_err(|e| format!("the unlock projection on /boot is not usable: {e}"))?;
+    let ml = read_hex(&dir.join("flagship-boot-mldsa.key"), 32)?;
+    let mldsa_seed = zeroize::Zeroizing::new(
+        <[u8; 32]>::try_from(ml.as_slice()).map_err(|_| "the ML-DSA seed is not 32 bytes")?,
+    );
+    Ok(BootV3 {
+        boot_dir: dir.to_path_buf(),
+        live,
+        run_dir: run_dir.to_path_buf(),
         mldsa_seed,
-        owner_pq,
-        lease_seed,
+        stk_pub,
+        projection,
+        floor,
+        proj,
+        tpm_floor,
     })
 }
 
-/// Resolve the boot facts the premount reads.
-pub fn plan(o: &Options) -> Result<Plan, String> {
+/// Resolve the boot facts the premount reads. `tpm_floor` reads the TPM counter.
+///
+/// # Errors
+/// A message for the log.
+pub fn plan(o: &Options, tpm_floor: &dyn Fn() -> Result<u64, String>) -> Result<Plan, String> {
     let dir = &o.boot_dir;
     let mut notes = Vec::new();
     let domain = cat(&dir.join("server-domain")).ok_or("cannot read server-domain")?;
@@ -368,10 +423,12 @@ pub fn plan(o: &Options) -> Result<Plan, String> {
             }
         },
     };
-    let marker = o
-        .lock_once_marker
-        .clone()
-        .unwrap_or_else(|| dir.join("flagship-lock-once"));
+    let marker = o.lock_once_marker.clone().unwrap_or_else(|| {
+        o.live_boot
+            .as_deref()
+            .unwrap_or(dir)
+            .join("flagship-lock-once")
+    });
     let lock_once = marker.is_file();
     let mode = if lock_once { Mode::Approve } else { baseline };
     if lock_once {
@@ -391,30 +448,23 @@ pub fn plan(o: &Options) -> Result<Plan, String> {
         if lock_once { "yes" } else { "no" }
     ));
 
-    let owner_pub = match &o.owner_key {
-        Some(p) => read_owner_key(p),
-        None => marker
-            .parent()
-            .map(|d| d.join("flagship-owner-key.pub"))
-            .and_then(|p| read_owner_key(&p))
-            .or_else(|| read_owner_key(&dir.join("flagship-owner-key.pub"))),
+    // The helper's /boot: the live partition, so the projection is the newest the daemon wrote
+    // and a lease's use is counted there, durably.
+    let (helper_boot, live) = match &o.live_boot {
+        Some(l) => (l.as_path(), true),
+        None => (dir.as_path(), false),
     };
-
-    let pq = read_pq(dir, &mut notes);
-    let policy = crate::v2::parse_unlock_policy(
-        std::fs::read(dir.join("flagship-unlock-policy"))
-            .ok()
-            .as_deref(),
-        pq.is_some(),
-    );
+    let boot = read_boot_v3(helper_boot, live, &o.run_dir, tpm_floor)?;
     notes.push(format!(
-        "unlock policy = {} (v2 material: {})",
-        if policy == crate::v2::UnlockPolicy::Strict {
-            "strict"
-        } else {
-            "compat"
-        },
-        if pq.is_some() { "yes" } else { "no" }
+        "unlock projection version {} generation {} mode {} (TPM counter: {})",
+        boot.proj.version,
+        boot.proj.share_gen,
+        boot.proj.unlock_mode,
+        match boot.tpm_floor {
+            TpmFloor::None => "none",
+            TpmFloor::Read(_) => "read",
+            TpmFloor::Unreadable => "unreadable",
+        }
     ));
 
     let defaults = RelayTiming::default();
@@ -436,15 +486,15 @@ pub fn plan(o: &Options) -> Result<Plan, String> {
     Ok(Plan {
         server_domain,
         identity,
-        owner_pub,
         debug_burn: dir.join("flagship-debug-mode").is_file(),
         endpoint,
         mode,
         timing,
         notes,
-        time_floor_ms: read_time_floor(&dir.join("flagship-time-floor")).unwrap_or(0),
-        pq,
-        policy,
+        time_floor_ms: read_time_floor(&helper_boot.join("flagship-time-floor"))
+            .unwrap_or(0)
+            .max(read_time_floor(&dir.join("flagship-time-floor")).unwrap_or(0)),
+        boot,
     })
 }
 
@@ -457,7 +507,7 @@ pub fn main(args: &[Vec<u8>], log: &mut dyn Write) -> i32 {
             return EXIT_USAGE;
         }
     };
-    let p = match plan(&o) {
+    let p = match plan(&o, &crate::tpm::read_counter_floor) {
         Ok(p) => p,
         Err(e) => {
             let _ = writeln!(log, "flagship: {e}");
@@ -504,10 +554,14 @@ pub fn main(args: &[Vec<u8>], log: &mut dyn Write) -> i32 {
         None => system::SystemClock::new(),
     }
     .with_floor(p.time_floor_ms);
+    let custody = BootCustody {
+        dir: p.boot.boot_dir.clone(),
+    };
     let mut unlocker = Unlocker {
         server_domain: &p.server_domain,
         identity: &p.identity,
-        owner_pub: p.owner_pub,
+        boot: &p.boot,
+        custody: &custody,
         endpoint: &p.endpoint,
         transport: &transport,
         clock: &clock,
@@ -515,8 +569,6 @@ pub fn main(args: &[Vec<u8>], log: &mut dyn Write) -> i32 {
         timing: p.timing,
         console_hint: console.is_some(),
         log,
-        pq: p.pq.as_ref(),
-        policy: p.policy,
     };
     let key = match unlocker.unlock(p.mode) {
         Ok(k) => k,

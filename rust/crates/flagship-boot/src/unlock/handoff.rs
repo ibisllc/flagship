@@ -92,3 +92,44 @@ pub fn hand_off(key: &[u8], how: &Handoff) -> Result<(), HandoffError> {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::{Handoff, hand_off};
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake(dir: &std::path::Path, code: i32) -> std::path::PathBuf {
+        let p = dir.join("cryptsetup");
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{0}/argv\"\ncat > \"{0}/key\"\nexit {code}\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn the_key_reaches_cryptsetup_on_stdin_and_its_code_comes_back() {
+        let dir = std::env::temp_dir().join(format!("flagship-handoff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let how = |code| Handoff::Cryptsetup {
+            program: fake(&dir, code),
+            device: "/dev/vda3".into(),
+            name: "flagship_root".into(),
+        };
+        hand_off(b"secret-key-bytes", &how(0)).unwrap();
+        assert_eq!(std::fs::read(dir.join("key")).unwrap(), b"secret-key-bytes");
+        let argv = std::fs::read_to_string(dir.join("argv")).unwrap();
+        assert!(argv.contains("--key-file\n-\n"), "{argv}");
+        assert!(argv.contains("/dev/vda3\nflagship_root\n"), "{argv}");
+        assert!(!argv.contains("secret"), "the key never crosses argv");
+        assert_eq!(hand_off(b"k", &how(2)).unwrap_err().code, 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

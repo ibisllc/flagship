@@ -1,6 +1,7 @@
-//! The unlock flow against an in-process worker: the owner-checked lease,
-//! relay, heartbeat, backoff, fresh requests, and the refusals (replayed
-//! reply, wrong server, refused announce, window end, console fallback).
+//! The unlock flow on unlock v3 against an in-process worker and the shared vectors: the lease path's gates
+//! (projection mode, live partition, TPM counter) and its durable use, the relay's v3 request, a refused reply that
+//! leaves the request live, a claim lost to another helper, expiry and fresh requests, heartbeat, backoff, window
+//! and the console fallback.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -13,563 +14,515 @@ mod common;
 
 use common::*;
 use flagship_boot::gohex;
-use flagship_boot::identity::BoxIdentity;
-use flagship_boot::seal;
-use flagship_boot::unlock::flow::{Mode, PqBoot, RelayTiming, UnlockError, Unlocker};
+use flagship_boot::unlock::BootCustody;
+use flagship_boot::unlock::flow::{
+    BootV3, Custody, Mode, RelayTiming, TpmFloor, UnlockError, Unlocker,
+};
 use flagship_boot::unlock::policy::EndpointPolicy;
 use flagship_boot::unlock::transport::Method;
-use flagship_boot::v2::UnlockPolicy;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 struct Run {
+    fx: Fixture,
+    _dir: TempDir,
+    boot: BootV3,
     worker: MockTransport,
     clock: FakeClock,
+    random: SeqRandom,
+    custody: Option<Box<dyn Custody>>,
     log: Vec<u8>,
-    owner: Option<[u8; 32]>,
-    pq: Option<PqBoot>,
-    policy: UnlockPolicy,
 }
 
 impl Run {
-    fn new(setup: impl FnOnce(&mut Worker)) -> Self {
-        let now = Rc::new(Cell::new(T0));
-        let mut w = Worker::new(now.clone());
-        setup(&mut w);
+    fn new(projection: &str, live: bool, tpm: TpmFloor) -> Self {
+        let fx = Fixture::new();
+        let dir = TempDir::new("flow");
+        let boot = fx.boot(&dir.0, projection, live, tpm);
+        let now = Rc::new(Cell::new(fx.boot_now));
+        let worker = MockTransport(RefCell::new(Worker::new(&fx, now.clone())));
+        let random = SeqRandom::new(&[fx.nonce, fx.reply_seed]);
         Self {
-            worker: MockTransport(RefCell::new(w)),
+            fx,
+            _dir: dir,
+            boot,
+            worker,
             clock: FakeClock::new(now),
+            random,
+            custody: None,
             log: Vec::new(),
-            owner: Some(owner_pub()),
-            pq: None,
-            policy: UnlockPolicy::Compat,
         }
     }
 
+    fn relay() -> Self {
+        Self::new("main", true, TpmFloor::None)
+    }
+
+    fn w(&self) -> std::cell::RefMut<'_, Worker> {
+        self.worker.0.borrow_mut()
+    }
+
     fn unlock(&mut self, mode: Mode, timing: RelayTiming) -> Result<Vec<u8>, UnlockError> {
-        let id = BoxIdentity::from_seed(&SEED_A);
+        let id = self.fx.identity();
         let endpoint = EndpointPolicy::default()
             .resolve("https://boot.flagshipserver.com")
             .unwrap();
-        let random = CountingRandom(Cell::new(0));
+        let files = BootCustody {
+            dir: self.boot.boot_dir.clone(),
+        };
+        let custody: &dyn Custody = match &self.custody {
+            Some(c) => c.as_ref(),
+            None => &files,
+        };
         let mut u = Unlocker {
-            server_domain: DOMAIN,
+            server_domain: &self.fx.domain,
             identity: &id,
-            owner_pub: self.owner,
+            boot: &self.boot,
+            custody,
             endpoint: &endpoint,
             transport: &self.worker,
             clock: &self.clock,
-            random: &random,
+            random: &self.random,
             timing,
             console_hint: false,
             log: &mut self.log,
-            pq: self.pq.as_ref(),
-            policy: self.policy,
         };
         u.unlock(mode).map(|k| k.to_vec())
     }
 
-    fn calls(&self) -> Vec<(Method, String)> {
+    fn calls(&self) -> Vec<(Method, String, bool)> {
         self.worker.0.borrow().calls.clone()
+    }
+
+    fn polls_of(&self, nonce: &str) -> usize {
+        self.calls()
+            .iter()
+            .filter(|(_, p, _)| p.ends_with(nonce))
+            .count()
     }
 
     fn log(&self) -> String {
         String::from_utf8_lossy(&self.log).into_owned()
     }
-}
 
-fn reply_for(seed: [u8; 32], purpose: &'static str, nonce_override: Option<&'static str>) -> Reply {
-    Reply::After {
-        after: 2,
-        build: Rc::new(move |nonce: &str| {
-            seal::build_sealed_secret_response_with(
-                &luks_key(),
-                &xpub(&seed),
-                nonce_override.unwrap_or(nonce),
-                purpose,
-                [9; 32],
-                [8; 12],
-            )
-        }),
+    fn run_file(&self, name: &str) -> std::path::PathBuf {
+        self.boot.run_dir.join(name)
+    }
+
+    fn uses(&self, lease: &str) -> Option<String> {
+        let id = serde_json::from_slice::<serde_json::Value>(&self.fx.body(lease, "lease"))
+            .unwrap()["leaseId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        std::fs::read_to_string(self.boot.boot_dir.join("flagship-lease-uses").join(id)).ok()
     }
 }
 
-const QUICK: RelayTiming = RelayTiming {
-    window_secs: 600,
-    heartbeat_secs: 120,
-    request_lifetime_secs: 21_600,
-};
-const LEASE_PATH: &str = "/api/boot/lease/home.alice.flagship.services";
-
-#[test]
-fn auto_opens_the_lease_without_asking_the_phone() {
-    let mut r = Run::new(|w| {
-        w.lease = Some(seal::seal_for_recipient_with(
-            &luks_key(),
-            &xpub(&SEED_A),
-            [1; 32],
-            [2; 12],
-        ))
-    });
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-    assert_eq!(r.calls(), vec![(Method::Get, LEASE_PATH.to_owned())]);
-    assert!(r.log().contains("unlocked from the auto-unlock lease"));
-    assert!(
-        !r.log().contains(
-            &common::luks_key()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        )
-    );
+fn nonce_hex(fx: &Fixture) -> String {
+    gohex::encode(&fx.nonce)
 }
 
-#[test]
-fn auto_falls_back_to_the_relay_on_404_and_423() {
-    for suspended in [false, true] {
-        let mut r = Run::new(|w| {
-            w.suspended = suspended;
-            w.lease = suspended.then(|| vec![0; 80]);
-            w.reply = reply_for(SEED_A, "unlock-key", None);
-        });
-        assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-        let calls = r.calls();
-        assert_eq!(calls[0], (Method::Get, LEASE_PATH.to_owned()));
-        assert_eq!(calls[1], (Method::Post, "/api/boot/request".to_owned()));
-        assert_eq!(calls.len(), 2 + 3);
-        assert!(
-            r.log()
-                .contains(if suspended { "HTTP 423" } else { "HTTP 404" })
-        );
+fn short() -> RelayTiming {
+    RelayTiming {
+        window_secs: 120,
+        heartbeat_secs: 60,
+        request_lifetime_secs: 21_600,
     }
 }
 
-#[test]
-fn a_lease_for_another_box_falls_back_to_the_relay() {
-    let mut r = Run::new(|w| {
-        w.lease = Some(seal::seal_for_recipient_with(
-            &luks_key(),
-            &xpub(&SEED_B),
-            [1; 32],
-            [2; 12],
-        ));
-        w.reply = reply_for(SEED_A, "unlock-key", None);
-    });
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-    assert!(r.log().contains("lease refused: gcm open"), "{}", r.log());
-}
-
-fn own_lease(w: &mut Worker) {
-    w.lease = Some(seal::seal_for_recipient_with(
-        &luks_key(),
-        &xpub(&SEED_A),
-        [1; 32],
-        [2; 12],
-    ));
-    w.reply = reply_for(SEED_A, "unlock-key", None);
+fn lease_paths(r: &Run) -> usize {
+    r.calls()
+        .iter()
+        .filter(|(_, p, _)| p.starts_with("/api/boot/lease/"))
+        .count()
 }
 
 #[test]
-fn a_lease_the_owner_did_not_sign_is_refused() {
-    let mut r = Run::new(|w| {
-        own_lease(w);
-        w.lease_signer = SEED_B;
-    });
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
+fn auto_opens_the_lease_and_spends_one_use_first() {
+    let mut r = Run::relay();
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let key = r.unlock(Mode::Auto, short()).unwrap();
+    assert_eq!(key, r.fx.expected_p("lease-ok"));
+    assert_eq!(r.uses("lease-ok").as_deref(), Some("1\n"));
+    let calls = r.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].2, "the lease GET carries the box-auth header");
+    assert!(r.log().contains("unlocked from the unattended lease"));
+}
+
+#[test]
+fn an_exhausted_lease_is_refused_before_it_opens() {
+    let mut r = Run::relay();
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let dir = r.boot.boot_dir.join("flagship-lease-uses");
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = serde_json::from_slice::<serde_json::Value>(&r.fx.body("lease-ok", "lease")).unwrap()
+        ["leaseId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let max = serde_json::from_slice::<serde_json::Value>(&r.fx.body("lease-ok", "lease")).unwrap()
+        ["maxUses"]
+        .as_u64()
+        .unwrap();
+    std::fs::write(dir.join(&id), format!("{max}\n")).unwrap();
+    r.random = SeqRandom::new(&[[1; 32], r.fx.nonce, r.fx.reply_seed]);
+    let err = r.unlock(Mode::Auto, short()).unwrap_err();
+    assert_eq!(err, UnlockError::WindowElapsed(120));
     assert!(
+        r.log().contains("lease refused or did not open the disk"),
+        "{}",
         r.log()
-            .contains("lease refused: lease signature does not verify under the owner key")
     );
-    assert_eq!(r.calls()[1], (Method::Post, "/api/boot/request".to_owned()));
-}
-
-#[test]
-fn an_expired_lease_is_refused_by_the_box_clock() {
-    let mut r = Run::new(|w| {
-        own_lease(w);
-        w.lease_expires = T0;
-    });
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-    assert!(r.log().contains("lease refused: lease has expired"));
-}
-
-#[test]
-fn a_lease_naming_another_key_is_refused() {
-    let mut r = Run::new(|w| {
-        own_lease(w);
-        w.lease_stk_hex = Some(BoxIdentity::from_seed(&SEED_B).pub_hex().to_owned());
-    });
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-    assert!(
-        r.log()
-            .contains("lease refused: lease is not sealed to this box's boot key")
+    assert_eq!(
+        std::fs::read_to_string(dir.join(&id)).unwrap(),
+        format!("{max}\n"),
+        "a refused lease spends nothing"
     );
 }
 
 #[test]
-fn without_an_owner_key_the_lease_is_never_read() {
-    let mut r = Run::new(own_lease);
-    r.owner = None;
-    assert_eq!(r.unlock(Mode::Auto, QUICK).unwrap(), luks_key());
-    assert!(r.log().contains("no owner key on /boot; asking the phone"));
-    assert!(
-        r.calls()
-            .iter()
-            .all(|(_, p)| !p.starts_with("/api/boot/lease"))
-    );
+fn an_unreadable_use_count_fails_closed() {
+    let mut r = Run::relay();
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let id = serde_json::from_slice::<serde_json::Value>(&r.fx.body("lease-ok", "lease")).unwrap()
+        ["leaseId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dir = r.boot.boot_dir.join("flagship-lease-uses");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(id), "lots\n").unwrap();
+    r.random = SeqRandom::new(&[[1; 32], r.fx.nonce, r.fx.reply_seed]);
+    assert!(r.unlock(Mode::Auto, short()).is_err());
+    assert!(r.log().contains("lease use count"), "{}", r.log());
+}
+
+#[test]
+fn a_lease_for_another_box_asks_the_phone() {
+    let mut r = Run::relay();
+    let body = r.fx.body("lease-wrong-server", "lease");
+    r.w().lease = Some((200, body));
+    let reply = r.fx.body("reply-unlock-ok", "reply");
+    r.w().polls.push_back(Poll::Reply(reply));
+    r.random = SeqRandom::new(&[[1; 32], r.fx.nonce, r.fx.reply_seed]);
+    let key = r.unlock(Mode::Auto, short()).unwrap();
+    assert_eq!(key, r.fx.expected_p("reply-unlock-ok"));
+    assert!(r.log().contains("wrong-server"), "{}", r.log());
+}
+
+#[test]
+fn no_lease_is_read_unless_the_projection_says_lease() {
+    let mut r = Run::new("approve", true, TpmFloor::None);
+    let _ = r.unlock(Mode::Auto, short());
+    assert_eq!(lease_paths(&r), 0);
+    assert!(r.log().contains("does not allow unattended start-up"));
+}
+
+#[test]
+fn no_lease_is_read_without_the_live_boot_partition() {
+    let mut r = Run::new("main", false, TpmFloor::None);
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let _ = r.unlock(Mode::Auto, short());
+    assert_eq!(lease_paths(&r), 0);
+    assert!(r.log().contains("cannot be counted"));
+}
+
+#[test]
+fn no_lease_is_read_when_the_tpm_counter_cannot_be_read() {
+    let mut r = Run::new("main", true, TpmFloor::Unreadable);
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let _ = r.unlock(Mode::Auto, short());
+    assert_eq!(lease_paths(&r), 0);
+    assert!(r.log().contains("TPM counter could not be read"));
 }
 
 #[test]
 fn approve_never_reads_a_lease() {
-    let mut r = Run::new(|w| {
-        w.lease = Some(seal::seal_for_recipient_with(
-            &luks_key(),
-            &xpub(&SEED_A),
-            [1; 32],
-            [2; 12],
-        ));
-        w.reply = reply_for(SEED_A, "unlock-key", None);
-    });
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
+    let mut r = Run::relay();
+    let body = r.fx.body("lease-ok", "lease");
+    r.w().lease = Some((200, body));
+    let reply = r.fx.body("reply-unlock-ok", "reply");
+    r.w().polls.push_back(Poll::Reply(reply));
+    r.unlock(Mode::Approve, short()).unwrap();
+    assert_eq!(lease_paths(&r), 0);
+}
+
+#[test]
+fn a_404_lease_asks_the_phone() {
+    let mut r = Run::relay();
+    let reply = r.fx.body("reply-unlock-ok", "reply");
+    r.w().polls.push_back(Poll::Reply(reply));
+    r.random = SeqRandom::new(&[[1; 32], r.fx.nonce, r.fx.reply_seed]);
+    r.unlock(Mode::Auto, short()).unwrap();
+    assert!(r.log().contains("no usable lease (HTTP 404)"));
+}
+
+#[test]
+fn the_relay_posts_a_self_signed_v3_request_and_opens_the_reply() {
+    let mut r = Run::relay();
+    let reply = r.fx.body("reply-unlock-ok", "reply");
+    {
+        let mut w = r.w();
+        w.polls.push_back(Poll::Pending);
+        w.polls.push_back(Poll::Reply(reply));
+    }
+    let key = r.unlock(Mode::Approve, short()).unwrap();
+    assert_eq!(key, r.fx.expected_p("reply-unlock-ok"));
+    let calls = r.calls();
+    assert_eq!(calls[0], (Method::Post, "/api/boot/request".into(), false));
+    assert!(calls[1..].iter().all(|c| c.0 == Method::Get && c.2));
+    let w = r.worker.0.borrow();
+    assert!(w.refusals.is_empty(), "{:?}", w.refusals);
+    let req = w.check_request(&w.posted[0]).unwrap();
+    assert_eq!(req.nonce, nonce_hex(&r.fx));
+    assert_eq!(req.expires_at - req.issued_at, 6 * 3_600_000);
+    assert_eq!(req.issued_at, r.fx.boot_now);
+    let n = nonce_hex(&r.fx);
+    assert!(r.run_file(&format!("{n}.used")).exists());
     assert!(
-        r.calls()
-            .iter()
-            .all(|(_, p)| !p.starts_with("/api/boot/lease"))
+        !r.run_file(&format!("{n}.key")).exists(),
+        "the reply key is erased"
     );
 }
 
 #[test]
-fn relay_backs_off_and_heartbeats_with_the_same_signed_request() {
-    let mut r = Run::new(|w| {
-        w.reply = Reply::After {
-            after: 12,
-            build: Rc::new(|n: &str| {
-                seal::build_sealed_secret_response_with(
-                    &luks_key(),
-                    &xpub(&SEED_A),
-                    n,
-                    "unlock-key",
-                    [9; 32],
-                    [8; 12],
-                )
-            }),
-        }
-    });
-    assert_eq!(
-        r.unlock(
-            Mode::Approve,
-            RelayTiming {
-                window_secs: 10_000,
-                heartbeat_secs: 60,
-                request_lifetime_secs: 21_600,
-            }
-        )
-        .unwrap(),
-        luks_key()
-    );
-    assert_eq!(
-        *r.clock.waits.borrow(),
-        vec![3, 6, 9, 12, 15, 15, 15, 15, 15, 15, 15, 15]
-    );
-    let w = r.worker.0.borrow();
-    assert!(
-        w.bodies.len() >= 3,
-        "heartbeats re-announce: {}",
-        w.bodies.len()
-    );
-    assert!(
-        w.bodies.iter().all(|b| b == &w.bodies[0]),
-        "every announce is the same signed request"
-    );
-    assert!(
-        w.refusals.is_empty(),
-        "the worker refused: {:?}",
-        w.refusals
-    );
-    let polls = w
-        .calls
-        .iter()
-        .filter(|(_, p)| p.starts_with("/api/boot/response/"))
-        .count();
-    assert_eq!(polls, 13);
-}
-
-fn bad_then_good(bad: Reply) -> impl FnOnce(&mut Worker) {
-    move |w: &mut Worker| {
-        w.reply = bad;
-        w.next_reply = Some(reply_for(SEED_A, "unlock-key", None));
+fn a_refused_reply_leaves_the_request_live() {
+    let mut r = Run::relay();
+    let bad = r.fx.body("reply-wrong-signer", "reply");
+    let other = r.fx.body("reply-other-state-hash", "reply");
+    let good = r.fx.body("reply-unlock-ok", "reply");
+    {
+        let mut w = r.w();
+        w.polls.push_back(Poll::Reply(bad));
+        w.polls.push_back(Poll::Reply(other));
+        w.polls.push_back(Poll::Reply(good));
     }
-}
-
-/// The first reply does not open; the box signs a fresh request and opens the second.
-fn assert_fresh_request_after(r: &mut Run, why: &str) {
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
+    let key = r.unlock(Mode::Approve, short()).unwrap();
+    assert_eq!(key, r.fx.expected_p("reply-unlock-ok"));
+    assert_eq!(r.worker.0.borrow().posted.len(), 1, "no fresh request");
     let log = r.log();
     assert!(
-        log.contains(&format!(
-            "the reply did not open the disk: {why}; asking again"
-        )),
+        log.contains("a reply was refused, the request stays open: boot-unlock-v3: signer-unknown"),
         "{log}"
     );
+}
+
+#[test]
+fn a_claim_lost_to_another_helper_starts_a_fresh_request() {
+    let mut r = Run::relay();
+    let good = r.fx.body("reply-unlock-ok", "reply");
+    r.w().polls.push_back(Poll::Reply(good));
+    let n = nonce_hex(&r.fx);
+    let key = r.run_file(&format!("{n}.key"));
+    let stolen = r.run_file(&format!("{n}.claimed.other"));
+    r.custody = Some(Box::new(HookCustody {
+        inner: BootCustody {
+            dir: r.boot.boot_dir.clone(),
+        },
+        before_k_boot: Box::new(move || {
+            let _ = std::fs::rename(&key, &stolen);
+        }),
+    }));
+    let err = r.unlock(Mode::Approve, short()).unwrap_err();
+    assert_eq!(err, UnlockError::WindowElapsed(120));
+    let log = r.log();
     assert!(
-        log.contains("asked the phone to approve (request 2)"),
+        log.contains(
+            "the reply was used and did not open the disk: boot-unlock-v3: request-claimed"
+        ),
         "{log}"
+    );
+    let posted = r.worker.0.borrow().posted.clone();
+    assert!(posted.len() >= 2, "a fresh request follows");
+    let w = r.worker.0.borrow();
+    assert_ne!(w.check_request(&posted[1]).unwrap().nonce, n);
+}
+
+#[test]
+fn a_refused_announce_retires_the_request_and_retries_after_30_seconds() {
+    let mut r = Run::relay();
+    r.w().refuse_posts = 1;
+    let _ = r.unlock(Mode::Approve, short());
+    assert_eq!(r.clock.waits.borrow()[0], 30);
+    let n = nonce_hex(&r.fx);
+    assert!(r.run_file(&format!("{n}.used")).exists());
+    assert!(!r.run_file(&format!("{n}.key")).exists());
+    assert!(r.log().contains("unlock request refused (HTTP 503"));
+}
+
+#[test]
+fn a_request_expires_and_a_fresh_one_is_signed() {
+    let mut r = Run::relay();
+    let timing = RelayTiming {
+        window_secs: 200,
+        heartbeat_secs: 600,
+        request_lifetime_secs: 40,
+    };
+    let _ = r.unlock(Mode::Approve, timing);
+    let n = nonce_hex(&r.fx);
+    assert!(r.run_file(&format!("{n}.used")).exists());
+    assert!(
+        !r.run_file(&format!("{n}.key")).exists(),
+        "an expired request's key is erased"
     );
     let w = r.worker.0.borrow();
-    assert_eq!(w.nonces.len(), 2, "a fresh nonce for the second request");
-    assert_ne!(w.bodies.first(), w.bodies.last());
-}
-
-#[test]
-fn a_replayed_reply_is_refused_and_a_fresh_request_follows() {
-    let mut r = Run::new(bad_then_good(reply_for(
-        SEED_A,
-        "unlock-key",
-        Some("2323232323232323232323232323232323232323232323232323232323232323"),
-    )));
-    assert_fresh_request_after(&mut r, &seal::SealError::ContextMismatch.to_string());
-}
-
-#[test]
-fn a_repurposed_reply_is_refused() {
-    let mut r = Run::new(bad_then_good(reply_for(SEED_A, "entitlement", None)));
-    assert_fresh_request_after(&mut r, &seal::SealError::ContextMismatch.to_string());
-}
-
-#[test]
-fn a_reply_for_another_box_is_refused() {
-    let mut r = Run::new(bad_then_good(reply_for(SEED_B, "unlock-key", None)));
-    assert_fresh_request_after(&mut r, &seal::SealError::Authentication.to_string());
-}
-
-#[test]
-fn a_reply_without_a_sealed_payload_asks_again() {
-    let mut r = Run::new(|w| w.reply = Reply::Empty { after: 0 });
-    assert_eq!(
-        r.unlock(
-            Mode::Approve,
-            RelayTiming {
-                window_secs: 60,
-                ..QUICK
-            }
-        ),
-        Err(UnlockError::WindowElapsed(60))
+    let nonces: Vec<String> = w
+        .posted
+        .iter()
+        .map(|b| w.check_request(b).unwrap().nonce)
+        .collect();
+    assert!(nonces.len() >= 3, "{nonces:?}");
+    let mut uniq = nonces.clone();
+    uniq.dedup();
+    assert_eq!(uniq.len(), nonces.len(), "every request has its own nonce");
+    assert!(
+        std::fs::read_dir(&r.boot.run_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .all(|e| !e.file_name().to_string_lossy().ends_with(".key"))
     );
-    assert!(r.log().contains("no sealed payload; asking again"));
-    assert!(r.worker.0.borrow().nonces.len() > 2);
 }
 
 #[test]
-fn a_refused_announce_is_retried_after_30_seconds() {
-    let mut r = Run::new(|w| {
-        w.refuse_posts = 2;
-        w.reply = reply_for(SEED_A, "unlock-key", None);
-    });
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
-    assert_eq!(r.clock.waits.borrow()[..2], [30, 30]);
-    assert!(r.log().contains("unlock request refused (HTTP 403"));
-    assert!(r.log().contains("asked the phone to approve (request 3)"));
-    assert_eq!(r.worker.0.borrow().nonces.len(), 3);
+fn the_heartbeat_re_announces_the_same_request_and_backs_off() {
+    let mut r = Run::relay();
+    let timing = RelayTiming {
+        window_secs: 150,
+        heartbeat_secs: 30,
+        request_lifetime_secs: 21_600,
+    };
+    let _ = r.unlock(Mode::Approve, timing);
+    let w = r.worker.0.borrow();
+    assert!(w.posted.len() >= 3);
+    assert!(
+        w.posted.iter().all(|b| *b == w.posted[0]),
+        "the same signed request"
+    );
+    assert_eq!(&r.clock.waits.borrow()[..7], &[3, 6, 9, 12, 15, 15, 15]);
+    assert!(r.log().contains("heartbeat re-announced"));
+    drop(w);
+    assert!(r.polls_of(&nonce_hex(&r.fx)) > 5);
 }
 
 #[test]
-fn a_request_is_signed_afresh_when_its_lifetime_ends() {
-    let mut r = Run::new(|w| {
-        w.reply = Reply::After {
-            after: 8,
-            build: Rc::new(|n: &str| {
-                seal::build_sealed_secret_response_with(
-                    &luks_key(),
-                    &xpub(&SEED_A),
-                    n,
-                    "unlock-key",
-                    [9; 32],
-                    [8; 12],
-                )
-            }),
-        };
-    });
-    let key = r
+fn transport_errors_while_polling_are_retried() {
+    let mut r = Run::relay();
+    let good = r.fx.body("reply-unlock-ok", "reply");
+    {
+        let mut w = r.w();
+        w.polls.push_back(Poll::TransportError);
+        w.polls.push_back(Poll::Reply(good));
+    }
+    r.unlock(Mode::Approve, short()).unwrap();
+    assert!(r.log().contains("reply poll HTTP 000 (connection reset)"));
+}
+
+#[test]
+fn the_window_bounds_the_wait() {
+    let mut r = Run::relay();
+    let err = r
         .unlock(
             Mode::Approve,
             RelayTiming {
-                window_secs: 600,
+                window_secs: 60,
                 heartbeat_secs: 600,
-                request_lifetime_secs: 40,
+                request_lifetime_secs: 21_600,
             },
         )
-        .unwrap();
-    assert_eq!(key, luks_key());
-    let w = r.worker.0.borrow();
-    assert!(w.nonces.len() >= 2, "{:?}", w.nonces);
-    let issued: Vec<u64> = w
-        .bodies
-        .iter()
-        .map(|b| {
-            serde_json::from_str::<serde_json::Value>(b).unwrap()["request"]["issuedAt"]
-                .as_u64()
-                .unwrap()
-        })
-        .collect();
-    assert!(issued.windows(2).all(|p| p[0] < p[1]), "{issued:?}");
-    assert!(w.refusals.is_empty(), "{:?}", w.refusals);
+        .unwrap_err();
+    assert_eq!(err, UnlockError::WindowElapsed(60));
+    assert!(r.clock.now.get() / 1000 <= r.fx.boot_now / 1000 + 60 + 15);
+}
+
+#[test]
+fn manual_on_the_console_stops_the_relay_and_retires_the_request() {
+    let mut r = Run::relay();
+    r.clock.manual_after.set(Some(2));
+    let err = r.unlock(Mode::Approve, short()).unwrap_err();
+    assert_eq!(err, UnlockError::ManualSelected);
+    let n = nonce_hex(&r.fx);
+    assert!(!r.run_file(&format!("{n}.key")).exists());
 }
 
 #[test]
 fn timing_is_clamped_to_the_premount_bounds() {
     let t = RelayTiming {
-        window_secs: 31_536_000,
+        window_secs: 0,
         heartbeat_secs: 1,
-        request_lifetime_secs: 100_000,
+        request_lifetime_secs: 1_000_000,
     }
     .clamped();
     assert_eq!(
         t,
         RelayTiming {
-            window_secs: 604_800,
+            window_secs: 1,
             heartbeat_secs: 10,
             request_lifetime_secs: 21_600,
         }
     );
-    assert_eq!(
-        RelayTiming {
-            window_secs: 0,
-            heartbeat_secs: 9_999,
-            request_lifetime_secs: 0
-        }
-        .clamped(),
-        RelayTiming {
-            window_secs: 1,
-            heartbeat_secs: 600,
-            request_lifetime_secs: 2,
-        }
-    );
-    assert_eq!(RelayTiming::default().window_secs, 604_800);
-}
-
-#[test]
-fn transport_errors_while_polling_are_retried() {
-    let mut r = Run::new(|w| {
-        w.fail_transport_on_poll = vec![1, 2];
-        w.reply = reply_for(SEED_A, "unlock-key", None);
-    });
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
-    assert!(r.log().contains("HTTP 000"));
-}
-
-#[test]
-fn the_window_bounds_the_wait() {
-    let mut r = Run::new(|_| {});
-    assert_eq!(
-        r.unlock(
-            Mode::Approve,
-            RelayTiming {
-                window_secs: 60,
-                ..QUICK
-            }
-        ),
-        Err(UnlockError::WindowElapsed(60))
-    );
-    assert_eq!(
-        r.clock.waits.borrow().iter().sum::<u64>(),
-        3 + 6 + 9 + 12 + 15 + 15
-    );
-}
-
-#[test]
-fn manual_on_the_console_stops_the_relay() {
-    let mut r = Run::new(|_| {});
-    r.clock.manual_on_wait = Some(2);
-    assert_eq!(
-        r.unlock(Mode::Approve, QUICK),
-        Err(UnlockError::ManualSelected)
-    );
-}
-
-#[test]
-fn a_stale_clock_is_refused_by_the_worker() {
-    let mut r = Run::new(own_lease);
-    // Box clock 10 minutes behind the worker: the lease GET and every announce are stale.
-    r.worker.0.borrow_mut().now = Rc::new(Cell::new(T0 + 10 * 60_000));
-    assert_eq!(
-        r.unlock(
-            Mode::Auto,
-            RelayTiming {
-                window_secs: 60,
-                ..QUICK
-            }
-        ),
-        Err(UnlockError::WindowElapsed(60))
-    );
-    let w = r.worker.0.borrow();
-    assert!(w.refusals.len() >= 3);
-    assert!(w.refusals.iter().all(|x| x == "stale request"));
-}
-
-fn pq_boot() -> PqBoot {
-    PqBoot {
-        mldsa_seed: zeroize::Zeroizing::new(BOOT_PQ_SEED),
-        owner_pq: Some(owner_pq()),
-        lease_seed: None,
+    let t = RelayTiming {
+        window_secs: u64::MAX,
+        heartbeat_secs: 10_000,
+        request_lifetime_secs: 0,
     }
-}
-
-#[test]
-fn strict_v2_relay_signs_the_request_and_opens_the_hybrid_reply() {
-    let mut r = Run::new(|w| w.reply = Reply::V2 { after: 1 });
-    r.pq = Some(pq_boot());
-    r.policy = UnlockPolicy::Strict;
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
-    let body: serde_json::Value =
-        serde_json::from_str(r.worker.0.borrow().bodies.last().unwrap()).unwrap();
-    let boot = flagship_crypto::HybridSigningKey::from_seeds(&SEED_A, &BOOT_PQ_SEED).unwrap();
-    let rq = &body["request"];
-    let stmt = [
-        "flagship/secret-request/v2",
-        rq["serverDomain"].as_str().unwrap(),
-        rq["stkPub"].as_str().unwrap(),
-        "unlock-key",
-        rq["nonce"].as_str().unwrap(),
-        &gohex::encode(&flagship_crypto::key_id(
-            flagship_protocol::SuiteId::HybridSealV1,
-            &gohex::decode(body["pq"]["replyKemPubHex"].as_str().unwrap().as_bytes()).unwrap(),
-        )),
-        &rq["issuedAt"].to_string(),
-    ]
-    .join("|");
-    boot.verifying_key()
-        .verify(
-            "flagship/secret-request/v2",
-            stmt.as_bytes(),
-            &gohex::decode(body["pq"]["signature"].as_str().unwrap().as_bytes()).unwrap(),
-        )
-        .unwrap();
-}
-
-#[test]
-fn strict_refuses_a_classical_reply() {
-    let mut r = Run::new(|w| w.reply = reply_for(SEED_A, "unlock-key", None));
-    r.pq = Some(pq_boot());
-    r.policy = UnlockPolicy::Strict;
-    let short = RelayTiming {
-        window_secs: 60,
-        heartbeat_secs: 120,
-        request_lifetime_secs: 21_600,
-    };
-    assert!(matches!(
-        r.unlock(Mode::Approve, short),
-        Err(UnlockError::WindowElapsed(_))
-    ));
-    assert!(
-        r.log().contains("boot-unlock-v2: strict-refuses-v1"),
-        "{}",
-        r.log()
+    .clamped();
+    assert_eq!(
+        (t.window_secs, t.heartbeat_secs, t.request_lifetime_secs),
+        (604_800, 600, 2)
     );
 }
 
 #[test]
-fn compat_with_v2_material_still_takes_an_old_phones_reply() {
-    let mut r = Run::new(|w| w.reply = reply_for(SEED_A, "unlock-key", None));
-    r.pq = Some(pq_boot());
-    assert_eq!(r.unlock(Mode::Approve, QUICK).unwrap(), luks_key());
+fn the_boot_files_read_back_through_read_boot_v3() {
+    let fx = Fixture::new();
+    let dir = TempDir::new("readboot");
+    let _ = fx.boot(&dir.0, "main", true, TpmFloor::None);
+    std::fs::write(
+        dir.0.join("flagship-stk-hybrid.pub"),
+        format!("{}\n", gohex::encode(&fx.stk_pub)),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.join("flagship-unlock-authority"),
+        fx.projection("main"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.join("flagship-boot-mldsa.key"),
+        gohex::encode(&fx.mldsa_seed),
+    )
+    .unwrap();
+    let run = dir.0.join("run");
+    let never = || -> Result<u64, String> { panic!("no hint, no TPM read") };
+    std::fs::write(
+        dir.0.join("flagship-unlock-authority.floor"),
+        format!("{}\n", fx.floor),
+    )
+    .unwrap();
+    let b = flagship_boot::unlock::read_boot_v3(&dir.0, true, &run, &never).unwrap();
+    assert_eq!(
+        (b.proj.unlock_mode.as_str(), b.tpm_floor),
+        ("lease", TpmFloor::None)
+    );
+
+    std::fs::write(dir.0.join("flagship-unlock-authority.tpm"), "{}").unwrap();
+    let low = || -> Result<u64, String> { Ok(3) };
+    let b = flagship_boot::unlock::read_boot_v3(&dir.0, true, &run, &low).unwrap();
+    assert_eq!((b.tpm_floor, b.floor), (TpmFloor::Read(3), fx.floor));
+    let high = || -> Result<u64, String> { Ok(fx.floor + 1) };
+    let e = flagship_boot::unlock::read_boot_v3(&dir.0, true, &run, &high).unwrap_err();
+    assert!(e.contains("not usable"), "{e}");
+    let broken = || -> Result<u64, String> { Err("no TPM".into()) };
+    let b = flagship_boot::unlock::read_boot_v3(&dir.0, true, &run, &broken).unwrap();
+    assert_eq!(b.tpm_floor, TpmFloor::Unreadable);
+
+    std::fs::write(dir.0.join("flagship-unlock-authority.floor"), "x\n").unwrap();
+    assert!(flagship_boot::unlock::read_boot_v3(&dir.0, true, &run, &low).is_err());
 }
