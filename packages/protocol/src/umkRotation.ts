@@ -37,6 +37,8 @@ import {
 import { signCredential, verifyCredentialSignature, type CredentialRecord, type CredentialSecrets, type CredentialSig } from "./credential.js";
 import { hybridOpen, hybridSeal, hybridSealWithRandomness } from "./pqHybrid.js";
 import { sealEscrowUmk, umkPublicKeys } from "./recoveryRecordV4.js";
+import { PURPOSE_DISK_REKEY_SEAL, sealToBox } from "./boxKem.js";
+import { diskRekeyKeyPlain } from "./serverRekey.js";
 import type { Bytes } from "./types.js";
 import { canonicalJson, canonicalJsonBytes, hexToBytes, isLowerHex } from "./webEnvelope.js";
 
@@ -458,9 +460,17 @@ export function advanceMigration(r: UmkMigrationRecord, to: MigrationStep, at: n
   return { ...r, step: to, updatedAt: at, ...(keyslotGen !== undefined ? { keyslotGen } : {}) };
 }
 
-/** The re-encryption choice changes only while it can still matter (before `done`, on a compromise record). */
+/**
+ * The owner's re-encryption choice on a compromise record (O-3: offered, optional). Before the re-encryption starts
+ * either choice holds; once declined and `done`, a later "start" re-enters at `old-slot-retired`, so the next step is
+ * the re-encryption. A running re-encryption is never declined.
+ */
 export function setReencrypt(r: UmkMigrationRecord, choice: "requested" | "declined", at: number): UmkMigrationRecord {
-  if (!r.compromise || r.step === "done" || r.step === "reencrypt-running") throw new UmkRotationError("migration-step");
+  if (!r.compromise || r.step === "reencrypt-running") throw new UmkRotationError("migration-step");
+  if (r.step === "done") {
+    if (choice !== "requested" || r.reencrypt !== "declined") throw new UmkRotationError("migration-step");
+    return { ...r, reencrypt: "requested", step: "old-slot-retired", updatedAt: at };
+  }
   return { ...r, reencrypt: choice, updatedAt: at };
 }
 
@@ -498,4 +508,16 @@ export function archiveRewrapStatement(c: { accountId: string; serverId: string;
 /** §33.4: an archive made before a compromise rotation committed has a content key a copy of the old UMK could open. */
 export function archiveContentKeyExposed(archiveMadeAt: number, compromiseCommittedAt: readonly number[]): boolean {
   return compromiseCommittedAt.some((t) => archiveMadeAt < t);
+}
+
+// ── the current disk passphrase for a server's part (§33.2 step 4) ─────────
+
+/**
+ * A UMK holder opens `.com`'s copy of a server's disk backup with the old UMK and seals the passphrase to the box's
+ * receive key (purpose `flagship/disk-rekey-seal/v1`, plaintext `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<P>`,
+ * the one shape keyd opens), riding beside `server.umk-migrate`, whose `keyDigest` is `SHA-256(sealed)`.
+ */
+export function sealMigrationKey(p: { serverDomain: string; toEpoch: number; diskKey: Bytes; boxKemPub: Bytes; issuedAt: number }): { sealed: string; keyDigest: string } {
+  const sealed = sealToBox({ boxKemPub: p.boxKemPub, purpose: PURPOSE_DISK_REKEY_SEAL, serverDomain: p.serverDomain.toLowerCase(), plaintext: diskRekeyKeyPlain(p.serverDomain, p.toEpoch, p.diskKey), issuedAt: p.issuedAt });
+  return { sealed: hex(sealed), keyDigest: hex(sha256(sealed)) };
 }

@@ -24,7 +24,7 @@ object CommandV1 {
     val FRESH_CLASSES: Map<String, String> = mapOf(
         "server.update" to "F", "server.decommission" to "F", "server.migrate" to "F", "server.self-delete" to "F",
         "server.order" to "F", "server.power" to "F", "server.backup-policy" to "F", "server.backup-now" to "-",
-        "server.restore" to "F", "server.rescue" to "F", "server.disk-backup-verified" to "F", "debug.grant" to "F",
+        "server.restore" to "F", "server.rescue" to "F", "server.disk-backup-verified" to "F", "server.umk-migrate" to "F", "server.reencrypt" to "F", "debug.grant" to "F",
         "debug.revoke" to "-", "app.install" to "F", "app.uninstall" to "F", "app.env" to "F", "app.copy" to "F",
         "app.egress" to "F", "app.access-list" to "F", "app.api-key-create" to "F", "app.api-key-revoke" to "-",
         "app.db-write" to "F", "app.chat-approval" to "F", "app.gpu-approval" to "F", "members.invite" to "com",
@@ -57,6 +57,7 @@ object CommandV1 {
             "server.backup-policy" to ("order:lifecycle" to r), "server.backup-now" to ("order:lifecycle" to r),
             "server.restore" to ("restore-to:<this sid>" to r), "server.rescue" to ("order:lifecycle" to r),
             "server.disk-backup-verified" to ("admin or restore-unlock" to r),
+            "server.umk-migrate" to ("admin" to r), "server.reencrypt" to ("admin" to r),
             "debug.grant" to ("order:debug" to r), "debug.revoke" to ("order:debug" to r),
             "app.install" to ("order:apps" to r), "app.uninstall" to ("order:apps" to r), "app.env" to ("order:apps" to r),
             "app.copy" to ("order:apps" to r), "app.egress" to ("order:apps" to r), "app.access-list" to ("order:apps" to r),

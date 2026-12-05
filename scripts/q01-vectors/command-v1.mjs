@@ -245,6 +245,10 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("share-update-by-own-credential", "home", signed("share-update-by-own-credential", "admin-phone", "share.update", HOME, update), "permission-denied");
   verify("unlock-wraps-read-other-server", "com", signed("unlock-wraps-read-other-server", "member-phone", "com.unlock-wraps-read", "*", { server: WORK }), "permission-denied");
   verify("unlock-wraps-read-share-uncovered", "com", signed("unlock-wraps-read-share-uncovered", "share", "com.unlock-wraps-read", "*", { server: WORK }), "permission-denied");
+  verify("ok-umk-migrate-admin", "home", signed("ok-umk-migrate-admin", "admin-phone", "server.umk-migrate", HOME, { migrationId: D32("migration").slice(0, 32), toEpoch: 2, compromise: true, keyDigest: D32("sealed-key") }), "ok");
+  verify("umk-migrate-by-member", "home", signed("umk-migrate-by-member", "member-phone", "server.umk-migrate", HOME, { migrationId: D32("migration").slice(0, 32), toEpoch: 2, compromise: false, keyDigest: D32("sealed-key") }), "permission-denied");
+  verify("ok-reencrypt-decline", "home", signed("ok-reencrypt-decline", "admin-phone", "server.reencrypt", HOME, { migrationId: D32("migration").slice(0, 32), action: "decline" }), "ok");
+  verify("reencrypt-unknown-action", "home", signed("reencrypt-unknown-action", "admin-phone", "server.reencrypt", HOME, { migrationId: D32("migration").slice(0, 32), action: "pause" }), "bad-encoding");
   verify("disk-backup-verified-by-member", "home", signed("disk-backup-verified-by-member", "member-phone", "server.disk-backup-verified", HOME, { keyslotGen: 3, manifestDigest: D32("disk-manifest") }), "permission-denied");
   verify("wallet-reissue-without-wallet", "com", signed("wallet-reissue-without-wallet", "member-phone", "wallet.reissue", "*", { nullifierSetDigest: D32("nullifiers"), blindedDigest: D32("blinded") }), "permission-denied");
   verify("account-rename-by-member", "com", signed("account-rename-by-member", "member-phone", "com.account-rename", "*", { from: "quiet-harbour", to: "brave-otter" }), "permission-denied");

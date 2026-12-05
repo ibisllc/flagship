@@ -462,6 +462,7 @@ import {
 } from "./accountKeyRotationConsumer.js";
 import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
 import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, diskBackupTarget, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
+import { UmkMigrationDriver, defaultUmkMigrationJournalPath } from "./umkMigration.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -500,6 +501,8 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
 const doorbellRef: { current: Doorbell | null } = { current: null };
 /** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
 const authStateRef: { current: RunningAuthState | null } = { current: null };
+/** This server's UMK migration driver (umkMigration.ts), when keyd holds the disk passphrase. */
+const umkMigrationRef: { current: UmkMigrationDriver | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
@@ -2481,6 +2484,7 @@ async function main(): Promise<void> {
     readRuns: () => servicePlatformRefForServer.current?.list().map((a) => a.slug),
     readTrustStatus: () => relayLockdownRef.current?.trustStatus() ?? null,
     readAwaitingBackup: () => restoreWait?.heartbeatView() ?? null,
+    readUmkMigration: () => umkMigrationRef.current?.cachedView() ?? null,
     readDiskKeyslot: () => (custodian instanceof KeydCustodian ? custodian.diskKeyslotReport() : null),
   });
   statusHeartbeatRef.current = statusHeartbeat;
@@ -6233,6 +6237,37 @@ async function wireRuntimeSurfaces(deps: {
       onRing("rekey", () => rekeyPoller.pollOnce());
       process.once("SIGTERM", () => rekeyPoller.stop());
       process.once("SIGINT", () => rekeyPoller.stop());
+      // Q01 P27 (pq-suites.md §33.2 step 4): this server's part of a UMK rotation, from its journal; resumed at start-up and
+      // every few minutes (a step waits for the committed state, a holder's verification or `.com`'s acknowledgement).
+      if (custodian instanceof KeydCustodian && rootLuks) {
+        const umkMigration = new UmkMigrationDriver({
+          journalPath: defaultUmkMigrationJournalPath(dataDir),
+          runner: hostDiskKeyslotRunner,
+          serverFqdn: env.serverFqdn!,
+          head: () => authStateRef.current?.holder.head() ?? null,
+          signManifest: async (backup, passphrase) => custodian.signDiskBackupManifest(backup, passphrase),
+          deposit: (copy) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, copy, signAsBox: (m) => custodian.signAsBox(m) }),
+          advance: async (current, next) => custodian.advanceKeyslot(current, next),
+          wrapsCommitted: async () => {
+            const run = authStateRef.current;
+            const head = run?.holder.head();
+            if (!run?.shares || !head) return false;
+            try {
+              await run.shares.onHead(head);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          keyslotGen: async () => custodian.bootShareStatus().keyslotGen ?? 1,
+          log: (m) => console.log(m),
+        });
+        umkMigrationRef.current = umkMigration;
+        const tick = () => void umkMigration.step().catch((e: Error) => console.warn(`[umk-migration] ${e.message}`));
+        void umkMigration.view().then(tick);
+        const timer = setInterval(tick, 5 * 60_000);
+        timer.unref?.();
+      }
       onRing("keyRotations", () => keyPoller.pollOnce());
       doorbellRef.current?.onKeyEpoch(() => {
         if (accountKeyGate.ownerKeyHeld()) void keyPoller.pollOnce();
