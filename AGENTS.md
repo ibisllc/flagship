@@ -228,7 +228,7 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > when done. History up to 2026-10-10 is frozen verbatim in
 > `docs/archive/status-log-through-2026-10-10.md`; read it for the why behind
 > anything below. Keep this section short: it loads into every agent session.
-> Last updated **2026-12-02**.
+> Last updated **2026-12-06**.
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
@@ -238,12 +238,11 @@ listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release 
 
 ### Release 0.5 (in progress on `release/0.5`)
 
-Resume from `docs/runbooks/0.5-RESUME.md`. The checklist is `docs/runbooks/0.5-plan.md` and the production
-order is in `docs/runbooks/0.5-deploy-sheet.md`. **Production deploys are paused** until the owner confirms
-the account repair. Webapp shell v300 translates the private-relay Activity warning and approval fields. The
-live-copy backup test and Android device sign-in alert are in. The localized store text is drafted for owner
-upload, with art and the store carry-over still open. The call matrix on the shipping libwebrtc pin
-(`docs/runbooks/pre-0.5-call-codec-tests.md`) and the live gym remain release gates.
+Start at [the resume runbook](docs/runbooks/0.5-RESUME.md) and [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md).
+The 2026-12-06 handover verified `origin/release/0.5` at `ea57369ea` (unsigned shell v330). Preserve local
+`mac/q01-p30b`. P39 needs the Vault keyd fix and P37c needs cloud work recovery or completion. The call matrix,
+live gym, security sign-off and store carry-over are open. Production waits for the owner's account repair confirmation
+and release window. Use [the deployment sheet](docs/runbooks/0.5-deploy-sheet.md).
 
 ### Release 0.4 (live on `.com` and in both stores)
 
