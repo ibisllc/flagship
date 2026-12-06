@@ -396,16 +396,11 @@ class TrustedDevicesViewModel(
         if (name != "umk" && name != "srk") return com.flagshipserver.app.keystore.SessionSubRoots.root(name, reason)
         val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
         val session = store.session(now()) ?: throw IllegalStateException("no credential")
-        val seed = store.kemBackupSeed(reason)
+        val opened = com.flagshipserver.app.keystore.SessionSubRoots.secrets(session, reason)
         try {
-            val opened = session.openEnrolSecrets(seed, now())
-            try {
-                return opened[name]?.copyOf() ?: throw com.flagshipserver.app.core.pq.CredentialSessionException("needs-admin-device")
-            } finally {
-                opened.values.forEach { it.fill(0) }
-            }
+            return opened[name]?.copyOf() ?: throw com.flagshipserver.app.core.pq.CredentialSessionException("needs-admin-device")
         } finally {
-            seed.fill(0)
+            opened.values.forEach { it.fill(0) }
         }
     }
 

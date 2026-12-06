@@ -150,6 +150,7 @@ export async function runWriteCommand(opts: WriteCommandOpts): Promise<WriteComm
     swkHex: loaded.swkHex,
     offlineSecrets: loaded.offlineSecrets,
     ...(loaded.enrollmentKeyHex ? { enrollmentKeyHex: loaded.enrollmentKeyHex } : {}),
+    ...(loaded.authPin ? { authPin: loaded.authPin } : {}),
     // The box lets the grant's SSH key in itself, with an expiry, once it has
     // verified the grant; nothing here bakes that key into the image.
     debugGrant: loaded.debugGrant,

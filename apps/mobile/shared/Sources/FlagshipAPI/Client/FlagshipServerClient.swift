@@ -1949,10 +1949,15 @@ public struct AccountBootstrapRequest: Codable, Equatable, Sendable {
     public let grant: Grant
     public let accountProfile: Profile
     public let deviceProfile: Profile
-    public init(claim: Claim, aidPub: String, adminRootPub: String, device: Device, grant: Grant, accountProfile: Profile, deviceProfile: Profile) {
+    /// The account's auth-state/v1 genesis hop as canonical JSON text (pq-suites.md §28.3); `.com` refuses a new
+    /// account without it.
+    public let authState: String
+    public init(claim: Claim, aidPub: String, adminRootPub: String, device: Device, grant: Grant, accountProfile: Profile, deviceProfile: Profile,
+                authState: String) {
         self.claim = claim; self.aidPub = aidPub; self.adminRootPub = adminRootPub
         self.device = device; self.grant = grant; self.accountProfile = accountProfile
         self.deviceProfile = deviceProfile
+        self.authState = authState
     }
 }
 

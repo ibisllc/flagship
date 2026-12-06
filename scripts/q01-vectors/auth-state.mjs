@@ -242,6 +242,13 @@ export async function generate({ fixtures: F, now }) {
     hopCase("last-admin-removes-itself", ["g1", "g2", "g3"], resign(without(g3Body, "admin-phone"), [byAdmin], knownOf(g3Body)), "no-admin-left");
   }
   hopCase("genesis-without-recovery-authority", [], resign(g1Body, [byAdmin], new Set()), "auth-state-signers");
+  // [P48] The founder may start with no factor set: then only its credential signs.
+  {
+    const bare = clone(g1Body);
+    delete bare.people.find((p) => p.id === PA).recovery;
+    hopCase("genesis-without-factors", [], resign(bare, [byAdmin], new Set()), "ok");
+    hopCase("genesis-without-factors-with-recovery-signature", [], resign(bare, [byAdmin, (x) => roleSig(x, "recovery-authority", RA.ra, PA)], new Set()), "auth-state-signers");
+  }
   hopCase("genesis-founder-not-admin", [], resign(g1Body, [(b) => credSig(b, "browser"), (b) => roleSig(b, "recovery-authority", RA.ra, PA)], new Set()), "auth-state-signers");
   {
     // The founder's authority must be the founder's own person's, and nobody else's factors are set at genesis.

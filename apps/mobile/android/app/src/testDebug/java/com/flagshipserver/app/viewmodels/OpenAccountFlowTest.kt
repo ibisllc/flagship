@@ -71,6 +71,8 @@ class OpenAccountFlowTest {
             // StrongBox is unavailable on the JVM path — skip the
             // hardware key gen; the seed + claim are what's load-bearing.
             openKeySession = {},
+            // The credential needs the AndroidKeyStore (AccountGenesisTest covers the hop itself).
+            foundGenesis = { u, _ -> "genesis-of-$u" },
         )
 
     // ─── 1. OPEN ACCOUNT ────────────────────────────────────────────

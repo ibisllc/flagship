@@ -77,10 +77,13 @@ public struct AccountRenameReHome {
     let client: any AccountNameChangeClient
     let server: any FlagshipServerClient
     let now: () -> Int64
+    /// A phone with its own credential keeps its names keyed by the accountId: a rename signs no profile again.
+    let holdsCredential: @MainActor () -> Bool
 
     public init(client: any AccountNameChangeClient, server: any FlagshipServerClient,
-                now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
-        self.client = client; self.server = server; self.now = now
+                now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+                holdsCredential: @escaping @MainActor () -> Bool = { PhoneCredentialStore.shared.current() != nil }) {
+        self.client = client; self.server = server; self.now = now; self.holdsCredential = holdsCredential
     }
 
     /// This device's live grants in a directory.
@@ -123,7 +126,7 @@ public struct AccountRenameReHome {
             try await client.mintDeviceGrant(grant, signatureHex: HexUtil.encode(sig))
         }
 
-        try await putProfiles(d, rec: rec, keys: keys, devicePub: devicePub)
+        if !holdsCredential() { try await putProfiles(d, rec: rec, keys: keys, devicePub: devicePub) }
     }
 
     private func revoke(_ grantId: String, username: String, irk: Curve25519.Signing.PrivateKey) async throws {

@@ -69,13 +69,17 @@ public final class OpenAccountViewModel {
 
     private let username: String
     private let server: any FlagshipServerClient
+    /// Writes the credential's account and device names after sign-up; nil (mock servers, tests) skips it.
+    private let directoryClient: AuthStateClient?
 
     public init(
         username: String,
         server: any FlagshipServerClient,
         defaultDeviceName: String? = nil,
-        deferPqBinding: Bool = false
+        deferPqBinding: Bool = false,
+        directoryClient: AuthStateClient? = nil
     ) {
+        self.directoryClient = directoryClient
         self.username = username
         self.server = server
         self.deferPqBinding = deferPqBinding
@@ -244,6 +248,9 @@ public final class OpenAccountViewModel {
             )
             let grantSignature = try adminRoot.signature(for: grant.canonicalBytes())
             let grantPq = await QuantumSafetyService.grantCompanion(grant, rootKey: adminRoot, role: .adminRoot, username: username, requireBound: false)
+            // The authorization state's first entry: this phone's own admin credential (Q01 P48).
+            let genesis = try await AccountFounder.genesis(
+                username: username, umk: umk, reason: String(localized: "Open your Flagship account"))
             _ = try await server.bootstrapAccount(.init(
                 claim: .init(
                     request: .init(username: username, irkPub: irkPubHex, issuedAt: now),
@@ -266,8 +273,14 @@ public final class OpenAccountViewModel {
                     accountId: username, deviceId: deviceId, revision: 1, keyVersion: 1,
                     nonceHex: deviceCiphertext.nonceHex, ciphertextHex: deviceCiphertext.ciphertextHex,
                     issuedAt: now, signerPubHex: devicePubHex, signatureHex: HexUtil.encode(deviceSignature)
-                )
+                ),
+                authState: genesis
             ))
+            if let directoryClient {
+                await AccountFounder.publishNames(client: directoryClient, accountName: effectiveAccountName,
+                                                  deviceName: effectiveDeviceName,
+                                                  reason: String(localized: "Create your private account directory"))
+            }
 
             let keys = OpenedAccountKeys(username: username, deviceId: deviceId, grantId: identity.grantId, scopes: scopes,
                                          irk: irk, adminRoot: adminRoot, deviceKey: deviceKey, umk: umk,

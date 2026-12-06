@@ -413,7 +413,9 @@ function checkSigners(prev, body, sigs, merged) {
   };
   const credSig = sigs.find((s) => s.role === "credential");
   if (body.transition === "genesis") {
-    if (!only(["credential", "recovery-authority"])) refuse("auth-state-signers");
+    // The founder's person may start without recovery factors [P48]: then only its credential signs.
+    const set = credSig ? recoverySetOfSigner(body, credSig.cred, body.issuedAt) : undefined;
+    if (!only(set ? ["credential", "recovery-authority"] : ["credential"])) refuse("auth-state-signers");
   } else if (body.transition === "change") {
     const prevSet = credSig ? recoverySetOfSigner(prev.body, credSig.cred, body.issuedAt) : undefined;
     const newSet = credSig ? recoverySetOfSigner(body, credSig.cred, body.issuedAt, prev.body) : undefined;
@@ -451,7 +453,7 @@ function checkSigners(prev, body, sigs, merged) {
     refuse("auth-state-signers");
   }
   const raSig = sigs.find((s) => s.role === "recovery-authority" || s.role === "recovery-authority-new");
-  if (body.transition === "genesis" || (body.transition === "change" && raSig)) {
+  if (raSig && (body.transition === "genesis" || body.transition === "change")) {
     if (!signerEntry || raSig.person !== signerEntry.person) refuse("auth-state-signers");
   }
 }

@@ -1723,6 +1723,7 @@ version (`PROFILE_KEY_VERSION`, 1 until then).
 | `flagship/auto-unlock-lease/v4` | hybrid-seal purpose, hybrid-sig purpose | §30.7 |
 | `flagship/disk-backup/x-wing/v1` | HKDF info | §31.1 |
 | `flagship/disk-backup/v3` | hybrid-seal purpose | §31.2 |
+| `flagship/recipe-auth-pin/v1` | credential signature purpose | §31.6 [P48] |
 | `flagship/server-backup-wrap/v3` | hybrid-seal purpose | §31.3 |
 | `flagship/server-backup-data/v3` | HKDF salt | §31.3 |
 | `flagship/recovery-wrap/v4`, `flagship/recovery-record/v4`, `flagship/recovery-argon2/v4`, `flagship/recovery-salt/v4` | recovery escrow | §32.1 |
@@ -2331,13 +2332,20 @@ Common checks on every hop `S` after `S_prev` (in this order; the first failure 
 
 | Transition | Signatures (keys taken from) | May change | Must not change | Effect **[R2]** |
 |---|---|---|---|---|
-| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
+| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + `recovery-authority` of that credential's person (this body) **only when that person carries a factor set [P48]** | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
 | `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `people` (add, relabel, change level, remove a person with all its credentials and its factor set); **[R2]** the **signer's own person's** `recovery` (set, replace or remove; setting needs `recovery-authority-new` too) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec`, any **other** person's `recovery` | immediate; `.com` pushes every admin when a person's factors change |
 | `recovery-replace` **[R2: a delta for one person]** | `recovery-authority` of person P (from the base state) + `umk-proof` (base) + `rp3` of P (§32.6) | only person P: adds credentials for P, removes credentials of P, replaces P's `recovery` (optional) | every other person, their credentials and factors; `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` | **delayed** 72 h, cancellable by any admin person's factors (§32.3); applied as a delta (below) |
 | `change` **self-removal** **[P28 follow-up, orchestrator 2026-12-05]** | exactly one `credential` in `S_prev`, with or without `admin` | `credentials`: only the signer's own entry removed | everything else | immediate; the last admin still cannot leave (`no-admin-left`); `isSelfRemoval` in every port |
 | ~~`recovery-authority-replace`~~ | **[R2] deleted** (owner refinement: an admin device sets its own person's factors at once, by `change`) | — | — | — |
 | `recovery-retire` **[R2]** | `recovery-authority` of an admin person Q + `umk-proof`, with Q's `rp3` | removes **one** person's `recovery`: Q's own (standalone), or the initiator's when it is part of a cancel (§32.3) | everything else | immediate; `.com` deletes that person's passkey and record in the same transaction |
 | `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec`, **[R2]** `people` (factor sets keep their escrow KEM keys; only the UMK seals change, §32.1) | immediate, committed only after staging (§33.2) |
+
+**[P48] A genesis may carry no factor set.** A phone creates an account without a recovery passkey ("backup is
+offered on Home", owner 2026-11-21), so the founder's person starts like any person without factors (the state a
+`change` or `recovery-retire` can already reach): one signature, the founding credential's. Factors are added later by
+that person's own `change` (`recovery-authority-new`). Nothing is lost against a set: no factors means no recovery can
+start. When the founder does carry a set, its `recovery-authority` signature is still required. The recovery surface's
+signup still requires the set (`signupShapeOk`).
 
 **[R2] The `recovery-replace` delta.** Its body is not a full state:
 
@@ -3204,6 +3212,14 @@ anything). The chain of trust, end to end:
    admin signature under the head, and the receipt.
 4. The installer pins `genesisHash` and the head; the box registers only if `.com`'s chain reaches that head; the
    first `/boot` projection and the account backup recipient come from that verified head.
+
+**[P48, as built]** The pin travels as the recipe's `authPin` object `{ v: 1, accountId, genesisHash, headVersion,
+headHash, serverDomain, serial, issuedAt, sig }`, signed by the creating phone's admin credential (purpose
+`flagship/recipe-auth-pin/v1` over `canonicalJson` of every member but `sig`, so the reserved join slot can be added as a
+signed member). The engine copies `accountId`, `genesisHash`, `headVersion`, `headHash` and `authPin` into the install
+blob; the bootstrap writes the pin into the box's config; `seal-disk-backup` refuses an install whose `authPin` is not
+this order's, signed by a credential that holds `admin` in the head the box verified from `genesisHash` (a revoked
+creator's recipe fails). The trust anchor is still the channel (steps 2-4); the head receipt is not in the recipe.
 
 The owner's independently authenticated pin is step 1: the device's own chain plus the SAS-compared channel. Peer backups keep PBK; restoring
 from peers needs the UMK (admin phone or recovery surface).

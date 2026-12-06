@@ -228,6 +228,18 @@ object Keystore {
                 kek?.fill(0)
             }
         }
+        // The Q01 credential (its wrapped seeds name no profile) follows the rename; [wipePq] below erases the rest.
+        val credential = "pq.mldsa.v1.$old.credential."
+        for (pp in pqPrefs) {
+            val mine = pp.all.filterKeys { it.startsWith(credential) }
+            if (mine.isEmpty()) continue
+            val e = pp.edit()
+            for ((key, value) in mine) {
+                e.remove(key)
+                if (value is String) e.putString("pq.mldsa.v1.$new.credential." + key.removePrefix(credential), value)
+            }
+            check(e.commit()) { "keystore move failed" }
+        }
         val oldTag = old.replace(Regex("[^a-z0-9-]"), "_")
         irkSeeds.keys.filter { it.startsWith("$oldTag|") }.forEach { irkSeeds.remove(it)?.fill(0) }
         wipePq(old)

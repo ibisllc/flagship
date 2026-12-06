@@ -434,7 +434,9 @@ public enum AuthState {
         let issuedAt = int(body, "issuedAt")
         switch transition {
         case "genesis":
-            if !only(["credential", "recovery-authority"]) { throw Refusal("auth-state-signers") }
+            // The founder's person may start without recovery factors [P48]: then only its credential signs.
+            let set = credSig.flatMap { recoverySetOfSigner(body, str($0, "cred"), issuedAt) }
+            if !only(set != nil ? ["credential", "recovery-authority"] : ["credential"]) { throw Refusal("auth-state-signers") }
         case "change":
             let prevSet = credSig.flatMap { recoverySetOfSigner(prev?.body ?? .null, str($0, "cred"), issuedAt) }
             let newSet = credSig.flatMap { recoverySetOfSigner(body, str($0, "cred"), issuedAt, prev?.body) }
@@ -475,9 +477,9 @@ public enum AuthState {
            !(transition == "change" && isSelfRemoval(prev?.body ?? .null, body, str(e, "id"))) {
             throw Refusal("auth-state-signers")
         }
-        // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+        // The person rules: a factor-setting genesis or change binds the authority to the credential signer's person.
         let raSig = sigs.first { ["recovery-authority", "recovery-authority-new"].contains(str($0, "role")) }
-        if genesis || (transition == "change" && raSig != nil) {
+        if raSig != nil && (genesis || transition == "change") {
             guard let e = signerEntry, let ra = raSig, ra["person"]?.string == e["person"]?.string else { throw Refusal("auth-state-signers") }
         }
     }

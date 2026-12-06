@@ -13,6 +13,11 @@ const SIBLINGS: Record<string, string> = {
   swkHex: "committed to by `offlineSecrets` (the account key signs the key's hash for this server and order); the builder and the box refuse a key without it",
   offlineSecrets: "signed by the account key the install blob names; verified by the builder (loadBlob) and again by the box",
   debugGrant: "a debug-access grant signed by the owner's account key and bound to this box; the box's debugAccessGate verifies it",
+  authPin: "signed by the creating phone's admin credential for this server and order (recipeAuthPin.ts); the installer verifies it on the chain from the pinned genesis before sealing the disk backup",
+  accountId: "a flattened member of the signed authPin",
+  genesisHash: "a flattened member of the signed authPin; the trust anchor is the channel that carried the recipe (pq-suites §31.6)",
+  headVersion: "a flattened member of the signed authPin",
+  headHash: "a flattened member of the signed authPin",
 };
 
 const SIGNED_BLOB_FIELDS = new Set([
@@ -31,9 +36,16 @@ function blob(): { blob: InstallBlob; sig: string } {
 describe("recipe siblings (SEC-RECIPE-001)", () => {
   it("every sibling the builder can write has a recorded authentication", () => {
     const { blob: b, sig } = blob();
-    const written = Object.keys(installBlobToJson(b, sig, "{}", "ab".repeat(32), "{}", "{}"));
+    const written = Object.keys(installBlobToJson(b, sig, "{}", "ab".repeat(32), "{}", "{}", undefined, undefined, "{}"));
     const siblings = written.filter((k) => !SIGNED_BLOB_FIELDS.has(k)).sort();
     expect(siblings).toEqual(Object.keys(SIBLINGS).sort());
+  });
+
+  it("flattens the signed account pin beside itself (P48)", () => {
+    const { blob: b, sig } = blob();
+    const pin = { v: 1, accountId: "a".repeat(32), genesisHash: "c".repeat(64), headVersion: 2, headHash: "d".repeat(64), serverDomain: b.serverDomain, serial: "S1", issuedAt: 5, sig: {} };
+    const out = installBlobToJson(b, sig, undefined, undefined, undefined, undefined, undefined, undefined, JSON.stringify(pin));
+    expect(out).toMatchObject({ accountId: pin.accountId, genesisHash: pin.genesisHash, headVersion: 2, headHash: pin.headHash, authPin: pin });
   });
 
   it("a recipe without siblings writes none", () => {

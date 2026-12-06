@@ -1060,6 +1060,8 @@ data class AccountBootstrapRequest(
     val grant: Grant,
     val accountProfile: Profile,
     val deviceProfile: Profile,
+    /** The account's auth-state/v1 genesis hop as canonical JSON text (pq-suites.md §28.3); required. */
+    val authState: String,
 ) {
     @Serializable data class Claim(val request: UsernameClaimRequest.Inner, val signature: String)
     @Serializable data class Device(val deviceId: String, val devicePubHex: String, val platformClass: String)

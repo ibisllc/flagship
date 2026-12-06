@@ -49,6 +49,7 @@ class PhoneCredentialStore(
         private const val ACCOUNT = "account"
         private const val CHAIN = "chain"
         private const val PUSH = "push"
+        private const val SRK = "srk"
         private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
         val shared: PhoneCredentialStore by lazy { PhoneCredentialStore() }
@@ -68,8 +69,11 @@ class PhoneCredentialStore(
 
     fun hasCredential(): Boolean = prefs()?.contains(key(SEEDS)) == true
 
-    /** Keeps a finished join's credential (the wrapped seeds and the public record) for [accountId]. */
-    fun save(pending: Pending, accountId: String) {
+    /**
+     * Keeps a credential (the wrapped seeds and the public record) for [accountId]. [founderSrk] is the sub-root key of
+     * an account this phone just founded (§26.3.1): nobody delivered it, so it is wrapped beside the seeds.
+     */
+    fun save(pending: Pending, accountId: String, founderSrk: ByteArray? = null) {
         val s = pending.seeds
         val all = s.edSeed + s.mldsaSeed + s.kemUnlockSeed + (s.kemBackupSeed ?: ByteArray(0))
         try {
@@ -77,11 +81,40 @@ class PhoneCredentialStore(
                 .putString(key(SEEDS), b64(wrapper.wrap(all)))
                 .putString(key(RECORD), pending.record.canonicalJson)
                 .putString(key(ACCOUNT), accountId)
+                .apply { if (founderSrk == null) remove(key(SRK)) else putString(key(SRK), b64(wrapper.wrap(founderSrk))) }
                 .apply()
         } finally {
             all.fill(0)
         }
     }
+
+    /** [save], asking once ([reason]) when the wrap key's window has passed. */
+    suspend fun saveAsking(pending: Pending, accountId: String, founderSrk: ByteArray?, reason: String) {
+        try {
+            save(pending, accountId, founderSrk)
+        } catch (_: java.security.GeneralSecurityException) {
+            authenticate(reason)
+            save(pending, accountId, founderSrk)
+        }
+    }
+
+    /** True on the phone that founded the account: it holds the sub-root key itself. */
+    fun holdsFounderSrk(): Boolean = prefs()?.contains(key(SRK)) == true
+
+    /** The founder's sub-root key: asks once ([reason]) outside the wrap key's window; null on any other phone. */
+    suspend fun founderSrk(reason: String): ByteArray? {
+        val blob = prefs()?.getString(key(SRK), null)?.let(::unb64) ?: return null
+        return try {
+            wrapper.unwrap(blob)
+        } catch (_: Exception) {
+            authenticate(reason)
+            wrapper.unwrap(blob)
+        }
+    }
+
+    /** [founderSrk] without a prompt: null while the wrap key's window is closed. */
+    fun founderSrkIfOpen(): ByteArray? =
+        prefs()?.getString(key(SRK), null)?.let(::unb64)?.let { runCatching { wrapper.unwrap(it) }.getOrNull() }
 
     fun saveChain(chain: CredentialChainRecord) {
         p().edit().putString(key(CHAIN), json.encodeToString(chain)).apply()

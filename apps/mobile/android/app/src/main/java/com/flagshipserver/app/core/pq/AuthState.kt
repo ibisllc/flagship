@@ -478,7 +478,12 @@ object AuthState {
         val credSig = sigs.firstOrNull { s(it, "role") == "credential" }
         val issuedAt = n(body, "issuedAt")
         when (transition) {
-            "genesis" -> if (!only("credential", "recovery-authority")) no("auth-state-signers")
+            // The founder's person may start without recovery factors [P48]: then only its credential signs.
+            "genesis" -> {
+                val set = credSig?.let { recoverySetOfSigner(body, s(it, "cred"), issuedAt) }
+                val ok = if (set != null) only("credential", "recovery-authority") else only("credential")
+                if (!ok) no("auth-state-signers")
+            }
             "change" -> {
                 val prevSet = credSig?.let { recoverySetOfSigner(prev?.body ?: JsonObject(emptyMap()), s(it, "cred"), issuedAt) }
                 val newSet = credSig?.let { recoverySetOfSigner(body, s(it, "cred"), issuedAt, prev?.body) }
@@ -519,7 +524,7 @@ object AuthState {
         }
         // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
         val raSig = sigs.firstOrNull { s(it, "role") == "recovery-authority" || s(it, "role") == "recovery-authority-new" }
-        if (genesis || (transition == "change" && raSig != null)) {
+        if (raSig != null && (genesis || transition == "change")) {
             val e = signerEntry
             if (e == null || raSig == null || raSig["person"].str() != e["person"].str()) no("auth-state-signers")
         }

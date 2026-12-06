@@ -3,6 +3,16 @@
   "entries": [
     {
       "check": "test-vectors",
+      "key": "web:recipe-auth-pin",
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME §10 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recipe-auth-pin/v1",
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME §10 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+    },
+    {
+      "check": "test-vectors",
       "key": "web:server-order",
       "reason": "Q01 P29: the webapp sends the server order as a `server.order` command v1 (lib/serverOrder.js, lib/boxCommand.js), verified by the command-v1 vectors; the classical server-order/v1 envelope is gone from the webapp, the box and .com. Remove with the native ports (P31/P32) and the vectors."
     },
@@ -1028,6 +1038,51 @@
       "check": "test-vectors",
       "key": "kotlin:boot-unlock-v3",
       "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The Android client builds replies and leases against these vectors in P20 (core/pq/BootUnlockV3.kt); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/auto-unlock-lease/v4",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/boot-reply/v3",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/disk-unlock-wrap/v1",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/auto-unlock-lease/v4",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/boot-reply/v3",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/disk-unlock-wrap/v1",
+      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
     }
   ]
 }

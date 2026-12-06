@@ -44,6 +44,9 @@ data class InstallBlobBundle(
     // UNSIGNED top-level sibling like swkHex. The box proves its own key with it in its first
     // request; this device keeps a copy until it pins the server. Never inside `blob`.
     val enrollmentKeyHex: String? = null,
+    // The account pin this phone's admin credential signed for this order (pq-suites.md §31.6), the box's starting
+    // point for the account's authorization state. Omitted when null.
+    val authPin: kotlinx.serialization.json.JsonObject? = null,
     // The owner-signed outbound proxy order (docs/outbound-proxy.md): an
     // UNSIGNED recipe sibling carrying its own signature, which the box checks
     // before it uses the proxy. Omitted when null, so a recipe without a proxy

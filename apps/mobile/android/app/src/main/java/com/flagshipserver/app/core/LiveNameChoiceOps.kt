@@ -251,6 +251,8 @@ class LiveNameChoiceOps(
         )
         post("/api/users/${enc(new)}/device-grants/revoke", JsonObject(mapOf("request" to revoke, "signature" to JsonPrimitive(HexUtil.encode(irk.signer.sign(revokeBytes))))), setOf(200, 404))
 
+        // A credential's names are sealed against the accountId, so a rename leaves none to sign again.
+        if (com.flagshipserver.app.keystore.PhoneCredentialStore.shared.hasCredential()) return
         // 3. The two profiles, readable and signed under the new name (revision 2; a 409 means already written).
         val adminPub = requireNotNull(Keystore.adminRootPubHex())
         val at = now()
