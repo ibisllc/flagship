@@ -309,7 +309,7 @@ describe("bootstrap sets up + enables the daemon (parity with the fixed demo)", 
     const b = bootstrap();
     expect(b).toContain("mkdir -p /etc/systemd/system/multi-user.target.wants");
     expect(b).toContain(
-      "for _u in flagship-daemon flagship-first-boot-register flagship-data-services; do",
+      "for _u in flagship-daemon flagship-first-boot-register flagship-server-join flagship-data-services; do",
     );
     expect(b).toContain('ln -sf "/etc/systemd/system/${_u}.service"');
     expect(b).toContain(
@@ -1348,7 +1348,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // the org registration route and writes an org config (orgId + genesis, no IRK).
       // Re-pinned 2026-12-05 (Q01 P17, P23, then P18): step C2 hands keyd the disk passphrase and puts the first boot
       // share on /boot; step B seals the disk-key backup; the initramfs carries the unlock v3 files.
-      "1aa96ed8d65de1a275280f402da63d71aac8b4f43939930700fa8d41b94ca921",
+      "19bab2289feb1fd38113ab37649e2081b309e15b840de5ff2f6182aed4ba5790",
     );
   });
 
