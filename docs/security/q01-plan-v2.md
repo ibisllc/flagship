@@ -915,6 +915,46 @@ their devices; the transparency inbox route on `.com`. Depends on P02R. P04R and
 
 (The veto-passkey package proposed during the revision is dropped: the owner chose factor-proved cancels.)
 
+**P47. Server join (added 2026-12-05; partly built, blocked on decisions).** How a `servers` entry enters the
+authorization state. P29b found that nothing builds that hop, so a box refuses every command.
+
+*Built:* `serverJoinChange` (`packages/protocol/src/serverJoin.ts`): the next `servers` and `credentials` of the admin's
+`change`. Another key for a known domain is refused unless the owner replaced the server; the replaced id leaves every
+grant; the signer of an unattended server gets `lease:<serverId>`. The box now takes a serverId from the head only when
+that entry names its own STK (and keyd's ML-DSA key): an entry with substituted keys runs nothing on it.
+
+*The join alone does not make orders work.* Found in the code on `release/0.5` (none run live):
+
+1. iOS and Android account creation is refused: `.com`'s bootstrap requires an `authState` genesis (P04) and neither
+   app sends one. No package owns the native genesis.
+2. An account made on the recovery surface has no IRK (`noAccountKeyMarker`), so it cannot create a server:
+   `auth-code/issue`, RCK registration and the tunnel's RootEntitlement all verify the IRK (P33, P34), and the
+   webapp's create view stops at "Unlock the webapp first".
+3. No client writes `accountId`, `genesisHash`, `headVersion`, `headHash` into a recipe (P10/P33). A box without them
+   runs no state holder.
+4. The same gap makes the encrypted install fail: `seal-disk-backup` throws without the pin and the bootstrap exits
+   (P23 shipped ahead of the recipe change).
+5. Demo and gym accounts have no genesis (P42; the gym fleet still claims names with `/api/username/claim`).
+
+*Open design point: when the admin signs.* The entry holds keys the box makes at install, so no hop can be signed in
+the create flow itself. Signing later means: a browser-only owner opens the recovery window a second time after the
+box comes up, and an auto-unlock server (no approval screen) needs a signature the owner did not ask for. Both change
+UX. Options:
+
+- **A (recommended): pre-authorised slot.** The create flow's existing admin signature adds `{domain, enrolment key}`
+  to the state (a one-time hybrid key whose seed travels in the recipe, like today's enrolment secret). The box signs
+  its own entry with it; every holder verifies that without another admin action, and `.com` cannot substitute keys.
+  A stolen unused recipe could fill the slot, as it can register the box today; the six-digit code stays the check.
+  Needs a state-format change (reviewer).
+- **B: the admin signs after install** with the hop built today. The box publishes `server-join/v1` (its entry, STK
+  hybrid signature, and an HMAC over the whole entry under the recipe's enrolment secret: `enrollment-proof/v1` covers
+  only the Ed25519 STK). The admin device checks the HMAC (creating device) or its existing pin, else first sight with
+  the code. On the code path the ML-DSA key rests on a classical anchor (the code hashes the Ed25519 key only); derive
+  the code from `serverId` to close it.
+
+Order once decided: native genesis, recipe pin and IRK-free server creation (parts of P10/P33/P34), then the join in
+the box, `.com`, every client, the demo provisioner and the gym. `server.migrate` stays unbuilt until then.
+
 #### Order and totals
 
 ```
