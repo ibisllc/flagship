@@ -15,8 +15,7 @@ final class BuilderPairViewModelTests: XCTestCase {
             username: "tester",
             server: MockFlagshipServerClient(),
             relay: MockQrRelayClient(),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         return BuilderPairViewModel(client: client, minter: minter)
     }
 

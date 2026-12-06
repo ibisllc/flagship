@@ -61,15 +61,6 @@ public enum GymOrderCanonical {
             return ServerTransferOfferOrder(serverDomain: o.serverDomain, transferNonce: o.transferNonce,
                                             issuedAt: o.issuedAt, expiresAt: o.expiresAt).canonicalBytes()
         }
-        signers.registerCanonical("auth-code-admin") { p in
-            guard let r = p as? AuthCodeIssueRequest, let d = HexUtil.decode(r.code.delegatedPubKey),
-                  let u = HexUtil.decode(r.code.userPubKey) else { return nil }
-            let code = AuthCode(version: r.code.version, serial: r.code.serial, username: r.code.username,
-                                serverName: r.code.serverName, serverDomain: r.code.serverDomain,
-                                delegatedPubKey: d, userPubKey: u, issuedAt: r.code.issuedAt, expiresAt: r.code.expiresAt,
-                                adminRootPubKey: r.code.adminRootPubKey.flatMap(HexUtil.decode))
-            return try? code.adminCanonicalBytes()
-        }
         signers.registerCanonical("journal") { p in
             guard let r = p as? [String: Any], let server = r["serverId"] as? String, let unit = r["unit"] as? String,
                   let lines = int64(r["lines"]), let nonce = r["nonce"] as? String, let at = int64(r["issuedAt"])

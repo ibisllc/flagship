@@ -1130,11 +1130,11 @@ data class AccountSelfDeleteBundleRequest(
 @Serializable
 data class AuthCodeIssueRequest(
     val code: AuthCodeWire,
-    val signature: String,
-    /** hex, the admin root over `AuthCode.adminCanonicalBytes()`. Adding a
-     *  server is admin-only: `.com` refuses a code on an admin-pinned account
-     *  without it. Null only for a demo account (no admin root pinned). */
-    val adminSignature: String? = null,
+    /** hex, the IRK over the code's canonical bytes: a demo account's only (it holds no credential). */
+    val signature: String? = null,
+    /** The `com.server-create` command this phone's credential signed (Q01 P34, pq-suites §36.3): it names the label
+     *  and commits to the code by `sha256(canonicalBytes)`. A real account's only form. */
+    val command: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable
@@ -1235,8 +1235,13 @@ data class UnrevokeServerResponse(
 
 @Serializable
 data class RckRegisterRequest(
-    val request: Inner,
-    val signature: String,
+    /** A demo account's IRK-signed form: [request] and [signature]. */
+    val request: Inner? = null,
+    val signature: String? = null,
+    /** The `com.rck-register` command (server = `rckRegisterServerRef(subdomain)`) and its [subdomain]: a real
+     *  account's only form (Q01 P34, pq-suites §36.2). */
+    val command: kotlinx.serialization.json.JsonElement? = null,
+    val subdomain: String? = null,
 ) {
     @Serializable
     data class Inner(

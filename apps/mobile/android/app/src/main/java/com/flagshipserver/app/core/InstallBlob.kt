@@ -144,6 +144,38 @@ object RckRegister {
     fun canonicalBytes(username: String, subdomain: String, rckPubHex: String, issuedAt: Long): ByteArray =
         listOf(CANONICAL_TAG, username, subdomain, rckPubHex, issuedAt.toString())
             .joinToString("|").toByteArray()
+
+    /** The `server` of a `com.rck-register` command (pq-suites §36.2; protocol `rckRegisterServerRef`). */
+    fun serverRef(subdomain: String): String = ServerCreateCommands.sha256Hex(
+        "flagship/rck-server/v1|${subdomain.lowercase()}".toByteArray(),
+    )
+}
+
+/**
+ * The two `.com` commands that create a server (Q01 P34, pq-suites §36): `com.server-create` names the label and
+ * commits to the exact AuthCode, `com.rck-register` registers its routing key. The phone's own credential signs them
+ * (permission `admin`); the AuthCode then carries 64 zero bytes where the IRK signature was.
+ */
+object ServerCreateCommands {
+    /** The signature field of a code `.com` admitted on a command (`COMMAND_AUTH_CODE_SIGNATURE`). */
+    val AUTH_CODE_MARKER: ByteArray get() = ByteArray(64)
+
+    fun sha256Hex(b: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    fun serverCreatePayload(code: AuthCode): kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(
+        mapOf(
+            "name" to kotlinx.serialization.json.JsonPrimitive(code.serverName),
+            "authCodeDigest" to kotlinx.serialization.json.JsonPrimitive(sha256Hex(code.canonicalBytes())),
+        ),
+    )
+
+    fun rckRegisterPayload(subdomain: String, rckPubHex: String): kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(
+        mapOf(
+            "server" to kotlinx.serialization.json.JsonPrimitive(RckRegister.serverRef(subdomain)),
+            "rckPub" to kotlinx.serialization.json.JsonPrimitive(rckPubHex),
+        ),
+    )
 }
 
 object AuthCodeRevoke {

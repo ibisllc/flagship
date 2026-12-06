@@ -36,8 +36,7 @@ final class CreateServerDraftFieldsTests: XCTestCase {
             server: MockFlagshipServerClient(),
             relay: MockQrRelayClient(),
             draftStore: store,
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         return (vm, d)
     }
 

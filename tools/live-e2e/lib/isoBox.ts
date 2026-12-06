@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { bytesToHex } from "@noble/hashes/utils";
 import { signAuthCode, signInstallBlob, type AuthCode, type InstallBlob } from "@flagship/protocol";
 import { PINNED_DISTROS, remasterIsoWithPreseed } from "@flagship/builder";
-import { issueAuthCode, newAuthCode, type Account, type Box } from "./fleet.js";
+import { COMMAND_AUTH_CODE_SIGNATURE, issueAuthCode, newAuthCode, type Account, type Box } from "./fleet.js";
 import { CONTROL, SERVICES, adminHeaders, assert, http, short, sleep } from "./harness.js";
 
 const UPCLOUD = "https://api.upcloud.com/1.3";
@@ -72,9 +72,9 @@ export interface IsoRecipe {
  */
 export async function issueIsoRecipe(acct: Account, serverName: string, o: { installerGitRef?: string; extras?: Record<string, unknown> } = {}): Promise<IsoRecipe> {
   const authCode = newAuthCode(acct, serverName);
-  const i = await issueAuthCode(authCode, acct.keys.irk, acct.keys.adminRoot);
+  const i = await issueAuthCode(acct, authCode);
   assert(i.status === 200 || i.status === 201, `auth-code issue ${i.status}: ${short(i.text)}`);
-  const acSig = signAuthCode(authCode, acct.keys.irk);
+  const acSig = COMMAND_AUTH_CODE_SIGNATURE;
   const installerGitRef = o.installerGitRef ?? (process.env.GYM_INSTALLER_GIT_REF || BOX_RELEASE.commit);
   const blob: InstallBlob = {
     version: 2,

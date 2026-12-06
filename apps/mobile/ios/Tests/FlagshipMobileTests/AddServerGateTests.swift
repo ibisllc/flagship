@@ -69,7 +69,7 @@ final class AddServerGateTests: XCTestCase {
 
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false)
+        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false, serverCommands: TestServerCommands.stub)
         vm.name = "home"
         do {
             _ = try await vm.mintRecipeJSON()
@@ -91,7 +91,7 @@ final class AddServerGateTests: XCTestCase {
 
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false)
+        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false, serverCommands: TestServerCommands.stub)
         vm.name = "home"
         _ = try await vm.mintRecipeJSON()
 
@@ -99,11 +99,11 @@ final class AddServerGateTests: XCTestCase {
         XCTAssertEqual(issued.adminRootPubKey, pub, "the recipe pins the account's existing admin root")
         XCTAssertEqual(Keystore.adminRootPubHex(), pub, "minting never replaces the admin root")
 
-        // `.com` refuses the code without the admin root's approval of it.
-        let approval = try XCTUnwrap(server.issuedAdminSignatures[issued.serial], "the issue carries the admin approval")
-        let root = try Curve25519.Signing.PublicKey(rawRepresentation: try XCTUnwrap(HexUtil.decode(pub)))
-        let code = try Self.authCode(issued)
-        XCTAssertTrue(root.isValidSignature(try XCTUnwrap(HexUtil.decode(approval)), for: try code.adminCanonicalBytes()))
+        // A real account adds a server by command (Q01 P34): the issue carries the `com.server-create` command that
+        // commits to this code, the code's signature field is the zero marker, and no admin approval rides along.
+        let command = try XCTUnwrap(server.issuedCommands[issued.serial], "the issue carries the com.server-create command")
+        XCTAssertTrue(command.contains("com.server-create"))
+        XCTAssertTrue(command.contains(CanonicalJson.sha256Hex([UInt8](try Self.authCode(issued).canonicalBytes()))))
     }
 
     // MARK: - what `.com` sees
@@ -124,7 +124,7 @@ final class AddServerGateTests: XCTestCase {
         _ = try await vm.mintRecipeJSON()
         let issued = try XCTUnwrap(server.issuedAuthCodes.values.first)
         XCTAssertNil(issued.adminRootPubKey)
-        XCTAssertNil(server.issuedAdminSignatures[issued.serial])
+        XCTAssertNil(server.issuedCommands[issued.serial], "a demo account issues with its IRK, no command")
     }
 
     /// `.com`'s 403 for a non-admin device reads as the apps' own sentence.

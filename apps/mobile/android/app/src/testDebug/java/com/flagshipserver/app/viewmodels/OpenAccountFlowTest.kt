@@ -224,6 +224,7 @@ class OpenAccountFlowTest {
             flagshipServer = server,
             bundle = sampleBundle(username = "harry", serverName = "home"),
             authCodeUserSig = "00".repeat(64),
+            isDemoAccount = true,
         )
 
         // Still exactly ONE claim — the add-server path didn't re-claim.
@@ -238,8 +239,8 @@ class OpenAccountFlowTest {
         val app = AppState()
         newVm(server, app, "harry").openAccount("Harry's Pixel")
 
-        registerControlPlane(server, sampleBundle("harry", "home", serial = "S1"), "00".repeat(64))
-        registerControlPlane(server, sampleBundle("harry", "work", serial = "S2"), "00".repeat(64))
+        registerControlPlane(server, sampleBundle("harry", "home", serial = "S1"), "00".repeat(64), isDemoAccount = true)
+        registerControlPlane(server, sampleBundle("harry", "work", serial = "S2"), "00".repeat(64), isDemoAccount = true)
 
         assertEquals("claim happens once regardless of server count", 1, server.claimedUsernames.size)
         assertEquals(2, server.issuedAuthCodes.size)

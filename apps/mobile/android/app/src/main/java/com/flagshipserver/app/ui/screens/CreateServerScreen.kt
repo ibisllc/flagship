@@ -1510,7 +1510,9 @@ internal suspend fun mintRecipeBundle(
         expiresAt = expiresAt,
         adminRootPubKey = adminRootPubBytes,
     )
-    val authCodeUserSig = irk.sign(authCodeBytesObj.canonicalBytes())
+    // A real account's code is admitted on a `com.server-create` command (Q01 P34), so it carries the 64-zero-byte
+    // marker; the IRK blob signature below commits to it. A demo account holds no credential and signs with its IRK.
+    val authCodeUserSig = if (isDemoAccount) irk.sign(authCodeBytesObj.canonicalBytes()) else com.flagshipserver.app.core.ServerCreateCommands.AUTH_CODE_MARKER
     val authCodeUserSigHex = HexUtil.encode(authCodeUserSig)
 
     val installBlobBytesObj = InstallBlobBytes(
@@ -1712,6 +1714,27 @@ internal fun debugGrantEnvelope(
     return DebugAccess.envelopeJson(grant, DebugAccess.sign(grant, signer))
 }
 
+/**
+ * The `com.server-create` and `com.rck-register` commands for one server, signed by this phone's own credential
+ * (permission `admin`). Null on a phone with no credential. The slot reservation, if it came first, already moved the
+ * head: the session is loaded from the store, which `ServerSlot.reserve` keeps current.
+ */
+internal suspend fun creationCommandsForThisPhone(
+    code: AuthCodeBytes,
+    subdomain: String,
+    rckPubHex: String,
+    reason: String,
+    store: com.flagshipserver.app.keystore.PhoneCredentialStore = com.flagshipserver.app.keystore.PhoneCredentialStore.shared,
+): Pair<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>? {
+    if (!store.hasCredential()) return null
+    val session = store.session(System.currentTimeMillis()) ?: return null
+    val now = { System.currentTimeMillis() }
+    val signer: suspend () -> com.flagshipserver.app.core.pq.CredentialSigner = { store.signer(reason) }
+    val create = session.signCommand("com.server-create", payload = com.flagshipserver.app.core.ServerCreateCommands.serverCreatePayload(code), now = now, signer = signer)
+    val rck = session.signCommand("com.rck-register", payload = com.flagshipserver.app.core.ServerCreateCommands.rckRegisterPayload(subdomain, rckPubHex), now = now, signer = signer)
+    return create.wire() to rck.wire()
+}
+
 /** The QR delivery's order: `.com` accepts the server, then the recipe goes out.
  *  A refusal throws before [deliver] runs. */
 internal suspend fun registerThenDeliver(register: suspend () -> Unit, deliver: suspend () -> Unit) {
@@ -1743,13 +1766,49 @@ internal suspend fun registerControlPlane(
     authCodeUserSig: String,
     /** A retail claim keeps the key that signs here for the box key registration (one biometric). */
     keepSigner: ((com.flagshipserver.app.core.RetailClaimSigner) -> Unit)? = null,
+    /** The two create commands, signed by this phone's credential; null on a phone with none (a seam for tests). */
+    commandsFor: suspend (AuthCodeBytes, String, String, String) -> Pair<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>? =
+        { code, subdomain, rckPubHex, reason -> creationCommandsForThisPhone(code, subdomain, rckPubHex, reason) },
+    isDemoAccount: Boolean = authCodeUserSig != HexUtil.encode(com.flagshipserver.app.core.ServerCreateCommands.AUTH_CODE_MARKER),
 ) {
     val now = System.currentTimeMillis()
     val wire = bundle.blob.authCode
     val pinsRoot = wire.adminRootPubKey != null
     val rckSigner = if (pinsRoot) Keystore.adminRootKey(FSStrings.get(R.string.add_to_your_account, wire.serverName))
     else Keystore.adminSigningKey(FSStrings.get(R.string.authorize_server_routing))
-    val adminSignature = if (pinsRoot) {
+    val codeWire = AuthCodeWire(
+        version = wire.version,
+        serial = wire.serial,
+        username = wire.username,
+        serverName = wire.serverName,
+        serverDomain = wire.serverDomain,
+        delegatedPubKey = wire.delegatedPubKey,
+        userPubKey = wire.userPubKey,
+        issuedAt = wire.issuedAt,
+        expiresAt = wire.expiresAt,
+        adminRootPubKey = wire.adminRootPubKey,
+    )
+    if (isDemoAccount) {
+        flagshipServer.issueAuthCode(AuthCodeIssueRequest(code = codeWire, signature = authCodeUserSig))
+        flagshipServer.registerRck(
+            RckRegisterRequest(
+                request = RckRegisterRequest.Inner(
+                    username = bundle.blob.username,
+                    subdomain = bundle.blob.serverDomain,
+                    rckPubKey = bundle.blob.rckPubKey,
+                    issuedAt = now,
+                ),
+                signature = HexUtil.encode(rckSigner.sign(
+                    RckRegister.canonicalBytes(
+                        username = bundle.blob.username,
+                        subdomain = bundle.blob.serverDomain,
+                        rckPubHex = bundle.blob.rckPubKey,
+                        issuedAt = now,
+                    ),
+                )),
+            ),
+        )
+    } else {
         val code = AuthCodeBytes(
             version = wire.version,
             serial = wire.serial,
@@ -1760,51 +1819,13 @@ internal suspend fun registerControlPlane(
             userPubKey = HexUtil.decode(wire.userPubKey) ?: error("corrupt recipe"),
             issuedAt = wire.issuedAt,
             expiresAt = wire.expiresAt,
-            adminRootPubKey = HexUtil.decode(wire.adminRootPubKey!!) ?: error("corrupt recipe"),
+            adminRootPubKey = wire.adminRootPubKey?.let { HexUtil.decode(it) ?: error("corrupt recipe") },
         )
-        HexUtil.encode(rckSigner.sign(code.adminCanonicalBytes()))
-    } else {
-        null
+        val (create, rck) = commandsFor(code, bundle.blob.serverDomain, bundle.blob.rckPubKey, FSStrings.get(R.string.add_to_your_account, wire.serverName))
+            ?: throw com.flagshipserver.app.core.HttpException(403, """{"error":"Only an admin device of this account can add servers.","code":"add-server-admin-only"}""")
+        flagshipServer.issueAuthCode(AuthCodeIssueRequest(code = codeWire, command = create))
+        flagshipServer.registerRck(RckRegisterRequest(command = rck, subdomain = bundle.blob.serverDomain))
     }
-
-    flagshipServer.issueAuthCode(
-        AuthCodeIssueRequest(
-            code = AuthCodeWire(
-                version = bundle.blob.authCode.version,
-                serial = bundle.blob.authCode.serial,
-                username = bundle.blob.authCode.username,
-                serverName = bundle.blob.authCode.serverName,
-                serverDomain = bundle.blob.authCode.serverDomain,
-                delegatedPubKey = bundle.blob.authCode.delegatedPubKey,
-                userPubKey = bundle.blob.authCode.userPubKey,
-                issuedAt = bundle.blob.authCode.issuedAt,
-                expiresAt = bundle.blob.authCode.expiresAt,
-                adminRootPubKey = bundle.blob.authCode.adminRootPubKey,
-            ),
-            signature = authCodeUserSig,
-            adminSignature = adminSignature,
-        ),
-    )
-
-    val rckSig = HexUtil.encode(rckSigner.sign(
-        RckRegister.canonicalBytes(
-            username = bundle.blob.username,
-            subdomain = bundle.blob.serverDomain,
-            rckPubHex = bundle.blob.rckPubKey,
-            issuedAt = now,
-        ),
-    ))
-    flagshipServer.registerRck(
-        RckRegisterRequest(
-            request = RckRegisterRequest.Inner(
-                username = bundle.blob.username,
-                subdomain = bundle.blob.serverDomain,
-                rckPubKey = bundle.blob.rckPubKey,
-                issuedAt = now,
-            ),
-            signature = rckSig,
-        ),
-    )
     if (keepSigner != null) {
         val seed = if (Keystore.hasAdminRoot()) Keystore.adminRootSeed() else null
         keepSigner(

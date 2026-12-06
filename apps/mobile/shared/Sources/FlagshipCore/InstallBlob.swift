@@ -206,6 +206,28 @@ public enum RckRegister {
     public static func canonicalBytes(username: String, subdomain: String, rckPubHex: String, issuedAt: Int64) -> Data {
         Data([canonicalTag, username, subdomain, rckPubHex, String(issuedAt)].joined(separator: "|").utf8)
     }
+
+    /// The `server` of a `com.rck-register` command (pq-suites.md §36.2; protocol `rckRegisterServerRef`): the server
+    /// joins no state before it exists, so the command commits to its name.
+    public static func serverRef(subdomain: String) -> String {
+        CanonicalJson.sha256Hex("flagship/rck-server/v1|" + subdomain.lowercased())
+    }
+}
+
+/// The two `.com` commands that create a server (Q01 P34, pq-suites.md §36): `com.server-create` names the label and
+/// commits to the exact AuthCode, `com.rck-register` registers its routing key. Signed by the creating phone's own
+/// credential (permission `admin`); the AuthCode then carries 64 zero bytes in place of the IRK signature.
+public enum ServerCreateCommands {
+    /// The signature field of a code `.com` admitted on a command (`COMMAND_AUTH_CODE_SIGNATURE`).
+    public static let authCodeMarker = Data(count: 64)
+
+    public static func serverCreatePayload(_ code: AuthCode) -> [String: JSONValue] {
+        ["name": .string(code.serverName), "authCodeDigest": .string(CanonicalJson.sha256Hex([UInt8](code.canonicalBytes())))]
+    }
+
+    public static func rckRegisterPayload(subdomain: String, rckPubHex: String) -> [String: JSONValue] {
+        ["server": .string(RckRegister.serverRef(subdomain: subdomain)), "rckPub": .string(rckPubHex)]
+    }
 }
 
 /// Revoke a previously issued auth-code so a freshly-booted box that

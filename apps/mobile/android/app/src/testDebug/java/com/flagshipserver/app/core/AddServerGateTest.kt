@@ -124,20 +124,23 @@ class AddServerGateTest {
             ),
             blobSignature = "00".repeat(64),
         )
-        registerControlPlane(server, bundle, bundle.blob.authCodeUserSignature)
+        registerControlPlane(server, bundle, bundle.blob.authCodeUserSignature, commandsFor = stubCommands)
 
+        // A real account adds a server by command (Q01 P34): the issue carries the `com.server-create` command that
+        // commits to this code, and no admin approval rides along.
         val wire = server.issuedAuthCodes.getValue("S1")
         assertEquals(pub, wire.adminRootPubKey)
-        val approval = server.issuedAdminSignatures["S1"] ?: error("no admin approval on the issue")
-        val code = AuthCode(
-            version = wire.version, serial = wire.serial, username = wire.username,
-            serverName = wire.serverName, serverDomain = wire.serverDomain,
-            delegatedPubKey = HexUtil.decode(wire.delegatedPubKey)!!,
-            userPubKey = HexUtil.decode(wire.userPubKey)!!,
-            issuedAt = wire.issuedAt, expiresAt = wire.expiresAt,
-            adminRootPubKey = HexUtil.decode(pub)!!,
+        val command = server.issuedCommands["S1"] ?: error("no com.server-create command on the issue")
+        assertEquals("com.server-create", ((command as kotlinx.serialization.json.JsonObject)["op"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals(1, server.registeredRckCommands.size)
+    }
+
+    private val stubCommands: suspend (com.flagshipserver.app.core.AuthCode, String, String, String) -> Pair<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>? = { code, subdomain, rck, _ ->
+        fun cmd(op: String, payload: kotlinx.serialization.json.JsonObject) = kotlinx.serialization.json.JsonObject(
+            mapOf("op" to kotlinx.serialization.json.JsonPrimitive(op), "payload" to payload),
         )
-        Ed25519Verify(HexUtil.decode(pub)!!).verify(HexUtil.decode(approval)!!, code.adminCanonicalBytes())
+        cmd("com.server-create", com.flagshipserver.app.core.ServerCreateCommands.serverCreatePayload(code)) to
+            cmd("com.rck-register", com.flagshipserver.app.core.ServerCreateCommands.rckRegisterPayload(subdomain, rck))
     }
 
     @Test
@@ -179,7 +182,7 @@ class AddServerGateTest {
         var delivered = false
         try {
             registerThenDeliver(
-                register = { registerControlPlane(server, bundle, bundle.blob.authCodeUserSignature) },
+                register = { registerControlPlane(server, bundle, bundle.blob.authCodeUserSignature, commandsFor = stubCommands) },
                 deliver = { delivered = true },
             )
             fail("the refusal must surface")

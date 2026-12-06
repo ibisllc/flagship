@@ -13,12 +13,16 @@ import {
   signAccountDirectoryRequest,
   signDeviceEndpointClaim,
   signJournalRequest,
+  rckRegisterServerRef,
+  signAuthCode,
+  signAuthCodeAdmin,
   signRegisterRck,
   type JournalRequest,
   type Keypair,
   type RegisterRck,
 } from "@flagship/protocol";
-import { REAL_PRIMARY_DEVICE_ID, createRealAccount, issueAuthCode, mintDeviceGrant, newAuthCode, type Account } from "../lib/fleet.js";
+import { REAL_PRIMARY_DEVICE_ID, authCodeWire, createRealAccount, issueAuthCode, mintDeviceGrant, newAuthCode, type Account } from "../lib/fleet.js";
+import { signCreateCommand } from "../lib/accountHistory.js";
 import { accountReadHeaders } from "../readToken.js";
 import { ADMIN, CONTROL, SERVICES, adminHeaders, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import type { Group } from "./types.js";
@@ -118,37 +122,29 @@ export const realAccount: Group = {
       assert(r.status === 403 && r.json?.code === ADMIN_ONLY, `${what}: expected 403 ${ADMIN_ONLY}, got ${r.status}: ${short(r.text)}`);
       assert(/Only an admin device of this account can add servers/.test(r.json?.error ?? ""), `${what}: sentence ${short(r.json?.error)}`);
     };
-    await rec.check("an IRK-only AuthCode for a new server is refused (403 add-server-admin-only, with the sentence)", async () => {
-      refusedAdminOnly(await issueAuthCode(newAuthCode(acct, "spare"), irk), "IRK only");
-      refusedAdminOnly(await issueAuthCode(newAuthCode(acct, "spare"), irk, irk), "IRK as the approver");
-      return "403 ×2";
+    // The pre-0.5 forms (IRK-signed code with the admin root's approval, IRK / admin-root signed RCK) are gone for a
+    // real account (Q01 P34 cut-over): whoever signs, `.com` answers 403 add-server-admin-only.
+    const legacyIssue = (c: ReturnType<typeof newAuthCode>, approver?: Keypair) =>
+      postJson(`https://${CONTROL}/api/auth-code/issue`, {
+        code: authCodeWire(c),
+        signature: bytesToHex(signAuthCode(c, irk)),
+        ...(approver ? { adminSignature: bytesToHex(signAuthCodeAdmin(c, approver)) } : {}),
+      });
+    await rec.check("the pre-0.5 IRK-signed AuthCode is refused whoever approves it (403 add-server-admin-only, with the sentence)", async () => {
+      refusedAdminOnly(await legacyIssue(newAuthCode(acct, "spare")), "IRK only");
+      refusedAdminOnly(await legacyIssue(newAuthCode(acct, "spare"), irk), "IRK as the approver");
+      refusedAdminOnly(await legacyIssue(newAuthCode(acct, "spare"), adminRoot), "the admin root's approval");
+      return "403 ×3";
     });
-    const memberId = randomBytes(16).toString("hex");
-    const memberSeed = deriveAccountDeviceKeySeed(acct.keys.umk, user, memberId);
-    const member: Keypair = { privateKey: memberSeed, publicKey: ed.getPublicKey(memberSeed) };
-    await rec.check("a non-admin device (IRK-signed grant) can't approve one; an `admin` grant signed by the IRK is refused", async () => {
-      const g = await mintDeviceGrant(acct, memberId, member, ["browse", "install-service", "view-directory"], irk);
-      assert(g.status === 200, `member grant ${g.status}: ${short(g.text)}`);
-      refusedAdminOnly(await issueAuthCode(newAuthCode(acct, "spare"), irk, member), "member device approval");
-      const forgedAdminId = randomBytes(16).toString("hex");
-      const fs = deriveAccountDeviceKeySeed(acct.keys.umk, user, forgedAdminId);
-      const bad = await mintDeviceGrant(acct, forgedAdminId, { privateKey: fs, publicKey: ed.getPublicKey(fs) }, ["admin", "view-directory"], irk);
-      assert(bad.status === 403, `IRK-signed admin grant: expected 403, got ${bad.status}: ${short(bad.text)}`);
-      return "403 / 403";
-    });
-    await rec.check("a second admin device (admin-root-signed `admin` grant) approves a new server's AuthCode (200)", async () => {
-      const id = randomBytes(16).toString("hex");
-      const seed = deriveAccountDeviceKeySeed(acct.keys.umk, user, id);
-      const dev: Keypair = { privateKey: seed, publicKey: ed.getPublicKey(seed) };
-      const g = await mintDeviceGrant(acct, id, dev, ["admin", "view-directory"], adminRoot);
-      assert(g.status === 200, `admin grant ${g.status}: ${short(g.text)}`);
-      const r = await issueAuthCode(newAuthCode(acct, "spare"), irk, dev);
+    await rec.check("com.server-create by the account's admin credential issues the code (200); another account's command is refused", async () => {
+      const r = await issueAuthCode(acct, newAuthCode(acct, "spare"));
       assert(r.status === 200 && r.json?.serial, `issue ${r.status}: ${short(r.text)}`);
-      const root = await issueAuthCode(newAuthCode(acct, "spare2"), irk, adminRoot);
-      assert(root.status === 200, `admin root issue ${root.status}: ${short(root.text)}`);
-      return "admin device 200, admin root 200";
+      const other = await createRealAccount();
+      const wrong = await issueAuthCode(other, newAuthCode(acct, "spare2"));
+      assert(wrong.status === 403 || wrong.status === 400, `another account's command ${wrong.status}: ${short(wrong.text)}`);
+      return `200; foreign command ${wrong.status}`;
     });
-    await rec.check("RCK registration has no IRK fallback on a real account (403), the admin root registers it", async () => {
+    await rec.check("RCK registration: the pre-0.5 signed request is refused (403); com.rck-register by the admin credential registers it", async () => {
       const req: RegisterRck = { username: user, subdomain: `spare.${user}.${SERVICES}`, rckPubKey: acct.keys.rck.publicKey, issuedAt: Date.now() };
       const send = (signer: Keypair) =>
         postJson(`https://${CONTROL}/api/routing/register-rck`, {
@@ -156,9 +152,11 @@ export const realAccount: Group = {
           signature: bytesToHex(signRegisterRck(req, signer)),
         });
       refusedAdminOnly(await send(irk), "IRK-signed RCK");
-      const ok = await send(adminRoot);
-      assert(ok.status === 200 || ok.status === 409, `admin-root RCK ${ok.status}: ${short(ok.text)}`);
-      return `IRK 403, admin root ${ok.status}`;
+      refusedAdminOnly(await send(adminRoot), "admin-root-signed RCK");
+      const command = await signCreateCommand(acct, "com.rck-register", { server: rckRegisterServerRef(req.subdomain), rckPub: bytesToHex(req.rckPubKey) });
+      const ok = await postJson(`https://${CONTROL}/api/routing/register-rck`, { command, subdomain: req.subdomain });
+      assert(ok.status === 200 || ok.status === 409, `command RCK ${ok.status}: ${short(ok.text)}`);
+      return `IRK 403, admin root 403, command ${ok.status}`;
     });
     await rec.check("R's box (registered under the admin-approved code) pins R's admin root: its journal takes the admin root, not the IRK", async () => {
       const req: JournalRequest = { serverId: b.fqdn, unit: "flagship-daemon", lines: 5, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };

@@ -251,8 +251,7 @@ final class CreateServerNoReclaimTests: XCTestCase {
             username: "harry",
             server: server,
             relay: MockQrRelayClient(),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         try await driveToDelivered(vm)
 
         guard case .delivered = vm.phase else {
@@ -283,8 +282,7 @@ final class CreateServerNoReclaimTests: XCTestCase {
             username: "harry",
             server: server,
             relay: MockQrRelayClient(),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         try await driveToDelivered(vm)
         guard case .delivered = vm.phase else { return XCTFail("expected .delivered") }
 
@@ -312,8 +310,7 @@ final class CreateServerNoReclaimTests: XCTestCase {
             relay: MockQrRelayClient(),
             draftStore: CreateServerDraftStore(defaults: defaults),
             pairingDepositStore: PendingPairingDepositStore(defaults: defaults),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         vm.backupPolicy = .phoneOnly
         vm.phoneReserveBytes = 16 << 30
         try await driveToDelivered(vm)

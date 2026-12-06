@@ -14,8 +14,7 @@ final class CreateServerAdvancedToggleTests: XCTestCase {
             username: "harry",
             server: MockFlagshipServerClient(),
             relay: MockQrRelayClient(),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
     }
 
     func test_advancedOffByDefault_embedSecretsOff() {
