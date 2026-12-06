@@ -47,8 +47,6 @@ export interface AuthCodeDeps {
   now?: () => number;
   /** The account's authorization state, for `com.server-create` commands (pq-suites.md §36.3). */
   authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
-  /** Refuse the IRK-signed issue on a real account (a demo account keeps it). */
-  requireCommand?: boolean;
 }
 
 /**
@@ -166,32 +164,11 @@ export async function handleAuthCodeIssue(
     ...(adminRootPubKeyHex ? { adminRootPubKey: hexToBytes(adminRootPubKeyHex) } : {}),
   };
   if (body?.command !== undefined) return issueByCommand(deps, body.command, code, registered, now);
-  if (!registered.isDemo && deps.requireCommand) return addServerRefused();
+  // Real accounts add a server only by `com.server-create` (Q01 P34 cut-over): the IRK-signed issue and the admin
+  // root's approval are gone. A demo account (operator-run, no credentials) keeps issuing with its own key.
+  if (!registered.isDemo) return addServerRefused();
   const sig = hexToBytes(body.signature as string);
   if (!verifyAuthCode(code, sig, userPubKey)) return forbidden("invalid signature");
-
-  // Adding a server is admin-only (owner rule 2026-10-16). On a real account
-  // the AuthCode must pin the account's own admin root (the box anchors it)
-  // and carry that root's approval; a demo account (operator-run) keeps the
-  // IRK-only issue it always had.
-  if (!registered.isDemo) {
-    const pinned = registered.adminRootPubHex?.toLowerCase();
-    const adminSigHex = body.adminSignature;
-    if (!pinned || adminRootPubKeyHex !== pinned || typeof adminSigHex !== "string" || !HEX128.test(adminSigHex)) {
-      return addServerRefused();
-    }
-    const adminSig = hexToBytes(adminSigHex);
-    const authz = await authorizeAddServer(
-      { grants: deps.grants, now: deps.now },
-      {
-        username: userV.label,
-        userRec: registered,
-        verifyWith: (pub) => verifyAuthCodeAdmin(code, adminSig, hexToBytes(pub)),
-        now,
-      },
-    );
-    if (!authz.ok) return addServerRefused();
-  }
 
   const out = await deps.storage.put({
     serial: code.serial,

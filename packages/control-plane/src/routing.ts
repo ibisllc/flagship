@@ -80,8 +80,6 @@ export interface RoutingDeps {
   now?: () => number;
   /** The account's authorization state, for `com.rck-register` commands (pq-suites.md §36). */
   authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
-  /** Refuse the pre-0.5 IRK/admin-root signed request on a real account (a demo account keeps it). */
-  requireCommand?: boolean;
 }
 
 interface RegisterBody {
@@ -143,25 +141,14 @@ export async function handleRegisterRck(
     issuedAt: r.issuedAt,
   };
   const sig = hexToBytes(body.signature);
-  // SENSITIVE (v1-sec GAP 4): claiming a subdomain's routing target is an
-  // authority-bearing op, and a step of adding a server, which is admin-only
-  // (owner rule 2026-10-16): on a real account only the admin root (or an
-  // admin-granted device) signs it, and an account with no admin root can't.
-  // A demo account keeps the sensitive-op gate it had.
-  const gateDeps = { grants: deps.grants, now: deps.now };
-  const gateArgs = {
-    username: r.username.toLowerCase(),
-    userRec,
-    verifyWith: (pub: string) => verifyRegisterRck(claim, sig, hexToBytes(pub)),
-  };
-  if (userRec.isDemo) {
-    const authz = await authorizeSensitiveComOp(gateDeps, gateArgs);
-    if (!authz.ok) return forbidden("invalid signature");
-  } else {
-    if (deps.requireCommand) return addServerRefused();
-    const authz = await authorizeAddServer(gateDeps, gateArgs);
-    if (!authz.ok) return addServerRefused();
-  }
+  // Real accounts register an RCK only by `com.rck-register` (Q01 P34 cut-over); the IRK / admin-root signed request
+  // is kept for a demo account (operator-run, no credentials), under the sensitive-op gate it always had.
+  if (!userRec.isDemo) return addServerRefused();
+  const authz = await authorizeSensitiveComOp(
+    { grants: deps.grants, now: deps.now },
+    { username: r.username.toLowerCase(), userRec, verifyWith: (pub: string) => verifyRegisterRck(claim, sig, hexToBytes(pub)) },
+  );
+  if (!authz.ok) return forbidden("invalid signature");
   return registerRckClaim(deps, r.username, r.subdomain, r.rckPubKey, now);
 }
 

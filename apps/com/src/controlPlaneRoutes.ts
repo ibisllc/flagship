@@ -460,8 +460,6 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * name is open to everyone. During the window a name whose `<name>.com` is
    * registered is reserved for that domain's holder.
    */
-  /** "1": a real account may register an RCK only by a `com.rck-register` command (Q01 P34). */
-  COM_REQUIRE_COMMAND_AUTH?: string;
   DIBS_WINDOW_START?: string;
   DIBS_WINDOW_END?: string;
   DB?: D1Database;
@@ -1804,7 +1802,6 @@ export async function tryControlPlane(
           grants: storage.deviceCapabilityGrants,
           apex: env.SERVICES_APEX,
           authState: authStateDeps(storage, env),
-          requireCommand: env.COM_REQUIRE_COMMAND_AUTH === "1",
           // The zone's root wildcard answers the new box's name; this only
           // clears the account's legacy records, which would stop it.
           ...(() => {
@@ -2428,7 +2425,6 @@ export async function tryControlPlane(
           grants: storage.deviceCapabilityGrants,
           apex: env.SERVICES_APEX,
           authState: authStateDeps(storage, env),
-          requireCommand: env.COM_REQUIRE_COMMAND_AUTH === "1",
         },
         await readJson(request),
       ),

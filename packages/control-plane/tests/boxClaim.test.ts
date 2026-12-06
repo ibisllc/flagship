@@ -65,6 +65,9 @@ async function world(opts: { demo?: boolean } = {}) {
     expiresAt: NOW + 3_600_000,
     ...(opts.demo ? {} : { adminRootPubKey: admin.publicKey }),
   };
+  // The IRK-signed issue is a demo account's only (Q01 P34 cut-over): issue as one, then make the account real again.
+  const real = (await s.usernames.get("harry"))!;
+  await s.usernames.put({ ...real, isDemo: true });
   const r = await handleAuthCodeIssue(
     { storage: s.authCodes, usernames: s.usernames, grants: s.deviceCapabilityGrants, now: () => NOW },
     {
@@ -74,6 +77,7 @@ async function world(opts: { demo?: boolean } = {}) {
     } as never,
   );
   expect(r.status).toBe(200);
+  await s.usernames.put(real);
   const deps = { boxClaims, authCodes: s.authCodes, usernames: s.usernames, grants: s.deviceCapabilityGrants, now: () => NOW + 1_000 };
   return { s, boxClaims, c, deps };
 }

@@ -67,8 +67,8 @@ describe("com.rck-register", () => {
     expect(second.status).toBe(first.status);
   });
 
-  it("with requireCommand a real account's signed request is refused, a command still works", async () => {
-    const { deps } = await setup({ requireCommand: true });
+  it("a real account's signed request is refused, a command still works", async () => {
+    const { deps } = await setup();
     const legacy = await handleRegisterRck(deps, { request: { username: "fresh-poppy", subdomain: SUB, rckPubKey: RCK, issuedAt: NOW }, signature: "ab".repeat(64) });
     expect(legacy.status).toBe(403);
     expect((await handleRegisterRck(deps, reg(ACCOUNT.lifecycle))).status).toBe(200);
