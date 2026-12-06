@@ -751,6 +751,7 @@ pub enum RelayLogBody {
         name_hash: String,
         box_pub: String,
         reg_gen: u64,
+        stk_binding_digest: Option<String>,
     },
     BoxRevoke {
         box_pub: String,
@@ -838,11 +839,14 @@ pub fn parse_relay_log_entry(e: &RelayLogEntry) -> Result<RelayLogBody, MeshErro
         "box-register" => {
             hex64("f1 nameHash", &e.f1)?;
             hex64("f2 boxPub", &e.f2)?;
-            empty("f4", &e.f4)?;
+            if !e.f4.is_empty() {
+                hex64("f4 stkBindingDigest", &e.f4)?;
+            }
             Ok(RelayLogBody::BoxRegister {
                 name_hash: e.f1.clone(),
                 box_pub: e.f2.clone(),
                 reg_gen: decimal("f3 regGen", &e.f3, 1)?,
+                stk_binding_digest: (!e.f4.is_empty()).then(|| e.f4.clone()),
             })
         }
         "box-revoke" => {
@@ -938,11 +942,12 @@ pub fn make_relay_log_entry(
             name_hash,
             box_pub,
             reg_gen,
+            stk_binding_digest,
         } => (
             name_hash.clone(),
             box_pub.clone(),
             reg_gen.to_string(),
-            String::new(),
+            stk_binding_digest.clone().unwrap_or_default(),
         ),
         RelayLogBody::BoxRevoke { box_pub, reg_gen } => (
             box_pub.clone(),
@@ -1110,6 +1115,7 @@ pub fn newer_relay_log_head(a: Option<&RelayLogHead>, b: &RelayLogHead) -> bool 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayLogBox {
     pub box_pub: String,
+    pub stk_binding_digest: Option<String>,
     pub reg_gen: u64,
     pub sequence: u64,
 }
@@ -1179,6 +1185,7 @@ impl RelayLogState {
                 name_hash,
                 box_pub,
                 reg_gen,
+                stk_binding_digest,
             } => {
                 if let Some(had) = self.boxes_by_name.get(&name_hash)
                     && had.box_pub != box_pub
@@ -1198,6 +1205,7 @@ impl RelayLogState {
                     RelayLogBox {
                         box_pub: box_pub.clone(),
                         reg_gen,
+                        stk_binding_digest,
                         sequence: seq,
                     },
                 );
