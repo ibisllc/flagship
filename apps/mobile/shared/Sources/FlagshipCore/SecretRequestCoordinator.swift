@@ -42,8 +42,8 @@ public final class SecretRequestCoordinator {
         case notFromRecipe(String)
         /// A server not pinned yet was approved where its code was not on screen.
         case codeNotShown(String)
-        /// Boot unlock v2 refused under strict (`BootUnlockV2` codes).
-        case quantumSafe(String)
+        /// A start-up unlock is answered with this phone's own credential, not by this coordinator (Q01 P19).
+        case unlockUsesCredential
 
         public var errorDescription: String? {
             switch self {
@@ -63,10 +63,8 @@ public final class SecretRequestCoordinator {
                 return FirstContact.notFromRecipeText
             case .codeNotShown:
                 return String(localized: "Check this server's code before you approve it. Open Server approvals in Activity.")
-            case .quantumSafe("phone-cannot-sign-hybrid"):
-                return String(localized: "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).")
-            case .quantumSafe:
-                return String(localized: "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.")
+            case .unlockUsesCredential:
+                return String(localized: "Approve this start-up from the server's page. It uses this phone's own key.")
             }
         }
     }
@@ -86,9 +84,8 @@ public final class SecretRequestCoordinator {
         /// unlock request from a box whose disk is still shut) the boot key
         /// the STK vouched for. nil means the STK.
         public var recipientPubHex: String? = nil
-        /// Boot unlock v2: the box's verified material and this request's per-boot reply key.
-        public var pqMaterial: BootUnlockV2.Material? = nil
-        public var replyKemPubHex: String? = nil
+        /// A start-up unlock on v3 (Q01 P19): answered by `BootUnlockV3Flow` with this phone's credential, not by this coordinator.
+        public var unlockV3: BootUnlockV3Flow.Pending? = nil
         public init(pending: PendingSecretRequest, stkPubHex: String, trust: FirstContactTrust = .pinned,
                     studioConfirmed: Bool = false, recipientPubHex: String? = nil) {
             self.pending = pending
@@ -124,22 +121,9 @@ public final class SecretRequestCoordinator {
     /// existing call site + test signs under the IRK, byte-for-byte unchanged.
     /// In the memoized boot ceremony this resolves from the SAME
     /// single-biometric key cache as `irkProvider`, so authorizing a box costs
-    /// no extra Face ID. Only the entitlement mint uses it — the box-sealed
-    /// auto-unlock lease + every boot/mailbox AUTH envelope stay IRK (the boot
-    /// worker gates the lease on the owner IRK, not the admin root).
+    /// no extra Face ID. Only the entitlement mint uses it; every boot/mailbox
+    /// AUTH envelope stays IRK.
     private let orderKeyProvider: () async throws -> Curve25519.Signing.PrivateKey?
-    /// The phone's Ed25519 unseal seeds for a serverDomain (BAK, then IRK). No
-    /// longer read: routine unlocks take the disk key from `diskKeyProvider`.
-    private let unsealSeedProvider: (String) async throws -> [Data]
-    /// Returns the watch-delegate signing key if the user has opted into
-    /// quick-approve-from-Watch on THIS device, else nil. When present, a
-    /// boot UNLOCK approval signs the boot-worker Authorization header with
-    /// the delegate key (role="delegate") instead of the IRK — so no fresh
-    /// biometric prompt fires for the header. nil ⇒ today's IRK path.
-    /// Injectable; defaults to "no delegate" so every existing call site is
-    /// unchanged. (Auto-lease deposit uses the IRK and the entitlement mint the
-    /// admin root — the delegate is scoped to the boot-approval response alone.)
-    private let watchDelegateKeyProvider: () -> Curve25519.Signing.PrivateKey?
     private let now: () -> Int64
     private let nonceGen: () -> Data
     /// The box keys this device pinned: the only trust anchor for a server's key.
@@ -151,40 +135,20 @@ public final class SecretRequestCoordinator {
     private let wildcardGrants: ServerWildcardGrantKeeper
     /// The box keys this device pinned; a reply is never sealed to another.
     private let pins: BoxKeyPins
-    /// Boot unlock v2: the owner key's hybrid half on this device (nil when it holds none).
-    private let ownerPqProvider: (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner?
-    /// Whether the server's policy (as this device replays it) is strict.
-    private let strictFor: (String) -> Bool
-    /// The server's disk key for a routine unlock, or nil when this device holds none. Routine unlocks never read
-    /// `.com`'s disk-key backup (pq-suites.md §31.2); nil fails the unlock as `noSealedLuksKey`.
-    private let diskKeyProvider: (String) async throws -> Data?
-
-    /// The owner key's hybrid public key and a signer for it.
-    public struct OwnerPqSigner {
-        public let publicKey: [UInt8]
-        public let sign: BootUnlockV2.OwnerSigner
-        public init(publicKey: [UInt8], sign: @escaping BootUnlockV2.OwnerSigner) { self.publicKey = publicKey; self.sign = sign }
-    }
 
     public init(
         mailbox: SecretMailboxClient,
         username: String,
         irkProvider: @escaping () async throws -> Curve25519.Signing.PrivateKey,
-        unsealSeedProvider: @escaping (String) async throws -> [Data],
         orderKeyProvider: @escaping () async throws -> Curve25519.Signing.PrivateKey? = { nil },
-        watchDelegateKeyProvider: @escaping () -> Curve25519.Signing.PrivateKey? = { nil },
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         nonceGen: @escaping () -> Data = { SecretRequestCoordinator.randomNonce() },
         serverKeys: ServerKeyPins = ServerKeyPins(),
         firstContactSecrets: FirstContactSecretStore = KeychainFirstContactSecrets(),
         studioSeen: StudioSeenStore = .shared,
         wildcardGrants: ServerWildcardGrantKeeper = .shared,
-        pins: BoxKeyPins? = nil,
-        ownerPqProvider: @escaping (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner? = { _ in nil },
-        strictFor: @escaping (String) -> Bool = { _ in false },
-        diskKeyProvider: @escaping (String) async throws -> Data? = { _ in nil }
+        pins: BoxKeyPins? = nil
     ) {
-        self.diskKeyProvider = diskKeyProvider
         // One pin store: the PQ pins are a view of `serverKeys`.
         let boxPins = pins ?? BoxKeyPins(serverKeys: serverKeys)
         self.pins = boxPins
@@ -192,14 +156,10 @@ public final class SecretRequestCoordinator {
         self.firstContactSecrets = firstContactSecrets
         self.studioSeen = studioSeen
         self.wildcardGrants = wildcardGrants
-        self.ownerPqProvider = ownerPqProvider
-        self.strictFor = strictFor
         self.mailbox = mailbox
         self.username = username
         self.irkProvider = irkProvider
-        self.unsealSeedProvider = unsealSeedProvider
         self.orderKeyProvider = orderKeyProvider
-        self.watchDelegateKeyProvider = watchDelegateKeyProvider
         self.now = now
         self.nonceGen = nonceGen
     }
@@ -273,24 +233,13 @@ public final class SecretRequestCoordinator {
             // sight never pins a key that could sign anything (test-vectors/ed25519-low-order).
             guard Ed25519Keys.isAcceptableHex(stkHex),
                   SecretRequest.verify(request, signature: sig, stkPub: echoKey) else { continue }
-            var v = VerifiedRequest(
+            let v = VerifiedRequest(
                 pending: pending,
                 stkPubHex: stkHex,
                 trust: trust(for: pending, stkPubHex: stkHex, purpose: purpose),
                 studioConfirmed: studioSeen.confirmed(serverDomain: pending.serverDomain, stkPubHex: stkHex),
                 recipientPubHex: recipient
             )
-            // Boot unlock v2: the box's hybrid material through the pinned STK, then the request's
-            // hybrid signature under the boot key's hybrid key. Anything that fails leaves v1.
-            if let boot = recipient, let text = pending.pqJSON,
-               let material = await BootKey.v2Material(username: username, serverDomain: pending.serverDomain,
-                                                       bootPubHex: boot, mailbox: mailbox, pins: pins, now: now()),
-               let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
-               let kem = try? BootUnlockV2.verifyRequest(serverDomain: pending.serverDomain, bootPubHex: boot, purpose: pending.purpose,
-                                                         nonceHex: pending.requestNonceHex, issuedAt: pending.issuedAt, pq: obj, material: material) {
-                v.pqMaterial = material
-                v.replyKemPubHex = HexUtil.encode(Data(kem))
-            }
             verified.append(v)
         }
         return verified
@@ -309,19 +258,14 @@ public final class SecretRequestCoordinator {
 
     // MARK: - 2. Confirm (one tap = the human backstop)
 
-    /// The user has confirmed "yes, this is my box". Perform the crypto +
-    /// post the reply. When `depositAutoLease` is true (the server's chosen
-    /// boot-unlock mode is "auto"), ALSO deposit a box-sealed lease so future
-    /// boots self-unlock without the phone — returns the lease id (store it
-    /// per-server for the kill switch). Otherwise returns nil.
-    @discardableResult
-    public func confirmAndRespond(
-        _ verified: VerifiedRequest,
-        depositAutoLease: Bool = false
-    ) async throws -> String? {
+    /// The user has confirmed "yes, this is my box": answers a serve authorization (entitlement): mints the admin-root
+    /// RootEntitlement carrier and posts it. A start-up unlock is answered with this phone's own credential
+    /// (`BootUnlockV3Flow`, Q01 P19), never here: the old IRK-signed disk-key reply and auto-unlock lease are gone.
+    public func confirmAndRespond(_ verified: VerifiedRequest) async throws {
         guard let purpose = verified.purpose else {
             throw CoordinatorError.purposeUnsupported(verified.pending.purpose)
         }
+        guard purpose == .entitlement else { throw CoordinatorError.unlockUsesCredential }
         guard let stkPubData = HexUtil.decode(verified.stkPubHex), stkPubData.count == 32,
               let nonce = HexUtil.decode(verified.pending.requestNonceHex)
         else {
@@ -336,23 +280,9 @@ public final class SecretRequestCoordinator {
         case .pinned: pinsNow = false
         case .firstSight(_, let pinsOnApprove): pinsNow = pinsOnApprove
         }
-        let firstSight = standing != .pinned
         // Before any prompt: a pinned server's key must still be the pin.
         if standing == .pinned {
             try pins.require(username: username, serverDomain: verified.serverDomain, reportedHex: verified.stkPubHex)
-        }
-        // Only a disk unlock goes to the boot key, and only one the STK vouched for: the pinned
-        // boot key, or (before a pin) the one checked under the STK at fetch time.
-        var recipientData = stkPubData
-        let bootRecipient = verified.recipientPubHex.flatMap { $0 != verified.stkPubHex ? $0 : nil }
-        if let boot = bootRecipient {
-            guard purpose == .unlockKey, let d = HexUtil.decode(boot), d.count == 32 else {
-                throw CoordinatorError.directoryMissingServer(verified.serverDomain)
-            }
-            if standing == .pinned, boot != pins.pinnedBootKey(username: username, serverDomain: verified.serverDomain) {
-                throw CoordinatorError.keyChanged(verified.serverDomain)
-            }
-            recipientData = d
         }
         let request = SecretRequest(
             serverDomain: verified.serverDomain,
@@ -361,67 +291,19 @@ public final class SecretRequestCoordinator {
             nonce: nonce,
             issuedAt: verified.pending.issuedAt
         )
-        // The entitlement names the STK; the disk key is sealed to `recipientData`.
-        var sealRequest = request
-        sealRequest.stkPub = recipientData
-        // A watch delegate signs the boot-response header for a plain UNLOCK
-        // approval (no auto-lease). That path needs the IRK for NOTHING, so we
-        // never call irkProvider() and no biometric prompt fires — the whole
-        // point of the feature. The auto-lease deposit uses the IRK and the
-        // entitlement mint the admin master root (Slice D) — but every
-        // entitlement path still needs the IRK for its mailbox/boot AUTH
-        // envelope, and the delegate is scoped to the boot-approval response
-        // alone, so we resolve the IRK lazily only when a branch needs it.
-        // A first sight is approved on the phone with the account key, never by the watch delegate.
-        // A strict server needs the owner key's hybrid signature, so the watch's quick approve
-        // (no IRK) does not apply to it either: the phone asks for the account key.
-        let strict = strictFor(verified.serverDomain)
-        let delegateKey: Curve25519.Signing.PrivateKey? =
-            (purpose == .unlockKey && !depositAutoLease && !firstSight && !strict) ? watchDelegateKeyProvider() : nil
-        let irk: Curve25519.Signing.PrivateKey? =
-            delegateKey == nil ? try await irkProvider() : nil
-        func requireIrk() throws -> Curve25519.Signing.PrivateKey {
-            // Unreachable when delegateKey != nil — every IRK-consuming branch
-            // runs only on the delegate==nil path, where irk was resolved above.
-            guard let irk else { throw CoordinatorError.purposeUnsupported("internal: missing IRK") }
-            return irk
-        }
-
+        let irk = try await irkProvider()
         // First blessing: pin the key, then everything below is sealed to the pin.
-        var orderKeyForGrant: Curve25519.Signing.PrivateKey?
         if pinsNow {
             guard serverKeys.pin(stkPubData, for: verified.serverDomain) else {
                 throw CoordinatorError.keyChanged(verified.serverDomain)
             }
             firstContactSecrets.delete(for: verified.serverDomain)
             studioSeen.forget(verified.serverDomain)
-            // The boot key checked before the pin is sealed to only once the pinned STK vouches for it.
-            if let boot = bootRecipient,
-               await BootKey.forServer(username: username, serverDomain: verified.serverDomain, mailbox: mailbox, pins: pins) != boot {
-                throw CoordinatorError.keyChanged(verified.serverDomain)
-            }
         }
-
-        let sealedHex: String
-        var unlockKey: Data?
-        switch purpose {
-        case .unlockKey:
-            let reply = try await buildUnlockReply(request: sealRequest, verified: verified, irk: irk, strict: strict)
-            sealedHex = reply.sealedHex
-            unlockKey = reply.luksKey
-        case .entitlement:
-            // Slice D — the RootEntitlement is an admin "authorize this box"
-            // order: sign it under the admin master root when present (else the
-            // IRK). Resolving the order key here reuses the memoized ceremony
-            // key cache, so no extra biometric fires beyond the one that opened
-            // the IRK above. The boot-response AUTH envelope below stays IRK.
-            let orderKey = try await orderKeyProvider()
-            orderKeyForGrant = orderKey
-            sealedHex = try buildEntitlementReply(
-                request: request, irk: try requireIrk(), orderKey: orderKey
-            )
-        }
-
+        // The RootEntitlement is an admin "authorize this box" order: it signs under the admin master root when this
+        // device holds one (resolved from the same memoized ceremony cache as the IRK), else the IRK.
+        let orderKey = try await orderKeyProvider()
+        let sealedHex = try buildEntitlementReply(request: request, irk: irk, orderKey: orderKey)
         let body = SecretResponseBody(
             serverDomain: request.serverDomain,
             requestNonceHex: HexUtil.encode(nonce),
@@ -429,121 +311,24 @@ public final class SecretRequestCoordinator {
             sealed: sealedHex,
             issuedAt: now()
         )
-        // The sealed reply goes to the dedicated boot worker (where the box
-        // polls), authed via the Flagship-Boot-v1 header — delegate-signed when
-        // the user opted into quick-approve, owner-IRK-signed otherwise.
-        let respAuth: String
-        if let delegateKey {
-            respAuth = try BootAuth.delegateHeader(
-                serverDomain: request.serverDomain,
-                method: "POST",
-                path: "/api/boot/response",
-                delegateKey: delegateKey,
-                now: now(),
-                nonce: nonceGen()
-            )
-        } else {
-            respAuth = try BootAuth.ownerHeader(
-                serverDomain: request.serverDomain,
-                method: "POST",
-                path: "/api/boot/response",
-                irk: try requireIrk(),
-                now: now(),
-                nonce: nonceGen()
-            )
-        }
+        // The reply goes to the dedicated boot worker (where the box polls), authed with the owner-IRK header.
+        let respAuth = try BootAuth.ownerHeader(
+            serverDomain: request.serverDomain,
+            method: "POST",
+            path: "/api/boot/response",
+            irk: irk,
+            now: now(),
+            nonce: nonceGen()
+        )
         try await mailbox.postResponse(response: body, bootAuth: respAuth)
-
-        // Fold "authorize it to serve" INTO this unlock approval: when the owner
-        // IRK is in hand (i.e. NOT the watch-delegate quick path, which has no
-        // IRK and can't authorize serving), pre-deposit an owner-IRK-signed
-        // entitlement for the box's STK so it comes online with no second tap
-        // (consent to boot ⇒ consent to serve). Best-effort — a failure never
-        // fails the unlock; the box can still fetch one via the relay.
-        // Not before a pin: a server this device made asks for its entitlement
-        // with the enrollment proof, which is what pins it.
-        if purpose == .unlockKey, let irk, !(firstSight && !pinsNow) {
-            // Slice D — the folded-in entitlement is signed under the admin
-            // master root when present (an admin-pinned box rejects an
-            // IRK-signed one), else the IRK. Best-effort: the order key is
-            // resolved from the same memoized ceremony cache (no extra
-            // biometric), and a failure just skips the pre-deposit — the box
-            // still gets one via an explicit entitlement request.
-            let orderKey = try? await orderKeyProvider()
-            orderKeyForGrant = orderKey ?? nil
-            try? await depositEntitlement(request: request, irk: irk, orderKey: orderKey ?? nil)
-        }
-
-        // The app-name grant, signed in the same biometric session over the
-        // PINNED key with the sensitive-order key (admin root where pinned, else
-        // the IRK), kept until the server takes it. Best-effort.
-        if pinsNow, let key = orderKeyForGrant ?? irk {
+        // The app-name grant, signed in the same biometric session over the PINNED key with the sensitive-order key
+        // (admin root where pinned, else the IRK), kept until the server takes it. Best-effort.
+        if pinsNow {
             try? wildcardGrants.sign(username: username, serverDomain: verified.serverDomain,
-                                     pinnedStk: stkPubData, key: key, issuedAt: now())
+                                     pinnedStk: stkPubData, key: orderKey ?? irk, issuedAt: now())
             let domain = verified.serverDomain, grants = wildcardGrants, pins = serverKeys
             Task { await grants.deliverKept(domain, pins: pins) }
         }
-
-        // "auto" mode: deposit a box-sealed lease so the box self-unlocks on
-        // future reboots (the user's IRK authorizes it here — I2). Only for
-        // unlock-key; the key is the one we just recovered, never `.com`-visible.
-        if depositAutoLease, purpose == .unlockKey, let key = unlockKey, !(firstSight && !pinsNow) {
-            return try await depositAutoUnlockLease(request: sealRequest, luksKey: key, irk: try requireIrk(),
-                                                    material: verified.pqMaterial, strict: strict)
-        }
-        return nil
-    }
-
-    /// Mint an admin-root-signed (owner-IRK when no admin root) RootEntitlement
-    /// for this box's STK and DEPOSIT it on `.com` so the box claims it on first
-    /// boot without a separate "authorize to serve" tap. The carrier is the
-    /// PUBLIC entitlement (what the box presents at the hub HELLO), not a secret.
-    /// Reuses the relay responder's mint.
-    private func depositEntitlement(
-        request: SecretRequest,
-        irk: Curve25519.Signing.PrivateKey,
-        orderKey: Curve25519.Signing.PrivateKey?
-    ) async throws {
-        let carrierHex = try buildEntitlementReply(request: request, irk: irk, orderKey: orderKey)
-        let auth = try buildMailboxAuth(irk: irk)
-        let body = PairingDepositBody(
-            auth: auth.auth,
-            authSignature: auth.authSignature,
-            deposit: PairingDepositBody.Deposit(
-                serverDomain: request.serverDomain,
-                requestNonceHex: HexUtil.encode(nonceGen()),
-                stkPub: HexUtil.encode(request.stkPub),
-                sealed: carrierHex,
-                issuedAt: now()
-            )
-        )
-        try await mailbox.depositEntitlement(serverDomain: request.serverDomain, body: body)
-    }
-
-    /// One-tap approval for the directory-driven server card. The pod's cheap
-    /// `awaitingUnlock` flag (no biometric) tells the UI a request is pending,
-    /// so — unlike the full approvals list — there's no separate "check" step.
-    /// This fetches + re-verifies the live unlock-key request for `serverDomain`
-    /// and responds, all under ONE biometric when the coordinator's key
-    /// providers are memoized (see the card's `makeCoordinator`). Throws
-    /// `.noPendingRequest` if the box already gave up between the directory
-    /// refresh and the tap. Returns the lease id when an auto lease was
-    /// deposited, else nil.
-    @discardableResult
-    public func approvePendingUnlock(
-        serverDomain: String,
-        depositAutoLease: Bool,
-        expectedStkPubHex: String? = nil
-    ) async throws -> String? {
-        let verified = try await fetchVerifiedRequests()
-        let mine = verified
-            .filter { $0.serverDomain.lowercased() == serverDomain.lowercased() && $0.purpose == .unlockKey }
-            .sorted { $0.pending.postedAt > $1.pending.postedAt }
-        guard let live = mine.first(where: { now() <= $0.pending.expiresAt }) else {
-            throw CoordinatorError.noPendingRequest(serverDomain)
-        }
-        try Self.requireShownKey(live, expectedStkPubHex: expectedStkPubHex)
-        return try await confirmAndRespond(live, depositAutoLease: depositAutoLease)
     }
 
     /// One-tap approval for the directory-driven ENTITLEMENT card — the Box
@@ -565,7 +350,8 @@ public final class SecretRequestCoordinator {
             throw CoordinatorError.noPendingRequest(serverDomain)
         }
         try Self.requireShownKey(live, expectedStkPubHex: expectedStkPubHex)
-        return try await confirmAndRespond(live, depositAutoLease: false)
+        try await confirmAndRespond(live)
+        return nil
     }
 
     /// The server card shows the code of the key it expects before Approve; a
@@ -603,102 +389,6 @@ public final class SecretRequestCoordinator {
             request: LeaseRevokeWire(serverDomain: serverDomain, leaseId: leaseId, issuedAt: issuedAt),
             bootAuth: auth
         )
-    }
-
-    /// Deposit a long-lived box-sealed lease (the LUKS key sealed for the box's
-    /// boot key, or its STK when it has none). Returns the lease id. Private — only reachable right after a
-    /// user-confirmed unlock approval, when we hold the recovered key.
-    private func depositAutoUnlockLease(
-        request: SecretRequest,
-        luksKey: Data,
-        irk: Curve25519.Signing.PrivateKey,
-        material: BootUnlockV2.Material? = nil,
-        strict: Bool = false
-    ) async throws -> String? {
-        let issuedAt = now()
-        // A locked server takes no new lease: only an explicit, signed resume re-arms auto-unlock.
-        if BootLockStateStore().lastKnownSuspended(request.serverDomain) == true { return nil }
-        // Under a serving policy that locks the server, a lease may not outlive the deadline
-        // (SEC-DEADMAN-001); with no live deadline, no lease at all.
-        let serving = ServingStateStore()
-        guard let expiresAt = ServingLockLeaseBound.expiry(
-            requested: issuedAt + 365 * 24 * 60 * 60 * 1000,  // ~1 year; renewed on each approve
-            locks: serving.locks(request.serverDomain),
-            until: serving.until(request.serverDomain),
-            now: issuedAt
-        ) else { return nil }
-        let leaseId = AutoUnlockLeaseV2.randomLeaseId()
-        // Boot unlock v2: a v3 lease is sealed to the box's lease key and signed hybrid inside;
-        // the worker still checks the classical outer signature.
-        let owner = material != nil ? await ownerPqProvider(irk) : nil
-        let leaseVersion: Int
-        do {
-            leaseVersion = try BootUnlockV2.chooseLeaseVersion(material: material != nil, canSignHybrid: owner != nil)
-        } catch let e as BootUnlockV2.Failure { throw CoordinatorError.quantumSafe(e.code) }
-        var lease = try AutoUnlockLeaseV2.build(
-            serverDomain: request.serverDomain,
-            stkPub: request.stkPub,
-            leaseId: leaseId,
-            luksKey: luksKey,
-            issuedAt: issuedAt,
-            expiresAt: expiresAt
-        )
-        // Strict from genesis (0.5 PQ gate B-1): only a v3 lease leaves this device; there is no classical v2 sealing.
-        guard leaseVersion == 3, let material, let owner else { throw CoordinatorError.quantumSafe("box-has-no-v2") }
-        lease.sealedKey = Data(try BootUnlockV2.sealLease(
-            serverDomain: request.serverDomain, bootPubHex: HexUtil.encode(request.stkPub), leaseId: leaseId,
-            issuedAt: issuedAt, expiresAt: expiresAt, leaseKemPublicKey: material.leaseKemPublicKey,
-            diskKey: [UInt8](luksKey), ownerHybridPublicKey: owner.publicKey, sign: owner.sign))
-        let sig = try lease.sign(with: irk)
-        let depositAuth = try BootAuth.ownerHeader(
-            serverDomain: lease.serverDomain,
-            method: "PUT",
-            path: "/api/boot/lease",
-            irk: irk,
-            now: now(),
-            nonce: nonceGen()
-        )
-        try await mailbox.depositBoxSealedLease(
-            lease: BoxSealedLeaseWire(
-                serverDomain: lease.serverDomain,
-                stkPub: HexUtil.encode(lease.stkPub),
-                leaseId: lease.leaseId,
-                sealedKey: HexUtil.encode(lease.sealedKey),
-                issuedAt: lease.issuedAt,
-                expiresAt: lease.expiresAt,
-                maxUses: lease.maxUses
-            ),
-            signatureHex: HexUtil.encode(sig),
-            bootAuth: depositAuth
-        )
-        return leaseId
-    }
-
-    // MARK: - unlock-key
-
-    /// Take the server's disk key from `diskKeyProvider`, then seal it FOR `request.stkPub` (the boot key, or the
-    /// STK) bound to (nonce, purpose).
-    private func buildUnlockReply(request: SecretRequest, verified: VerifiedRequest? = nil,
-                                  irk: Curve25519.Signing.PrivateKey? = nil, strict: Bool = false) async throws -> (sealedHex: String, luksKey: Data) {
-        guard let key = try await diskKeyProvider(request.serverDomain), !key.isEmpty else {
-            throw CoordinatorError.noSealedLuksKey
-        }
-
-        // Boot unlock v2 (pq-suites.md §19). Strict from genesis (0.5 PQ gate B-1): only a v2 reply leaves this
-        // device; without the box's material or the owner key's ML-DSA half nothing is sent.
-        let owner: OwnerPqSigner? = (verified?.pqMaterial != nil && irk != nil) ? await ownerPqProvider(irk!) : nil
-        let version: Int
-        do {
-            version = try BootUnlockV2.chooseReplyVersion(material: verified?.pqMaterial != nil,
-                                                          requestHasPq: verified?.replyKemPubHex != nil, canSignHybrid: owner != nil)
-        } catch let e as BootUnlockV2.Failure { throw CoordinatorError.quantumSafe(e.code) }
-        if version == 2, let owner, let replyHex = verified?.replyKemPubHex, let reply = HexUtil.decode(replyHex) {
-            let sealed = try BootUnlockV2.buildReply(
-                serverDomain: request.serverDomain, bootPubHex: HexUtil.encode(request.stkPub), nonceHex: HexUtil.encode(request.nonce),
-                replyKemPub: [UInt8](reply), diskKey: [UInt8](key), ownerHybridPublicKey: owner.publicKey, issuedAt: now(), sign: owner.sign)
-            return (HexUtil.encode(Data(sealed)), key)
-        }
-        throw CoordinatorError.quantumSafe("box-has-no-v2")
     }
 
     // MARK: - entitlement

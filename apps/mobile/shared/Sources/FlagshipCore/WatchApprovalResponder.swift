@@ -6,8 +6,7 @@ import FlagshipAPI
 @MainActor
 public protocol WatchApprovalSource {
     func fetchVerifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest]
-    @discardableResult
-    func confirmAndRespond(_ verified: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String?
+    func confirmAndRespond(_ verified: SecretRequestCoordinator.VerifiedRequest) async throws
 }
 
 extension SecretRequestCoordinator: WatchApprovalSource {}
@@ -116,9 +115,9 @@ public struct WatchApprovalResponder {
             case .notFromRecipe: return fail(FirstContact.notFromRecipeText)
             case .firstSight: return fail(Self.approveOnPhoneFirst)
             }
-            // No auto-unlock lease: that deposit is signed with the owner IRK,
-            // and the delegate's approval covers this unlock alone.
-            try await source.confirmAndRespond(req, depositAutoLease: false)
+            // Q01 P21 rebuilds the watch's approval on its own credential (unlock v3); until then the coordinator
+            // refuses a start-up unlock here (`unlockUsesCredential`) and the watch shows the failure.
+            try await source.confirmAndRespond(req)
             return WatchProtocol.ApproveReply(requestId: cmd.requestId, ok: true)
         } catch ScreensClientError.http(let status, _) where status == 423 {
             return fail(Self.serverLocked)
