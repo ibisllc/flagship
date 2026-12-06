@@ -29,6 +29,7 @@ import {
   type ServerOrder,
 } from "@flagship/protocol";
 import { depositCgk } from "../lib/cgk.js";
+import { setServerOrder, waitJoined } from "../lib/accountHistory.js";
 import { startIfStopped } from "../lib/upcloudVm.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, assert, cookieVal, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
@@ -107,16 +108,11 @@ export const oneList: Group = {
     if (!gossiping) return;
 
     const ready = await rec.check("the same app on both boxes, home first in the server order (home leads)", async () => {
-      const list = await pods(A.username);
-      const stk = (b: Box) => String(list.find((p) => p.serverDomain === b.fqdn)?.identityPubKey ?? "").toLowerCase();
-      const draft: ServerOrder = { user: A.username, stks: [stk(b1), stk(b2)], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
-      // Strict from genesis (B-1): hybrid, with each sibling's PQ key id, or the boxes drop each other.
-      const { order, signature, pqSignature } = await hybridServerOrder(A, draft, [{ fqdn: b1.fqdn, stk: stk(b1) }, { fqdn: b2.fqdn, stk: stk(b2) }]);
-      const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature, pqSignature });
-      assert(r.status === 200, `server order ${r.status}: ${short(r.text)}`);
-      for (const [b, s] of [[b1, s1], [b2, s2]] as const) {
-        const a = await postJson(`https://${b.fqdn}/api/screens/server-order`, { order, signature, pqSignature }, { "x-flagship-session": s });
-        assert(a.status === 200, `${b.serverName} order ${a.status}`);
+      await waitJoined(A, b1.fqdn);
+      await waitJoined(A, b2.fqdn);
+      const ord = await setServerOrder(A, [b1, b2], [b1.fqdn, b2.fqdn]);
+      for (const r of ord.results) assert(r.status === 200, `${r.box.serverName} order ${r.status}: ${r.text}`);
+      for (const b of [b1, b2]) {
         await installWhoami(A, b, slug, { enabled: true, default_role: "member" });
         await waitServing(`https://${slug}.${b.fqdn}/`);
       }
