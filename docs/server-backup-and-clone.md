@@ -101,8 +101,8 @@ home-2026-10-15.flagship-data     the data file: the apps, sealed in frames
 One random 32-byte **content key** seals both. The backup file is
 
 ```
-{"magic":"flagship-backup","v":2,"archiveId":"<16 bytes hex>",
- "slots":[<passcode slot>,<account slot>],"bodyNonceHex":"…","bodyHex":"…"}
+{"magic":"flagship-backup","v":3,"accountId":"<16 bytes hex>","serverId":"<32 bytes hex>","archiveId":"<16 bytes hex>",
+ "slots":[<passcode slot>,<account wrap>,<credential wraps…>],"bodyNonceHex":"…","bodyHex":"…"}
 ```
 
 **Key slots** (like LUKS) each wrap the content key with AES-256-GCM:
@@ -226,30 +226,20 @@ imports exactly like a Back up now backup. Code: `serverArchive/schedule.ts`
 (when, retention), `serverArchive/saved.ts` (the folder),
 `serverArchive/service.ts` (runs, routes); `<dataDir>/server-backups/`.
 
-**Keys.** The box can't make a slot by itself: the account slot's key is
-`deriveServerArchiveKey(UMK, archiveId)` and the box never holds the UMK.
-So an **admin device** mints a batch of archive ids with their slot keys
-(up to 400 at a time, about a year of daily backups) and sends them signed:
-
-```
-flagship/server-archive-keys/v1|<serverDomain>|<count>|<digest>|<issuedAt>
-digest = SHA-256 hex of the lines "<archiveId>:<kekHex>" joined with "\n"
-```
-
-The box checks the signature under its sensitive-order authority (admin
-root, else IRK), that it names this server, that it is at most 10 minutes
-old and that the digest matches, and adds the keys it hasn't seen (it
-remembers used ids, so a replayed deposit can't bring one back) to
-`keys.json` (0600, at most 800). Each run takes one key out of the pool and
-writes the pool back *before* it seals anything, makes a fresh random
-content key, wraps it in an ordinary v2 **account slot**, and zeroes both
-when done. A scheduled backup has no passcode slot: it opens on any device
-of the account (the import flow tries the account slot first), and a
-backup to share or keep past the account is still made with Back up now
-and a passcode. The apps top the pool up when the box reports
-`keysWanted > 0` (fewer than 30 left), from an admin device only, with one
-approval (Face ID on the phones) for the whole batch; never on every page
-open. Vectors: `packages/protocol/test-vectors/server-archive-keys/vectors.json`.
+**Keys (v3, Q01 P24, owner decision D3).** There is no pool of archive keys and no `deriveServerArchiveKey`
+any more. The box makes a fresh content key for each backup (keyd holds it; the daemon holds only a
+handle) and wraps it with a hybrid X-Wing seal (`flagship/server-backup-wrap/v3`) for the account's recovery
+recipient and for each enrolled device the admin allowed to open this server's backups
+(`backup-open:<serverId>`, its own `kemBackup` key pair): one `account` wrap and up to 64 `credential` wraps, each
+bound to the account, the server and the archive. A passcode slot is added only for Back up now. A device that
+holds a wrap restores with the admin phone offline: it opens the content key, seals it to the destination box's
+receive key, and the box restores only if a verified `server.restore` command (`restore-to:<destination>`)
+named that exact envelope. A refused signer, a backup the device was not granted, or a destination it may not
+restore onto fail with the box's own sentence. Old `.flagship` files (v2) are refused as `unsupported-version`.
+A UMK rotation makes each saved backup's account wrap again (the phone does it, the box swaps it in and signs
+`flagship/archive-rewrap/v1`); the content key does not change, so a backup made before a compromise rotation is
+marked "content key exposed" (`contentKeyExposed` in the saved list) and stays marked. Vectors:
+`packages/protocol/test-vectors/server-backup-v3/vectors.json`; spec `pq-suites.md` §31.3, §31.7.
 
 **Threat model.** The pool lets the box seal backups it will make later,
 never open one it already made: a used key is gone from the box. Someone
@@ -280,7 +270,7 @@ is the box's sentence on `lastRun.reason` and in Activity.
 Routes (owner sessions only, like the rest):
 
 ```
-GET    /api/screens/server-archive/backups                → { schedule, nextRunAt, lastRun, running, keysLeft, keysWanted, waitingReason?, usedBytes, backups: [...] }
+GET    /api/screens/server-archive/backups                → { schedule, nextRunAt, lastRun, running, waitingReason?, usedBytes, backups: [...] }
 PUT    /api/screens/server-archive/backups/schedule       { frequency, minuteOfDayUtc, weekdayUtc, keepDaily, keepWeekly }
 POST   /api/screens/server-archive/backups/keys           { deposit, signature, keys: [{ archiveId, kekHex }] }
 POST   /api/screens/server-archive/backups/run            → 202 { archiveId }   (409 code no-keys)
@@ -399,17 +389,16 @@ The workflow (schedule, policy, routes, the restore wait) stays in the daemon. T
 behind the Rust boundaries:
 
 - **Keys in flagship-keyd.** Where keyd runs and answers the `archive.*` operations
-  (`packages/keyd/src/archive.ts`, Rust twin `rust/crates/flagship-keyd/src/archive.rs`), the
-  account keys an admin device deposits go into keyd's `archive-keks.json` (keys an older release
-  kept in `server-backups/keys.json` move there once, at start), and every content key lives
-  behind an opaque handle: `archive.create` takes one pool key out (on disk first), makes the
-  content key and returns only the account slot; `archive.import` takes the key the owner's app
-  sent for Back up now or a restore, and the daemon zeroes its copy before the request returns.
-  The daemon then asks keyd to seal and open each frame and the body. keyd seals frames once each,
-  in order (the nonce is the frame index), allows 8 open handles and drops one idle for 2 hours.
-  Without keyd (a classic box) the keys stay in the daemon as before. The deposit's admin
-  signature is still checked by the daemon, not keyd; the plaintext tar still passes through the
-  daemon (it reads and writes the apps), so keyd protects the keys, not the content.
+  (`packages/keyd/src/archive.ts`, Rust twin `rust/crates/flagship-keyd/src/archive.rs`), every
+  content key lives behind an opaque handle: `archive.create` makes the content key and returns the
+  wraps for the recipients the daemon names; `archive.passcodeSlot` adds the passcode slot;
+  `archive.import` takes the key the owner's app sent for Back up now; `archive.restoreOpen` opens a
+  restore envelope only after checking its digest against the verified command. The daemon asks keyd
+  to seal and open each frame and the body. keyd seals frames once each, in order (the nonce is the
+  frame index), allows 8 open handles and drops one idle for 2 hours. `archive.pool.*` is gone
+  (`unknown-op`). Without keyd (a classic box) the keys stay in the daemon as before. The plaintext
+  tar still passes through the daemon (it reads and writes the apps), so keyd protects the keys, not
+  the content. The Rust passcode slot takes plain ASCII passcodes only (no NFC normalisation).
 - **Files folders through the broker.** On an arch-v2 box (the daemon unprivileged, the Rust broker
   on) an app's files folder is dumped, restored and measured by the broker's v1 `appdata.files
   {action, installation, path}`: the daemon names the app; the broker derives
