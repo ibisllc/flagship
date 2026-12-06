@@ -168,6 +168,9 @@ export async function setServerOrder(acct: Account, boxes: Box[], domains: strin
     signer.secrets.edSeed,
     signer.secrets.mldsaSeed,
   );
+  // `.com`'s lane keeps it as the account's order (what /pods carries), as the apps send it; the boxes take it directly too.
+  const lane = await postJson(`https://${CONTROL}/api/accounts/${h.accountId}/box-commands`, { command });
+  assert(lane.status === 200, `box-commands lane ${lane.status}: ${short(lane.text)}`);
   const results: Array<{ box: Box; status: number; text: string }> = [];
   for (const box of boxes) {
     const r = await postJson(`https://${box.fqdn}/api/commands`, { command }, {}, 120_000);

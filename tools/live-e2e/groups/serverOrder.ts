@@ -36,7 +36,7 @@ export const serverOrder: Group = {
         while (Date.now() < deadline) {
           const headers = await accountReadHeaders(CONTROL, A.username, A.keys.irk);
           const r = await http(`https://${CONTROL}/api/users/${A.username}/pods`, { headers });
-          const held = r.json?.serverOrder?.command ?? r.json?.serverOrder;
+          const held = r.json?.serverOrder;
           const list = (r.json?.pods ?? []) as Array<{ serverDomain: string; orderIssuedAt?: number }>;
           const acks = [b1, b2].map((b) => list.find((p) => p.serverDomain === b.fqdn)?.orderIssuedAt ?? 0);
           last = `held=${short(held, 120)} acks=${acks.join(",")}`;
