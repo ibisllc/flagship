@@ -1139,9 +1139,6 @@ function wireFrontPage(body) {
       await sendSetFrontPage({
         baseUrl,
         label,
-        umk: session.umk,
-        // Slice D: set-front-page is a SENSITIVE order (admin root when present).
-        signWithIrk: sensitiveSigner(),
       });
       current = label;
       toast(label ? tr("Front page set to {0}", label) : tr("Front page reset to default"), "ok");
@@ -1198,8 +1195,6 @@ async function runJournalFetch(body, btn) {
       baseUrl,
       unit,
       lines,
-      umk: session.umk,
-      signWithIrk: sensitiveSigner(),
     });
     if (out) {
       out.classList.remove("hidden");

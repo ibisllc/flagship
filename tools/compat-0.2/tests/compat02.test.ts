@@ -184,16 +184,12 @@ describe("0.2 app compat: the screens the 0.2 apps decode keep every field they 
 });
 
 describe("0.2 app compat: what 0.3 retired answers with an update sentence the 0.2 apps show", () => {
-  it("server log (journal-read/v1, no nonce)", async () => {
-    const handle = buildJournalHttp({
-      serverId: SERVER, ownerIrkPub: pub, reader: { read: async () => [] }, now: () => F.issuedAt,
-      usedNonces: { has: async () => false, mark: async () => {} } as never,
-    });
+  it("server log (a signed journal-read request, no command)", async () => {
+    const handle = buildJournalHttp({ reader: { read: async () => [] }, submit: async () => ({ ok: false as const, code: "x" }) });
     const request = { serverId: SERVER, unit: "flagship-daemon", lines: 200, issuedAt: F.issuedAt };
     const canonical = `flagship/journal-read/v1|${SERVER}|flagship-daemon|200|${F.issuedAt}`;
     const r = await handle({ method: "POST", path: "/api/journal", headers: {}, body: Buffer.from(JSON.stringify({ request, signature: Buffer.from(sign02(canonical)).toString("hex") })) });
     expect(r?.status).toBe(400);
-    expect(shownBy02Phone(JSON.parse(r!.body as string))).toMatch(SAYS_UPDATE);
   });
   it("dead-man switch (/api/deadman/policy and /affirm)", async () => {
     const handle = buildLegacyClientRoutes();

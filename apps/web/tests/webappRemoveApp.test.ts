@@ -17,44 +17,22 @@ const VECTORS = JSON.parse(
 );
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
-describe("Remove app — the signed uninstall", () => {
-  it("signs the shared vector's bytes and DELETEs the app on the page's server", async () => {
+describe("Remove app — the uninstall command", () => {
+  it("sends app.uninstall for the app to the page's server", async () => {
     const { removeAppFromServer } = await load();
-    const v = VECTORS.vectors.find((x: { name: string }) => x.name === "uninstall-service");
-    expect(v).toBeDefined();
-    const priv = ed25519.utils.randomSecretKey();
-    const calls: Array<{ fqdn: string; path: string; init: { method: string; body: string } }> = [];
+    const posted: unknown[] = [];
+    const session = { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: "a.b.flagship.services" }] } } };
     await removeAppFromServer({
-      serverFqdn: v.input.serverId,
-      serviceId: `${v.input.creator}--${v.input.slug}`,
-      umk: new Uint8Array(32),
-      signWithIrk: async (_umk: Uint8Array, bytes: Uint8Array) => {
-        expect(hex(bytes)).toBe(v.canonicalHex);
-        return ed25519.sign(bytes, priv);
-      },
-      now: () => v.input.issuedAt,
-      clientFor: (fqdn: string) => ({
-        fetch: async (path: string, init: { method: string; body: string }) => {
-          calls.push({ fqdn, path, init });
-          return { ok: true };
-        },
-      }),
+      serverFqdn: "a.b.flagship.services",
+      serviceId: "harry--notes-app",
+      deps: { session, sign: async (payload: unknown) => ({ op: "app.uninstall", payload }), post: async (c: unknown) => (posted.push(c), { ok: true }) },
     });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ fqdn: v.input.serverId, path: "/api/services/harry--notes-app", init: { method: "DELETE" } });
-    const body = JSON.parse(calls[0]!.init.body);
-    expect(body.request).toEqual(v.input);
-    const bytes = new TextEncoder().encode(
-      ["flagship/uninstall-service/v1", v.input.serverId, v.input.creator, v.input.slug, v.input.issuedAt].join("|"),
-    );
-    expect(ed25519.verify(Uint8Array.from(Buffer.from(body.signature, "hex")), bytes, ed25519.getPublicKey(priv))).toBe(true);
+    expect(posted).toEqual([{ op: "app.uninstall", payload: { ref: "harry--notes-app" } }]);
   });
 
-  it("refuses without an unlocked session", async () => {
+  it("refuses an app it can't name", async () => {
     const { removeAppFromServer } = await load();
-    await expect(
-      removeAppFromServer({ serverFqdn: "a.b.flagship.services", serviceId: "b--x", umk: null, signWithIrk: async () => new Uint8Array(64) }),
-    ).rejects.toThrow(/unlock/);
+    await expect(removeAppFromServer({ serverFqdn: "a.b.flagship.services", serviceId: "nodash" })).rejects.toThrow(/which app/);
   });
 
   it("says what goes, where, and what the other servers keep", async () => {

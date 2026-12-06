@@ -22,7 +22,6 @@ import {
   signCreateServiceInvite,
   signPlanAttestation,
   signRedeemServiceInvite,
-  signServiceAccessModeV2,
   verifyAppListScope,
   type AppListScope,
   type CreateServiceInvite,
@@ -33,6 +32,7 @@ import { AccessJournal } from "../src/accessJournal.js";
 import { AccessScopes, PlanCheck, signedListPlan, type ProState } from "../src/accessScope.js";
 import { buildListScopeHttp } from "../src/accessScopeHttp.js";
 import { buildAccessSync, deriveAccessSyncKey, type AccessSync } from "../src/accessSync.js";
+import { modeCommand, run } from "./helpers/accessCommands.js";
 import { buildServiceAccessHttp, ServiceAccessStore, type ServiceAccessHttp } from "../src/serviceAccess.js";
 
 const NOW = 1_700_000_000_000;
@@ -164,10 +164,7 @@ async function fleet(names: string[]) {
   };
   const post = async (b: Box, path: string, body: unknown) =>
     (await b.access.handle({ method: "POST", path, headers: {}, body: Buffer.from(JSON.stringify(body)) }))!;
-  const mode = (b: Box, m: "open" | "restricted") => {
-    const request = { serviceRef: SERVICE, mode: m, issuedAt: clock };
-    return post(b, "/api/service-access", { request, signature: hex(signServiceAccessModeV2(request, adminRoot)) });
-  };
+  const mode = (b: Box, m: "open" | "restricted") => run(b.access.executeMode, modeCommand(SERVICE, m === "restricted" ? "members" : "open", clock));
   const listScope = async (b: Box, scope: AppListScope, signer: Keypair = adminRoot) => {
     const o = { serviceRef: SERVICE, scope, issuedAt: clock };
     const path = `/api/screens/services/${SERVICE}/list-scope`;

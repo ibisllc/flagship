@@ -568,7 +568,7 @@ function buildVectors(): Vector[] {
       frontPageInput,
       signPhoneOrder(frontPage, irk),
       payloadByName("order-set-front-page", frontPageInput),
-      ALL,
+      ["ts", "swift", "kotlin"],
     ),
   );
 
@@ -609,7 +609,7 @@ function buildVectors(): Vector[] {
       journal as unknown as Record<string, unknown>,
       signJournalRequest(journal, irk),
       payloadByName("journal-read", journal as unknown as Record<string, unknown>),
-      ALL,
+      ["ts", "swift", "kotlin"],
     ),
   );
 
@@ -880,7 +880,7 @@ function buildVectors(): Vector[] {
       { ...uninstall },
       signUninstallService(uninstall, irk),
       payloadByName("uninstall-service", { ...uninstall }),
-      ["ts", "webapp"],
+      ["ts"],
     ),
   );
 

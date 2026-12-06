@@ -267,6 +267,7 @@ describe("status pill — activity", () => {
     const swk = new Uint8Array(32).fill(5);
     const platform = new ServicePlatform({
       host: { username: "alice", irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: swkOps(swk),
       appRunner: new AppRunner(cmd),
       dataProvisioner: null,

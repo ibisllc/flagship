@@ -5,6 +5,7 @@
 // (`POST /api/screens/marketplace/install`) downloads exactly that bundle from .com, checks it and builds it as the
 // owner's own app. A listing that changed since refuses with `listing-changed`.
 
+import { uninstallApp } from "./appCommands.js";
 import { bytesToHex, signWithIrk } from "../keystore.js";
 import { getPodBaseUrl, screensFetch } from "./api.js";
 import { getSession } from "./state.js";
@@ -17,18 +18,6 @@ export function canonicalMarketplaceInstall({ serverId, creator, slug, bundleSha
   if (!Number.isSafeInteger(issuedAt)) throw new Error("bad issuedAt");
   return new TextEncoder().encode(
     ["flagship/marketplace-install/v1", serverId, creator, slug, bundleSha256Hex, issuedAt].join("|"),
-  );
-}
-
-function canonicalUninstallService({ serverId, creator, slug, issuedAt }) {
-  return new TextEncoder().encode(
-    [
-      "flagship/uninstall-service/v1",
-      serverId,
-      creator,
-      slug,
-      issuedAt,
-    ].join("|"),
   );
 }
 
@@ -61,29 +50,8 @@ export async function installFromMarketplace(listing) {
 }
 
 /**
- * Uninstall an app from the user's pod. Idempotent on the daemon side.
+ * Uninstall an app from the user's pod with an `app.uninstall` command (Q01 P30). Idempotent on the daemon side.
  */
 export async function uninstallService({ creator, slug }) {
-  const session = getSession();
-  if (!session.umk) throw new Error("unlock first");
-  const baseUrl = getPodBaseUrl();
-  if (!baseUrl) throw new Error("not paired to a pod yet");
-
-  const serverId = new URL(baseUrl).host;
-  const issuedAt = Date.now();
-  const request = { serverId, creator, slug, issuedAt };
-  const sig = await signWithIrk(session.umk, canonicalUninstallService(request));
-  const serviceId = `${creator}--${slug}`;
-  const r = await fetch(
-    `${baseUrl.replace(/\/+$/, "")}/api/services/${encodeURIComponent(serviceId)}`,
-    {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request, signature: bytesToHex(sig) }),
-    },
-  );
-  if (!r.ok) {
-    const text = await r.text().catch(() => "");
-    throw new Error(`uninstall rejected: ${r.status} ${text}`.trim());
-  }
+  await uninstallApp({ ref: `${creator}--${slug}` });
 }

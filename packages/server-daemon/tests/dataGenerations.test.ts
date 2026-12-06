@@ -94,6 +94,7 @@ function world(registry = new InMemoryInstalledServicesStore(), swk = crypto.get
   const irk = key();
   const platform = new ServicePlatform({
     host: { username: HOST, irkPub: irk.publicKey },
+    hostIdentityPub: irk.publicKey,
     swk: swkOps(swk),
     appRunner: new AppRunner(cmd),
     dataProvisioner: new DataProvisioner({ postgres: pg, files, nameKey: KEY }),
@@ -104,7 +105,7 @@ function world(registry = new InMemoryInstalledServicesStore(), swk = crypto.get
 
 async function install(w: ReturnType<typeof world>) {
   const request = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson: manifest("flagship-vibe-alice--notes:1"), addOwnerToMembership: false, issuedAt: Date.now() };
-  const r = await w.platform.install({ request, signature: signInstallService(request, w.irk), verify: verifyInstallService });
+  const r = await w.platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!r.ok) throw new Error(r.reason);
   return r.app;
 }
@@ -166,7 +167,7 @@ describe("swapping an app onto a new store generation", () => {
     const m = JSON.parse(manifest("flagship-vibe-alice--notes:3")) as { data: { stores: unknown } };
     m.data.stores = { postgres: ["default", "photos"], files: true };
     const request = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson: JSON.stringify(m), addOwnerToMembership: false, issuedAt: Date.now() };
-    const r = await w.platform.redeploy({ request, signature: signInstallService(request, w.irk), verify: verifyInstallService });
+    const r = await w.platform.redeploy({ request, command: { opId: "00".repeat(16) } });
     expect(r.ok).toBe(true);
     const photos = w.platform.byServiceId("alice--notes")!.data!.postgres!.photos!.database;
     expect(photos).toBe(pgDatabase({ creator: HOST, slug: "notes", storeName: "photos", generation: 1 }, KEY));
@@ -237,7 +238,7 @@ describe("swapping an app onto a new store generation", () => {
     expect(q.generation).toBe(2);
     await w.platform.swapDataGeneration("alice--notes", { generation: q.generation, data: q.data, appliedMigrations: [] }, { ref: "r2", expiresAt: 1000 });
     const request = { serverId: FQDN, creator: HOST, slug: "notes", issuedAt: Date.now() };
-    const un = await w.platform.uninstall({ request, signature: signUninstallService(request, w.irk), verify: verifyUninstallService });
+    const un = await w.platform.uninstall({ request, command: { opId: "00".repeat(16) } });
     expect(un.ok).toBe(true);
     expect([...w.files.volumes.keys()]).toEqual([]);
     expect([...w.pg.databases.keys()]).toEqual([]);
@@ -258,7 +259,7 @@ describe("swapping an app onto a new store generation", () => {
     const request = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson: manifest("flagship-vibe-alice--notes:9"), addOwnerToMembership: false, issuedAt: Date.now() };
     const [s, d] = await Promise.all([
       w.platform.swapDataGeneration("alice--notes", { generation: p.generation, data: p.data, appliedMigrations: [] }, { ref: "r1", expiresAt: 1 }),
-      w.platform.redeploy({ request, signature: signInstallService(request, w.irk), verify: verifyInstallService }),
+      w.platform.redeploy({ request, command: { opId: "00".repeat(16) } }),
     ]);
     expect(s.ok && d.ok).toBe(true);
     const now = w.platform.byServiceId("alice--notes")!;

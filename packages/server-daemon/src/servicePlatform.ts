@@ -28,18 +28,12 @@ import {
   type InstallServiceRequest,
   type Keypair,
   type MembershipMutation,
-  type ServiceEnvChange,
-  serviceEnvChangeCanonicalBytes,
-  serviceEnvValueSha256,
-  verifyServiceEnvChange,
-  parseServiceEnvChange,
   type UninstallServiceRequest,
 } from "@flagship/protocol";
 import type { AppEnv } from "./serviceEnvStore.js";
 import type { UsedNonceStore } from "./updateConsumer.js";
 import type { SwkOps } from "./keyCustodian.js";
 import { AppRunner, type AppSpec, type StartCheck } from "./serviceRunner.js";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
 import { AppMembership, type AppMembershipSnapshot } from "./membership.js";
 import type { InstalledServicesStore, PersistedService } from "./installedServicesStore.js";
 import { pickPgUrlForApp } from "./runMigration.js";
@@ -141,10 +135,22 @@ export interface AppMigrationFile {
   sql: string;
 }
 
+/**
+ * Who authorises an owner mutation of an app (Q01 P30): a verified `flagship/command/v1` command (`app.install`,
+ * `app.uninstall`, `app.env`; the box command gate judged signer, permission, freshness and execute-once before the
+ * executor called here), or the box's own identity key for a box-originated deploy (an AI build, a copy, a restore).
+ * No phone-held key signs these requests any more.
+ */
+export interface PlatformCommandAuthority {
+  opId: string;
+}
+
 export interface ServiceInstallArgs {
   request: InstallServiceRequest;
-  signature: Bytes;
-  verify: (req: InstallServiceRequest, sig: Bytes, irkPub: Bytes) => boolean;
+  /** The box identity's signature over the request (box-originated deploys); absent when `command` authorises. */
+  signature?: Bytes;
+  verify?: (req: InstallServiceRequest, sig: Bytes, pub: Bytes) => boolean;
+  command?: PlatformCommandAuthority;
   /** For tests + future port allocators. Default picks a random 49152–65535. */
   pickPort?: () => number;
   /** The version's `migrations/*.sql`, run once each before it starts. */
@@ -167,8 +173,9 @@ export interface ServiceInstallArgs {
 
 export interface ServiceRedeployArgs {
   request: InstallServiceRequest;
-  signature: Bytes;
-  verify: (req: InstallServiceRequest, sig: Bytes, irkPub: Bytes) => boolean;
+  signature?: Bytes;
+  verify?: (req: InstallServiceRequest, sig: Bytes, pub: Bytes) => boolean;
+  command?: PlatformCommandAuthority;
   migrations?: AppMigrationFile[];
   codeDigest?: string;
 }
@@ -347,20 +354,18 @@ export class ServicePlatform {
   }
 
   /**
-   * Verify a host-authority mutation (install / setEnv / uninstall) against
-   * EITHER the owner IRK (phone-signed) OR the box's own daemon identity key
-   * (box-originated build-modes deploys, which can't reach the phone-held
-   * IRK). The owner IRK is always tried first; the daemon identity is an
-   * additive box-internal signer, only when configured.
+   * Authorise a host-authority mutation (install / redeploy / setEnv): a verified command (the gate already judged it),
+   * or the box's own daemon identity key for a box-originated deploy (a build, a copy, a restore), which cannot reach
+   * any owner key. There is no owner-key path (Q01 P30).
    */
   private verifyHostAuthority<T>(
     req: T,
-    sig: Bytes,
-    verify: (req: T, sig: Bytes, pub: Bytes) => boolean,
+    sig: Bytes | undefined,
+    verify: ((req: T, sig: Bytes, pub: Bytes) => boolean) | undefined,
+    command?: PlatformCommandAuthority,
   ): boolean {
-    if (verify(req, sig, this.deps.host.irkPub)) return true;
-    if (this.deps.hostIdentityPub && verify(req, sig, this.deps.hostIdentityPub)) return true;
-    return false;
+    if (command) return true;
+    return !!(sig && verify && this.deps.hostIdentityPub && verify(req, sig, this.deps.hostIdentityPub));
   }
 
   /** Composite app id used as the container name + registry key.
@@ -447,13 +452,13 @@ export class ServicePlatform {
   }
 
   private async installNow(args: ServiceInstallArgs): Promise<InstallResult> {
-    const { request: r, signature, verify } = args;
+    const { request: r, signature, verify, command } = args;
 
-    if (Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
+    if (!command && Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
       return { ok: false, reason: "stale request" };
     }
-    if (!this.verifyHostAuthority(r, signature, verify)) {
-      return { ok: false, reason: "invalid signature (must be host's IRK)" };
+    if (!this.verifyHostAuthority(r, signature, verify, command)) {
+      return { ok: false, reason: "not authorised: an app is installed by an owner command or by this server's own build" };
     }
     if (r.serverId.split(".")[1] !== this.deps.host.username && !r.serverId.startsWith(this.deps.host.username + ".")) {
       // Conservative serverId sanity check; the daemon already verifies
@@ -653,45 +658,30 @@ export class ServicePlatform {
    * and never surfaces them in an error.
    */
   async changeEnv(args: {
-    change: ServiceEnvChange;
-    /** The value for a `set`; absent for an `unset`. */
+    /** A verified `app.env` command (`opId` is its execute-once record); no owner key signs an env change any more. */
+    command: PlatformCommandAuthority;
+    serviceId: string;
+    name: string;
+    op: "set" | "unset";
+    /** The value for a `set` (it rode beside the command; the command binds its hash). Absent for an `unset`. */
     value?: string;
-    signature: Bytes;
   }): Promise<{ ok: true } | { ok: false; reason: string }> {
-    const { change: c, signature } = args;
-    try {
-      serviceEnvChangeCanonicalBytes(c);
-    } catch (e) {
-      return { ok: false, reason: (e as Error).message };
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(args.name) || args.name.startsWith("FLAGSHIP_")) {
+      return { ok: false, reason: "that variable name is not allowed" };
     }
-    if (this.deps.serverFqdn && c.serverId.toLowerCase() !== this.deps.serverFqdn.toLowerCase()) {
-      return { ok: false, reason: "this change is for another server" };
-    }
-    if (Math.abs(this.now() - c.issuedAt) > this.maxAgeMs) {
-      return { ok: false, reason: "stale request" };
-    }
-    if (!this.verifyHostAuthority(c, signature, verifyServiceEnvChange)) {
-      return { ok: false, reason: "invalid signature (must be host's IRK)" };
-    }
-    if (c.op === "set") {
-      if (typeof args.value !== "string" || serviceEnvValueSha256(args.value) !== c.valueSha256) {
-        return { ok: false, reason: "the value doesn't match the signed change" };
-      }
+    if (args.op === "set") {
+      if (typeof args.value !== "string") return { ok: false, reason: "a set carries its value" };
     } else if (args.value !== undefined) {
       return { ok: false, reason: "an unset carries no value" };
     }
     if (!this.deps.envStore) {
       return { ok: false, reason: "no env store configured" };
     }
-    if (await this.envNonces.has(c.nonce, c.issuedAt)) {
-      return { ok: false, reason: "this change was already applied" };
-    }
-    await this.envNonces.mark(c.nonce);
     try {
-      const next = { ...((await this.deps.envStore.get(c.serviceId)) ?? {}) };
-      if (c.op === "set") next[c.name] = args.value!;
-      else delete next[c.name];
-      await this.deps.envStore.put(c.serviceId, next);
+      const next = { ...((await this.deps.envStore.get(args.serviceId)) ?? {}) };
+      if (args.op === "set") next[args.name] = args.value!;
+      else delete next[args.name];
+      await this.deps.envStore.put(args.serviceId, next);
     } catch {
       // Never surface a value in a thrown error.
       return { ok: false, reason: "failed to persist env" };
@@ -758,12 +748,12 @@ export class ServicePlatform {
   }
 
   private async redeployNow(args: ServiceRedeployArgs): Promise<RedeployResult> {
-    const { request: r, signature, verify } = args;
-    if (Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
+    const { request: r, signature, verify, command } = args;
+    if (!command && Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
       return { ok: false, reason: "stale request" };
     }
-    if (!this.verifyHostAuthority(r, signature, verify)) {
-      return { ok: false, reason: "invalid signature (must be host's IRK)" };
+    if (!this.verifyHostAuthority(r, signature, verify, command)) {
+      return { ok: false, reason: "not authorised: an app is updated by an owner command or by this server's own build" };
     }
     const serviceId = ServicePlatform.serviceId(r.creator, r.slug);
     const old = this.apps.get(serviceId);
@@ -1404,8 +1394,10 @@ export class ServicePlatform {
 
   async uninstall(args: {
     request: UninstallServiceRequest;
-    signature: Bytes;
-    verify: (req: UninstallServiceRequest, sig: Bytes, irkPub: Bytes) => boolean;
+    /** A verified `app.uninstall` command, or this box's own identity's signature (box-internal flows). */
+    command?: PlatformCommandAuthority;
+    signature?: Bytes;
+    verify?: (req: UninstallServiceRequest, sig: Bytes, pub: Bytes) => boolean;
   }): Promise<UninstallResult> {
     const res = await this.withAppLock(ServicePlatform.serviceId(args.request.creator, args.request.slug), () => this.uninstallNow(args));
     if (res.ok && !res.alreadyGone) {
@@ -1418,28 +1410,20 @@ export class ServicePlatform {
 
   private async uninstallNow(args: {
     request: UninstallServiceRequest;
-    signature: Bytes;
-    verify: (req: UninstallServiceRequest, sig: Bytes, irkPub: Bytes) => boolean;
+    command?: PlatformCommandAuthority;
+    signature?: Bytes;
+    verify?: (req: UninstallServiceRequest, sig: Bytes, pub: Bytes) => boolean;
   }): Promise<UninstallResult> {
-    const { request: r, signature, verify } = args;
-    if (Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
+    const { request: r, signature, verify, command } = args;
+    if (!command && Math.abs(this.now() - r.issuedAt) > this.maxAgeMs) {
       return { ok: false, reason: "stale request" };
     }
-    // Uninstall is admin-only (docs/service-access-gating.md "Account
-    // members"): the admin root on a box that pins one, else the owner IRK;
-    // the box's own identity still uninstalls for box-internal flows.
-    const adminSigned = authorizeSensitiveOrder({
-      order: r,
-      signature,
-      verify,
-      ownerIrkPub: this.deps.host.irkPub,
-      ...(this.deps.host.adminRootPub ? { adminRootPub: this.deps.host.adminRootPub } : {}),
-      username: this.deps.host.username,
-      now: this.now(),
-    });
-    if (!adminSigned && !(this.deps.hostIdentityPub && verify(r, signature, this.deps.hostIdentityPub))) {
-      return { ok: false, reason: "invalid signature (only an admin device can uninstall an app)" };
+    // Uninstall is the owner's `app.uninstall` command (the gate checked the permission, `order:apps`) or this box's own
+    // identity for box-internal flows (docs/service-access-gating.md "Account members").
+    if (!this.verifyHostAuthority(r, signature, verify, command)) {
+      return { ok: false, reason: "not authorised: an app is uninstalled by an owner command" };
     }
+    const authDigest = command ? command.opId : Buffer.from(signature ?? new Uint8Array()).toString("hex");
     const serviceId = ServicePlatform.serviceId(r.creator, r.slug);
     const app = this.apps.get(serviceId);
     if (!app) {
@@ -1453,11 +1437,11 @@ export class ServicePlatform {
       {
         kind: "app-uninstall",
         requester: "owner",
-        idempotencyKey: digestOf("app-uninstall", serviceId, Buffer.from(signature).toString("hex")),
+        idempotencyKey: digestOf("app-uninstall", serviceId, authDigest),
         canonicalPayload: ["flagship/operation/app-uninstall/v1", serviceId].join("|"),
         grantDeps: ops.grantDeps,
         approvedBy: "admin",
-        orderSignatureHex: Buffer.from(signature).toString("hex"),
+        orderSignatureHex: authDigest,
         label: `uninstall ${serviceId}`,
       },
       async (ctx) => {
@@ -1630,7 +1614,6 @@ function randomPort(): number {
 // HTTP surface (consumed by runtime.ts's default handler)
 // ──────────────────────────────────────────────────────────────────────
 
-import { verifyInstallService, verifyUninstallService, ed } from "@flagship/protocol";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 
 export interface ServiceHttpDeps {
@@ -1654,26 +1637,15 @@ export interface ServiceHttpDeps {
 
 const J: Record<string, string> = { "content-type": "application/json" };
 
+/**
+ * `GET /api/services` only. Every owner mutation of an app (install, update, uninstall, env) is a `flagship/command/v1`
+ * command (`appCommands.ts`, `POST /api/commands`); the signed-request routes this handler once had are gone (Q01 P30).
+ */
 export function buildServiceHttpHandlers(deps: ServiceHttpDeps) {
   return async function handle(req: HttpRequest): Promise<HttpResponse | null> {
     if (req.path === "/api/services") {
       if (req.method === "GET") return listServices(deps);
-      if (req.method === "POST") return installService(deps, req);
       return { status: 405, headers: J, body: JSON.stringify({ error: "method not allowed" }) };
-    }
-    // One owner-signed env change (flagship/service-env-change/v1), the
-    // same trust root as install/uninstall. Values are SECRET, never echoed.
-    const envM = /^\/api\/services\/([^/]+)\/env$/.exec(req.path);
-    if (envM && req.method === "POST") {
-      return changeServiceEnv(deps, decodeURIComponent(envM[1]!), req);
-    }
-    // An owner-signed update in place (the same signed install request, for an app already
-    // installed): a new manifest and code, transactional, every process rolled back on failure.
-    const putM = /^\/api\/services\/([^/]+)$/.exec(req.path);
-    if (putM && req.method === "PUT") return updateService(deps, decodeURIComponent(putM[1]!), req);
-    if (req.path.startsWith("/api/services/") && req.method === "DELETE") {
-      const serviceId = req.path.slice("/api/services/".length);
-      return uninstallService(deps, serviceId, req);
     }
     return null;
   };
@@ -1693,185 +1665,6 @@ function listServices(deps: ServiceHttpDeps): HttpResponse {
   return { status: 200, headers: J, body: JSON.stringify({ apps }) };
 }
 
-async function updateService(deps: ServiceHttpDeps, serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-  const body = safeJsonParse(req.body.toString("utf8")) as { request?: Record<string, unknown>; signature?: string } | null;
-  const r = body?.request ?? {};
-  if (
-    !body ||
-    typeof body.signature !== "string" ||
-    typeof r.serverId !== "string" ||
-    typeof r.creator !== "string" ||
-    typeof r.slug !== "string" ||
-    typeof r.manifestJson !== "string" ||
-    typeof r.addOwnerToMembership !== "boolean" ||
-    typeof r.issuedAt !== "number"
-  ) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed request" }) };
-  }
-  if (ServicePlatform.serviceId(r.creator, r.slug) !== serviceId) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "the request names another app" }) };
-  }
-  let signature: Uint8Array;
-  try {
-    signature = hexToBytes(body.signature);
-  } catch {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "invalid hex" }) };
-  }
-  const res = await deps.platform.redeploy({
-    request: { serverId: r.serverId, creator: r.creator, slug: r.slug, manifestJson: r.manifestJson, addOwnerToMembership: r.addOwnerToMembership, issuedAt: r.issuedAt },
-    signature,
-    verify: verifyInstallService,
-  });
-  if (!res.ok) return { status: 400, headers: J, body: JSON.stringify({ error: res.reason }) };
-  return { status: 200, headers: J, body: JSON.stringify({ ok: true, serviceId, addedStores: res.addedStores }) };
-}
-
-async function installService(deps: ServiceHttpDeps, req: HttpRequest): Promise<HttpResponse> {
-  const body = safeJsonParse(req.body.toString("utf8")) as {
-    request?: Record<string, unknown>;
-    signature?: string;
-  } | null;
-  if (!body || typeof body.signature !== "string") {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed body" }) };
-  }
-  const r = body.request ?? {};
-  if (
-    typeof r.serverId !== "string" ||
-    typeof r.creator !== "string" ||
-    typeof r.slug !== "string" ||
-    typeof r.manifestJson !== "string" ||
-    typeof r.addOwnerToMembership !== "boolean" ||
-    typeof r.issuedAt !== "number"
-  ) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed request" }) };
-  }
-  let signature: Uint8Array;
-  try {
-    signature = hexToBytes(body.signature);
-  } catch {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "invalid hex" }) };
-  }
-  const installResult = await deps.platform.install({
-    request: {
-      serverId: r.serverId,
-      creator: r.creator,
-      slug: r.slug,
-      manifestJson: r.manifestJson,
-      addOwnerToMembership: r.addOwnerToMembership,
-      issuedAt: r.issuedAt,
-    },
-    signature,
-    verify: verifyInstallService,
-  });
-  if (!installResult.ok) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: installResult.reason }) };
-  }
-  // Optionally add the host as owner. In the dev path we hold the IRK
-  // here; in production the phone pre-signs the membership mutation
-  // and ships it alongside the install request (TODO surface).
-  // The legacy membership log no longer decides who may use an app (the access store does), and under keyd the box
-  // key refuses to sign membership records on purpose: a refusal is reported, not an install failure.
-  let ownerMembership = false;
-  if (r.addOwnerToMembership && deps.hostIrk) {
-    try {
-      ownerMembership = deps.platform.addHostAsOwner({
-        serviceId: installResult.app.serviceId,
-        hostIrk: deps.hostIrk,
-        role: "owner",
-      }).ok;
-    } catch (e) {
-      console.warn(`[services] ${installResult.app.serviceId}: owner membership record not written: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-  return {
-    status: 200,
-    headers: J,
-    body: JSON.stringify({
-      ok: true,
-      serviceId: installResult.app.serviceId,
-      urlLabel: installResult.app.urlLabel,
-      port: installResult.app.containerPort,
-      ownerMembership,
-    }),
-  };
-}
-
-async function uninstallService(deps: ServiceHttpDeps, serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-  const body = safeJsonParse(req.body.toString("utf8")) as {
-    request?: Record<string, unknown>;
-    signature?: string;
-  } | null;
-  if (!body || typeof body.signature !== "string") {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed body" }) };
-  }
-  const r = body.request ?? {};
-  if (
-    typeof r.serverId !== "string" ||
-    typeof r.creator !== "string" ||
-    typeof r.slug !== "string" ||
-    typeof r.issuedAt !== "number"
-  ) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed request" }) };
-  }
-  if (ServicePlatform.serviceId(r.creator, r.slug) !== serviceId) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "serviceId / (creator,slug) mismatch" }) };
-  }
-  let signature: Uint8Array;
-  try {
-    signature = hexToBytes(body.signature);
-  } catch {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "invalid hex" }) };
-  }
-  const result = await deps.platform.uninstall({
-    request: {
-      serverId: r.serverId,
-      creator: r.creator,
-      slug: r.slug,
-      issuedAt: r.issuedAt,
-    },
-    signature,
-    verify: verifyUninstallService,
-  });
-  if (!result.ok) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: result.reason }) };
-  }
-  return { status: 200, headers: J, body: JSON.stringify({ ok: true, alreadyGone: result.alreadyGone ?? false }) };
-}
-
-/**
- * Owner-signed env change: `{ change, value?, signature }`. The response
- * never echoes a value; an error is a generic reason that never names one.
- */
-async function changeServiceEnv(deps: ServiceHttpDeps, serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-  const body = safeJsonParse(req.body.toString("utf8")) as { change?: unknown; value?: unknown; signature?: unknown } | null;
-  const change = parseServiceEnvChange(body?.change);
-  if (!body || !change || typeof body.signature !== "string") {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "malformed body" }) };
-  }
-  if (change.serviceId !== serviceId) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "serviceId / change mismatch" }) };
-  }
-  if (body.value !== undefined && typeof body.value !== "string") {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "value must be a string" }) };
-  }
-  let signature: Uint8Array;
-  try {
-    signature = hexToBytes(body.signature);
-  } catch {
-    return { status: 400, headers: J, body: JSON.stringify({ error: "invalid hex" }) };
-  }
-  const result = await deps.platform.changeEnv({
-    change,
-    ...(typeof body.value === "string" ? { value: body.value } : {}),
-    signature,
-  });
-  if (!result.ok) {
-    return { status: 400, headers: J, body: JSON.stringify({ error: result.reason }) };
-  }
-  return { status: 200, headers: J, body: JSON.stringify({ ok: true }) };
-}
-
-void ed; // silence unused-import; kept for future when the daemon needs raw signing here
 
 /**
  * Drop any reserved `FLAGSHIP_`-prefixed keys from owner-set env so it

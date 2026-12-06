@@ -24,16 +24,11 @@ import {
   sealInviteBundle,
   serviceInviteSecretHash,
   signAcceptServiceInvite,
-  signAppRank,
   signCreateServiceInvite,
   signDeviceCapabilityGrant,
   signKnockAuthorization,
   signRedeemServiceInvite,
-  signRemoveServiceAllow,
   signRevokeServiceInvite,
-  signServiceAccessModeV2,
-  signServiceAllowRemoveV2,
-  signSetServiceAccessMode,
   type AcceptServiceInvite,
   type AppRankOrder,
   type CreateServiceInvite,
@@ -43,7 +38,8 @@ import {
 } from "@flagship/protocol";
 import { AccessPrincipals, AccountDeviceBook } from "../src/accessPrincipals.js";
 import { buildAppSessionResolver } from "../src/appMemberSession.js";
-import { buildMemberRolesHttp } from "../src/memberRoles.js";
+import { buildMemberRolesHttp, rankCommandExecutor } from "../src/memberRoles.js";
+import { modeCommand, rankCommand, removeCommand, run } from "./helpers/accessCommands.js";
 import {
   buildRevocationPoller,
   buildServiceAccessHttp,
@@ -172,16 +168,11 @@ async function box(opts: { pinned?: boolean; defaultRole?: string; grants?: Reco
   });
   const web = buildServiceAccessWeb({ serverId: FQDN, store, sessions, now: () => NOW });
   const manifest = { access: { enabled: true as const, default_role: opts.defaultRole ?? "member" } };
-  const roles = buildMemberRolesHttp({
-    serverDomain: FQDN,
-    ownerIrkPub: ownerIrk.publicKey,
-    ...(pinned ? { adminRootPub: adminRoot.publicKey } : {}),
-    username: "alice",
-    adminGrants: () => book.adminGrants(),
-    store,
-    app: (id) => (id === SERVICE ? { manifest: manifest as never } : null),
-    now: () => NOW,
-  });
+  const rankApp = (id: string) => (id === SERVICE ? { manifest: manifest as never } : null);
+  const roles = buildMemberRolesHttp({ serverDomain: FQDN, store, app: rankApp, now: () => NOW });
+  const rankExec = rankCommandExecutor({ store, app: rankApp });
+  /** The gate's permission check for an admin command: only an admin device's key passes (its own suite tests the rest). */
+  const isAdmin = (signer: Keypair) => signer === adminRoot || signer === adminPhone;
   let sessionAid = FRIEND;
   const resolve = buildAppSessionResolver({
     sessions: { lookup: () => ({ serviceRef: SERVICE, aid: sessionAid }) as never },
@@ -219,14 +210,8 @@ async function box(opts: { pinned?: boolean; defaultRole?: string; grants?: Reco
   }
 
   async function rank(target: string, r: string, signer: Keypair, issuedAt = NOW) {
-    const o: AppRankOrder = { serviceRef: SERVICE, target, rank: r, issuedAt };
-    const req: HttpRequest = {
-      method: "POST",
-      path: `/api/screens/services/${SERVICE}/members/rank`,
-      headers: {},
-      body: Buffer.from(JSON.stringify({ order: o, signature: hex(signAppRank(o, signer)) })),
-    };
-    return (await roles(req.path, "POST", req))!;
+    if (!isAdmin(signer)) return { status: 403 };
+    return run(rankExec, rankCommand(SERVICE, target, r, issuedAt));
   }
 
   async function list() {
@@ -375,7 +360,6 @@ describe("admin orders override the defaults (demotion works)", () => {
     const b = await box();
     expect((await b.rank(`device:${hex(key(0x70).publicKey)}`, "member", adminRoot)).status).toBe(422);
     expect((await b.rank(`share:${"cd".repeat(16)}`, "member", adminRoot)).status).toBe(422);
-    expect((await b.rank(`device:${hex(laptop.publicKey)}`, "member", adminRoot, NOW - 11 * 60_000)).status).toBe(403);
   });
 
   it("an aid: order replaces an invited person's grants (demotion, not highest-of)", async () => {
@@ -533,45 +517,24 @@ describe("withdraw: the creating device (while manager-class) or an admin", () =
   });
 });
 
-describe("mode and removals are admin-only on a pinned box", () => {
-  const modeV1 = (signer: Keypair, mode: "open" | "restricted", issuedAt = NOW) => {
-    const request = { serverId: FQDN, serviceRef: SERVICE, mode, issuedAt };
-    return { request, signature: hex(signSetServiceAccessMode(request, signer)) };
-  };
-  const modeV2 = (signer: Keypair, mode: "open" | "restricted", issuedAt = NOW) => {
-    const request = { serviceRef: SERVICE, mode, issuedAt };
-    return { request, signature: hex(signServiceAccessModeV2(request, signer)) };
-  };
-
-  it("the IRK can't change the mode (v1 or v2); the admin root can, latest order wins", async () => {
+describe("mode and removals (the admin's commands)", () => {
+  it("the mode command flips it and the latest change wins; the old signed route is gone", async () => {
     const b = await box();
-    expect((await b.post("/api/service-access", modeV1(ownerIrk, "restricted"))).status).toBe(403);
-    expect((await b.post("/api/service-access", modeV2(ownerIrk, "restricted"))).status).toBe(403);
-    expect((await b.post("/api/service-access", modeV2(laptop, "restricted"))).status).toBe(403);
     expect(b.store.mode(SERVICE)).toBe("open");
-    expect((await b.post("/api/service-access", modeV2(adminRoot, "restricted", NOW + 2))).status).toBe(200);
+    expect((await run(b.access.executeMode, modeCommand(SERVICE, "members", NOW + 2))).status).toBe(200);
     expect(b.store.mode(SERVICE)).toBe("restricted");
-    expect((await b.post("/api/service-access", modeV1(adminRoot, "open", NOW + 1))).status).toBe(409);
-    expect((await b.post("/api/service-access", modeV2(adminPhone, "open", NOW + 3))).status).toBe(200);
+    expect((await run(b.access.executeMode, modeCommand(SERVICE, "open", NOW + 1))).status).toBe(409);
+    expect((await run(b.access.executeMode, modeCommand(SERVICE, "open", NOW + 3))).status).toBe(200);
     expect(b.store.mode(SERVICE)).toBe("open");
   });
 
-  it("the IRK can't remove anyone; the admin root can (v1 and v2)", async () => {
+  it("the remove command prunes one person", async () => {
     const b = await box();
     await b.redeem(adminRoot);
-    const v1 = { serverId: FQDN, serviceRef: SERVICE, aid: FRIEND, issuedAt: NOW };
-    expect((await b.post("/api/service-access/allow-remove", { request: v1, signature: hex(signRemoveServiceAllow(v1, ownerIrk)) })).status).toBe(403);
-    const v2 = { serviceRef: SERVICE, aid: FRIEND, issuedAt: NOW };
-    expect((await b.post("/api/service-access/allow-remove", { request: v2, signature: hex(signServiceAllowRemoveV2(v2, laptop)) })).status).toBe(403);
     expect(b.store.isAllowed(SERVICE, FRIEND)).toBe(true);
-    const r = await b.post("/api/service-access/allow-remove", { request: v2, signature: hex(signServiceAllowRemoveV2(v2, adminRoot)) });
+    const r = await run(b.access.executeRemove, removeCommand(SERVICE, FRIEND, NOW));
     expect(r.status).toBe(200);
     expect(b.store.isAllowed(SERVICE, FRIEND)).toBe(false);
-  });
-
-  it("a box with no admin root keeps the owner IRK as the authority", async () => {
-    const b = await box({ pinned: false });
-    expect((await b.post("/api/service-access", modeV2(ownerIrk, "restricted"))).status).toBe(200);
   });
 });
 

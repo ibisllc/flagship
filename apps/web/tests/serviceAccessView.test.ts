@@ -126,8 +126,9 @@ describe("service-access admin view", () => {
     expect(r.body).toContain("/service-invites/revoke");
     // The box redeem + owner set-mode + prune + the manual accept finalize.
     expect(r.body).toContain("/api/service-invites/redeem");
-    expect(r.body).toContain("/api/service-access");
-    expect(r.body).toContain("/api/service-access/allow-remove");
+    expect(r.body).toContain("/api/service-access/invite-withdraw");
+    expect(r.body).toContain("setAppMode");
+    expect(r.body).toContain("removeAppMember");
     expect(r.body).toContain("/api/service-access/accept");
     expect(r.body).toContain("removeServiceAllow");
   });

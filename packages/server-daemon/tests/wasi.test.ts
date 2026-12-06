@@ -397,6 +397,7 @@ describe("a WASI app through ServicePlatform", () => {
     const irk = key();
     const p = new ServicePlatform({
       host: { username: "alice", irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: swkOps(new Uint8Array(32).fill(3)),
       appRunner: router,
       dataProvisioner: null,

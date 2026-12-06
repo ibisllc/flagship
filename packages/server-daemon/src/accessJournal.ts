@@ -17,13 +17,16 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { keepCorruptAside, writeFileDurable } from "./durableFile.js";
-import type { AppRankOrder, ServiceAccessModeOrder, ServiceAllowRemoveOrder } from "@flagship/protocol";
+import type { Command } from "@flagship/protocol";
 import type { AccessWrites, AppFacts, JournalApp } from "./accessWrites.js";
 
 export type AccessEntry =
-  | { kind: "rank"; order: AppRankOrder; signature: string }
-  | { kind: "mode"; order: ServiceAccessModeOrder; signature: string }
-  | { kind: "remove"; order: ServiceAllowRemoveOrder; signature: string }
+  /**
+   * An owner's admin command (`members.rank`, `members.access-mode`, `members.remove`, Q01 P30) the lead server ran and
+   * relays: each box checks the command itself against the account history at the state it names
+   * (`authState/holder.ts` `verifyRelayedBoxCommand`), so a sibling never takes the lead's word for who the admin is.
+   */
+  | { kind: "rank" | "mode" | "remove"; command: Command }
   | {
       kind: "join";
       create: Record<string, unknown>;
@@ -72,11 +75,11 @@ export type ShareEnd =
 export function entryKey(e: AccessEntry): string {
   switch (e.kind) {
     case "rank":
-      return `rank:${e.order.target}`;
+      return `rank:${String(e.command.payload.target)}`;
     case "mode":
       return "mode";
     case "remove":
-      return `remove:${e.order.aid}`;
+      return `remove:${String(e.command.payload.target)}`;
     case "join":
       return `join:${String(e.create.inviteId)}/${e.redeem.visitorAID.toLowerCase()}`;
     case "accept":
@@ -96,7 +99,7 @@ function entryTime(e: AccessEntry): number {
     case "rank":
     case "mode":
     case "remove":
-      return e.order.issuedAt;
+      return e.command.issuedAt;
     case "join":
       return e.redeem.redeemedAt;
     case "accept":
@@ -140,12 +143,11 @@ export function parseEntry(v: unknown): AccessEntry | null {
     case "rank":
     case "mode":
     case "remove": {
-      if (!obj(r.order) || !sig(r.signature)) return null;
-      const o = r.order;
-      if (typeof o.serviceRef !== "string" || typeof o.issuedAt !== "number") return null;
-      if (r.kind === "rank" && (typeof o.target !== "string" || typeof o.rank !== "string")) return null;
-      if (r.kind === "mode" && o.mode !== "open" && o.mode !== "restricted") return null;
-      if (r.kind === "remove" && typeof o.aid !== "string") return null;
+      const c = r.command;
+      if (!obj(c) || typeof c.op !== "string" || !obj(c.payload) || typeof c.issuedAt !== "number" || typeof c.serverId !== "string" || !obj(c.sig)) return null;
+      const want = r.kind === "rank" ? "members.rank" : r.kind === "mode" ? "members.access-mode" : "members.remove";
+      if (c.op !== want || typeof c.payload.ref !== "string") return null;
+      if (r.kind !== "mode" && typeof c.payload.target !== "string") return null;
       return r as unknown as AccessEntry;
     }
     case "join": {

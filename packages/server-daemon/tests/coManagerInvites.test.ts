@@ -24,7 +24,6 @@ import {
   randomServiceInviteId,
   sealInviteBundle,
   serviceInviteSecretHash,
-  signAppRank,
   signCreateServiceInvite,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
@@ -40,7 +39,8 @@ import {
 } from "@flagship/protocol";
 import { AccessPrincipals, type ShareView } from "../src/accessPrincipals.js";
 import { AccessJournal, type AccessEntry } from "../src/accessJournal.js";
-import { buildMemberRolesHttp, buildRankEntryApplier } from "../src/memberRoles.js";
+import { buildMemberRolesHttp, buildRankEntryApplier, rankCommandExecutor } from "../src/memberRoles.js";
+import { ADMIN, rankCommand, run } from "./helpers/accessCommands.js";
 import { buildServiceAccessHttp, ServiceAccessStore } from "../src/serviceAccess.js";
 import { ShareInviteStore, buildShareInvites, type InviteCaller } from "../src/shares/shareInvites.js";
 import type { HttpRequest } from "../src/runtime.js";
@@ -128,19 +128,18 @@ function box(fqdn = FQDN, opts: { defaultRole?: string } = {}) {
     controlPlaneBaseUrl: "https://flagshipserver.com",
     fetchImpl,
     onEntry: (ref, entry) => recorded.push({ ref, entry }),
+    verifyCommand: ((c: unknown) => ((c as { signer?: string })?.signer === ADMIN ? c : null)) as never,
     now: () => NOW,
   });
   const manifest = { access: { enabled: true as const, default_role: opts.defaultRole ?? "member" } };
   const memberOpts = {
-    ownerIrkPub: ownerIrk.publicKey,
-    adminRootPub: adminRoot.publicKey,
-    username: "alice",
     store,
     app: (id: string) => (id === SERVICE ? { manifest: manifest as never } : null),
     now: () => NOW,
   };
   const roles = buildMemberRolesHttp({ ...memberOpts, serverDomain: fqdn });
-  const applyRank = buildRankEntryApplier(memberOpts);
+  const applyRank = buildRankEntryApplier({ ...memberOpts, verify: ((c: unknown) => ((c as { signer?: string })?.signer === ADMIN ? c : null)) as never });
+  const rankExec = rankCommandExecutor(memberOpts);
   const apply = (e: AccessEntry) => (e.kind === "rank" ? applyRank(SERVICE, e) : access.applyEntry(SERVICE, e));
   const post = async (path: string, body: unknown) =>
     (await access.handle({ method: "POST", path, headers: { host: fqdn }, body: Buffer.from(JSON.stringify(body)) }))!;
@@ -159,15 +158,9 @@ function box(fqdn = FQDN, opts: { defaultRole?: string } = {}) {
     return { ...(await redeem(c, secret, who)), c, secret };
   }
   async function rank(r: string, issuedAt = NOW, target = `share:${SHARE_ID}`) {
-    const o: AppRankOrder = { serviceRef: SERVICE, target, rank: r, issuedAt };
-    const req: HttpRequest = {
-      method: "POST",
-      path: `/api/screens/services/${SERVICE}/members/rank`,
-      headers: {},
-      body: Buffer.from(JSON.stringify({ order: o, signature: hex(signAppRank(o, adminRoot)) })),
-    };
-    const res = (await roles(req.path, "POST", req))!;
-    return { res, entry: { kind: "rank", order: o, signature: hex(signAppRank(o, adminRoot)) } as AccessEntry };
+    const cmd = rankCommand(SERVICE, target, r, issuedAt);
+    const res = await run(rankExec, cmd);
+    return { res, entry: { kind: "rank", command: cmd } as AccessEntry };
   }
   async function list() {
     const req: HttpRequest = { method: "GET", path: `/api/screens/services/${SERVICE}/members`, headers: {}, body: Buffer.alloc(0) };

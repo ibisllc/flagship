@@ -711,10 +711,11 @@
 //  v325: Q01 P24: backups are v3 (lib/serverBackupV3.js, lib/accountBackupRecipient.js); no archive-key pool or account-slot key.
 //  v324: Q01 server join (pq-suites §28.12): the chain verifier reads reserved slots and server-join hops.
 //  v326: Q01 P32: the migration freeze sends the owner's `server.decommission` command (after-migrate), as the phones do.
-//  v327: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
+//  v328: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
 //        the chain verifier refuses a change that adds a server or alters its keys (a server's unlockMode may be switched);
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
 //  v328: Q01 P35: the private setup relay (OHTTP) uses HPKE with the X-Wing KEM (lib/ohttp.js).
+//  v329: Q01 P30: app install, uninstall, env, access mode, rank, removal, journal and front-page orders are commands (lib/appCommands.js).
 //  v330: Q01 server creation by command: a browser-only owner creates a server through the recovery window (lib/browserCreate.js).
 const SHELL_VERSION = "v330";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
@@ -928,6 +929,7 @@ const OPTIONAL_SHELL = [
   "/lib/directLeads.js",
   "/lib/frontPage.js",
   "/lib/humanError.js",
+  "/lib/appCommands.js",
   "/lib/journal.js",
   "/lib/liveSync.js",
   "/lib/secondStepWatch.js",

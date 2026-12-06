@@ -148,7 +148,7 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
   const src = platformFor(srcBox, "s".repeat(40));
   const request = { serverId: SRC, creator: "harry", slug: "notes", manifestJson: JSON.stringify(MANIFEST), addOwnerToMembership: true, issuedAt: Date.now() };
-  const installed = await src.platform.install({ request, signature: signInstallService(request, owner), verify: verifyInstallService });
+  const installed = await src.platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!installed.ok) throw new Error(installed.reason);
   const sOps = fakeOps();
   const ops: AppCopyOps =
@@ -522,11 +522,11 @@ describe("saved backups", () => {
     const { platform } = platformFor(dstBox, "u".repeat(40));
     platform.setAdmitNewApp(() => "This server holds 6.0 GB of app data, over its backup limit of 5.0 GB");
     const request = { serverId: DST, creator: "harry", slug: "notes", manifestJson: JSON.stringify(MANIFEST), addOwnerToMembership: true, issuedAt: Date.now() };
-    const r = await platform.install({ request, signature: signInstallService(request, owner), verify: verifyInstallService });
+    const r = await platform.install({ request, command: { opId: "00".repeat(16) } });
     expect(r).toEqual({ ok: false, reason: expect.stringMatching(/over its backup limit/) });
     platform.setAdmitNewApp(() => null);
     const again = { ...request, issuedAt: Date.now() + 1 };
-    expect((await platform.install({ request: again, signature: signInstallService(again, owner), verify: verifyInstallService })).ok).toBe(true);
+    expect((await platform.install({ request: again, command: { opId: "00".repeat(16) } })).ok).toBe(true);
   });
 
   it("serves a multi-GB one file from disk, piece by piece, past 4 GB offsets, without holding it", async () => {

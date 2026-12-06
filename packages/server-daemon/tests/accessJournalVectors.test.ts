@@ -14,9 +14,6 @@ const S = "a".repeat(128);
 const S2 = "b".repeat(128);
 const AID = "C".repeat(64);
 
-const rank = (target: string, rankName: string, issuedAt: number, sig = S) => ({ kind: "rank", order: { serviceRef: "svc", target, rank: rankName, issuedAt }, signature: sig });
-const mode = (m: string, issuedAt: number) => ({ kind: "mode", order: { serviceRef: "svc", mode: m, issuedAt }, signature: S });
-const remove = (aid: string, issuedAt: number) => ({ kind: "remove", order: { serviceRef: "svc", aid, issuedAt }, signature: S });
 const join_ = (inviteId: unknown, visitorAID: string, redeemedAt: number) => ({
   kind: "join",
   create: inviteId === undefined ? { x: 1 } : { inviteId },
@@ -34,14 +31,6 @@ const withdraw = (inviteId: string, issuedAt: number) => ({ kind: "withdraw", re
 const share = (shareId: string, issuedAt: number, end?: unknown) => ({ kind: "share", grant: { shareId, issuedAt, level: "manage" }, signature: S, ...(end === undefined ? {} : { end }) });
 
 const PARSE: Array<{ name: string; entry: unknown }> = [
-  { name: "a rank order", entry: rank("t1", "manager", 10) },
-  { name: "a rank with a number for the rank is refused", entry: { kind: "rank", order: { serviceRef: "svc", target: "t", rank: 3, issuedAt: 1 }, signature: S } },
-  { name: "a rank with a short signature is refused", entry: rank("t1", "manager", 10, "abc") },
-  { name: "an upper-case hex signature is fine", entry: rank("t1", "manager", 10, "A".repeat(128)) },
-  { name: "a mode order", entry: mode("restricted", 5) },
-  { name: "a mode that is neither open nor restricted is refused", entry: mode("sideways", 5) },
-  { name: "a removal", entry: remove("ab12", 7) },
-  { name: "a removal without an aid is refused", entry: { kind: "remove", order: { serviceRef: "svc", issuedAt: 1 }, signature: S } },
   { name: "a join keys on the invite and the lower-cased visitor", entry: join_("inv1", AID, 100) },
   { name: "a join without an invite id keys on 'undefined'", entry: join_(undefined, AID, 100) },
   { name: "a join with no redeem is refused", entry: { kind: "join", create: {}, createSig: S } },
@@ -59,16 +48,12 @@ const PARSE: Array<{ name: string; entry: unknown }> = [
 ];
 
 const ADD: Array<{ name: string; entries: unknown[] }> = [
-  { name: "the newest order for a target wins, an older or equal one does not", entries: [rank("t1", "member", 10), rank("t1", "manager", 20), rank("t1", "master", 15), rank("t1", "master", 20), rank("t2", "member", 1)] },
-  { name: "the same entry twice is not new", entries: [mode("open", 5), mode("open", 5), mode("restricted", 6), mode("open", 4)] },
   { name: "a join already held is kept as it is, a lower-case duplicate too", entries: [join_("inv1", AID, 100), join_("inv1", AID.toLowerCase(), 50), join_("inv1", AID, 200)] },
   { name: "a withdraw already held is kept", entries: [withdraw("inv1", 9), withdraw("inv1", 3), withdraw("inv1", 12)] },
   { name: "a share's end is final", entries: [share("sh1", 3), share("sh1", 5), share("sh1", 4, { kind: "revoke", revoke: { shareId: "sh1" }, signature: S }), share("sh1", 9), share("sh1", 10, { kind: "leave", leave: { shareId: "sh1" }, signature: S2 })] },
-  { name: "removals and ranks for the same person are separate keys", entries: [remove("ab", 1), rank("ab", "member", 1), remove("ab", 2)] },
 ];
 
 const HASH: Array<{ name: string; entry: unknown }> = [
-  { name: "key order does not matter", entry: { signature: S, order: { issuedAt: 10, rank: "manager", target: "t1", serviceRef: "svc" }, kind: "rank" } },
   { name: "nested values", entry: share("sh1", 3, { kind: "revoke", revoke: { shareId: "sh1", note: "q\"uote \\ and\nnewline" }, signature: S }) },
   { name: "a join", entry: join_("inv1", AID, 100) },
 ];

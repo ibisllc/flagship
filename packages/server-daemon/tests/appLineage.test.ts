@@ -124,6 +124,7 @@ describe("the platform records lineage", () => {
   function world(registry = new InMemoryInstalledServicesStore(), swk = crypto.getRandomValues(new Uint8Array(32)), irk = key()) {
     const platform = new ServicePlatform({
       host: { username: "alice", irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: swkOps(swk),
       appRunner: new AppRunner(cmd),
       dataProvisioner: new DataProvisioner({ postgres: new InMemoryPostgresAdmin(), files: new InMemoryFilesAdmin(), nameKey: "n".repeat(40) }),
@@ -136,12 +137,12 @@ describe("the platform records lineage", () => {
   it("an app installed from nothing gets a new origin and its first code; a redeploy adds to the history", async () => {
     const w = world();
     const r1 = req("img:1");
-    const a = await w.platform.install({ request: r1, signature: signInstallService(r1, w.irk), verify: verifyInstallService, codeDigest: D("a") });
+    const a = await w.platform.install({ request: r1, command: { opId: "00".repeat(16) }, codeDigest: D("a") });
     if (!a.ok) throw new Error(a.reason);
     expect(a.app.origin).toMatch(/^[0-9a-f]{32}$/);
     expect(a.app.codeHistory!.map((x) => x.digest)).toEqual([D("a")]);
     const r2 = req("img:2", "0.2.0");
-    await w.platform.redeploy({ request: r2, signature: signInstallService(r2, w.irk), verify: verifyInstallService, codeDigest: D("b") });
+    await w.platform.redeploy({ request: r2, command: { opId: "00".repeat(16) }, codeDigest: D("b") });
     const now = w.platform.byServiceId("alice--notes")!;
     expect(now.origin).toBe(a.app.origin);
     expect(now.codeHistory!.map((x) => [x.digest, x.version])).toEqual([[D("a"), "0.1.0"], [D("b"), "0.2.0"]]);
@@ -157,7 +158,7 @@ describe("the platform records lineage", () => {
     const w = world();
     const o = mintOrigin();
     const r = req("img:1");
-    const a = await w.platform.install({ request: r, signature: signInstallService(r, w.irk), verify: verifyInstallService, ...carriedLineage({ origin: o, codeHistory: [e(D("a")), e(D("b"))] }, "bob--notes") });
+    const a = await w.platform.install({ request: r, command: { opId: "00".repeat(16) }, ...carriedLineage({ origin: o, codeHistory: [e(D("a")), e(D("b"))] }, "bob--notes") });
     if (!a.ok) throw new Error(a.reason);
     expect(a.app.origin).toBe(o);
     expect(a.app.codeHistory!.map((x) => x.digest)).toEqual([D("a"), D("b")]);
@@ -166,7 +167,7 @@ describe("the platform records lineage", () => {
   it("an app saved before origins comes back with the legacy origin of its id", async () => {
     const w = world();
     const r = req("img:1");
-    await w.platform.install({ request: r, signature: signInstallService(r, w.irk), verify: verifyInstallService });
+    await w.platform.install({ request: r, command: { opId: "00".repeat(16) } });
     await w.platform.flush();
     for (const s of w.registry.saved) {
       delete s.origin;

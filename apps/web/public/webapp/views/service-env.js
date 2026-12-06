@@ -2,20 +2,19 @@
 //
 // Mirrors the iOS/Android ServiceEnvScreen. Routes:
 //   GET    /api/screens/services/<appId>/env         → list NAMES (no values)
-//   POST   /api/screens/services/<appId>/env/set     → { change, value, signature }
-//   POST   /api/screens/services/<appId>/env/unset   → { change, signature }
-// Each is one IRK-signed flagship/service-env-change/v1 naming the variable.
+// Setting or removing one variable is an `app.env` command v1 (lib/appCommands.js; Q01 P30): the payload carries the
+// value's hash, the value rides beside it.
 //
-// The value is typed in the form, signed under the owner's IRK, and
-// POSTed once over the daemon's TLS. The browser does NOT save the
+// The value is typed in the form and sent once to the box over its TLS. The browser does NOT save the
 // value (no localStorage, no in-flight echo) — the value field is
 // cleared as soon as the POST resolves.
 
+import { changeAppEnv } from "../lib/appCommands.js";
+import { humanError } from "../lib/humanError.js";
 import { $, registerView, show } from "../lib/router.js";
 import { screensFetch, ScreensError } from "../lib/api.js";
 import { getSession } from "../lib/state.js";
-import { signWithIrk } from "../keystore.js";
-import { envNameError, signedEnvChangeBody } from "../lib/serviceEnvChange.js";
+import { envNameError } from "../lib/serviceEnvChange.js";
 import { toast } from "../lib/toast.js";
 import { escapeHtml } from "../lib/util.js";
 
@@ -97,14 +96,6 @@ function renderList(names) {
 }
 
 /** The owner-IRK-signed request body for one change (lib/serviceEnvChange.js). */
-function signedBody(op, name, value) {
-  const session = getSession();
-  return signedEnvChangeBody(
-    { serverId: currentServerFqdn, serviceId: currentAppId, op, name, ...(op === "set" ? { value } : {}) },
-    (bytes) => signWithIrk(session.umk, bytes),
-  );
-}
-
 async function submit() {
   const nameEl = $("service-env-name");
   const valueEl = $("service-env-value");
@@ -116,22 +107,10 @@ async function submit() {
   if (!value) return toast(tr("Value required"), "err");
   if (!getSession()?.umk) return toast(tr("Sign in first."), "err");
 
-  let body;
   try {
-    body = await signedBody("set", name, value);
+    await changeAppEnv({ ref: currentAppId, name, value });
   } catch (e) {
-    return toast(tr("Sign failed: {0}", e.message ?? e), "err");
-  }
-  try {
-    await screensFetch(
-      `/api/screens/services/${encodeURIComponent(currentAppId)}/env/set`,
-      { method: "POST", body: JSON.stringify(body) },
-    );
-  } catch (e) {
-    return toast(
-      e instanceof ScreensError ? e.message : String(e),
-      "err",
-    );
+    return toast(e instanceof ScreensError ? e.message : humanError(e), "err");
   }
   // Drop the value from the DOM immediately on success — a screenshot
   // / dev-tools inspection of the form post-submit shouldn't leak it.
@@ -145,23 +124,11 @@ async function unset(name) {
   if (!name) return;
   if (!confirm(tr("Remove \"{0}\"?", name))) return;
   if (!getSession()?.umk) return toast(tr("Sign in first."), "err");
-  // The signed change names this one variable; the others stay.
-  let body;
+  // The command names this one variable; the others stay.
   try {
-    body = await signedBody("unset", name);
+    await changeAppEnv({ ref: currentAppId, name });
   } catch (e) {
-    return toast(tr("Sign failed: {0}", e.message ?? e), "err");
-  }
-  try {
-    await screensFetch(
-      `/api/screens/services/${encodeURIComponent(currentAppId)}/env/unset`,
-      { method: "POST", body: JSON.stringify(body) },
-    );
-  } catch (e) {
-    return toast(
-      e instanceof ScreensError ? e.message : String(e),
-      "err",
-    );
+    return toast(e instanceof ScreensError ? e.message : humanError(e), "err");
   }
   toast(tr("Removed {0}", name));
   await reload();

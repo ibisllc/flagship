@@ -196,7 +196,7 @@ describe("migrations", () => {
     const req = (m: string) => ({ serverId: SERVER, creator: HOST, slug: "notes", manifestJson: m, addOwnerToMembership: true, issuedAt: Date.now() });
     const r1 = req(manifest());
     const ok = await platform.install({
-      request: r1, signature: signInstallService(r1, irk), verify: verifyInstallService,
+      request: r1, command: { opId: "00".repeat(16) },
       migrations: [{ filename: "0002_b.sql", sql: "B" }, { filename: "0001_a.sql", sql: "A" }, { filename: "seed.ts", sql: "no" }],
     });
     expect(ok.ok).toBe(true);
@@ -204,7 +204,7 @@ describe("migrations", () => {
 
     const r2 = req(manifest({ version: "0.2.0" }));
     const re = await platform.redeploy({
-      request: r2, signature: signInstallService(r2, irk), verify: verifyInstallService,
+      request: r2, command: { opId: "00".repeat(16) },
       migrations: [{ filename: "0001_a.sql", sql: "A" }, { filename: "0002_b.sql", sql: "B" }, { filename: "0003_c.sql", sql: "C" }],
     });
     expect(re.ok).toBe(true);
@@ -216,11 +216,11 @@ describe("migrations", () => {
     const { platform, sql, irk, calls } = platformWorld();
     const req = (m: string) => ({ serverId: SERVER, creator: HOST, slug: "notes", manifestJson: m, addOwnerToMembership: true, issuedAt: Date.now() });
     const r1 = req(manifest());
-    await platform.install({ request: r1, signature: signInstallService(r1, irk), verify: verifyInstallService });
+    await platform.install({ request: r1, command: { opId: "00".repeat(16) } });
     calls.length = 0;
     const r2 = req(manifest({ version: "0.2.0" }));
     const re = await platform.redeploy({
-      request: r2, signature: signInstallService(r2, irk), verify: verifyInstallService,
+      request: r2, command: { opId: "00".repeat(16) },
       migrations: [{ filename: "0002_ok.sql", sql: "OK" }, { filename: "0003_bad.sql", sql: "BROKEN" }],
     });
     expect(re).toEqual({ ok: false, reason: "migration 0003_bad.sql failed: syntax error at or near BROKEN" });
@@ -234,7 +234,7 @@ describe("migrations", () => {
   it("an install whose migration fails leaves nothing installed", async () => {
     const { platform, irk } = platformWorld();
     const r1 = { serverId: SERVER, creator: HOST, slug: "notes", manifestJson: manifest(), addOwnerToMembership: true, issuedAt: Date.now() };
-    const r = await platform.install({ request: r1, signature: signInstallService(r1, irk), verify: verifyInstallService, migrations: [{ filename: "0001.sql", sql: "BROKEN" }] });
+    const r = await platform.install({ request: r1, command: { opId: "00".repeat(16) }, migrations: [{ filename: "0001.sql", sql: "BROKEN" }] });
     expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/migration 0001.sql failed/) });
     expect(platform.byServiceId("alice--notes")).toBeUndefined();
   });
@@ -248,7 +248,7 @@ describe("deploying an edit", () => {
 
   async function installNotes(w: ReturnType<typeof platformWorld>) {
     const r = { serverId: SERVER, creator: HOST, slug: "notes", manifestJson: manifest(), addOwnerToMembership: true, issuedAt: Date.now() };
-    const ok = await w.platform.install({ request: r, signature: signInstallService(r, w.irk), verify: verifyInstallService });
+    const ok = await w.platform.install({ request: r, command: { opId: "00".repeat(16) } });
     if (!ok.ok) throw new Error(ok.reason);
   }
 

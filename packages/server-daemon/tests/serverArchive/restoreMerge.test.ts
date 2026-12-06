@@ -169,7 +169,7 @@ async function world() {
     f.images.add(m.runtime.image);
     const request = { serverId: HOST, creator: "harry", slug: name, manifestJson: JSON.stringify(m), addOwnerToMembership: true, issuedAt: Date.now() };
     await writeSourceTree(join(clones, `harry--${name}`), { "flagship.app.json": JSON.stringify(m), "server.js": `v${version}` });
-    const r = await platform.install({ request, signature: signInstallService(request, owner), verify: verifyInstallService, codeDigest });
+    const r = await platform.install({ request, command: { opId: "00".repeat(16) }, codeDigest });
     if (!r.ok) throw new Error(r.reason);
   };
   const redeploy = async (name: string, version: string, codeDigest: string) => {
@@ -177,7 +177,7 @@ async function world() {
     f.images.add(m.runtime.image);
     const request = { serverId: HOST, creator: "harry", slug: name, manifestJson: JSON.stringify(m), addOwnerToMembership: false, issuedAt: Date.now() };
     await writeSourceTree(join(clones, `harry--${name}`), { "flagship.app.json": JSON.stringify(m), "server.js": `v${version}` });
-    const r = await platform.redeploy({ request, signature: signInstallService(request, owner), verify: verifyInstallService, codeDigest });
+    const r = await platform.redeploy({ request, command: { opId: "00".repeat(16) }, codeDigest });
     if (!r.ok) throw new Error(r.reason);
   };
   const restoreAuth = new RestoreAuthorizations();
@@ -297,7 +297,7 @@ async function setUp() {
   // Since the backup: notes moved on, todo was removed, a different app took the name "blog"…
   await w.redeploy("notes", "1.4.0", D("b"));
   const un = { serverId: HOST, creator: "harry", slug: "todo", issuedAt: Date.now() };
-  expect((await w.platform.uninstall({ request: un, signature: signUninstallService(un, owner), verify: verifyUninstallService })).ok).toBe(true);
+  expect((await w.platform.uninstall({ request: un, command: { opId: "00".repeat(16) } })).ok).toBe(true);
   return { w, file };
 }
 

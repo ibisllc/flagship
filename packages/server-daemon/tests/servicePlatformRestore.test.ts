@@ -58,6 +58,7 @@ function world(registry: InMemoryInstalledServicesStore | SealedInstalledService
   const grants: Record<string, string[]> = {};
   const platform = new ServicePlatform({
     host: { username: HOST, irkPub: irk.publicKey },
+    hostIdentityPub: irk.publicKey,
     swk: swkOps(swkBytes),
     appRunner: gate ? (() => {
       const r = new RuntimeRouter(cmd);
@@ -78,7 +79,7 @@ function world(registry: InMemoryInstalledServicesStore | SealedInstalledService
 
 async function install(w: ReturnType<typeof world>) {
   const request = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson: MANIFEST, addOwnerToMembership: true, issuedAt: Date.now() };
-  const r = await w.platform.install({ request, signature: signInstallService(request, w.irk), verify: verifyInstallService });
+  const r = await w.platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!r.ok) throw new Error(r.reason);
   w.platform.addHostAsOwner({ serviceId: "alice--notes", hostIrk: w.irk });
   await w.platform.flush();
@@ -146,7 +147,7 @@ describe("installed services across a daemon restart", () => {
     const w = world(registry, swk);
     await install(w);
     const request = { serverId: FQDN, creator: HOST, slug: "notes", issuedAt: Date.now() };
-    const u = await w.platform.uninstall({ request, signature: signUninstallService(request, w.irk), verify: verifyUninstallService });
+    const u = await w.platform.uninstall({ request, command: { opId: "00".repeat(16) } });
     expect(u.ok).toBe(true);
     await w.platform.flush();
     expect(registry.saved).toEqual([]);
@@ -213,7 +214,7 @@ describe("redeploy in place", () => {
     await install(w);
     const redeploy = (manifestJson: string, signer = w.irk) => {
       const request = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson, addOwnerToMembership: true, issuedAt: Date.now() };
-      return w.platform.redeploy({ request, signature: signInstallService(request, signer), verify: verifyInstallService });
+      return w.platform.redeploy({ request, command: { opId: "00".repeat(16) } });
     };
     return { w, registry, tokens, swk, redeploy, was: w.platform.byServiceId("alice--notes")! };
   }
@@ -263,11 +264,12 @@ describe("redeploy in place", () => {
     expect(w.calls.filter((c) => c.startsWith("docker run ")).pop()).toContain("flagship-vibe-alice--notes:1");
   });
 
-  it("refuses a service that isn't installed, or a request not signed by the host", async () => {
-    const { w, redeploy } = await installed();
-    expect(await redeploy(manifest({}), key())).toMatchObject({ ok: false });
+  it("refuses a service that isn't installed, or a request with no authority", async () => {
+    const { w } = await installed();
+    const unsigned = { serverId: FQDN, creator: HOST, slug: "notes", manifestJson: manifest({}), addOwnerToMembership: true, issuedAt: Date.now() };
+    expect(await w.platform.redeploy({ request: unsigned })).toMatchObject({ ok: false });
     const request = { serverId: FQDN, creator: HOST, slug: "other", manifestJson: manifest({ name: "other" }), addOwnerToMembership: true, issuedAt: Date.now() };
-    const r = await w.platform.redeploy({ request, signature: signInstallService(request, w.irk), verify: verifyInstallService });
+    const r = await w.platform.redeploy({ request, command: { opId: "00".repeat(16) } });
     expect(r).toEqual({ ok: false, reason: "app alice--other is not installed" });
   });
 });

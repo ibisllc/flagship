@@ -2,13 +2,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  deriveIRK,
-  signAppRank,
-  signAppDbWriteGrant,
-  type AppRankOrder,
-} from "@flagship/protocol";
-import { buildMemberRolesHttp, offeredRoles } from "../src/memberRoles.js";
+import type { AppRankOrder } from "@flagship/protocol";
+import { buildMemberRolesHttp, offeredRoles, rankCommandExecutor } from "../src/memberRoles.js";
+import { rankCommand, run } from "./helpers/accessCommands.js";
 import { ServiceAccessStore } from "../src/serviceAccess.js";
 import type { HttpRequest } from "../src/runtime.js";
 
@@ -19,9 +15,6 @@ const OWNER_AID = "0a".repeat(32);
 const FRIEND = "f1".repeat(32);
 const OTHER = "e2".repeat(32);
 
-const ownerIrk = deriveIRK({ seed: new Uint8Array(32).fill(0x2a) });
-const strangerIrk = deriveIRK({ seed: new Uint8Array(32).fill(0x55) });
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 const manifest = {
   access: {
@@ -38,28 +31,15 @@ async function harness(opts: { installed?: boolean; now?: number } = {}) {
   const store = new ServiceAccessStore(join(dir, "service-access.json"), { ownerAidHex: OWNER_AID });
   await store.load();
   await store.addAllowed(SERVICE, FRIEND);
-  const handle = buildMemberRolesHttp({
-    serverDomain: FQDN,
-    ownerIrkPub: ownerIrk.publicKey,
-    username: "alice",
-    store,
-    app: (id) => (id === SERVICE && opts.installed !== false ? { manifest } : null),
-    now: () => opts.now ?? NOW,
-  });
-  return { store, handle, dir };
+  const app = (id: string) => (id === SERVICE && opts.installed !== false ? { manifest } : null);
+  const handle = buildMemberRolesHttp({ serverDomain: FQDN, store, app, now: () => opts.now ?? NOW });
+  const exec = rankCommandExecutor({ store, app });
+  const send = (o: AppRankOrder) => run(exec, rankCommand(o.serviceRef, o.target, o.rank, o.issuedAt));
+  return { store, handle, dir, send };
 }
 
 function order(over: Partial<AppRankOrder> = {}): AppRankOrder {
   return { serviceRef: SERVICE, target: `aid:${FRIEND}`, rank: "master", issuedAt: NOW, ...over };
-}
-
-function post(o: AppRankOrder, sig: Uint8Array, service = SERVICE): HttpRequest {
-  return {
-    method: "POST",
-    path: `/api/screens/services/${service}/members/rank`,
-    headers: {},
-    body: Buffer.from(JSON.stringify({ order: o, signature: hex(sig) })),
-  };
 }
 
 const get: HttpRequest = { method: "GET", path: `/api/screens/services/${SERVICE}/members`, headers: {}, body: Buffer.alloc(0) };
@@ -96,74 +76,47 @@ describe("members list", () => {
   });
 });
 
-describe("setting a role", () => {
-  it("applies an owner-signed order and the member's role follows it", async () => {
-    const { handle, store } = await harness();
-    const o = order();
-    const r = await handle(post(o, signAppRank(o, ownerIrk)).path, "POST", post(o, signAppRank(o, ownerIrk)));
-    expect(r?.status).toBe(200);
+describe("setting a role (the admin's members.rank command)", () => {
+  it("applies the command and the member's role follows it", async () => {
+    const { handle, store, send } = await harness();
+    expect((await send(order())).status).toBe(200);
     expect(store.roleOf(SERVICE, FRIEND, "member")).toBe("master");
     const list = JSON.parse(String((await handle(get.path, "GET", get))!.body));
     expect(list.members).toEqual([{ aid: FRIEND, role: "master", grants: [], direct: "master" }]);
   });
 
-  it("refuses anyone but the owner, another order's signature, another app, and stale orders", async () => {
-    const { handle, store } = await harness();
-    const o = order();
-    const send = (oo: AppRankOrder, sig: Uint8Array) => handle(post(oo, sig).path, "POST", post(oo, sig));
-    expect((await send(o, signAppRank(o, strangerIrk)))?.status).toBe(403);
-    const dbSig = signAppDbWriteGrant(
-      { serverDomain: FQDN, serviceId: SERVICE, store: "default", sqlSha256: "ab".repeat(32), issuedAt: NOW },
-      ownerIrk,
-    );
-    expect((await send(o, dbSig))?.status).toBe(403);
-    const otherApp = order({ serviceRef: "alice-chess" });
-    const r = await handle(post(otherApp, signAppRank(otherApp, ownerIrk)).path.replace("alice-chess", SERVICE), "POST", post(otherApp, signAppRank(otherApp, ownerIrk)));
-    expect(r?.status).toBe(400);
-    const old = order({ issuedAt: NOW - 11 * 60_000 });
-    expect((await send(old, signAppRank(old, ownerIrk)))?.status).toBe(403);
+  it("refuses an app that is not installed here, a target that is not a target, and the old signed route", async () => {
+    const { handle, store, send } = await harness();
+    expect((await send(order({ serviceRef: "alice-chess" }))).status).toBe(404);
+    expect((await send(order({ target: "nonsense" }))).status).toBe(400);
+    const old = await handle(`/api/screens/services/${SERVICE}/members/rank`, "POST", { method: "POST", path: `/api/screens/services/${SERVICE}/members/rank`, headers: {}, body: Buffer.from("{}") });
+    expect(old).toBeNull();
     expect(store.roleOf(SERVICE, FRIEND, "member")).toBeNull();
   });
 
   it("gives ladder roles only, never owner, and only to members", async () => {
-    const { handle } = await harness();
-    const send = (oo: AppRankOrder) => {
-      const sig = signAppRank(oo, ownerIrk);
-      return handle(post(oo, sig).path, "POST", post(oo, sig));
-    };
-    // A role off the ladder can't even be signed; a forged body is refused.
-    expect(() => signAppRank(order({ rank: "coach" }), ownerIrk)).toThrow();
-    const forged = post(order(), signAppRank(order(), ownerIrk));
-    forged.body = Buffer.from(String(forged.body).replace('"master"', '"coach"'));
-    expect((await handle(forged.path, "POST", forged))?.status).toBe(400);
-    expect((await send(order({ rank: "manager" })))?.status).toBe(200);
-    expect((await send(order({ target: `aid:${OTHER}`, issuedAt: NOW + 1 })))?.status).toBe(422);
-    expect((await send(order({ target: `aid:${OWNER_AID}`, issuedAt: NOW + 2 })))?.status).toBe(422);
+    const { send } = await harness();
+    expect((await send(order({ rank: "coach" }))).status).toBe(422);
+    expect((await send(order({ rank: "manager" }))).status).toBe(200);
+    expect((await send(order({ target: `aid:${OTHER}`, issuedAt: NOW + 1 }))).status).toBe(422);
+    expect((await send(order({ target: `aid:${OWNER_AID}`, issuedAt: NOW + 2 }))).status).toBe(422);
   });
 
-  it("refuses a replayed or older order for the same target", async () => {
-    const { handle, store } = await harness();
-    const send = (oo: AppRankOrder) => {
-      const sig = signAppRank(oo, ownerIrk);
-      return handle(post(oo, sig).path, "POST", post(oo, sig));
-    };
-    expect((await send(order({ rank: "member", issuedAt: NOW + 5 })))?.status).toBe(200);
-    expect((await send(order({ rank: "member", issuedAt: NOW + 5 })))?.status).toBe(409);
-    expect((await send(order({ rank: "master", issuedAt: NOW + 4 })))?.status).toBe(409);
+  it("refuses a replayed or older command for the same target", async () => {
+    const { store, send } = await harness();
+    expect((await send(order({ rank: "member", issuedAt: NOW + 5 }))).status).toBe(200);
+    expect((await send(order({ rank: "member", issuedAt: NOW + 5 }))).status).toBe(409);
+    expect((await send(order({ rank: "master", issuedAt: NOW + 4 }))).status).toBe(409);
     expect(store.roleOf(SERVICE, FRIEND, "member")).toBe("member");
   });
 
   it("every invite is a grant; a person has the highest of their grants, and losing one leaves the others", async () => {
-    const { handle, store, dir } = await harness();
-    const send = (oo: AppRankOrder) => {
-      const sig = signAppRank(oo, ownerIrk);
-      return handle(post(oo, sig).path, "POST", post(oo, sig));
-    };
+    const { handle, store, dir, send } = await harness();
     // A group link at viewer, a personal invite at admin, both for OTHER.
-    expect((await send(order({ target: "invite:family", rank: "member" })))?.status).toBe(200);
+    expect((await send(order({ target: "invite:family", rank: "member" }))).status).toBe(200);
     await store.addAllowed(SERVICE, OTHER, "family");
     expect(store.roleOf(SERVICE, OTHER, "member")).toBe("member");
-    expect((await send(order({ target: "invite:sam-1", rank: "master", issuedAt: NOW + 1 })))?.status).toBe(200);
+    expect((await send(order({ target: "invite:sam-1", rank: "master", issuedAt: NOW + 1 }))).status).toBe(200);
     await store.addAllowed(SERVICE, OTHER, "sam-1");
     expect(store.roleOf(SERVICE, OTHER, "member")).toBe("master");
     const list = JSON.parse(String((await handle(get.path, "GET", get))!.body));
@@ -185,12 +138,12 @@ describe("setting a role", () => {
       "sam-1": "master",
     });
     // One person's join through the group is its own grant with its own role.
-    expect((await send(order({ target: `grant:family/${OTHER}`, rank: "manager", issuedAt: NOW + 2 })))?.status).toBe(200);
+    expect((await send(order({ target: `grant:family/${OTHER}`, rank: "manager", issuedAt: NOW + 2 }))).status).toBe(200);
     expect(store.grantRole(SERVICE, "family", OTHER, "member")).toBe("manager");
     expect(store.inviteRole(SERVICE, "family", "member")).toBe("member");
     // A grant someone doesn't hold is refused.
-    expect((await send(order({ target: `grant:other-link/${OTHER}`, rank: "manager", issuedAt: NOW + 3 })))?.status).toBe(422);
-    expect((await send(order({ target: `grant:family/${OTHER}`, rank: "member", issuedAt: NOW + 4 })))?.status).toBe(200);
+    expect((await send(order({ target: `grant:other-link/${OTHER}`, rank: "manager", issuedAt: NOW + 3 }))).status).toBe(422);
+    expect((await send(order({ target: `grant:family/${OTHER}`, rank: "member", issuedAt: NOW + 4 }))).status).toBe(200);
     // Revoking the personal invite leaves the group: still a member, now viewer.
     await store.revokeGroup("sam-1", SERVICE);
     expect(store.isAllowed(SERVICE, OTHER)).toBe(true);
@@ -205,11 +158,7 @@ describe("setting a role", () => {
   });
 
   it("removing a member drops their role; revoking a group drops its role", async () => {
-    const { handle, store } = await harness();
-    const send = (oo: AppRankOrder) => {
-      const sig = signAppRank(oo, ownerIrk);
-      return handle(post(oo, sig).path, "POST", post(oo, sig));
-    };
+    const { store, send } = await harness();
     await send(order({ rank: "master" }));
     await store.removeAllowed(SERVICE, FRIEND);
     expect(store.roleOf(SERVICE, FRIEND, "viewer")).toBeNull();
@@ -225,9 +174,8 @@ describe("setting a role", () => {
   });
 
   it("copies roles with the app, keeping only the copied members'", async () => {
-    const { handle, store } = await harness();
-    const sig = signAppRank(order(), ownerIrk);
-    await handle(post(order(), sig).path, "POST", post(order(), sig));
+    const { store, send } = await harness();
+    await send(order());
     const exported = store.exportEntry(SERVICE)!;
     const target = new ServiceAccessStore(join(mkdtempSync(join(tmpdir(), "roles-t-")), "s.json"));
     await target.importEntry(SERVICE, { ...exported, roles: { ...exported.roles, aids: { ...exported.roles.aids, [OTHER]: "viewer" } } });

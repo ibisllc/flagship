@@ -82,9 +82,9 @@ describe("one build chat for every way in", () => {
     expect(sw).toContain("&server=${encodeURIComponent(data.server)}");
   });
 
-  it("the chat signs env values for the box it talks to, and the ack carries the key and model", () => {
+  it("the chat sends env values to the box it talks to, and the ack carries the key and model", () => {
     const vibe = src("views", "vibe-code.js");
-    expect(vibe).toContain("serverId: client().fqdn");
+    expect(vibe).toContain("baseUrl: `https://${client().fqdn}`");
     expect(vibe).toContain("box = boxClient(server)");
     expect(vibe).toContain("export async function openVibeCodeSessionById");
     const ack = vibe.slice(vibe.indexOf("async function answerEnvVar"));

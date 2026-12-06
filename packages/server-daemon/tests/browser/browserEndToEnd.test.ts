@@ -136,6 +136,7 @@ describe("Browser feature — full-stack isolation", () => {
     irk = makeKey();
     platform = new ServicePlatform({
       host: { username: HOST, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: new AppRunner(NOOP_CMD),
       dataProvisioner: new DataProvisioner({ postgres: new InMemoryPostgresAdmin() }),
@@ -183,8 +184,7 @@ describe("Browser feature — full-stack isolation", () => {
         addOwnerToMembership: false,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
 
     shopperToken = (await tokens.tokenForApp("alice--shopper"))!;

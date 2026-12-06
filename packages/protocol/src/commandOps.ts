@@ -109,6 +109,10 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.umk-migrate": op("server", "admin", R, "F", { migrationId: id16, toEpoch: uint, compromise: { t: "bool" }, keyDigest: h32 }),
   // §33.4 (O-3): start, or decline, the full re-encryption after a compromise rotation's keyslot change.
   "server.reencrypt": op("server", "admin", R, "F", { migrationId: id16, action: { t: "enum", v: ["start", "decline"] } }),
+  // P30 (owner decision recorded in pq-suites §29.5 "P30 as built"): the server's front page (which app answers at the
+  // server's own address) and a read of one unit's log lines are owner commands too.
+  "server.front-page": op("server", "order:apps", R, "F", { label: { t: "str", max: 63 } }),
+  "server.journal-read": op("server", "admin", R, "F", { unit: { t: "str", max: 64 }, lines: uint }),
   "debug.grant": op("server", "order:debug", R, "F", { sshPublicKey: { t: "str", max: 1024 }, endsAt: uint }),
   "debug.revoke": op("server", "order:debug", R, "-", { grantId: id16 }),
   "app.install": op("server", "order:apps", R, "F", { ref, manifestDigest: h32 }),
@@ -131,7 +135,9 @@ const TABLE: Record<string, CommandOpSpec> = {
     routineWhen: { field: "rank", values: ["member"] },
   }),
   "members.invite-withdraw": op("com", "order:members (own invites) / admin", R, "com", { ref, inviteId: id16 }),
-  "members.rank": op("server", "admin", R, "F", { ref, target: h32, rank: { t: "enum", v: [...RANKS, "refused"] } }),
+  // P30: `target` is the rank target string of the app's access page (`device:<pub>`, `share:<id>`, `aid:<hex>`,
+  // `invite:<id>`, `grant:<invite>:<aid>`, appAccessOrders.ts `parseAppRankTarget`), not only a bare digest.
+  "members.rank": op("server", "admin", R, "F", { ref, target: { t: "str", max: 200 }, rank: { t: "enum", v: [...RANKS, "refused"] } }),
   "members.access-mode": op("server", "admin", R, "F", { ref, mode: { t: "enum", v: ["open", "members"] } }),
   "members.remove": op("server", "admin", R, "F", { ref, target: h32 }),
   "keys.swk-deliver": op("server", "admin", D, "F", { sealedDigest: h32, epoch: uint }),

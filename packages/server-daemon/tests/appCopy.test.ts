@@ -187,7 +187,7 @@ async function world(o: WorldOpts = {}) {
     addOwnerToMembership: true,
     issuedAt: Date.now(),
   };
-  const installed = await src.platform.install({ request, signature: signInstallService(request, owner), verify: verifyInstallService });
+  const installed = await src.platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!installed.ok) throw new Error(installed.reason);
   src.platform.addHostAsOwner({ serviceId: SERVICE, hostIrk: owner });
   const srcEnv = new InMemoryAppEnvStore();

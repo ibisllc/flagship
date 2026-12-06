@@ -11,13 +11,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { canonicalInstallBlob } from "../public/webapp/lib/buildDraft.js";
-import { canonicalSetFrontPageBytes } from "../public/webapp/lib/frontPage.js";
-import { canonicalJournalBytes } from "../public/webapp/lib/journal.js";
 import { canonicalPushRevoke } from "../public/webapp/lib/push.js";
 import { canonicalRevokeBytes } from "../public/webapp/lib/revokeServer.js";
 import { canonicalRePairInitiateBytes } from "../public/webapp/lib/replaceDeviceCeremony.js";
 import { canonicalClaimBytes } from "../public/webapp/lib/serverTransfer.js";
-import { canonicalUninstallServiceBytes } from "../public/webapp/lib/appPlacement.js";
 import { canonicalLeaseRevokeBytes, canonicalLeaseV2Bytes } from "../public/webapp/lib/leases.js";
 import { canonicalDibsInitiateBytes, canonicalDibsVerifyBytes } from "../public/webapp/lib/nameDibs.js";
 import { canonicalNameChangeBytes } from "../public/webapp/lib/nameChange.js";
@@ -77,20 +74,6 @@ const WEBAPP_ENCODERS: Record<string, (i: Record<string, unknown>) => Uint8Array
       bootUnlockMode: i.bootUnlockMode as string | undefined,
       diskEncryption: i.diskEncryption as string | undefined,
     }),
-  "order-set-front-page": (i) =>
-    canonicalSetFrontPageBytes({
-      serverId: i.serverId as string,
-      label: i.label as string,
-      issuedAt: i.issuedAt as number,
-    }),
-  "journal-read": (i) =>
-    canonicalJournalBytes({
-      serverId: i.serverId as string,
-      unit: i.unit as string,
-      lines: i.lines as number,
-      nonce: i.nonce as string,
-      issuedAt: i.issuedAt as number,
-    }),
   "push-token-revoke": (i) =>
     canonicalPushRevoke({ tokenId: i.tokenId as string, issuedAt: i.issuedAt as number }),
   "re-pair-initiate": (i) =>
@@ -144,13 +127,6 @@ const WEBAPP_ENCODERS: Record<string, (i: Record<string, unknown>) => Uint8Array
     canonicalLeaseRevokeBytes({
       serverDomain: i.serverDomain as string,
       leaseId: i.leaseId as string,
-      issuedAt: i.issuedAt as number,
-    }),
-  "uninstall-service": (i) =>
-    canonicalUninstallServiceBytes({
-      serverId: i.serverId as string,
-      creator: i.creator as string,
-      slug: i.slug as string,
       issuedAt: i.issuedAt as number,
     }),
 };

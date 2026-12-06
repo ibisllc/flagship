@@ -43,76 +43,61 @@ function recorder(answer: unknown) {
   return { sent, fetch: fetch as unknown as typeof globalThis.fetch };
 }
 
-describe("admin access orders (webapp) vs test-vectors/app-access-orders", () => {
-  const seed = fromHex(V.signerSeedHex);
-  const signer = async (_umk: Uint8Array, bytes: Uint8Array) => ed.sign(bytes, seed);
+describe("the admin's access orders as commands (Q01 P30)", () => {
+  const session = { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: new URL(POD).host }] } } };
+  const fakes = () => {
+    const seen: Array<{ op: string; payload: Record<string, unknown> }> = [];
+    return {
+      seen,
+      deps: {
+        session,
+        sign: async (payload: Record<string, unknown>) => ({ payload }),
+        post: async (c: { payload: Record<string, unknown> }) => {
+          seen.push({ op: "", payload: c.payload });
+          return { ok: true };
+        },
+      },
+    };
+  };
 
-  it("the signer seed is the vectors' key", () => {
-    expect(toHex(ed.getPublicKey(seed))).toBe(V.signerPub);
+  it("setAppRank sends a members.rank command naming the app, the target and the rank", async () => {
+    const ac = await import(webapp("lib", "appCommands.js"));
+    const f = fakes();
+    await ac.setAppRankCommand({ ref: "alice--club", target: `aid:${"f1".repeat(32)}`, rank: "manager", baseUrl: POD, deps: f.deps });
+    expect(f.seen[0]!.payload).toEqual({ ref: "alice--club", target: `aid:${"f1".repeat(32)}`, rank: "manager" });
   });
 
-  it.each(V.rank.cases.map((c, i) => [i, c] as const))("app-rank case #%i: canonical bytes + signature", async (_i, c) => {
-    const m = await lib();
-    const order = { serviceRef: c.serviceRef, target: c.target, rank: c.rank, issuedAt: c.issuedAt };
-    expect(text(m.canonicalAppRankBytes(order))).toBe(c.canonical);
-    expect(await m.signAppRank({ ...order, umk: new Uint8Array(32), signWithIrk: signer })).toEqual({ order, signature: c.signature });
+  it("the mode command says members for restricted, and removal lowercases the AID", async () => {
+    const ac = await import(webapp("lib", "appCommands.js"));
+    const f = fakes();
+    await ac.setAppMode({ ref: "alice--club", mode: "restricted", baseUrl: POD, deps: f.deps });
+    await ac.setAppMode({ ref: "alice--club", mode: "open", baseUrl: POD, deps: f.deps });
+    await ac.removeAppMember({ ref: "alice--club", target: "AB".repeat(32), baseUrl: POD, deps: f.deps });
+    expect(f.seen.map((x) => x.payload)).toEqual([
+      { ref: "alice--club", mode: "members" },
+      { ref: "alice--club", mode: "open" },
+      { ref: "alice--club", target: "ab".repeat(32) },
+    ]);
   });
 
-  it.each(V.rank.invalid.map((c) => [c.why, c] as const))("app-rank refuses: %s", async (_why, c) => {
-    const m = await lib();
-    expect(() => m.canonicalAppRankBytes(c)).toThrow();
+  it("install and env changes carry only digests in the payload; the text rides as the attachment", async () => {
+    const ac = await import(webapp("lib", "appCommands.js"));
+    const sent: Array<{ payload: Record<string, unknown>; attachment?: string }> = [];
+    const manifest = '{"name":"x"}';
+    const deps = { session, sign: async (payload: Record<string, unknown>) => ({ payload }), post: async (c: { payload: Record<string, unknown> }) => (sent.push({ payload: c.payload }), { ok: true }) };
+    await ac.installApp({ ref: "alice--club", manifestJson: manifest, baseUrl: POD, deps });
+    await ac.changeAppEnv({ ref: "alice--club", name: "K", value: "secret", baseUrl: POD, deps });
+    await ac.changeAppEnv({ ref: "alice--club", name: "K", baseUrl: POD, deps });
+    expect(sent[0]!.payload).toEqual({ ref: "alice--club", manifestDigest: await ac.sha256Hex(manifest) });
+    expect(sent[1]!.payload).toEqual({ ref: "alice--club", name: "K", change: "set", valueHash: await ac.sha256Hex("secret") });
+    expect(JSON.stringify(sent)).not.toContain("secret");
+    expect(sent[2]!.payload).toEqual({ ref: "alice--club", name: "K", change: "unset" });
+    expect(ac.textAttachment("ab")).toBe("6162");
   });
 
-  it.each(V.mode.cases.map((c, i) => [i, c] as const))("access-mode/v2 case #%i: canonical bytes, signature, wire", async (_i, c) => {
-    const si = await invites();
-    const order = { serviceRef: c.serviceRef, mode: c.mode, issuedAt: c.issuedAt };
-    const bytes = si.canonicalSetAccessModeV2Bytes(order);
-    expect(text(bytes)).toBe(c.canonical);
-    expect(toHex(ed.sign(bytes, seed))).toBe(c.signature);
-    const r = recorder({ ok: true });
-    await si.setServiceAccessMode(
-      { baseUrl: POD, serviceRef: c.serviceRef, mode: c.mode, umk: new Uint8Array(32), signWithIrk: signer },
-      { fetch: r.fetch, now: () => c.issuedAt },
-    );
-    expect(r.sent).toEqual([{ url: `${POD}/api/service-access`, body: { request: order, signature: c.signature } }]);
-  });
-
-  it.each(V.mode.invalid.map((c) => [c.why, c] as const))("access-mode/v2 refuses: %s", async (_why, c) => {
-    const si = await invites();
-    expect(() => si.canonicalSetAccessModeV2Bytes(c)).toThrow();
-  });
-
-  it.each(V.remove.cases.map((c, i) => [i, c] as const))("allow-remove/v2 case #%i: canonical bytes, signature, wire", async (_i, c) => {
-    const si = await invites();
-    const order = { serviceRef: c.serviceRef, aid: c.aid, issuedAt: c.issuedAt };
-    const bytes = si.canonicalRemoveServiceAllowV2Bytes(order);
-    expect(text(bytes)).toBe(c.canonical);
-    expect(toHex(ed.sign(bytes, seed))).toBe(c.signature);
-    const r = recorder({ ok: true, removed: true });
-    await si.removeServiceAllow(
-      { baseUrl: POD, serviceRef: c.serviceRef, aid: c.aid, umk: new Uint8Array(32), signWithIrk: signer },
-      { fetch: r.fetch, now: () => c.issuedAt },
-    );
-    expect(r.sent).toEqual([{ url: `${POD}/api/service-access/allow-remove`, body: { request: order, signature: c.signature } }]);
-  });
-
-  it.each(V.remove.invalid.map((c) => [c.why, c] as const))("allow-remove/v2 refuses: %s", async (_why, c) => {
-    const si = await invites();
-    expect(() => si.canonicalRemoveServiceAllowV2Bytes(c)).toThrow();
-  });
-
-  it("setAppRank posts {order, signature} to the app's members/rank route", async () => {
-    const m = await lib();
-    const fetchJson = vi.fn(async () => ({ ok: true }));
-    const c = V.rank.cases[0]!;
-    await m.setAppRank({ serviceId: c.serviceRef, target: c.target, rank: c.rank, umk: new Uint8Array(32), signWithIrk: signer, fetchJson, now: () => c.issuedAt });
-    const [path, init] = fetchJson.mock.calls[0] as unknown as [string, { method: string; body: string }];
-    expect(path).toBe(`/api/screens/services/${c.serviceRef}/members/rank`);
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({
-      order: { serviceRef: c.serviceRef, target: c.target, rank: c.rank, issuedAt: c.issuedAt },
-      signature: c.signature,
-    });
+  it("a server that is not in the account's state is refused before anything is signed", async () => {
+    const ac = await import(webapp("lib", "appCommands.js"));
+    await expect(ac.uninstallApp({ ref: "alice--club", baseUrl: "https://nowhere.alice.flagship.services", deps: { session, sign: async () => ({}), post: async () => ({}) } })).rejects.toThrow();
   });
 
   it("the admin-only orders sign with the admin root on an admin device", async () => {

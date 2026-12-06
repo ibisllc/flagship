@@ -22,6 +22,7 @@ import {
   serviceEnvValueSha256,
   signServiceEnvChange,
   signUninstallService,
+  type Command,
   type Keypair,
   type ServiceEnvChange,
 } from "@flagship/protocol";
@@ -32,6 +33,7 @@ import {
   type AppEnv,
   type AppEnvStore,
 } from "../src/serviceEnvStore.js";
+import { appEnvExecutor } from "../src/appCommands.js";
 import { ServicePlatform } from "../src/servicePlatform.js";
 import { AppRunner, type AppSpec, type CommandRunner } from "../src/serviceRunner.js";
 import { buildUserContext } from "../src/llm/systemPrompt.js";
@@ -190,27 +192,27 @@ describe("FileAppEnvStore — sealed at rest + persistence", () => {
 
 // ── Signed set-app-env order (invariant b) ────────────────────────────
 
-describe("ServicePlatform.changeEnv — one owner-signed change, never replayed", () => {
+describe("ServicePlatform.changeEnv — one variable per `app.env` command", () => {
   function build() {
     const hostIrk = makeKey();
     const { runner } = fakeRunner();
     const store = new InMemoryAppEnvStore();
     const platform = new ServicePlatform({
       host: { username: HOST, irkPub: hostIrk.publicKey },
+      hostIdentityPub: hostIrk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: null,
       envStore: store,
       serverFqdn: HOST_FQDN,
     });
-    const apply = (c: ServiceEnvChange, value?: string, key: Keypair = hostIrk) =>
-      platform.changeEnv({ change: c, ...(value !== undefined ? { value } : {}), signature: signServiceEnvChange(c, key) });
+    /** `c` names the variable and op as the old signed change did; the gate's verdict (signature, receipt, replay) is its own suite. */
+    const apply = (c: ServiceEnvChange, value?: string) =>
+      platform.changeEnv({ command: { opId: "00".repeat(16) }, serviceId: c.serviceId, name: c.name, op: c.op, ...(value !== undefined ? { value } : {}) });
     return { platform, hostIrk, store, apply };
   }
 
-  // Justification (invariant b, positive): a valid owner-signed change
-  // is accepted and stored sealed; a second set keeps the first.
-  it("sets, keeps other variables, and unsets only the signed name", async () => {
+  it("sets, keeps other variables, and unsets only the named one", async () => {
     const { store, apply } = build();
     expect((await apply(envChange("set", "OPENAI_API_KEY", SECRET), SECRET)).ok).toBe(true);
     expect((await apply(envChange("set", "REGION", "us"), "us")).ok).toBe(true);
@@ -219,87 +221,50 @@ describe("ServicePlatform.changeEnv — one owner-signed change, never replayed"
     expect(await store.get("alice--envapp")).toEqual({ OPENAI_API_KEY: SECRET });
   });
 
-  // Justification: the replay gap the old unset had: a captured change is
-  // spent once, set or unset.
-  it("refuses a replayed change, so it can't undo a later one", async () => {
-    const { platform, store, hostIrk, apply } = build();
-    const first = envChange("set", "K", "v1");
-    const sig = signServiceEnvChange(first, hostIrk);
-    expect((await platform.changeEnv({ change: first, value: "v1", signature: sig })).ok).toBe(true);
-    expect((await apply(envChange("set", "K", "v2"), "v2")).ok).toBe(true);
-    const again = await platform.changeEnv({ change: first, value: "v1", signature: sig });
-    expect(again).toEqual({ ok: false, reason: "this change was already applied" });
-    expect(await store.get("alice--envapp")).toEqual({ K: "v2" });
-    const unset = envChange("unset", "K");
-    const usig = signServiceEnvChange(unset, hostIrk);
-    expect((await platform.changeEnv({ change: unset, signature: usig })).ok).toBe(true);
-    expect((await apply(envChange("set", "K", "v3"), "v3")).ok).toBe(true);
-    expect((await platform.changeEnv({ change: unset, signature: usig })).ok).toBe(false);
-    expect(await store.get("alice--envapp")).toEqual({ K: "v3" });
-  });
-
-  // Justification: an unset's signature names its variable, so it can't be
-  // pointed at another one.
-  it("refuses a change whose name differs from the signed one", async () => {
-    const { platform, store, hostIrk, apply } = build();
-    await apply(envChange("set", "A", "1"), "1");
-    await apply(envChange("set", "B", "2"), "2");
-    const unsetA = envChange("unset", "A");
-    const sig = signServiceEnvChange(unsetA, hostIrk);
-    expect((await platform.changeEnv({ change: { ...unsetA, name: "B" }, signature: sig })).ok).toBe(false);
-    expect(await store.get("alice--envapp")).toEqual({ A: "1", B: "2" });
-  });
-
-  // Justification (invariant b, negative): a wrong-signer change is
-  // REJECTED and NOTHING is stored.
-  it("rejects a wrong-signer change; nothing is stored", async () => {
-    const { store, apply } = build();
-    const res = await apply(envChange("set", "OPENAI_API_KEY", SECRET), SECRET, makeKey());
-    expect(res.ok).toBe(false);
+  it("refuses a reserved FLAGSHIP_ name, a set without a value and an unset with one; nothing is stored", async () => {
+    const { platform, store } = build();
+    const base = { command: { opId: "00".repeat(16) }, serviceId: "alice--envapp" };
+    expect((await platform.changeEnv({ ...base, name: "FLAGSHIP_APP_ID", op: "set", value: "spoof" })).ok).toBe(false);
+    expect((await platform.changeEnv({ ...base, name: "K", op: "set" })).ok).toBe(false);
+    expect((await platform.changeEnv({ ...base, name: "K", op: "unset", value: "x" })).ok).toBe(false);
     expect(await store.get("alice--envapp")).toBeNull();
   });
+});
 
-  // Justification: the value must be the one whose hash was signed.
-  it("rejects a value swapped after signing; nothing stored", async () => {
-    const { apply, store } = build();
-    const res = await apply(envChange("set", "OPENAI_API_KEY", SECRET), "sk-swapped");
-    expect(res).toEqual({ ok: false, reason: "the value doesn't match the signed change" });
-    expect(await store.get("alice--envapp")).toBeNull();
-  });
-
-  it("rejects a stale change, one for another server, and a reserved FLAGSHIP_ name", async () => {
-    const { platform, apply, store } = build();
-    expect((await apply(envChange("set", "K", "v", { issuedAt: Date.now() - 10 * 60_000 }), "v")).ok).toBe(false);
-    expect((await apply(envChange("set", "K", "v", { serverId: "home2.alice.flagship.services" }), "v")).ok).toBe(false);
-    // A FLAGSHIP_ name can't even be signed, and the box refuses one sent anyway.
-    expect(() => apply(envChange("set", "FLAGSHIP_APP_ID", "spoof"), "spoof")).toThrow(/reserved/);
-    const forged = await platform.changeEnv({ change: envChange("set", "FLAGSHIP_APP_ID", "spoof"), value: "spoof", signature: new Uint8Array(64) });
-    expect(forged.ok).toBe(false);
-    expect(await store.get("alice--envapp")).toBeNull();
-  });
-
-  it("spent nonces survive a restart (the file store)", async () => {
-    const { fileUsedNonceStore } = await import("../src/updateConsumer.js");
-    const dir = await mkdtemp(join(tmpdir(), "env-nonces-"));
-    try {
-      const hostIrk = makeKey();
+describe("app.env executor — the value rides beside the command, only its hash is signed", () => {
+  function rig() {
+    const { platform, store } = (() => {
       const store = new InMemoryAppEnvStore();
-      const make = () =>
-        new ServicePlatform({
-          host: { username: HOST, irkPub: hostIrk.publicKey },
-          swk: fakeSwk(),
-          appRunner: fakeRunner().runner,
-          dataProvisioner: null,
-          envStore: store,
-          envNonceStore: fileUsedNonceStore(join(dir, "nonces.json")),
-        });
-      const c = envChange("set", "K", "v");
-      const sig = signServiceEnvChange(c, hostIrk);
-      expect((await make().changeEnv({ change: c, value: "v", signature: sig })).ok).toBe(true);
-      expect((await make().changeEnv({ change: c, value: "v", signature: sig })).ok).toBe(false);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+      const platform = new ServicePlatform({
+        host: { username: HOST, irkPub: makeKey().publicKey },
+        swk: fakeSwk(),
+        appRunner: fakeRunner().runner,
+        dataProvisioner: null,
+        envStore: store,
+      });
+      return { platform, store };
+    })();
+    const exec = appEnvExecutor({ platform: () => platform, serverFqdn: HOST_FQDN });
+    const cmd = (change: "set" | "unset", name: string, value?: string): Command =>
+      ({ v: 1, op: "app.env", payload: { ref: "alice--envapp", name, change, ...(value !== undefined ? { valueHash: serviceEnvValueSha256(value) } : {}), opId: "a".repeat(32) } }) as unknown as Command;
+    const hexOf = (v: string) => Buffer.from(v, "utf8").toString("hex");
+    return { store, exec, cmd, hexOf };
+  }
+
+  it("sets the variable from the attachment, and answers without the value", async () => {
+    const { store, exec, cmd, hexOf } = rig();
+    const x = await exec(cmd("set", "K", SECRET), { attachment: hexOf(SECRET) });
+    expect(JSON.stringify(x.outcome)).not.toContain(SECRET);
+    expect(await store.get("alice--envapp")).toEqual({ K: SECRET });
+    await exec(cmd("unset", "K"), {});
+    expect(await store.get("alice--envapp")).toEqual({});
+  });
+
+  it("refuses a value that is not the signed one, and a set with no attachment; nothing stored", async () => {
+    const { store, exec, cmd, hexOf } = rig();
+    await expect(exec(cmd("set", "K", SECRET), { attachment: hexOf("sk-swapped") })).rejects.toMatchObject({ code: "attachment-mismatch" });
+    await expect(exec(cmd("set", "K", SECRET), {})).rejects.toMatchObject({ code: "attachment-missing" });
+    expect(await store.get("alice--envapp")).toBeNull();
   });
 });
 
@@ -311,6 +276,7 @@ describe("ServicePlatform — values injected into the deployed app's env; lifec
     const { runner, specs } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST, irkPub: hostIrk.publicKey },
+      hostIdentityPub: hostIrk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: null,
@@ -467,6 +433,7 @@ describe("export/share artifact — declared names only, never a value", () => {
     const store = new InMemoryAppEnvStore();
     const platform = new ServicePlatform({
       host: { username: HOST, irkPub: hostIrk.publicKey },
+      hostIdentityPub: hostIrk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: null,
@@ -474,7 +441,7 @@ describe("export/share artifact — declared names only, never a value", () => {
     });
     // Owner sets a secret env on the app.
     const setChange = envChange("set", "OPENAI_API_KEY", SECRET);
-    await platform.changeEnv({ change: setChange, value: SECRET, signature: signServiceEnvChange(setChange, hostIrk) });
+    await platform.changeEnv({ command: { opId: "00".repeat(16) }, serviceId: setChange.serviceId, name: setChange.name, op: setChange.op, value: SECRET });
 
     const session = new VibeCodeSession({ username: HOST, serverFqdn: HOST_FQDN });
     session.feedAssistant(
@@ -520,65 +487,3 @@ describe("export/share artifact — declared names only, never a value", () => {
 });
 
 // ── INVARIANT (f): values never in the HTTP set-env response/errors ──
-
-describe("set-app-env HTTP — response never echoes a value", () => {
-  // Justification (invariant f): a successful set-env returns a bare
-  // ok; an error never interpolates a value.
-  it("a wrong-signer set-env over HTTP returns a generic error, no value", async () => {
-    const { buildServiceHttpHandlers } = await import("../src/servicePlatform.js");
-    const hostIrk = makeKey();
-    const { runner } = fakeRunner();
-    const store = new InMemoryAppEnvStore();
-    const platform = new ServicePlatform({
-      host: { username: HOST, irkPub: hostIrk.publicKey },
-      swk: fakeSwk(),
-      appRunner: runner,
-      dataProvisioner: null,
-      envStore: store,
-    });
-    const handle = buildServiceHttpHandlers({ platform, hostIrk: null });
-    const c = envChange("set", "OPENAI_API_KEY", SECRET);
-    const sig = signServiceEnvChange(c, makeKey()); // attacker key
-    const res = await handle({
-      method: "POST",
-      path: "/api/services/alice--envapp/env",
-      headers: {},
-      body: Buffer.from(
-        JSON.stringify({ change: c, value: SECRET, signature: Buffer.from(sig).toString("hex") }),
-      ),
-    });
-    expect(res).not.toBeNull();
-    expect(res!.status).toBe(400);
-    expect(res!.body.toString("utf8")).not.toContain(SECRET);
-    expect(await store.get("alice--envapp")).toBeNull();
-  });
-
-  // Justification (invariant f): a valid set-env success body carries
-  // no value either.
-  it("a valid set-env over HTTP returns {ok:true} with no value echoed", async () => {
-    const { buildServiceHttpHandlers } = await import("../src/servicePlatform.js");
-    const hostIrk = makeKey();
-    const { runner } = fakeRunner();
-    const store = new InMemoryAppEnvStore();
-    const platform = new ServicePlatform({
-      host: { username: HOST, irkPub: hostIrk.publicKey },
-      swk: fakeSwk(),
-      appRunner: runner,
-      dataProvisioner: null,
-      envStore: store,
-    });
-    const handle = buildServiceHttpHandlers({ platform, hostIrk: null });
-    const c = envChange("set", "OPENAI_API_KEY", SECRET);
-    const res = await handle({
-      method: "POST",
-      path: "/api/services/alice--envapp/env",
-      headers: {},
-      body: Buffer.from(
-        JSON.stringify({ change: c, value: SECRET, signature: Buffer.from(signServiceEnvChange(c, hostIrk)).toString("hex") }),
-      ),
-    });
-    expect(res!.status).toBe(200);
-    expect(res!.body.toString("utf8")).not.toContain(SECRET);
-    expect(await store.get("alice--envapp")).toEqual({ OPENAI_API_KEY: SECRET });
-  });
-});

@@ -17,6 +17,7 @@
 // targets only). The display names live in ROLE_LABELS only.
 //
 // Must pass packages/protocol/test-vectors/app-access-orders/vectors.json.
+import { setAppRankCommand } from "./appCommands.js";
 import { isAdminRootKey } from "./keyCustody.js";
 import { isAdminByGrant } from "./adminByGrant.js";
 import { tr } from "./i18n.js";
@@ -63,18 +64,6 @@ function toHex(bytes) {
   return s;
 }
 
-export function canonicalAppRankBytes({ serviceRef, target, rank, issuedAt }) {
-  if (typeof serviceRef !== "string" || !SERVICE_REF_RE.test(serviceRef)) throw new Error("app-rank: bad serviceRef");
-  const t = String(target ?? "");
-  const accountTarget = DEVICE_TARGET_RE.test(t) || SHARE_TARGET_RE.test(t);
-  if (!accountTarget && !AID_TARGET_RE.test(t) && !INVITE_TARGET_RE.test(t) && !GRANT_TARGET_RE.test(t)) {
-    throw new Error("app-rank: bad target");
-  }
-  if (!MEMBER_ROLES.includes(rank) && rank !== RANK_REFUSED) throw new Error("app-rank: bad rank");
-  if (rank === RANK_REFUSED && !accountTarget) throw new Error("app-rank: only a device or a co-manager can be refused");
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("app-rank: bad issuedAt");
-  return new TextEncoder().encode([TAG_APP_RANK, serviceRef, t, rank, String(issuedAt)].join("|"));
-}
 
 export const deviceTarget = (pubHex) => `device:${String(pubHex).toLowerCase()}`;
 export const shareTarget = (shareId) => `share:${String(shareId).toLowerCase()}`;
@@ -87,24 +76,14 @@ export function accountMemberTarget(row) {
   return row?.kind === "co-manager" ? shareTarget(row.shareId) : deviceTarget(row?.devicePub ?? "");
 }
 
-/** Resolves to the POST body `{order, signature}`. */
-export async function signAppRank({ serviceRef, target, rank, issuedAt, umk, signWithIrk, bytesToHex = toHex }) {
-  const order = { serviceRef, target, rank, issuedAt };
-  const sig = await signWithIrk(umk, canonicalAppRankBytes(order));
-  return { order, signature: bytesToHex(sig) };
-}
-
 const membersPath = (serviceId) => `/api/screens/services/${encodeURIComponent(serviceId)}/members`;
 
 /**
- * Sign (pass the sensitive-order signer: the admin root) and send one rank
- * order. Resolves to the box's `{ok, target, rank}`; a 409 means a newer
- * order already landed (sign again), a 403 that this device isn't an admin.
+ * Sign and send one `members.rank` command (Q01 P30). Resolves to the gate's answer; a `stale` refusal means a newer
+ * change already landed (try again), `permission-denied` that this device isn't an admin.
  */
-export async function setAppRank({ serviceId, target, rank, umk, signWithIrk, fetchJson, now = Date.now }) {
-  if (!umk || typeof signWithIrk !== "function") throw new Error(tr("Unlock the webapp first"));
-  const body = await signAppRank({ serviceRef: serviceId, target, rank, issuedAt: now(), umk, signWithIrk });
-  return fetchJson(`${membersPath(serviceId)}/rank`, { method: "POST", body: JSON.stringify(body) });
+export async function setAppRank({ serviceId, target, rank, deps }) {
+  return setAppRankCommand({ ref: serviceId, target, rank, deps });
 }
 
 /**
