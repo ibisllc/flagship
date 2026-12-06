@@ -117,7 +117,9 @@ export async function handleAuthCodeIssue(
   ) {
     return malformed("malformed body");
   }
-  const badDelegated = badEd25519Key(c.delegatedPubKey, c.userPubKey);
+  // The account key is checked below by equality with the registered one: an account made on the recovery surface has
+  // none, and its name row holds a SHA-256 marker that is no key (recoverySignup.ts `noAccountKeyMarker`).
+  const badDelegated = badEd25519Key(c.delegatedPubKey);
   if (badDelegated) return badDelegated;
 
   const apex = deps.apex ?? "flagship.services";

@@ -24,7 +24,7 @@
 import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";
 import { tr } from "./recoveryI18n.js";
 import { PASSPHRASE_MIN, SurfaceRefusal, ceilingRefusal } from "./rsSurface.js";
-import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
+import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runServerCreate, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
 
 // The page serves only at its recovery host (prod recovery.flagshipserver.com, the gym recovery.gym.flagshipserver.com),
 // so its own host names the apex, the RP ID and the one webapp it talks to. RECOVERY_HOST_PREFIX is the one constant to
@@ -424,7 +424,8 @@ const api = {
   escrowFetch: (id, person, body) => call("POST", `/accounts/${id}/people/${person}/fetch`, body),
 };
 
-const deps = { api, webauthn, store, now: () => Date.now() };
+// The data-plane apex a new server's name lives under: the control apex's twin (flagshipserver.com -> flagship.services).
+const deps = { api, webauthn, store, now: () => Date.now(), servicesApex: APEX_HOST.replace(/flagshipserver\.com$/, "flagship.services") };
 
 // ── the modes ─────────────────────────────────────────────────────────────
 
@@ -522,6 +523,44 @@ async function edit() {
   }
 }
 
+/** What the owner confirms before a server is reserved, pinned and registered (§28.12, §36). */
+async function confirmCreate(view) {
+  $("create-fingerprint").textContent = tr("Server key {0}", view.fingerprint);
+  $("create-lead").textContent = tr("Create {0} on your account {1}.", view.domain, view.username);
+  const list = $("create-list");
+  list.replaceChildren();
+  const line = (text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.append(li);
+  };
+  line(tr("Reserves this server's place in your account for 24 hours at most."));
+  line(view.unlockMode === "approve" ? tr("It asks your phone to approve each start-up.") : tr("It starts on its own when it restarts."));
+  line(tr("Registers its name and its routing key."));
+  $("create-note").textContent = tr("One passkey confirmation signs all of this. The webapp receives only the public results.");
+  show("create-form");
+  await clicked("create-go");
+  $("create-go").disabled = true;
+  setStatus("create-status", tr("Confirm with your passkey…"), null);
+  return true;
+}
+
+async function create() {
+  hide("view-idle");
+  show("view-create");
+  setStatus("create-status", tr("Waiting for the webapp…"), null);
+  try {
+    const start = await nextMessage("flagship-recovery-create");
+    setStatus("create-status", "", null);
+    const out = await runServerCreate({ account: String(start.account ?? ""), request: start.msg, confirm: confirmCreate, deps, tx });
+    post({ type: "flagship-recovery-created", authPin: out.authPin, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash });
+    setStatus("create-status", tr("Done — return to the webapp to finish."), "ok");
+  } catch (e) {
+    setStatus("create-status", refusalText(e), "err");
+    post({ type: "flagship-recovery-status", op: "create", ok: false, code: refusalCode(e) });
+  }
+}
+
 /** "Check my recovery": the owner's own factors on this browser's key surface (no webapp involved). */
 async function check() {
   hide("view-idle");
@@ -590,7 +629,8 @@ function start() {
   else if (mode === "factors") void factors();
   else if (mode === "add") void add();
   else if (mode === "edit") void edit();
-  if (mode === "signup" || mode === "enrol" || mode === "add" || mode === "edit") {
+  else if (mode === "create") void create();
+  if (mode === "signup" || mode === "enrol" || mode === "add" || mode === "edit" || mode === "create") {
     post({ type: "flagship-recovery-ready", mode, surfaceNonce: Array.from(surfaceNonce, (b) => b.toString(16).padStart(2, "0")).join("") });
   }
 }

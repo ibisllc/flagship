@@ -4575,5 +4575,14 @@
   "Waiting for the new server to pick this up and attach itself.": "新しいサーバーがこれを受け取り、自動的に接続されるのを待っています。",
   "Move it to": "移動先",
   "Add the new server first with Add a server. It shows up here once it is online.": "先に「サーバーを追加」で新しいサーバーを追加してください。オンラインになるとここに表示されます。",
-  "Migration started": "移行を開始しました"
+  "Migration started": "移行を開始しました",
+  "Sign in to your account first": "先にアカウントにサインインしてください",
+  "Confirm in the recovery window…": "復旧ウィンドウで確認してください…",
+  "Server key {0}": "サーバーキー {0}",
+  "Create {0} on your account {1}.": "アカウント {1} に {0} を作成します。",
+  "Reserves this server's place in your account for 24 hours at most.": "このサーバーの枠をアカウント内に最長24時間確保します。",
+  "It asks your phone to approve each start-up.": "起動のたびに、スマートフォンに承認を求めます。",
+  "It starts on its own when it restarts.": "再起動時に自動で起動します。",
+  "Registers its name and its routing key.": "名前とルーティングキーを登録します。",
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "パスキーでの1回の確認で、これらすべてに署名します。Webアプリは公開された結果だけを受け取ります。"
 }

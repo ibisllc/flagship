@@ -4575,5 +4575,14 @@
   "Waiting for the new server to pick this up and attach itself.": "Aguardando o novo servidor assumir isso e se conectar sozinho.",
   "Move it to": "Mover para",
   "Add the new server first with Add a server. It shows up here once it is online.": "Adicione primeiro o novo servidor com “Adicionar um servidor”. Ele aparece aqui assim que estiver online.",
-  "Migration started": "Migração iniciada"
+  "Migration started": "Migração iniciada",
+  "Sign in to your account first": "Entre primeiro na sua conta",
+  "Confirm in the recovery window…": "Confirme na janela de recuperação…",
+  "Server key {0}": "Chave do servidor {0}",
+  "Create {0} on your account {1}.": "Criar {0} na sua conta {1}.",
+  "Reserves this server's place in your account for 24 hours at most.": "Reserva o lugar deste servidor na sua conta por no máximo 24 horas.",
+  "It asks your phone to approve each start-up.": "Pede ao seu celular que aprove cada inicialização.",
+  "It starts on its own when it restarts.": "Inicia sozinho quando reinicia.",
+  "Registers its name and its routing key.": "Registra o nome e a chave de roteamento.",
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "Uma única confirmação com a sua chave de acesso assina tudo isso. O aplicativo web recebe apenas os resultados públicos."
 }

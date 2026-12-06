@@ -35,6 +35,12 @@ import { hex, hexToBytes } from "./lib/voiciCore.js";
 import { QrDisplayer, QrPipeError, QrSecureChannel } from "./lib/qrPipeV3.js";
 import {
   ANCHOR_EMPTY,
+  authCodeCanonicalBytes,
+  buildSlotsChange,
+  noAccountKeyMarker,
+  rckRegisterServerRef,
+  reserveJoinSlots,
+  signRecipeAuthPin,
   SurfaceRefusal,
   TX_WINDOW_MS,
   buildCredentialChange,
@@ -76,7 +82,8 @@ import {
   wipeSecrets,
   wrapKeySurface,
 } from "./rsSurface.js";
-import { openBrowserCredential } from "./lib/credential.js";
+import { credentialId, openBrowserCredential } from "./lib/credential.js";
+import { sha256 } from "./vendor/noble-post-quantum/pq-seal.js";
 import { parsePermission } from "./lib/authState.js";
 import { credentialEdit, permissionAllowed, revocationReport, widenedSecrets } from "./lib/revocation.js";
 
@@ -528,6 +535,91 @@ export async function runCredentialEdit({ account, request, confirm, deps, tx })
     if (self && req.op === "revoke") await deps.store.del?.(storeKey(saved.accountId));
     else await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
     return { version: next.body.version, stateHash: next.stateHash, revoked: req.op === "revoke" ? [req.credId] : [], report };
+  } finally {
+    closeKeySurface(ks);
+    if (prf) wipe(prf.first, prf.second);
+  }
+}
+
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const HEXN = (n) => new RegExp(`^[0-9a-f]{${n * 2}}$`);
+const CREATE_TTL_MAX_MS = 24 * 3_600_000;
+const apexRe = /^(?:[a-z0-9-]+\.)*flagship\.services$/;
+
+/**
+ * The app origin's request to create a server (§28.12, §36): `{ t: "server-create", name, serial, delegatedPubKey,
+ * userPubKey, issuedAt, expiresAt, unlockMode, joinKey: { edPub, mldsaPub }, rckPub }`, held before anything is shown.
+ * The surface rebuilds the AuthCode itself from the account it holds (the name is the saved username's, the domain is
+ * `<name>.<username>.<services apex>`, the account key field is the account's no-key marker), so the app origin can
+ * choose a label, the keys the box will use and the unlock mode, and nothing about whose account it is.
+ */
+function checkCreateRequest(msg, saved, deps) {
+  const ok =
+    msg && typeof msg === "object" && msg.t === "server-create" && typeof msg.name === "string" && LABEL.test(msg.name) &&
+    typeof msg.serial === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(msg.serial) && HEXN(32).test(msg.delegatedPubKey ?? "") &&
+    Number.isSafeInteger(msg.issuedAt) && Number.isSafeInteger(msg.expiresAt) && msg.expiresAt > msg.issuedAt &&
+    msg.expiresAt - msg.issuedAt <= CREATE_TTL_MAX_MS && (msg.unlockMode === "approve" || msg.unlockMode === "lease") &&
+    msg.joinKey && HEXN(32).test(msg.joinKey.edPub ?? "") && /^[0-9a-f]{3904}$/.test(msg.joinKey.mldsaPub ?? "") && HEXN(32).test(msg.rckPub ?? "");
+  if (!ok) throw new SurfaceRefusal("bad-encoding");
+  const apex = deps.servicesApex;
+  if (typeof apex !== "string" || !apexRe.test(apex) || !saved.username) throw new SurfaceRefusal("bad-encoding");
+  const now = deps.now();
+  if (Math.abs(now - msg.issuedAt) > 5 * 60_000 || msg.expiresAt <= now) throw new SurfaceRefusal("expired");
+  const code = {
+    version: 1, serial: msg.serial, username: saved.username, serverName: msg.name, serverDomain: `${msg.name}.${saved.username}.${apex}`,
+    delegatedPubKey: msg.delegatedPubKey, userPubKey: noAccountKeyMarker(saved.accountId), issuedAt: msg.issuedAt, expiresAt: msg.expiresAt,
+  };
+  return { code, unlockMode: msg.unlockMode, joinKey: { edPub: msg.joinKey.edPub, mldsaPub: msg.joinKey.mldsaPub }, rckPub: msg.rckPub };
+}
+
+/**
+ * "Create a server" for a browser-only owner (owner decision 2026-12-05; §28.12, §31.6, §36): ONE passkey confirmation
+ * signs the slot change that reserves the server, the recipe's account pin, `com.server-create` and `com.rck-register`.
+ * The browser holds no `admin`, so this surface signs them; the app origin gets only public results (the pin and the two
+ * signed commands, valid for one exact code and one routing key, for four minutes). `confirm(view)` shows `{ domain,
+ * unlockMode, expiresAt, fingerprint (of the slot key), username }` and resolves true or false. Resolves `{ authPin,
+ * serverCreate, rckRegister, authCode, version, stateHash }`.
+ */
+export async function runServerCreate({ account, request, confirm, deps, tx }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const ceiling = ceilingRefusal({ msg: request });
+  if (ceiling) throw new SurfaceRefusal(ceiling);
+  const req = checkCreateRequest(request, saved, deps);
+  if (!tx?.surfaceNonce || !tx.appOrigin || !Number.isSafeInteger(tx.readyAt)) throw new SurfaceRefusal("bad-encoding");
+  const inWindow = () => {
+    if (deps.now() - tx.readyAt > TX_WINDOW_MS) throw new SurfaceRefusal("expired");
+  };
+  inWindow();
+  const joinId = credentialId(hexToBytes(req.joinKey.edPub), hexToBytes(req.joinKey.mldsaPub));
+  const digest = hex(sha256(authCodeCanonicalBytes(req.code)));
+  const txId = recoveryTxId({
+    surfaceNonce: tx.surfaceNonce, recordHash: digest,
+    requested: { op: "server-create", domain: req.code.serverDomain, join: joinId, rck: req.rckPub, unlockMode: req.unlockMode, expiresAt: req.code.expiresAt },
+    label: `server-create:${req.code.serverDomain}`, appOrigin: tx.appOrigin,
+  });
+  if (!(await confirm({ domain: req.code.serverDomain, unlockMode: req.unlockMode, expiresAt: req.code.expiresAt, fingerprint: credentialFingerprint(joinId), username: saved.username }))) {
+    throw new SurfaceRefusal("cancelled");
+  }
+  inWindow();
+  let ks = null;
+  let prf = null;
+  try {
+    prf = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId), challenge: confirmChallenge(txId, []) });
+    if (!prf?.second) throw new SurfaceRefusal("prf-unsupported");
+    ks = await openKeySurface(saved, prf.second);
+    const now = deps.now();
+    const { head, states } = await verifiedChain(deps, saved, ks, now);
+    const slots = reserveJoinSlots(head.body, { domain: req.code.serverDomain, enrolKey: { id: joinId, ...req.joinKey }, expiresAt: req.code.expiresAt, unlockMode: req.unlockMode, signer: ks.credId }, now);
+    const change = await buildSlotsChange({ prev: head, ks, slots, now });
+    const next = chainFrom(head, [change], now);
+    inWindow();
+    okOrThrow(await deps.api.postHops(saved.accountId, [change]));
+    const authPin = await signRecipeAuthPin({ head: next, genesisHash: states[0].stateHash, ks, serverDomain: req.code.serverDomain, serial: req.code.serial, joinKeyId: joinId, now });
+    const serverCreate = await surfaceCommand({ head: next, ks, now, op: "com.server-create", payload: { name: req.code.serverName, authCodeDigest: digest } });
+    const rckRegister = await surfaceCommand({ head: next, ks, now, op: "com.rck-register", payload: { server: rckRegisterServerRef(req.code.serverDomain), rckPub: req.rckPub } });
+    await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
+    return { authPin, serverCreate, rckRegister, authCode: req.code, version: next.body.version, stateHash: next.stateHash };
   } finally {
     closeKeySurface(ks);
     if (prf) wipe(prf.first, prf.second);

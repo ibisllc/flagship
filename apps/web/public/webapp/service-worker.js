@@ -715,7 +715,8 @@
 //        the chain verifier refuses a change that adds a server or alters its keys (a server's unlockMode may be switched);
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
 //  v328: Q01 P35: the private setup relay (OHTTP) uses HPKE with the X-Wing KEM (lib/ohttp.js).
-const SHELL_VERSION = "v328";
+//  v330: Q01 server creation by command: a browser-only owner creates a server through the recovery window (lib/browserCreate.js).
+const SHELL_VERSION = "v330";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

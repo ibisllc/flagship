@@ -18596,5 +18596,41 @@
   "Migration started": {
     "en": "Migration started",
     "ctx": "webapp/views/server-detail.js"
+  },
+  "Sign in to your account first": {
+    "en": "Sign in to your account first",
+    "ctx": "webapp/views/create-server.js"
+  },
+  "Confirm in the recovery window…": {
+    "en": "Confirm in the recovery window…",
+    "ctx": "webapp/views/create-server.js"
+  },
+  "Server key {0}": {
+    "en": "Server key {0}",
+    "ctx": "recovery/recovery.js"
+  },
+  "Create {0} on your account {1}.": {
+    "en": "Create {0} on your account {1}.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Reserves this server's place in your account for 24 hours at most.": {
+    "en": "Reserves this server's place in your account for 24 hours at most.",
+    "ctx": "recovery/recovery.js"
+  },
+  "It asks your phone to approve each start-up.": {
+    "en": "It asks your phone to approve each start-up.",
+    "ctx": "recovery/recovery.js"
+  },
+  "It starts on its own when it restarts.": {
+    "en": "It starts on its own when it restarts.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Registers its name and its routing key.": {
+    "en": "Registers its name and its routing key.",
+    "ctx": "recovery/recovery.js"
+  },
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": {
+    "en": "One passkey confirmation signs all of this. The webapp receives only the public results.",
+    "ctx": "recovery/recovery.js"
   }
 }
