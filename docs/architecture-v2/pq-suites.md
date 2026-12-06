@@ -1787,6 +1787,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `in-progress` | the identical command is executing (concurrent submission) | §29.4 |
 | `outcome-unknown` | the identical command's nonce was burned but no outcome was recorded (crash) | §29.4 |
 | `unlock-below-floor` | an unlock projection or reply below the `/boot` floor or the TPM counter | §30.3 |
+| `slot-unavailable` **[R2, server join]** | a `server-join` with no reserved slot to fill (already filled, revoked or never reserved) | §28.12 |
 | `nonce-mismatch`, `reply-key-mismatch`, `share-gen-mismatch` | reply does not answer this boot request | §30.5 |
 | `qr-commit-mismatch` | the revealed QR key does not match the QR's commitment | §34.2 |
 | `session-closed` **[R2, P06R]** | the QR session ended (an `abort` from either side, a failed frame, a second key-agreement attempt, a second channel from one key set, a counter at 2^64 − 1); continuing needs a new QR | §34.3 |

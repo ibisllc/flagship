@@ -2,6 +2,7 @@ import { credentialId, recordHash, type CredentialRecord } from "../../src/crede
 import { stateHash, type AuthState, type AuthStateBody } from "../../src/authState.js";
 import { hybridSealKeygen, hybridSigKeygen } from "../../src/pqHybrid.js";
 import type { RecipeAuthPinBody } from "../../src/recipeAuthPin.js";
+import { deriveJoinKey } from "../../src/serverJoin.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (n: number) => new Uint8Array(32).fill(n);
@@ -23,9 +24,11 @@ export function recipeAuthPinFixture(accountId = "a".repeat(32)) {
     credentials: [{ id, kind: "phone", recordHash: recordHash(record), custody: "software", permissions: ["admin"], person: "b".repeat(32) }],
   } as unknown as AuthStateBody;
   const state: AuthState = { body, stateHash: stateHash(body), records: new Map([[recordHash(record), record]]) };
+  const enrolmentSecret = seed(9);
+  const joinKey = deriveJoinKey(enrolmentSecret).pub;
   const pinBody: RecipeAuthPinBody = {
     v: 1, accountId, genesisHash: "c".repeat(64), headVersion: 3, headHash: state.stateHash,
-    serverDomain: "home.harry.flagship.services", serial: "fs-0000-1111", issuedAt: 1_790_000_100_000,
+    serverDomain: "home.harry.flagship.services", serial: "fs-0000-1111", joinKeyId: joinKey.id, issuedAt: 1_790_000_100_000,
   };
-  return { secrets, state, body: pinBody };
+  return { secrets, state, body: pinBody, enrolmentSecret, joinKey };
 }

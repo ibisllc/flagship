@@ -2,9 +2,9 @@
  * The account pin a recipe carries (pq-suites.md §28.5, §31.6; Q01 P48): the authorization state the new server
  * starts from, signed by the creating device's admin credential for this one order.
  *
- * `authPin = { v: 1, accountId, genesisHash, headVersion, headHash, serverDomain, serial, issuedAt, sig }`; the
- * signature is the §27.2 hybrid signature, purpose `flagship/recipe-auth-pin/v1`, over `canonicalJson` of every member
- * but `sig`. A later member of the body (the reserved join slot, owner decision 2026-12-05) is therefore signed too.
+ * `authPin = { v: 1, accountId, genesisHash, headVersion, headHash, serverDomain, serial, joinKeyId, issuedAt, sig }`;
+ * the signature is the §27.2 hybrid signature, purpose `flagship/recipe-auth-pin/v1`, over `canonicalJson` of every
+ * member but `sig`. `joinKeyId` names the reserved slot's key (§28.12); the head the pin names already holds the slot.
  * The pin is trusted through the channel that carried the recipe (§31.6): the signature ties it to this order and to a
  * credential that still holds `admin` when the box checks.
  */
@@ -22,6 +22,8 @@ export interface RecipeAuthPinBody {
   headHash: string;
   serverDomain: string;
   serial: string;
+  /** The id of the join slot's key, derived from this recipe's enrolment secret (serverJoin.ts). */
+  joinKeyId: string;
   issuedAt: number;
 }
 export type RecipeAuthPin = RecipeAuthPinBody & { sig: CredentialSig };
@@ -45,7 +47,7 @@ export function parseRecipeAuthPin(x: unknown): RecipeAuthPin | RecipeAuthPinRef
   const p = x as Record<string, unknown>;
   if (p.v !== 1) return "unsupported-version";
   const ints = [p.headVersion, p.issuedAt].every((n) => Number.isSafeInteger(n) && (n as number) >= 1);
-  if (!ints || !HEX(p.accountId, 16) || !HEX(p.genesisHash, 32) || !HEX(p.headHash, 32) || typeof p.serverDomain !== "string" ||
+  if (!ints || !HEX(p.accountId, 16) || !HEX(p.genesisHash, 32) || !HEX(p.headHash, 32) || !HEX(p.joinKeyId, 32) || typeof p.serverDomain !== "string" ||
       !p.serverDomain || typeof p.serial !== "string" || !p.serial || !p.sig || typeof p.sig !== "object") {
     return "bad-encoding";
   }
