@@ -147,6 +147,16 @@ describe("command-v1 vectors", () => {
 
 
 describe("receipt-backed access journal", () => {
+  it("reads the shared hybrid execution receipt vector", () => {
+    const vector = JSON.parse(readFileSync(resolve(__dirname, "../test-vectors/command-v1/access-execution.json"), "utf8"));
+    const { command, receipt, stk, caPin, transcript } = vector;
+    const { serverId } = command;
+    const context = { head: { ...head, body: { ...head.body, servers: [{ serverId }] } }, records, serverId };
+    expect(new TextDecoder().decode(accessExecutionBytes(command, receipt))).toBe(transcript);
+    expect(verifyAccessExecutionReceipt(command, receipt, context, { ed: stk.slice(0, 64), mldsa: stk.slice(64) },
+      { keyIds: caPin }, V.now + 86_400_000 * 100)).toEqual(command);
+  });
+
   it("authenticates an accepted command after its window and refuses a changed command or missing head proof", () => {
     const credential = creds["admin-phone"]!;
     const ts = V.now as number;

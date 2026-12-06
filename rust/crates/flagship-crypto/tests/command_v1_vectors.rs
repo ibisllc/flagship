@@ -244,3 +244,45 @@ fn op_id_window_matches_the_replay_cases() {
     }
     assert!(n >= 3);
 }
+
+#[test]
+fn access_execution_receipt_matches_ts_transcript_and_signature() {
+    use flagship_crypto::HybridVerifyingKey;
+    use flagship_crypto::access_execution::{
+        access_execution_bytes, verify_access_execution_receipt,
+    };
+    use flagship_protocol::parse::parse_lower_hex;
+
+    let v = vectors();
+    let proof: Value = serde_json::from_str(include_str!(
+        "../../../../packages/protocol/test-vectors/command-v1/access-execution.json"
+    ))
+    .unwrap();
+    let command = &proof["command"];
+    let receipt = &proof["receipt"];
+    let (parsed, _) = parse_command(command).unwrap();
+    let mut h = head(&v);
+    h.servers = vec![parsed.server_id.clone()];
+    let records = records(&v);
+    let context = Context {
+        head: &h,
+        records: &records,
+        server_id: Some(&parsed.server_id),
+        now: v["now"].as_u64().unwrap() + 86_400_000 * 100,
+        freshness: &|_| Freshness::Stale,
+    };
+    let key = parse_lower_hex(proof["stk"].as_str().unwrap(), 1984, 1984).unwrap();
+    let stk = HybridVerifyingKey::from_bytes(&key).unwrap();
+    let ca_pin = [proof["caPin"][0].as_str().unwrap()];
+    assert_eq!(
+        access_execution_bytes(&parsed, receipt).unwrap(),
+        s(&proof["transcript"]).into_bytes()
+    );
+    assert!(verify_access_execution_receipt(command, receipt, &context, &stk, &ca_pin).is_some());
+    let mut changed = receipt.clone();
+    changed["executedAt"] = Value::from(receipt["executedAt"].as_u64().unwrap() + 1);
+    assert!(verify_access_execution_receipt(command, &changed, &context, &stk, &ca_pin).is_none());
+    assert!(
+        verify_access_execution_receipt(command, &Value::Null, &context, &stk, &ca_pin).is_none()
+    );
+}

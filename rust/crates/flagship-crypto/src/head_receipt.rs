@@ -50,7 +50,7 @@ fn hex(b: &[u8]) -> String {
     s
 }
 
-fn unhex(s: &str) -> Vec<u8> {
+pub(crate) fn unhex(s: &str) -> Vec<u8> {
     let nib = |c: u8| {
         if c.is_ascii_digit() {
             c.wrapping_sub(b'0')
