@@ -409,6 +409,7 @@ import {
   handlePutLeaseV3,
   handleGetLeasesV3,
   handleDeleteLeasesV3,
+  handleListPendingV3,
   type BootUnlockV3Deps,
 } from "@flagship/control-plane";
 import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
@@ -1058,6 +1059,7 @@ const ROUTE_RE = {
   ACME_ACCOUNT_KEY_DELIVERY: /^\/api\/server\/([^/]+)\/acme-account-key$/,
   USER_PODS: /^\/api\/users\/([^/]+)\/pods$/,
   USER_SECRET_REQUESTS: /^\/api\/users\/([^/]+)\/secret-requests$/,
+  USER_BOOT_REQUESTS: /^\/api\/users\/([^/]+)\/boot-requests$/,
   // Unified live-update channel — a single foreground long-poll that returns
   // the same payload as /pods PLUS a change-detection `cursor`, holding until
   // the user's meaningful state changes (or ~25s). Unauthenticated, like /pods.
@@ -1379,7 +1381,7 @@ function bootUnlockV3Port(x: {
     pqTrust: x.storage.pqTrust,
     accountForDomain: async (domain) => {
       const user = await x.directory.usernameForDomain(domain);
-      return user ? authStates.accountIdFor(user) : null;
+      return user ? ((await authStates.accountIdFor(user)) ?? null) : null;
     },
     isSuspended: async (domain) => (await x.storage.bootSuspensions.get(await x.directory.canonicalDomain(domain)))?.suspended === true,
     notify: async (n) => {
@@ -3126,6 +3128,17 @@ export async function tryControlPlane(
     const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
     if (gate) return gate;
     return finishRead(await handleReadSecretRequests({ secretMailbox: storage.secretMailbox }, decodeURIComponent(m[1]!)));
+  }
+  // Boot unlock v3 (pq-suites.md §30.4): the unexpired requests of the account's servers that have no reply yet, each the
+  // box's hybrid-signed wire; the app verifies it itself. Account read token, like the stream.
+  if (method === "GET" && (m = path.match(ROUTE_RE.USER_BOOT_REQUESTS))) {
+    const account = decodeURIComponent(m[1]!);
+    const gate = await gateAccountRead(storage, env, request, account);
+    if (gate) return gate;
+    const authStates = new D1AuthStateStorage(env.DB as D1Database);
+    const accountId = await authStates.accountIdFor(account.toLowerCase());
+    if (!accountId) return finishRead({ status: 404, body: { error: "account-not-found", code: "account-not-found" } });
+    return finishRead(await handleListPendingV3({ mailbox: new D1BootUnlockV3Storage(env.DB as D1Database) } as BootUnlockV3Deps, accountId));
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.USER_STREAM))) {
     const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));

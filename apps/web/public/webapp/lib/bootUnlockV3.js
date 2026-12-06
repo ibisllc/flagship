@@ -5,7 +5,7 @@
 // Vectors: packages/protocol/test-vectors/boot-unlock-v3 (apps/web/tests/webappBootUnlockV3.test.ts).
 
 import { sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
-import { hybridSeal, hybridSealWithRandomness, parseHybridSealPublicKey, pqKeyId, SUITE_HYBRID_SEAL_V1 } from "./voiciCore.js";
+import { hybridOpen, hybridSeal, hybridSealWithRandomness, parseHybridSealPublicKey, pqKeyId, SUITE_HYBRID_SEAL_V1 } from "./voiciCore.js";
 import { hybridVerify } from "./pqBinding.js";
 
 export const TAG_UNLOCK_REQUEST_V3 = "flagship/secret-request/v2";
@@ -143,4 +143,34 @@ export async function sealLeaseV4(x, sign, eseed) {
   const sealed = eseed ? hybridSealWithRandomness(pk, opts, ctx, share, eseed) : hybridSeal(pk, opts, ctx, share);
   const statement = canonicalLeaseV4({ accountId, serverId, leaseKemKeyId: kemKeyId(pk), leaseId, shareGen, credId, authVersion, projHash, sealedDigest: toHex(sha256(sealed)), issuedAt, expiresAt, maxUses });
   return { v: 4, accountId, serverId, leaseId, shareGen, credId, authVersion, issuedAt, expiresAt, maxUses, sealed: toHex(sealed), sig: await sign(TAG_AUTO_UNLOCK_LEASE_V4, statement) };
+}
+
+// ── the credential's own unlock wrap (§30.2) ─────────────────────────────────
+
+export const TAG_DISK_UNLOCK_WRAP = "flagship/disk-unlock-wrap/v1";
+const WRAP_KEYS = ["v", "accountId", "serverId", "credId", "shareGen", "shareId", "authVersion", "sealed"];
+
+export function parseUnlockWrap(x) {
+  if (!isObj(x)) fail("bad-encoding");
+  if (x.v !== 1) fail("unsupported-version", String(x.v));
+  exactKeys(x, WRAP_KEYS);
+  if (!isHex(x.accountId, 16) || !isHex(x.serverId, 32) || !isHex(x.credId, 32) || !isHex(x.shareId, 16)) fail("bad-encoding");
+  if (!isGen(x.shareGen) || !isGen(x.authVersion)) fail("bad-encoding");
+  if (typeof x.sealed !== "string" || x.sealed.length === 0 || x.sealed.length % 2 !== 0 || !isHex(x.sealed)) fail("bad-encoding", "sealed");
+  return x;
+}
+
+/** Opens this credential's wrap with its unlock KEM seed: returns S (64 bytes). Any cryptographic failure is `decrypt-failed`. */
+export function openUnlockWrap(kemUnlockSeed, wire, expect) {
+  const w = parseUnlockWrap(wire);
+  if (w.accountId !== expect.accountId || w.serverId !== expect.serverId || w.credId !== expect.credId) fail("wrong-server");
+  try {
+    const ctx = [fromHex(w.accountId), fromHex(w.serverId), u64be(w.shareGen), fromHex(w.credId), u64be(w.authVersion)];
+    const { header, plaintext } = hybridOpen(kemUnlockSeed, TAG_DISK_UNLOCK_WRAP, ctx, fromHex(w.sealed));
+    if (toHex(header.senderKeyId) !== w.serverId || plaintext.length !== BOOT_SECRET_LEN) fail("decrypt-failed");
+    return { share: plaintext, wrap: w };
+  } catch (e) {
+    if (e instanceof BootUnlockV3Error) throw e;
+    return fail("decrypt-failed");
+  }
 }

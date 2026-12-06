@@ -7,9 +7,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   TAG_UNLOCK_AUTHORITY, canonicalJsonBytes, credentialId, hybridSealKeygen, hybridSigKeygen, hybridSign, mldsa65PublicKey,
-  openBootReplyV3, sigKeyId as tsSigKeyId, signSecretRequestV3, verifyAndOpenLeaseV4,
+  openBootReplyV3, sealUnlockWrap, sigKeyId as tsSigKeyId, signSecretRequestV3, verifyAndOpenLeaseV4,
 } from "@flagship/protocol";
-import { buildBootReplyV3, sealLeaseV4, verifySecretRequestV3, BootUnlockV3Error } from "../public/webapp/lib/bootUnlockV3.js";
+import { openUnlockWrap, buildBootReplyV3, sealLeaseV4, verifySecretRequestV3, BootUnlockV3Error } from "../public/webapp/lib/bootUnlockV3.js";
 import { signCredential } from "../public/webapp/lib/credential.js";
 import { setMldsaWasmBytesForTests } from "../public/webapp/lib/mldsaWasm.js";
 
@@ -91,5 +91,18 @@ describe("webapp boot unlock v3: what the browser builds opens on the box", () =
     });
     expect(hex(opened.P)).toBe(hex(w.share.map((b, i) => b ^ w.kBoot[i]!)));
     expect(uses.get(lease.leaseId)).toBe(1);
+  });
+});
+
+describe("webapp boot unlock v3: the credential's own wrap", () => {
+  it("opens a wrap the box side sealed, and refuses another credential's or a changed one", () => {
+    const seed = rnd(32);
+    const wrapSeed = { accountId: hex(rnd(16)), serverId: hex(rnd(32)), holder: { id: hex(rnd(32)), kemUnlockPub: hex(hybridSealKeygen(seed).publicKey) }, shareGen: 3, shareId: hex(rnd(16)), authVersion: 5, share: rnd(64), issuedAt: Date.now() };
+    const wire = sealUnlockWrap(wrapSeed);
+    const expect_ = { accountId: wrapSeed.accountId, serverId: wrapSeed.serverId, credId: wrapSeed.holder.id };
+    expect(hex(openUnlockWrap(seed, wire, expect_).share)).toBe(hex(wrapSeed.share));
+    expect(() => openUnlockWrap(seed, wire, { ...expect_, credId: hex(rnd(32)) })).toThrowError(expect.objectContaining({ code: "wrong-server" }));
+    expect(() => openUnlockWrap(seed, { ...wire, shareGen: 4 }, expect_)).toThrowError(expect.objectContaining({ code: "decrypt-failed" }));
+    expect(() => openUnlockWrap(rnd(32), wire, expect_)).toThrowError(expect.objectContaining({ code: "decrypt-failed" }));
   });
 });
