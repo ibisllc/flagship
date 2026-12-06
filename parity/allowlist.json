@@ -1143,6 +1143,31 @@
       "check": "signed-tags",
       "key": "ios:flagship/boot-reply/v2",
       "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/rescue-session/v1",
+      "reason": "The webapp's rescue port keeps only the box's hello: the owner's answer is a server.rescue command now (Q01 P29c, pq-suites §29.5). iOS and Android still sign the old session order until P31/P32 port their rescue screens; then these tags go."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/offline-control/v1",
+      "reason": "The offline controls are server.offline-control commands now (Q01 P29c). iOS and Android still sign the old orders until P31/P32; then this tag goes."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:unlock-mode",
+      "reason": "The unattended-start switch (Q01 P29c, pq-suites §28.13) is built for the webapp and the recovery window; the native screens come with P21/P26, with these vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:unlock-mode",
+      "reason": "The unattended-start switch (Q01 P29c, pq-suites §28.13) is built for the webapp and the recovery window; the native screens come with P21/P26, with these vectors."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/server-restore/v1",
+      "reason": "A server waits for its backup on a server.restore command now (Q01 P29c, pq-suites §31.8); the webapp deleted the create-time order. iOS and Android still sign it until P31/P32 and the backups v3 port; then the tag goes."
     }
   ]
 }

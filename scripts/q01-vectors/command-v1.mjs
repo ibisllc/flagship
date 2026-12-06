@@ -151,7 +151,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("ok-app-install-member", "home", signed("ok-app-install-member", "member-phone", "app.install", HOME, install("a")), "ok");
   verify("ok-com-read-token-browser", "com", signed("ok-com-read-token-browser", "browser", "com.read-token", "*", { scope: "account" }), "ok");
   verify("ok-account-server-order", "home", signed("ok-account-server-order", "admin-phone", "server.order", "*", { order: [HOME, WORK] }, { expiresAt: issuedAt + DAY }), "ok");
-  verify("ok-restore-admin-star", "home", signed("ok-restore-admin-star", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), keyEnvelopeDigest: D32("key-envelope") }), "ok");
+  verify("ok-restore-admin-star", "home", signed("ok-restore-admin-star", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "new-server" }), "ok");
+  verify("ok-restore-into-a-running-server", "home", signed("ok-restore-into-a-running-server", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "running-server" }), "ok");
+  verify("restore-into-nothing-known", "home", signed("restore-into-nothing-known", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "elsewhere" }), "bad-encoding");
   verify("ok-share-update-share", "home", signed("ok-share-update-share", "share", "share.update", HOME, update), "ok");
   verify("ok-unlock-wraps-read-member", "com", signed("ok-unlock-wraps-read-member", "member-phone", "com.unlock-wraps-read", "*", { server: HOME }), "ok");
   verify("ok-unlock-wraps-read-by-lease", "com", signed("ok-unlock-wraps-read-by-lease", "browser", "com.unlock-wraps-read", "*", { server: WORK }), "ok");
@@ -196,7 +198,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("uppercase-nonce", "home", signed("uppercase-nonce", "admin-phone", "server.power", HOME, restart, { nonce: caseRandom("uppercase-nonce").nonce.toUpperCase() }), "bad-encoding");
   verify("unsorted-hosts", "home", signed("unsorted-hosts", "member-phone", "app.egress", HOME, { ref: "notes", allow: ["b.example.com", "a.example.com"], deny: [] }), "bad-encoding");
   verify("env-value-hash-on-unset", "home", signed("env-value-hash-on-unset", "member-phone", "app.env", HOME, { ref: "notes", name: "X", change: "unset", valueHash: D32("value") }), "bad-encoding");
-  verify("restore-without-key-envelope", "home", signed("restore-without-key-envelope", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive") }), "bad-encoding");
+  verify("restore-without-key-envelope", "home", signed("restore-without-key-envelope", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 4096, into: "new-server" }), "bad-encoding");
+  verify("restore-without-bytes", "home", signed("restore-without-bytes", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), keyEnvelopeDigest: D32("key-envelope"), into: "new-server" }), "bad-encoding");
   verify("lease-deposit-max-uses-zero", "com", signed("lease-deposit-max-uses-zero", "browser", "com.lease-deposit", "*", { server: WORK, leaseId: I16("lease"), sealedDigest: D32("lease"), expiresAt: now + DAY, maxUses: 0 }), "bad-encoding");
   verify("lease-deposit-max-uses-17", "com", signed("lease-deposit-max-uses-17", "browser", "com.lease-deposit", "*", { server: WORK, leaseId: I16("lease"), sealedDigest: D32("lease"), expiresAt: now + DAY, maxUses: 17 }), "bad-encoding");
   // step 3
@@ -258,6 +261,27 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("ok-share-power-covered", "home", signed("ok-share-power-covered", "share", "server.power", HOME, restart), "ok");
   verify("ok-share-app-install-covered", "home", signed("ok-share-app-install-covered", "share", "app.install", HOME, install("s")), "ok");
   verify("share-decommission", "home", signed("share-decommission", "share", "server.decommission", HOME, { mode: "wipe-now" }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  // P29c: rescue and the offline controls run on the last confirmed head with no fresh receipt, from an admin device.
+  const rescue = { helloDigest: D32("rescue-hello") };
+  const offline = (action, target) => ({ ...rescue, action, target });
+  verify("ok-rescue-admin-without-receipt", "home", signed("ok-rescue-admin-without-receipt", "admin-phone", "server.rescue", HOME, rescue), "ok", { receipts: [] });
+  verify("rescue-by-member", "home", signed("rescue-by-member", "member-phone", "server.rescue", HOME, rescue), "permission-denied");
+  verify("rescue-by-share", "home", signed("rescue-by-share", "share", "server.rescue", HOME, rescue), "permission-denied");
+  verify("rescue-with-the-old-key-id-field", "home", signed("rescue-with-the-old-key-id-field", "admin-phone", "server.rescue", HOME, { rescueKeyId: D32("rescue-key") }), "bad-encoding");
+  verify("rescue-for-another-server", "work", signed("rescue-for-another-server", "admin-phone", "server.rescue", HOME, rescue), "wrong-server");
+  verify("ok-offline-app-restart-without-receipt", "home", signed("ok-offline-app-restart-without-receipt", "admin-phone", "server.offline-control", HOME, offline("app-restart", "alice--notes")), "ok", { receipts: [] });
+  verify("ok-offline-server-shutdown", "home", signed("ok-offline-server-shutdown", "admin-phone", "server.offline-control", HOME, offline("server-shutdown", "home.alice.flagship.services")), "ok");
+  verify("offline-unknown-action", "home", signed("offline-unknown-action", "admin-phone", "server.offline-control", HOME, offline("server-delete", "home.alice.flagship.services")), "bad-encoding");
+  verify("offline-by-member", "home", signed("offline-by-member", "member-phone", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
+  verify("offline-by-share", "home", signed("offline-by-share", "share", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
+  // P29c: a migration's admin controls are judged at `.com`, on its head, from a lifecycle credential, never a share's.
+  const mig = (action, server = HOME) => ({ server, action });
+  verify("ok-migration-confirm-ready", "com", signed("ok-migration-confirm-ready", "admin-phone", "com.migration-control", "*", mig("confirm-ready")), "ok");
+  verify("ok-migration-abort", "com", signed("ok-migration-abort", "admin-phone", "com.migration-control", "*", mig("abort")), "ok");
+  verify("migration-control-by-member", "com", signed("migration-control-by-member", "member-phone", "com.migration-control", "*", mig("abort")), "permission-denied");
+  verify("migration-control-by-share", "com", signed("migration-control-by-share", "share", "com.migration-control", "*", mig("abort")), "permission-denied");
+  verify("migration-control-of-a-foreign-server", "com", signed("migration-control-of-a-foreign-server", "admin-phone", "com.migration-control", "*", mig("abort", FOREIGN)), "permission-denied");
+  verify("migration-control-unknown-action", "com", signed("migration-control-unknown-action", "admin-phone", "com.migration-control", "*", mig("freeze")), "bad-encoding");
   verify("share-migrate", "home", signed("share-migrate", "share", "server.migrate", HOME, { target: WORK }, { expiresAt: issuedAt + DAY }), "permission-denied");
   verify("share-app-order-uncovered", "work", signed("share-app-order-uncovered", "share", "app.uninstall", WORK, { ref: "notes" }), "permission-denied");
   verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");

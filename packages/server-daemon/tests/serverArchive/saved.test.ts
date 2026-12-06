@@ -27,9 +27,9 @@ import {
   sealRestoreEnvelope,
   signArchiveDownloadApproval,
   signInstallService,
-  signServerRestoreOrder,
   verifyArchiveDownloadApproval,
   verifyInstallService,
+  type Command,
 } from "@flagship/protocol";
 import { RestoreAuthorizations } from "../../src/serverArchive/restoreAuth.js";
 import { buildRestoreWait } from "../../src/serverArchive/restoreWait.js";
@@ -137,6 +137,12 @@ function platformFor(box: typeof srcBox, nameKey: string) {
   return { platform, provisioner };
 }
 
+/** The `server.migrate` command's effect on the old server, as the route answered. */
+const toHttp = async (p: Promise<{ status: number; body?: unknown }>) => {
+  const r = await p;
+  return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
+};
+
 async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
@@ -223,6 +229,23 @@ async function runNow(w: World): Promise<string> {
   return r.json().archiveId as string;
 }
 
+/** A verified `server.restore` command for one data file (the gate has checked it; the wait only reads the payload). */
+function restoreCommand(over: { archiveId?: string; bytes: number; sha256: string }): Command {
+  return {
+    v: 1,
+    op: "server.restore",
+    accountId: ACCOUNT_ID,
+    serverId: DST_SID,
+    signer: "c1".repeat(32),
+    authVersion: 3,
+    stateHash: "ef".repeat(32),
+    payload: { archiveId: over.archiveId ?? "00112233445566778899aabbccddeeff", archiveDigest: over.sha256, bytes: over.bytes, keyEnvelopeDigest: "00".repeat(32), into: "new-server", opId: "00".repeat(16) },
+    nonce: "ab".repeat(16),
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 600_000,
+  } as Command;
+}
+
 describe("saved backups", () => {
   it("starts with no keys to wait for: a saved backup needs nothing deposited", async () => {
     const w = await world();
@@ -269,11 +292,9 @@ describe("saved backups", () => {
 
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
-    const wait = buildRestoreWait({ path: join(w.dir, "wait.json"), donePath: join(w.dir, "done.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" });
+    const wait = buildRestoreWait({ path: join(w.dir, "wait.json"), donePath: join(w.dir, "done.json"), });
     await wait.load();
-    const order = { serverDomain: DST, archiveId: id, bytes: data.length, sha256: b.sha256, issuedAt: Date.now() };
-    const signatureHex = Buffer.from(signServerRestoreOrder(order, owner)).toString("hex");
-    expect(await wait.adoptFromPairingJson(JSON.stringify({ request: {}, signature: "", restore: { order, signatureHex } }))).toBe(true);
+    expect(await wait.adoptCommand(restoreCommand({ archiveId: id, bytes: data.length, sha256: b.sha256 }))).toBeNull();
     const target = buildServerArchiveService({
       dir: join(w.dir, "dst-archives"),
       uploadDir: join(w.dir, "dst-upload"),
@@ -480,12 +501,11 @@ describe("saved backups", () => {
       dir: join(mkdtempSync(join(tmpdir(), "cap-import-")), "a"),
       wait: {
         load: async () => {},
-        current: () => ({ order: { serverDomain: DST, archiveId: "00".repeat(16), bytes: 9 * GB, sha256: "00".repeat(32), issuedAt: 1 }, signatureHex: "" }) as never,
-        adoptFromPairingJson: async () => false,
+        current: () => ({ archiveId: "00".repeat(16), bytes: 9 * GB, sha256: "00".repeat(32), signer: "cd".repeat(32), adoptedAt: 1 }),
+        adoptCommand: async () => null,
         setRestoring: () => {},
         finish: async () => {},
         heartbeatView: () => null,
-        adoptOrder: async () => null,
         restoredAny: () => false,
       },
       build: { serverFqdn: DST, apps: () => [], containerName: () => "", ops: fakeOps().ops, envStore: null, access: null, accessList: null },
@@ -643,7 +663,7 @@ describe("Migrate on the archive path", () => {
     await pause.load();
     const w = await world({ migrate: { pause } });
     // 1. The old server: pause + the backup for the move.
-    const run = await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    const run = await toHttp(w.svc.startMoveBackup());
     expect(run.status).toBe(202);
     await w.svc.settle();
     const id = run.json().archiveId as string;
@@ -660,7 +680,7 @@ describe("Migrate on the archive path", () => {
     // 3. The new server: a late restore order, then a box-to-box pull from an approved link.
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
-    const wait = buildRestoreWait({ path: join(w.dir, "wait.json"), donePath: join(w.dir, "done.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" });
+    const wait = buildRestoreWait({ path: join(w.dir, "wait.json"), donePath: join(w.dir, "done.json"), });
     await wait.load();
     const target = buildServerArchiveService({
       dir: join(w.dir, "dst-archives"),
@@ -692,12 +712,9 @@ describe("Migrate on the archive path", () => {
       const r = await target.handle(path.split("?")[0]!, method, req(method, path, body), { companion: false });
       return { status: r!.status, json: () => JSON.parse(String(r!.body)) as Record<string, any> };
     };
-    const order = { serverDomain: DST, archiveId: id, bytes: b.bytes, sha256: b.sha256, issuedAt: Date.now() };
-    const bad = await tcall("POST", `${RESTORE_PATH}/order`, { order, signatureHex: Buffer.from(signServerRestoreOrder(order, stranger)).toString("hex") });
-    expect(bad.status).toBe(403);
-    const ok = await tcall("POST", `${RESTORE_PATH}/order`, { order, signatureHex: Buffer.from(signServerRestoreOrder(order, owner)).toString("hex") });
-    expect(ok.status).toBe(200);
-    expect(ok.json().waiting).toMatchObject({ archiveId: id, bytes: b.bytes });
+    // The new server (joined by now) takes the owner's `server.restore` command and waits for exactly that archive.
+    expect(await wait.adoptCommand(restoreCommand({ archiveId: id, bytes: b.bytes, sha256: b.sha256 }))).toBeNull();
+    expect((await tcall("GET", RESTORE_PATH)).json().waiting).toMatchObject({ archiveId: id, bytes: b.bytes });
     // The speed check: the new server times a probe link of the old one.
     const probeLink = (await call(w.svc, "POST", "/api/screens/server-archive/probe-link")).json();
     const sp = await tcall("POST", `${RESTORE_PATH}/probe`, { url: `https://${SRC}${probeLink.path}` });
@@ -718,10 +735,6 @@ describe("Migrate on the archive path", () => {
     expect((await tcall("GET", RESTORE_PATH)).json()).toMatchObject({ waiting: null, restore: { state: "done", apps: [{ serviceId: SERVICE, state: "done" }] } });
     expect(wait.restoredAny()).toBe(true);
     expect(dst.platform.byServiceId(SERVICE)).toBeDefined();
-    // A second whole-server backup is refused now that the new server has apps.
-    const again = await tcall("POST", `${RESTORE_PATH}/order`, { order: { ...order, archiveId: "99".repeat(16) }, signatureHex: Buffer.from(signServerRestoreOrder({ ...order, archiveId: "99".repeat(16) }, owner)).toString("hex") });
-    expect(again.status).toBe(409);
-    expect(again.json().code).toBe("has-apps");
   });
 
   it("an aborted move resumes the old server's apps; a failed backup for the move resumes them too", async () => {
@@ -729,7 +742,7 @@ describe("Migrate on the archive path", () => {
     const pause = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls);
     await pause.load();
     const w = await world({ migrate: { pause } });
-    await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    await w.svc.startMoveBackup();
     await w.svc.settle();
     const resumed = await call(w.svc, "POST", `${SAVED_PATH}/resume`);
     expect(resumed.json().migratePause).toBeNull();
@@ -751,7 +764,7 @@ describe("Migrate on the archive path", () => {
     const calls3: string[][] = [];
     const p4 = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls3);
     const w2 = await world({ migrate: { pause: p4 }, sized: 50 * GB, free: () => GB });
-    await call(w2.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    await w2.svc.startMoveBackup();
     await w2.svc.settle();
     expect(p4.paused()).toBe(false);
     expect(calls3.map((c) => c[0])).toEqual(["pause", "unpause"]);
@@ -768,7 +781,7 @@ describe("restore from peer backups", () => {
     const opened = openBackupWithUmk(parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), UMK, { accountId: ACCOUNT_ID, serverId: SRC_SID });
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
-    const wait = buildRestoreWait({ path: join(w.dir, "pw.json"), donePath: join(w.dir, "pd.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" });
+    const wait = buildRestoreWait({ path: join(w.dir, "pw.json"), donePath: join(w.dir, "pd.json"), });
     await wait.load();
     const target = buildServerArchiveService({
       dir: join(w.dir, "p-archives"),
@@ -811,8 +824,7 @@ describe("restore from peer backups", () => {
       return { dataPath: out };
     });
     expect((await tcall("POST", `${RESTORE_PATH}/from-peers`, body)).json().code).toBe("not-waiting");
-    const order = { serverDomain: DST, archiveId: id, bytes: b.bytes, sha256: b.sha256, issuedAt: Date.now() };
-    expect((await tcall("POST", `${RESTORE_PATH}/order`, { order, signatureHex: Buffer.from(signServerRestoreOrder(order, owner)).toString("hex") })).status).toBe(200);
+    expect(await wait.adoptCommand(restoreCommand({ archiveId: id, bytes: b.bytes, sha256: b.sha256 }))).toBeNull();
     expect((await tcall("POST", `${RESTORE_PATH}/from-peers`, body)).status).toBe(202);
     await expect.poll(async () => (await tcall("GET", RESTORE_PATH)).json().restore.state).toBe("ready");
     expect(asked).toEqual([{ serverId: SRC, archiveId: id, bytes: b.bytes, sha256: b.sha256 }]);

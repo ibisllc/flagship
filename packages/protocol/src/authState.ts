@@ -907,6 +907,34 @@ function checkNewSlots(prev: AuthStateBody, next: AuthStateBody, signer: string)
   }
 }
 
+const withoutMode = (e: AuthServerEntry): Omit<AuthServerEntry, "unlockMode"> => {
+  const { unlockMode: _m, ...rest } = e;
+  return rest;
+};
+const leaseHolders = (b: AuthStateBody, serverId: string): Set<string> =>
+  new Set(b.credentials.filter((c) => c.permissions.includes(`lease:${serverId}`)).map((c) => c.id));
+
+/**
+ * §28.13 (P29c): what a `change` may do to the server list. A server enters it only by a `server-join` (§28.12), so a
+ * `change` adds none and alters no key of one; it may drop a server and may switch a server's `unlockMode`: to
+ * `approve` (the owner's kill switch for unattended starts: no credential keeps `lease:<serverId>`), or to `lease`
+ * (the admin's signed consent to unattended starts: only the signer's own credential gains `lease:<serverId>`).
+ */
+function checkServersChange(prev: AuthStateBody, next: AuthStateBody, signer: string): void {
+  const held = new Map(prev.servers.map((s) => [s.serverId, s]));
+  for (const s of next.servers) {
+    const old = held.get(s.serverId);
+    if (!old || !same(withoutMode(old), withoutMode(s))) refuse("auth-state-scope");
+    if (old!.unlockMode === s.unlockMode) continue;
+    if (s.unlockMode === "approve") {
+      if (leaseHolders(next, s.serverId).size > 0) refuse("auth-state-scope");
+    } else {
+      const before = leaseHolders(prev, s.serverId);
+      for (const id of leaseHolders(next, s.serverId)) if (id !== signer && !before.has(id)) refuse("auth-state-scope");
+    }
+  }
+}
+
 /** §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state. */
 function checkKindsAndPeople(b: AuthStateBody): void {
   const serverIds = new Set(b.servers.map((s) => s.serverId));
@@ -973,6 +1001,7 @@ function checkScope(prev: AuthStateBody | null, b: AuthStateBody, sigs: AuthHopS
         if (!same(old?.recovery, p.recovery)) refuse("auth-state-scope");
       }
       checkNewSlots(prev, b, signer.id);
+      checkServersChange(prev, b, signer.id);
       break;
     }
     case "umk-rotate":

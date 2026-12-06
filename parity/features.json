@@ -2967,7 +2967,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/serverBackupFormat.js",
-              "flagship/server-restore/v1"
+              "flagship-backup"
             ],
             [
               "apps/web/public/webapp/views/server-detail.js",

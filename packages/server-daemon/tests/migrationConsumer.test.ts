@@ -11,12 +11,14 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AuthorityHub, GrantIndex, OperationLedger } from "../src/authority/index.js";
 import {
+  commandOpId,
+  commandVerdict,
   ed,
-  signServerDecommission,
-  signServerMigrationOrder,
+  recordHash,
+  signCommand,
+  InMemoryCommandReplayStore,
+  type Command,
   type Keypair,
-  type ServerDecommission,
-  type ServerMigrationOrder,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import {
@@ -34,14 +36,13 @@ import {
 } from "@flagship/control-plane";
 import {
   buildMigrationPoller,
-  decodeAndVerifyMigrationOrder,
   memoryMigrationMarkerStore,
   pollMigrationAwareHandoffConfirm,
   runMigrationConsumer,
   type MigrationRestoreResult,
   type RunMigrationConsumerOptions,
 } from "../src/migrationConsumer.js";
-import { credentialReadToken, withCredentialReads } from "../../control-plane/tests/support/credentialAccount.js";
+import { lifecycleAccount, type LifecycleAccount, type LifecycleCredential } from "../../control-plane/tests/support/lifecycleAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const NEW_POD = "attic.alice.flagship.services";
@@ -64,44 +65,51 @@ function rand(n: number): Uint8Array {
   return b;
 }
 
+const OLD_SID = "01".repeat(32);
+const NEW_SID = "02".repeat(32);
+
 interface World {
   storage: InMemoryStorage;
-  irk: Keypair;
   oldStk: Keypair;
   newStk: Keypair;
+  acct: LifecycleAccount;
   deps: ServerMigrationDeps;
   fetchImpl: typeof fetch;
+  /** What the account's state says of its servers (the box's `verifyOrder` and `.com` both read it). */
+  head: () => Parameters<typeof commandVerdict>[1]["head"];
+  records: Parameters<typeof commandVerdict>[1]["records"];
 }
 
 async function setup(): Promise<World> {
   const storage = new InMemoryStorage();
-  const irk = makeKey();
   const oldStk = makeKey();
   const newStk = makeKey();
-  await storage.usernames.put({ username: USERNAME, irkPubHex: hex(irk.publicKey), claimedAt: 1 });
-  await storage.servers.put({
-    serverDomain: HOST,
-    username: USERNAME,
-    identityPubKeyHex: hex(oldStk.publicKey),
-    registeredAt: 2,
-  });
-  await storage.servers.put({
-    serverDomain: NEW_POD,
-    username: USERNAME,
-    identityPubKeyHex: hex(newStk.publicKey),
-    registeredAt: 3,
-  });
+  await storage.usernames.put({ username: USERNAME, irkPubHex: hex(makeKey().publicKey), claimedAt: 1 });
+  await storage.servers.put({ serverDomain: HOST, username: USERNAME, identityPubKeyHex: hex(oldStk.publicKey), registeredAt: 2 });
+  await storage.servers.put({ serverDomain: NEW_POD, username: USERNAME, identityPubKeyHex: hex(newStk.publicKey), registeredAt: 3 });
+  const acct = lifecycleAccount(Date.now());
+  const genesis = acct.genesis as { body: object; records: Array<{ edPub: string; mldsaPub: string }> };
+  const servers = [
+    { serverId: OLD_SID, domain: HOST, stkEd: hex(oldStk.publicKey) },
+    { serverId: NEW_SID, domain: NEW_POD, stkEd: hex(newStk.publicKey) },
+  ];
+  const head = () => ({ body: { ...genesis.body, servers } as never, stateHash: acct.stateHash });
+  const records = Object.fromEntries(genesis.records.map((r) => [recordHash(r as never), { edPub: r.edPub, mldsaPub: r.mldsaPub }]));
+  const replay = new InMemoryCommandReplayStore();
   const deps: ServerMigrationDeps = {
     servers: storage.servers,
     usernames: storage.usernames,
     serverMigrations: storage.serverMigrations,
     serverEvictions: storage.serverEvictions,
-    mailbox: {
-      servers: storage.servers,
-      usernames: storage.usernames,
-      secretMailbox: storage.secretMailbox,
-      boxSealedLeases: storage.boxSealedLeases,
-      readTokens: READS,
+    account: {
+      accountIdOf: async () => acct.accountId,
+      state: async () => ({ head: head(), records, freshness: () => "fresh" as const }),
+      replay: () => replay,
+      deposit: async (body: unknown) => {
+        const command = (body as { command: Command }).command;
+        const v = commandVerdict(command, { head: head(), records, serverId: command.serverId, now: Date.now(), freshness: () => "fresh" });
+        return v.ok ? { status: 200, body: { ok: true } } : { status: 403, body: { ok: false, code: v.code } };
+      },
     },
   };
 
@@ -133,71 +141,41 @@ async function setup(): Promise<World> {
     throw new Error(`unrouted ${method} ${path}`);
   }) as typeof fetch;
 
-  return { storage, irk, oldStk, newStk, deps, fetchImpl };
+  return { storage, oldStk, newStk, acct, deps, fetchImpl, head, records };
 }
 
-// The phone mailbox takes a credential read token (Q01 P04: the IRK endpoint claim is gone).
-class Nonces {
-  seen = new Set<string>();
-  async claim(k: string) {
-    if (this.seen.has(k)) return false;
-    this.seen.add(k);
-    return true;
-  }
-}
-const READS = (() => {
-  const s = new InMemoryStorage();
-  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
-})();
-let readToken = "";
-beforeAll(async () => {
-  readToken = await credentialReadToken(READS, USERNAME);
-});
-
-function mailboxAuth(_irk?: Keypair) {
-  return { readToken };
+function signed(w: World, op: string, serverId: string, payload: Record<string, unknown>, cred: LifecycleCredential = w.acct.lifecycle): Command {
+  const now = Date.now();
+  return signCommand(
+    {
+      v: 1, op, accountId: w.acct.accountId, serverId, signer: cred.id, authVersion: 1, stateHash: w.acct.stateHash,
+      payload: { ...payload, opId: commandOpId(now) }, nonce: hex(rand(16)), issuedAt: now, expiresAt: now + 240_000,
+    } as Parameters<typeof signCommand>[0],
+    cred.edSeed,
+    cred.mldsaSeed,
+  );
 }
 
 /** Phone-side actions driven directly against the handlers. */
 async function phoneInitiate(w: World): Promise<void> {
-  const order: ServerMigrationOrder = {
-    serverDomain: HOST,
-    oldStkPubHex: hex(w.oldStk.publicKey),
-    diskDisposition: "wipe-after-handoff",
-    nonce: hex(rand(32)),
-    issuedAt: Date.now(),
-  };
-  const sig = signServerMigrationOrder(order, w.irk);
-  const res = await handlePostMigrationStart(w.deps, HOST, {
-    ...mailboxAuth(w.irk),
-    order,
-    signature: hex(sig),
-  });
+  const res = await handlePostMigrationStart(w.deps, HOST, { command: signed(w, "server.migrate", OLD_SID, { target: NEW_SID }) });
   expect(res.status).toBe(200);
 }
 
 async function phoneConfirmReady(w: World): Promise<void> {
-  const control = { serverDomain: HOST, action: "confirm-ready" as const, nonce: hex(rand(32)), issuedAt: Date.now() };
-  const { signServerMigrationControl } = await import("@flagship/protocol");
-  const sig = signServerMigrationControl(control, w.irk);
-  const res = await handlePostMigrationConfirmReady(w.deps, HOST, {
-    ...mailboxAuth(w.irk),
-    control,
-    signature: hex(sig),
-  });
+  const res = await handlePostMigrationConfirmReady(w.deps, HOST, { command: signed(w, "com.migration-control", "*", { server: OLD_SID, action: "confirm-ready" }) });
   expect(res.status).toBe(200);
 }
 
 async function phoneFreeze(w: World): Promise<void> {
   // Q01 P29: the freeze carries the owner's `server.decommission` command; the box lane records the eviction.
   const { recordDecommissionCommand } = await import("@flagship/control-plane");
-  const sid = "5e".repeat(32);
-  const command = { op: "server.decommission", serverId: sid, issuedAt: Date.now(), payload: { mode: "after-migrate", opId: hex(rand(16)) } };
+  const command = { op: "server.decommission", serverId: OLD_SID, issuedAt: Date.now(), payload: { mode: "after-migrate", opId: hex(rand(16)) } };
   const res = await handlePostMigrationFreeze(
     {
       ...w.deps,
-      decommission: {
-        serverIdOf: async () => sid,
+      account: {
+        ...w.deps.account,
         deposit: async (body: unknown) => {
           await recordDecommissionCommand(w.deps.serverEvictions, (body as { command: never }).command, { domain: HOST, stkEd: hex(w.oldStk.publicKey) });
           return { status: 200, body: { ok: true } };
@@ -211,14 +189,7 @@ async function phoneFreeze(w: World): Promise<void> {
 }
 
 async function phoneAbort(w: World): Promise<void> {
-  const control = { serverDomain: HOST, action: "abort" as const, nonce: hex(rand(32)), issuedAt: Date.now() };
-  const { signServerMigrationControl } = await import("@flagship/protocol");
-  const sig = signServerMigrationControl(control, w.irk);
-  const res = await handlePostMigrationAbort(w.deps, HOST, {
-    ...mailboxAuth(w.irk),
-    control,
-    signature: hex(sig),
-  });
+  const res = await handlePostMigrationAbort(w.deps, HOST, { command: signed(w, "com.migration-control", "*", { server: OLD_SID, action: "abort" }) });
   expect(res.status).toBe(200);
 }
 
@@ -239,8 +210,15 @@ function consumerOpts(
   return {
     myServerDomain: NEW_POD,
     myStk: w.newStk,
-    ownerIrkPub: w.irk.publicKey,
-    username: USERNAME,
+    // What the box's gate does as the named target: judge the command as the old server, and require itself as the target.
+    verifyOrder: async (command) => {
+      const c = command as Command;
+      const v = commandVerdict(command, { head: w.head(), records: w.records, serverId: c.serverId, now: Date.now(), freshness: () => "fresh" });
+      if (!v.ok) return { ok: false, reason: v.code };
+      if (c.op !== "server.migrate" || (c.payload as { target?: string }).target !== NEW_SID) return { ok: false, reason: "wrong-server" };
+      const src = (w.head().body.servers as unknown as Array<{ serverId: string; domain: string }>).find((x) => x.serverId === c.serverId);
+      return src ? { ok: true, sourceDomain: src.domain } : { ok: false, reason: "unknown server" };
+    },
     controlPlaneBaseUrl: BASE,
     restore: async (args) => {
       restoreCalls.push(args);
@@ -398,27 +376,20 @@ describe("migration consumer — fresh-box drive-through", () => {
     expect((await w.storage.servers.get(HOST))?.identityPubKeyHex).toBe(hex(w.oldStk.publicKey));
   });
 
-  it("REJECTS a session whose order is not admin/owner-signed (.com is not a trust anchor)", async () => {
+  it("REJECTS a session whose order is not a valid owner command (.com is not a trust anchor)", async () => {
     const w = await setup();
-    // Forge: a session row .com could have invented (signed by a random key).
-    const mallory = makeKey();
-    const order: ServerMigrationOrder = {
-      serverDomain: HOST,
-      oldStkPubHex: hex(w.oldStk.publicKey),
-      diskDisposition: "wipe-after-handoff",
-      nonce: hex(rand(32)),
-      issuedAt: Date.now(),
-    };
+    // Forge: a session row .com could have invented, its command signed by a credential the account never listed.
+    const forged = signed(w, "server.migrate", OLD_SID, { target: NEW_SID }, w.acct.stranger);
     await w.storage.serverMigrations.putSession({
       serverDomain: HOST,
       username: USERNAME,
       oldStkPubHex: hex(w.oldStk.publicKey),
-      orderJson: JSON.stringify(order),
-      orderSignatureHex: hex(signServerMigrationOrder(order, mallory)),
+      orderJson: JSON.stringify(forged),
+      orderSignatureHex: forged.sig?.ed ?? "",
       disposition: "wipe-after-handoff",
       phase: "initiated",
       initiatedAt: Date.now(),
-      newServerDomain: null,
+      newServerDomain: NEW_POD,
       newStkPubHex: null,
       attachedAt: null,
       preSeededAt: null,
@@ -433,75 +404,43 @@ describe("migration consumer — fresh-box drive-through", () => {
     expect(opts.restoreCalls).toHaveLength(0);
   });
 
-  it("gate OPEN box-side: an owner-IRK-signed order is refused when an admin root is pinned", async () => {
+  it("REJECTS a command that names another target, and later polls compare the verified digest, not the moving head", async () => {
     const w = await setup();
-    await phoneInitiate(w); // owner-IRK-signed (gate closed on .com in this world)
-    const adminRoot = makeKey();
-    const opts = consumerOpts(w, { adminRootPub: adminRoot.publicKey });
-    expect((await runMigrationConsumer(opts)).status).toBe("rejected");
-    // The same order signed BY the admin root is accepted.
-    const w2 = await setup();
-    const order: ServerMigrationOrder = {
-      serverDomain: HOST,
-      oldStkPubHex: hex(w2.oldStk.publicKey),
-      diskDisposition: "keep",
-      nonce: hex(rand(32)),
-      issuedAt: Date.now(),
-    };
-    await w2.storage.serverMigrations.putSession({
-      serverDomain: HOST,
-      username: USERNAME,
-      oldStkPubHex: hex(w2.oldStk.publicKey),
-      orderJson: JSON.stringify(order),
-      orderSignatureHex: hex(signServerMigrationOrder(order, adminRoot)),
-      disposition: "keep",
-      phase: "initiated",
-      initiatedAt: Date.now(),
-      newServerDomain: null,
-      newStkPubHex: null,
-      attachedAt: null,
-      preSeededAt: null,
-      readyAt: null,
-      freezeAt: null,
-      takenOverAt: null,
-      abortedAt: null,
+    const other = signed(w, "server.migrate", OLD_SID, { target: OLD_SID });
+    await w.storage.serverMigrations.putSession({
+      serverDomain: HOST, username: USERNAME, oldStkPubHex: hex(w.oldStk.publicKey), orderJson: JSON.stringify(other), orderSignatureHex: other.sig?.ed ?? "",
+      disposition: "wipe-after-handoff", phase: "initiated", initiatedAt: Date.now(), newServerDomain: NEW_POD, newStkPubHex: null,
+      attachedAt: null, preSeededAt: null, readyAt: null, freezeAt: null, takenOverAt: null, abortedAt: null,
     });
-    const opts2 = consumerOpts(w2, { adminRootPub: adminRoot.publicKey });
-    expect((await runMigrationConsumer(opts2)).status).toBe("attached");
+    expect((await runMigrationConsumer(consumerOpts(w))).status).toBe("rejected");
+    // Once attached, the marker holds the digest of what was verified; a swapped order is refused without a new judgement.
+    const w2 = await setup();
+    await phoneInitiate(w2);
+    const marker = memoryMigrationMarkerStore();
+    const opts = consumerOpts(w2, { markerStore: marker });
+    expect((await runMigrationConsumer(opts)).status).toBe("attached");
+    const saved = await marker.load();
+    expect(saved?.orderDigest).toMatch(/^[0-9a-f]{64}$/);
+    await marker.save({ ...saved!, orderDigest: "00".repeat(32) });
+    expect((await runMigrationConsumer(opts)).status).toBe("rejected");
   });
 
   it("stands down when ANOTHER box is attached (not-mine)", async () => {
     const w = await setup();
     await phoneInitiate(w);
-    // An unattached pod simply never sees the session once another box owns
-    // it (the assignment read filters it out)…
-    const second = makeKey();
-    await w.storage.servers.put({
-      serverDomain: "shed.alice.flagship.services",
-      username: USERNAME,
-      identityPubKeyHex: hex(second.publicKey),
-      registeredAt: 4,
-    });
-    const { signServerMigrationAttach } = await import("@flagship/protocol");
-    const attach = {
-      serverDomain: HOST,
-      newServerDomain: "shed.alice.flagship.services",
-      newStkPubHex: hex(second.publicKey),
-      issuedAt: Date.now(),
-    };
-    const sig = signServerMigrationAttach(attach, second);
-    expect(
-      (await handlePostMigrationAttach(w.deps, HOST, { attach, signatureHex: hex(sig) })).status,
-    ).toBe(200);
-    expect((await runMigrationConsumer(consumerOpts(w))).status).toBe("no-assignment");
-
-    // …and a consumer that THOUGHT it was attached (stale marker — e.g. the
-    // session was aborted and re-run with a different box) stands down with
-    // not-mine instead of acting on someone else's migration.
-    const marker = memoryMigrationMarkerStore();
-    await marker.save({ serverDomain: HOST, stage: "attached", updatedAt: Date.now() });
-    const out = await runMigrationConsumer(consumerOpts(w, { markerStore: marker }));
+    // The session names this pod as its target; only a stale attach by another key could say otherwise.
+    await w.storage.serverMigrations.attachNewBox(HOST, NEW_POD, hex(makeKey().publicKey), Date.now());
+    const out = await runMigrationConsumer(consumerOpts(w));
     expect(out.status).toBe("not-mine");
+  });
+
+  it("a pod the session does not name never sees it", async () => {
+    const w = await setup();
+    await phoneInitiate(w);
+    const second = makeKey();
+    await w.storage.servers.put({ serverDomain: "shed.alice.flagship.services", username: USERNAME, identityPubKeyHex: hex(second.publicKey), registeredAt: 4 });
+    const out = await runMigrationConsumer(consumerOpts(w, { myServerDomain: "shed.alice.flagship.services", myStk: second }));
+    expect(out.status).toBe("no-assignment");
   });
 
   it("the poller stops itself on a terminal outcome", async () => {
@@ -515,51 +454,6 @@ describe("migration consumer — fresh-box drive-through", () => {
     expect(out.status).toBe("aborted");
     poller.start(); // must be inert after the terminal outcome
     poller.stop();
-  });
-});
-
-describe("decodeAndVerifyMigrationOrder", () => {
-  it("rejects junk JSON, missing fields, a bad signature length, and wipe-now", async () => {
-    const w = await setup();
-    const good: ServerMigrationOrder = {
-      serverDomain: HOST,
-      oldStkPubHex: hex(w.oldStk.publicKey),
-      diskDisposition: "keep",
-      nonce: "aa".repeat(32),
-      issuedAt: 1,
-    };
-    const sig = hex(signServerMigrationOrder(good, w.irk));
-    expect(() =>
-      decodeAndVerifyMigrationOrder({ orderJson: "{nope", orderSignatureHex: sig, ownerIrkPub: w.irk.publicKey }),
-    ).toThrow(/JSON/);
-    expect(() =>
-      decodeAndVerifyMigrationOrder({
-        orderJson: JSON.stringify({ ...good, diskDisposition: "wipe-now" }),
-        orderSignatureHex: sig,
-        ownerIrkPub: w.irk.publicKey,
-      }),
-    ).toThrow(/missing required fields/);
-    expect(() =>
-      decodeAndVerifyMigrationOrder({
-        orderJson: JSON.stringify(good),
-        orderSignatureHex: "ff",
-        ownerIrkPub: w.irk.publicKey,
-      }),
-    ).toThrow(/64 bytes/);
-    expect(() =>
-      decodeAndVerifyMigrationOrder({
-        orderJson: JSON.stringify(good),
-        orderSignatureHex: "00".repeat(64),
-        ownerIrkPub: w.irk.publicKey,
-      }),
-    ).toThrow(/not authorized/);
-    expect(
-      decodeAndVerifyMigrationOrder({
-        orderJson: JSON.stringify(good),
-        orderSignatureHex: sig,
-        ownerIrkPub: w.irk.publicKey,
-      }),
-    ).toEqual(good);
   });
 });
 

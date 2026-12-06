@@ -1,33 +1,26 @@
 // Import a backup onto a box that is waiting for it (docs/server-backup-and-
-// clone.md "Restore a backup"): the pairing order with an admin-root-signed
-// restore order beside it goes to the box through `.com`'s sealed pairing
-// deposit, the box waits (awaitingBackup on /pods), takes the data part in
-// chunks and opens it with the content key.
+// clone.md "Restore a backup"; pq-suites.md §31.8): once the box has joined the account the admin device sends it a
+// `server.restore` command (into "new-server"), the box waits (awaitingBackup on /pods), takes the data part in chunks
+// and opens it with the content key. The owner session still comes from the pairing deposit (P30 retires it).
+// Left for P24's gym work: `uploadAndRestore` commits the pre-v3 `key`, not the sealed restore envelope that
+// `keyEnvelopeDigest` names.
 import { randomBytes } from "node:crypto";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
-import {
-  pairingOrderToJson,
-  sealForEd25519Recipient,
-  signPhoneOrder,
-  signServerRestoreOrder,
-  type PhoneOrder,
-  type ServerRestoreOrder,
-} from "@flagship/protocol";
+import { pairingOrderToJson, sealForEd25519Recipient, signPhoneOrder, type PhoneOrder } from "@flagship/protocol";
+import { sendCommand, waitJoined } from "./accountHistory.js";
 import { pods, type Account, type Box } from "./fleet.js";
 import { mailboxReadToken } from "../readToken.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
 export const RESTORE_CHUNK = 4 * 1024 * 1024;
 
-/** Sends `dst` its pairing + restore order; waits until it waits for that backup. Returns the owner session it pairs. */
-export async function armRestore(acct: Account, dst: Box, meta: { archiveId: string; bytes: number; sha256: string }, minutes = 8): Promise<string> {
+/** Pairs `dst` and sends it the owner's `server.restore` command; waits until it waits for that backup. Returns the owner session it pairs. */
+export async function armRestore(acct: Account, dst: Box, meta: { archiveId: string; bytes: number; sha256: string; keyEnvelopeDigest?: string }, minutes = 8): Promise<string> {
   const p = (await pods(acct.username)).find((x) => x.serverDomain === dst.fqdn);
   assert(p?.identityPubKey, `${dst.serverName} /pods row ${short(p)}`);
   const token = randomBytes(24).toString("hex");
   const order: PhoneOrder = { type: "add-paired-session", serverId: dst.fqdn, token, issuedAt: Date.now() };
   const pairing = JSON.parse(pairingOrderToJson(order, signPhoneOrder(order, acct.keys.irk)));
-  const restore: ServerRestoreOrder = { serverDomain: dst.fqdn, ...meta, issuedAt: Date.now() };
-  pairing.restore = { order: restore, signatureHex: bytesToHex(signServerRestoreOrder(restore, acct.keys.adminRoot)) };
   const issuedAt = Date.now();
   const d = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(dst.fqdn)}/pairing-deposit`, {
     readToken: await mailboxReadToken(CONTROL, acct.username, acct.keys.irk),
@@ -40,6 +33,15 @@ export async function armRestore(acct: Account, dst: Box, meta: { archiveId: str
     },
   });
   assert(d.status === 200, `pairing deposit ${d.status}: ${short(d.text)}`);
+  await waitJoined(acct, dst.fqdn);
+  const sent = await sendCommand(acct, dst, "server.restore", {
+    archiveId: meta.archiveId,
+    archiveDigest: meta.sha256,
+    bytes: meta.bytes,
+    keyEnvelopeDigest: meta.keyEnvelopeDigest ?? "00".repeat(32),
+    into: "new-server",
+  });
+  assert(sent.status === 200, `server.restore ${sent.status}: ${short(sent.text)}`);
   // The box claims deposits on its 5-minute heartbeat.
   const deadline = Date.now() + minutes * 60_000;
   let last = "";

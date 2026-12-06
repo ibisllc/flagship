@@ -1,5 +1,17 @@
 # Data sovereignty: the user keeps their data if we cannot serve them
 
+> **0.5 (Q01 P29c, 2026-12-06): the owner's orders here are commands.** The session order
+> (`flagship/rescue-session/v1`) and the offline-control orders (`flagship/offline-control/v1`) described below are
+> replaced by `server.rescue` and `server.offline-control` commands (pq-suites §29.5): signed by an **admin credential**
+> of the account, judged by the box's command gate on its **last confirmed head with no fresh receipt** (the owner's
+> decision: rescue is for when `.com` is gone), only over the local network, each bound to one hello by `helloDigest`.
+> Every session and every control is an Activity entry and an alert to the admin devices, so the owner sees it at
+> reconnect. The box's hello, the key-bound TLS and the discovery id are unchanged. The admin-root and IRK language
+> below, the 24-hour cooling of a new admin device, and the offline revocation and rotation delivery
+> (`/api/rescue/revoke`, `/api/rescue/admin-root-rotation`) describe the old design; the last two are gone (a box adopts
+> account-history hops only under a head receipt). The iOS and Android rescue screens still sign the old forms until
+> P31/P32.
+
 > **In 0.3 (landed on `release/0.3` as plan items A3 and A4, 2026-10-25).**
 > The box half (the rescue session in `packages/server-daemon/src/rescue/`,
 > opaque mDNS discovery in `lanDiscovery.ts`, key-bound TLS, owner-signed

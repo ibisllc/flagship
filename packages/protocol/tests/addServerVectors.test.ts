@@ -8,7 +8,6 @@ import {
   verifyAuthCodeAdmin,
   type AuthCode,
 } from "../src/installBlob.js";
-import { serverRestoreCanonicalBytes, verifyServerRestoreOrder } from "../src/serverBackup.js";
 import { buildAddServerVectors, VECTORS_PATH } from "./genAddServerVectors.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -65,12 +64,4 @@ describe("add-server vectors (adding a server is admin-only)", () => {
     }
   });
 
-  it("the restore order verifies under the admin root and not under the IRK or a device key", () => {
-    const o = V.restore.order;
-    expect(text(serverRestoreCanonicalBytes(o))).toBe(V.restore.canonical);
-    expect(verifyServerRestoreOrder(o, hexToBytes(V.restore.adminSignatureHex), hexToBytes(V.keys.adminRootPubHex))).toBe(true);
-    for (const r of V.restore.reject) {
-      expect(verifyServerRestoreOrder(o, hexToBytes(r.signatureHex), hexToBytes(V.keys.adminRootPubHex)), r.why).toBe(false);
-    }
-  });
 });

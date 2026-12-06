@@ -27,10 +27,9 @@ import {
   sealRestoreEnvelope,
   signArchiveDownloadApproval,
   signInstallService,
-  signServerRestoreOrder,
   verifyArchiveDownloadApproval,
   verifyInstallService,
-  type ServerRestoreOrder,
+  type Command,
 } from "@flagship/protocol";
 import { createHash } from "node:crypto";
 import { buildRestoreWait, type RestoreWait } from "../../src/serverArchive/restoreWait.js";
@@ -85,29 +84,37 @@ function lateWait(ref: { current: RestoreWait | null }): RestoreWait {
   return {
     load: async () => {},
     current: () => ref.current?.current() ?? null,
-    adoptFromPairingJson: async () => false,
+    adoptCommand: async (cmd) => (ref.current ? ref.current.adoptCommand(cmd) : "not waiting"),
     setRestoring: (on) => ref.current?.setRestoring(on),
     finish: async (id) => ref.current?.finish(id),
     heartbeatView: () => ref.current?.heartbeatView() ?? null,
-    adoptOrder: async (o, s) => (ref.current ? ref.current.adoptOrder(o, s) : "not waiting"),
     restoredAny: () => ref.current?.restoredAny() ?? false,
   };
 }
 
-/** A restore-wait that has adopted the owner's order for `file` on `domain`. */
-async function waitingFor(dir: string, domain: string, file: Buffer, over: Partial<ServerRestoreOrder> = {}): Promise<RestoreWait> {
-  const wait = buildRestoreWait({ path: join(dir, `wait-${domain}.json`), donePath: join(dir, `done-${domain}.json`), serverDomain: domain, ownerIrkPub: owner.publicKey, username: "harry" });
-  await wait.load();
-  const order: ServerRestoreOrder = {
-    serverDomain: domain,
-    archiveId: ARCHIVE_ID,
-    bytes: file.length,
-    sha256: createHash("sha256").update(file).digest("hex"),
+/** A verified `server.restore` command for one data file (the gate has checked it; the wait only reads the payload). */
+function restoreCommand(over: { archiveId?: string; bytes: number; sha256: string; signer?: string; into?: "new-server" | "running-server" }): Command {
+  return {
+    v: 1,
+    op: "server.restore",
+    accountId: ACCOUNT_ID,
+    serverId: DST_SID,
+    signer: over.signer ?? MEMBER_CRED,
+    authVersion: 3,
+    stateHash: "ef".repeat(32),
+    payload: { archiveId: over.archiveId ?? ARCHIVE_ID, archiveDigest: over.sha256, bytes: over.bytes, keyEnvelopeDigest: "00".repeat(32), into: over.into ?? "new-server", opId: "00".repeat(16) },
+    nonce: "ab".repeat(16),
     issuedAt: Date.now(),
-    ...over,
-  };
-  const signatureHex = Buffer.from(signServerRestoreOrder(order, owner)).toString("hex");
-  expect(await wait.adoptFromPairingJson(JSON.stringify({ request: {}, signature: "", restore: { order, signatureHex } }))).toBe(true);
+    expiresAt: Date.now() + 600_000,
+  } as Command;
+}
+
+/** A restore-wait that has adopted the owner's `server.restore` command for `file`. */
+async function waitingFor(dir: string, domain: string, file: Buffer, over: { archiveId?: string; sha256?: string } = {}): Promise<RestoreWait> {
+  const wait = buildRestoreWait({ path: join(dir, `wait-${domain}.json`), donePath: join(dir, `done-${domain}.json`) });
+  await wait.load();
+  const refused = await wait.adoptCommand(restoreCommand({ bytes: file.length, sha256: over.sha256 ?? createHash("sha256").update(file).digest("hex"), ...(over.archiveId ? { archiveId: over.archiveId } : {}) }));
+  expect(refused).toBeNull();
   return wait;
 }
 
@@ -727,59 +734,36 @@ describe("Backup/clone server", () => {
     expect(asJson(other).code).toBe("other-backup");
   });
 
-  it("only the owner's signed order for THIS server puts it in the waiting state", async () => {
+  it("a server waits only for the archive a server.restore command names, keeps the wait across a restart, and never re-arms a finished one", async () => {
     const w = await world();
     const file = await backUp(w);
-    const paths = { path: join(w.dir, "w.json"), donePath: join(w.dir, "d.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" };
+    const paths = { path: join(w.dir, "w.json"), donePath: join(w.dir, "d.json") };
     const wait = buildRestoreWait(paths);
     await wait.load();
-    const order: ServerRestoreOrder = { serverDomain: DST, archiveId: ARCHIVE_ID, bytes: file.length, sha256: "ab".repeat(32), issuedAt: 1 };
-    const sig = (o: ServerRestoreOrder, k = owner) => Buffer.from(signServerRestoreOrder(o, k)).toString("hex");
-    const json = (o: ServerRestoreOrder, s: string) => JSON.stringify({ request: {}, signature: "", restore: { order: o, signatureHex: s } });
-    expect(await wait.adoptFromPairingJson(json(order, sig(order, deriveIRK({ seed: new Uint8Array(32).fill(7) }))))).toBe(false);
-    expect(await wait.adoptFromPairingJson(json({ ...order, serverDomain: SRC }, sig({ ...order, serverDomain: SRC })))).toBe(false);
-    expect(await wait.adoptFromPairingJson(json(order, sig({ ...order, bytes: 2 })))).toBe(false);
     expect(wait.current()).toBeNull();
-    expect(await wait.adoptFromPairingJson(json(order, sig(order)))).toBe(true);
+    const cmd = restoreCommand({ bytes: file.length, sha256: "ab".repeat(32) });
+    expect(await wait.adoptCommand(cmd)).toBeNull();
+    // The same archive again is the same wait; another archive is refused while it waits.
+    expect(await wait.adoptCommand(cmd)).toBeNull();
+    expect(await wait.adoptCommand(restoreCommand({ archiveId: "ee".repeat(16), bytes: 5, sha256: "cd".repeat(32) }))).toMatch(/already waiting/);
     // It survives a restart, and a finished backup never re-arms it.
     const again = buildRestoreWait(paths);
     await again.load();
-    expect(again.current()?.order).toEqual(order);
+    expect(again.current()).toMatchObject({ archiveId: ARCHIVE_ID, bytes: file.length, sha256: "ab".repeat(32), signer: MEMBER_CRED });
     await again.finish(ARCHIVE_ID);
-    expect(await again.adoptFromPairingJson(json(order, sig(order)))).toBe(false);
+    expect(await again.adoptCommand(cmd)).toMatch(/already restored/);
     const third = buildRestoreWait(paths);
     await third.load();
     expect(third.current()).toBeNull();
   });
 
-  it("an admin-pinned box takes a restore order only from the admin root (adding a server is admin-only)", async () => {
+  it("a server that already runs apps takes no whole server's backup", async () => {
     const w = await world();
     const file = await backUp(w);
-    const adminSeed = new Uint8Array(32).fill(0x22);
-    const admin = { privateKey: adminSeed, publicKey: ed.getPublicKey(adminSeed) };
-    const deviceSeed = new Uint8Array(32).fill(0x44);
-    const device = { privateKey: deviceSeed, publicKey: ed.getPublicKey(deviceSeed) };
-    const legacy = { path: join(w.dir, "w2.json"), donePath: join(w.dir, "d2.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" };
-    const paths = { ...legacy, adminRootPub: admin.publicKey };
-    const order: ServerRestoreOrder = { serverDomain: DST, archiveId: ARCHIVE_ID, bytes: file.length, sha256: "ab".repeat(32), issuedAt: 1 };
-    const json = (k: { privateKey: Uint8Array; publicKey: Uint8Array }) =>
-      JSON.stringify({ request: {}, signature: "", restore: { order, signatureHex: Buffer.from(signServerRestoreOrder(order, k)).toString("hex") } });
-
-    // An IRK-signed order a box with no admin root took is dropped once one is pinned.
-    const before = buildRestoreWait(legacy);
-    await before.load();
-    expect(await before.adoptFromPairingJson(json(owner))).toBe(true);
-    const wait = buildRestoreWait(paths);
+    const wait = buildRestoreWait({ path: join(w.dir, "w3.json"), donePath: join(w.dir, "d3.json"), hasApps: () => true });
     await wait.load();
+    expect(await wait.adoptCommand(restoreCommand({ bytes: file.length, sha256: "ab".repeat(32) }))).toMatch(/already has apps/);
     expect(wait.current()).toBeNull();
-
-    expect(await wait.adoptFromPairingJson(json(owner))).toBe(false);
-    expect(await wait.adoptFromPairingJson(json(device))).toBe(false);
-    expect(wait.current()).toBeNull();
-    expect(await wait.adoptFromPairingJson(json(admin))).toBe(true);
-    const again = buildRestoreWait(paths);
-    await again.load();
-    expect(again.current()?.order).toEqual(order);
   });
 
   it("a wrong key fails the restore, installs nothing, and leaves the server waiting", async () => {
@@ -1337,7 +1321,7 @@ describe("If we are ever forced to cut you off: a backup moves to a brand-new ac
       dir: join(w.dir, "b-archives"),
       uploadDir: join(w.dir, "b-upload"),
       wait: await (async () => {
-        const wait = buildRestoreWait({ path: join(w.dir, "b-wait.json"), donePath: join(w.dir, "b-done.json"), serverDomain: DST_B, ownerIrkPub: ownerB.publicKey, username: "sam" });
+        const wait = buildRestoreWait({ path: join(w.dir, "b-wait.json"), donePath: join(w.dir, "b-done.json") });
         await wait.load();
         return wait;
       })(),
@@ -1366,11 +1350,9 @@ describe("If we are ever forced to cut you off: a backup moves to a brand-new ac
   }
 
   async function adopt(b: Awaited<ReturnType<typeof accountB>>, file: Buffer, w: World) {
-    const wait = buildRestoreWait({ path: join(w.dir, "b2-wait.json"), donePath: join(w.dir, "b2-done.json"), serverDomain: DST_B, ownerIrkPub: ownerB.publicKey, username: "sam" });
+    const wait = buildRestoreWait({ path: join(w.dir, "b2-wait.json"), donePath: join(w.dir, "b2-done.json") });
     await wait.load();
-    const order: ServerRestoreOrder = { serverDomain: DST_B, archiveId: ARCHIVE_ID, bytes: file.length, sha256: createHash("sha256").update(file).digest("hex"), issuedAt: Date.now() };
-    const signatureHex = Buffer.from(signServerRestoreOrder(order, ownerB)).toString("hex");
-    expect(await wait.adoptFromPairingJson(JSON.stringify({ request: {}, signature: "", restore: { order, signatureHex } }))).toBe(true);
+    expect(await wait.adoptCommand(restoreCommand({ bytes: file.length, sha256: createHash("sha256").update(file).digest("hex") }))).toBeNull();
     return wait;
   }
 

@@ -4571,5 +4571,9 @@
   "This server's start-up key changed. Wait a moment and try again.": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。",
   "Can open this server's backups": "このサーバーのバックアップを開けます",
   "Can restore onto this server": "このサーバーに復元できます",
-  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "バックアップを復元するには、復元先サーバーの鍵が必要です。今のところは、スマートフォンの Flagship アプリを使ってください。"
+  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "バックアップを復元するには、復元先サーバーの鍵が必要です。今のところは、スマートフォンの Flagship アプリを使ってください。",
+  "Waiting for the new server to pick this up and attach itself.": "新しいサーバーがこれを受け取り、自動的に接続されるのを待っています。",
+  "Move it to": "移動先",
+  "Add the new server first with Add a server. It shows up here once it is online.": "先に「サーバーを追加」で新しいサーバーを追加してください。オンラインになるとここに表示されます。",
+  "Migration started": "移行を開始しました"
 }

@@ -540,6 +540,29 @@ function checkNewSlots(prev, next, signer) {
   }
 }
 
+const withoutMode = (e) => {
+  const { unlockMode: _m, ...rest } = e;
+  return rest;
+};
+const leaseHolders = (b, serverId) => new Set(b.credentials.filter((c) => c.permissions.includes(`lease:${serverId}`)).map((c) => c.id));
+
+// §28.13: a change adds no server and alters no key of one; it may drop a server and switch its unlockMode
+// (to approve: no credential keeps its lease; to lease: only the signer's own credential gains it).
+function checkServersChange(prev, next, signer) {
+  const held = new Map(prev.servers.map((s) => [s.serverId, s]));
+  for (const s of next.servers) {
+    const old = held.get(s.serverId);
+    if (!old || !same(withoutMode(old), withoutMode(s))) refuse("auth-state-scope");
+    if (old.unlockMode === s.unlockMode) continue;
+    if (s.unlockMode === "approve") {
+      if (leaseHolders(next, s.serverId).size > 0) refuse("auth-state-scope");
+    } else {
+      const before = leaseHolders(prev, s.serverId);
+      for (const id of leaseHolders(next, s.serverId)) if (id !== signer && !before.has(id)) refuse("auth-state-scope");
+    }
+  }
+}
+
 function checkKindsAndPeople(b) {
   const ids = new Set(b.servers.map((s) => s.serverId));
   const people = new Map(b.people.map((p) => [p.id, p]));
@@ -591,6 +614,7 @@ function checkScope(prev, b, sigs) {
       if (!same(prevPeople.get(p.id)?.recovery, p.recovery)) refuse("auth-state-scope");
     }
     checkNewSlots(prev, b, signer.id);
+    checkServersChange(prev, b, signer.id);
   } else if (b.transition === "umk-rotate") {
     keep("servers", "slots", "policy", "recoveryDelaySec", "people");
     if (b.umkEpoch !== prev.umkEpoch + 1 || b.umkProofKey.id === prev.umkProofKey.id || b.accountBackupRecipient.keyId === prev.accountBackupRecipient.keyId) refuse("auth-state-scope");

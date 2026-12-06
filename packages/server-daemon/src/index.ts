@@ -19,7 +19,6 @@ import {
   signServerRevokeBySelf,
   verifyRootEntitlement,
   verifyArchiveDownloadApproval,
-  verifyRescueSession,
   verifyBackupPolicy,
   verifyOfflineSecrets,
   verifyServerShareGrant,
@@ -45,7 +44,6 @@ import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js"
 import { StrangerDirectController } from "./transport/strangerDirect.js";
 import { fetchUdpEchoEndpoints, pinnedOverlayBinary } from "./transport/overlayUdp.js";
 import { buildRescue } from "./rescue/rescue.js";
-import { buildRescueAuthorize } from "./rescue/authority.js";
 import { exportNotice } from "./rescue/exportNotice.js";
 import { DeviceRevocations, type SignedRevocation } from "./deviceRevocations.js";
 import { makeRelayTrustExceptionResolver } from "./relayTrustExceptions.js";
@@ -391,7 +389,6 @@ import {
   AdminRootPinLostError,
   buildAdminRootRotationPoller,
   fileAdminRootPinStore,
-  applyDeliveredRotations,
   recoverLostAdminRootPin,
   resolvePinnedAdminRoot,
   type RotationPq,
@@ -2419,16 +2416,13 @@ async function main(): Promise<void> {
       : null;
   const statusHeartbeatRef: { current: DaemonStatusHeartbeat | null } = { current: null };
   // A server created to restore a backup waits for it (docs/server-backup-
-  // and-clone.md): the owner-signed restore order rides beside the pairing
-  // order, and Home shows "Waiting for its backup" from the heartbeat.
+  // and-clone.md): the owner's `server.restore` command, sent once the box has
+  // joined, opens the wait, and Home shows "Waiting for its backup" from the heartbeat.
   const restoreWait = cfg
     ? buildRestoreWait({
         path: `${dataDir}/restore-wait.json`,
         donePath: `${dataDir}/restore-done.json`,
-        serverDomain: env.serverFqdn!,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-        username: cfg.userId,
+        hasApps: () => (runtime.servicePlatform?.list().length ?? 0) > 0,
         onChange: () => statusHeartbeatRef.current?.backupWaitChanged(),
         note: (kind, detail) => activityLog.note(kind, detail),
         log: (m) => console.log(m),
@@ -2489,7 +2483,6 @@ async function main(): Promise<void> {
         })
       : null;
   const adoptPairingSiblings = async (json: string) => {
-    await restoreWait?.adoptFromPairingJson(json);
     await backupPolicy?.adoptFromPairingJson(json);
   };
   const statusHeartbeat = startDaemonStatusHeartbeat({
@@ -3217,9 +3210,13 @@ async function main(): Promise<void> {
       operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
       myServerDomain,
       myStk: identityKeypair,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
+      // The session's order is the owner's `server.migrate` command, judged here on this box's own account state.
+      verifyOrder: async (command) => {
+        const r = await (commandRouterRef.current?.verifyMigrateAsTarget(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }));
+        if (!r.ok) return { ok: false, reason: `the migration order was refused (${r.code})` };
+        const source = authStateRef.current?.holder.head()?.body.servers?.find((x) => x.serverId === r.sourceServerId);
+        return source ? { ok: true, sourceDomain: source.domain } : { ok: false, reason: "the order names a server this account does not list" };
+      },
       controlPlaneBaseUrl,
       // The data moves on the archive path (docs/server-migration.md, "Data
       // path"): the owner's app pauses the old server, makes its backup and
@@ -5322,7 +5319,31 @@ async function wireRuntimeSurfaces(deps: {
     return svc;
   })();
   if (serverArchiveService) {
-    commandRouterRef.current?.register("server.restore", (cmd) => restoreAuthorizations.note(cmd));
+    restoreAuthorizations.setHolds((signer) => {
+      const head = authStateRef.current?.holder.head() ?? null;
+      const sid = serverIdForDomain(head, env.serverFqdn!, ownStkRef.current);
+      const c = head?.body.credentials.find((x) => x.id === signer && (x.expiresAt === undefined || trustedNow() <= x.expiresAt));
+      return !!sid && !!c && (c.permissions.includes(`restore-to:${sid}`) || c.permissions.includes("restore-to:*"));
+    });
+    // A server made to restore a backup waits for exactly the archive this command names (pq-suites.md §31.8); a whole
+    // server's backup goes only to a server with no apps yet.
+    commandRouterRef.current?.register("server.restore", async (cmd) => {
+      // `running-server`: a restore-merge's key envelope (the plan is its own signed message); only the authorization is kept.
+      if ((cmd.payload as { into: string }).into === "new-server") {
+        const refused = await deps.restoreWait?.adoptCommand(cmd);
+        if (refused) throw new CommandEffectError("restore-refused", refused);
+      }
+      return restoreAuthorizations.note(cmd);
+    });
+    // The old server of a migration: the owner's `server.migrate` pauses its apps and makes the move's backup (the target
+    // is checked by the gate against the account's servers; the new box checks it again as the target).
+    commandRouterRef.current?.register("server.migrate", async (cmd) => {
+      const r = await serverArchiveService.startMoveBackup();
+      const body = JSON.parse(String(r.body)) as { error?: string; code?: string; archiveId?: string };
+      if (r.status >= 300) throw new CommandEffectError(body.code ?? "move-not-started", body.error ?? "the move's backup didn't start");
+      deps.activityLog.note("server.migration.started", "This server's apps are paused and its backup for the move is being made.");
+      return { outcome: { started: true, target: (cmd.payload as { target: string }).target, ...(body.archiveId ? { archiveId: body.archiveId } : {}) } };
+    });
     commandRouterRef.current?.register("server.backup-now", async () => {
       const r = await serverArchiveService.backupNow();
       const body = JSON.parse(String(r.body)) as { error?: string; code?: string };
@@ -5591,6 +5612,49 @@ async function wireRuntimeSurfaces(deps: {
   );
   // A large download (a backup) runs on the requesting session's authority: ending the session stops it.
   runtime.setDownloadTracker((req, cancel, label) => trackWork(req, label, () => cancel("session ended")));
+  // The owner's way in when `.com` is gone (docs/data-sovereignty.md): a `server.rescue` command checked by the box's own
+  // gate on its last confirmed head, bound to this box's own certificate, no call to anyone (Q01 P29c).
+  const rescue =
+    cfg && env.serverFqdn
+      ? buildRescue({
+        serverFqdn: env.serverFqdn,
+        signAsBox: (msg) => custodian.signAsBox(msg),
+        signHybridAsBox: deps.stkHybridSigner,
+        certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
+        submit: (command) => commandRouterRef.current?.submit(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
+        archive: serverArchiveService,
+        apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
+        appStates: (ids) => rescueAppStatus.statuses(ids),
+        status: async () => {
+          const m = await collectServerMetrics({ provider: null, now: () => Date.now() }).catch(() => null);
+          return {
+            version: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
+            startedAt: rescueStartedAt,
+            certValidUntil: liveCertInfoRef.current?.notAfter ?? null,
+            ...(m ? { cpuPercent: m.cpuPercent, memUsedBytes: m.memUsedBytes, memTotalBytes: m.memTotalBytes, diskUsedBytes: m.diskUsedBytes, diskTotalBytes: m.diskTotalBytes } : {}),
+          };
+        },
+        control: runtime.servicePlatform
+          ? {
+              app: (action, serviceId) => {
+                const p = runtime.servicePlatform!;
+                return action === "app-stop" ? p.stopService(serviceId) : p.restartService(serviceId);
+              },
+              // A plain restart or power-off: the box unlocks again as it always does (through
+              // .com), so with .com gone a restarted server stays locked until it is back.
+              power: (mode) => deps.hostPowerRunner.power(mode),
+            }
+          : null,
+        note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
+        onExport: (e) => exportAlert(e),
+        log: (m) => console.log(m),
+      })
+
+      : null;
+  if (rescue) {
+    commandRouterRef.current?.register("server.rescue", (cmd) => rescue.executeRescue(cmd));
+    commandRouterRef.current?.register("server.offline-control", (cmd) => rescue.executeControl(cmd));
+  }
   const screensHandle = buildScreensHttp({
     delegations: deps.delegations,
     restoredAccess: deps.restoredAccess,
@@ -5674,62 +5738,7 @@ async function wireRuntimeSurfaces(deps: {
     appSync: appSyncRef.current,
     serverArchive: serverArchiveService,
     restoreMerge: restoreMergeService,
-    // The owner's way in when `.com` is gone (docs/data-sovereignty.md): proven by
-    // a signed order bound to this box's own certificate, no call to anyone.
-    rescue:
-      cfg && env.serverFqdn
-        ? buildRescue({
-            serverFqdn: env.serverFqdn,
-            signAsBox: (msg) => custodian.signAsBox(msg),
-            signHybridAsBox: deps.stkHybridSigner,
-            certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
-            authorize: buildRescueAuthorize({
-              irkPub: () => cfg.irkPublicKey,
-              adminRootPub: () => cfg.adminRootPub,
-              username: cfg.userId,
-              adminGrants: () => deps.accessPrincipals.book?.adminGrants() ?? [],
-            }),
-            revocations: deps.accessPrincipals.revocations,
-            rotations: async (entries) => {
-              const out = await applyDeliveredRotations({
-                username: cfg.userId,
-                seedAdminRootHex: cfg.adminRootPub ? bytesToHexStr(cfg.adminRootPub) : null,
-                pinStore: fileAdminRootPinStore(`${dataDir}/admin-root-pin.json`),
-                entries,
-                pq: rotationPq,
-                restart: () => restarts.request("admin root rotated by the owner; restarting to re-bind the authority anchor"),
-                onLog: (m) => console.log(m),
-              });
-              return { rotated: out.rotated, ...(out.rotated ? {} : { reason: out.reason }) };
-            },
-            archive: serverArchiveService,
-            apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
-            appStates: (ids) => rescueAppStatus.statuses(ids),
-            status: async () => {
-              const m = await collectServerMetrics({ provider: null, now: () => Date.now() }).catch(() => null);
-              return {
-                version: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
-                startedAt: rescueStartedAt,
-                certValidUntil: liveCertInfoRef.current?.notAfter ?? null,
-                ...(m ? { cpuPercent: m.cpuPercent, memUsedBytes: m.memUsedBytes, memTotalBytes: m.memTotalBytes, diskUsedBytes: m.diskUsedBytes, diskTotalBytes: m.diskTotalBytes } : {}),
-              };
-            },
-            control: runtime.servicePlatform
-              ? {
-                  app: (action, serviceId) => {
-                    const p = runtime.servicePlatform!;
-                    return action === "app-stop" ? p.stopService(serviceId) : p.restartService(serviceId);
-                  },
-                  // A plain restart or power-off: the box unlocks again as it always does (through
-                  // .com), so with .com gone a restarted server stays locked until it is back.
-                  power: (mode) => deps.hostPowerRunner.power(mode),
-                }
-              : null,
-            note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
-            onExport: (e) => exportAlert(e),
-            log: (m) => console.log(m),
-          })
-        : null,
+    rescue,
     backupPolicy: backupPolicyHttp,
     // The status pill (docs/app-placement.md §6): one `docker ps` for every
     // app, and what's deploying or being edited here.

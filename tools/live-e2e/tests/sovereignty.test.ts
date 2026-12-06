@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ed, offlineControlCanonicalBytes, rescueSessionCanonicalBytes } from "@flagship/protocol";
+import { OPS, rescueHelloDigest } from "@flagship/protocol";
 import {
   CUT_TABLE,
   appStateIn,
   applyCutCommand,
   bundleOffsets,
-  controlOrderFor,
+  controlPayloadFor,
   cutDelta,
   cutScript,
   parseCutCounters,
   parseSshClient,
   rescueHeaders,
-  sessionOrderFor,
+  sessionExchangeFor,
 } from "../lib/sovereignty.js";
 
 const LISTED = `table inet ${CUT_TABLE} {
@@ -69,23 +69,19 @@ describe("the phone side of a rescue session", () => {
   const hello = { serverDomain: "home.ab.gym.flagship.services", clientNonce: "a".repeat(32), boxNonce: "b".repeat(32), certSha256: "c".repeat(64), issuedAt: 1 };
 
   it("answers the hello with the same nonces and certificate, and can name another certificate for the negative check", () => {
-    const o = sessionOrderFor(hello, 5);
+    const o = sessionExchangeFor(hello, 5);
     expect(o).toEqual({ ...hello, issuedAt: 5 });
-    expect(() => rescueSessionCanonicalBytes(o)).not.toThrow();
-    expect(sessionOrderFor(hello, 5, "d".repeat(64)).certSha256).toBe("d".repeat(64));
+    expect(rescueHelloDigest(o)).toMatch(/^[0-9a-f]{64}$/);
+    expect(sessionExchangeFor(hello, 5, "d".repeat(64)).certSha256).toBe("d".repeat(64));
+    expect(rescueHelloDigest(sessionExchangeFor(hello, 5, "d".repeat(64)))).not.toBe(rescueHelloDigest(o));
   });
 
-  it("builds offline-control orders the protocol accepts (fresh nonce each, lowercase domain)", () => {
-    const a = controlOrderFor({ serverDomain: "Home.AB.gym.flagship.services", sessionNonce: "b".repeat(32), action: "app-stop", target: "ab--pyapp", now: 9 });
-    const b = controlOrderFor({ serverDomain: "home.ab.gym.flagship.services", sessionNonce: "b".repeat(32), action: "app-stop", target: "ab--pyapp", now: 9 });
-    expect(a.serverDomain).toBe("home.ab.gym.flagship.services");
-    expect(a.nonce).not.toBe(b.nonce);
-    expect(() => offlineControlCanonicalBytes(a)).not.toThrow();
-    const sk = ed.utils.randomPrivateKey();
-    const sig = ed.sign(offlineControlCanonicalBytes(a), sk);
-    expect(ed.verify(sig, offlineControlCanonicalBytes(a), ed.getPublicKey(sk))).toBe(true);
-    const restart = controlOrderFor({ serverDomain: hello.serverDomain, sessionNonce: "b".repeat(32), action: "server-restart", target: hello.serverDomain, now: 9 });
-    expect(() => offlineControlCanonicalBytes(restart)).not.toThrow();
+  it("builds server.offline-control payloads the op table accepts (lowercase domain for a server action)", () => {
+    const digest = rescueHelloDigest(sessionExchangeFor(hello, 5));
+    const stop = controlPayloadFor({ helloDigest: digest, action: "app-stop", target: "ab--pyapp" });
+    expect(stop).toEqual({ helloDigest: digest, action: "app-stop", target: "ab--pyapp" });
+    expect(controlPayloadFor({ helloDigest: digest, action: "server-restart", target: "Home.AB.gym.flagship.services" }).target).toBe("home.ab.gym.flagship.services");
+    expect(Object.keys(OPS["server.offline-control"]!.payload).sort()).toEqual(["action", "helloDigest", "opId", "target"]);
   });
 
   it("reads an app's state from /api/rescue/server", () => {

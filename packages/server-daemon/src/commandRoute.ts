@@ -144,6 +144,20 @@ export class BoxCommandRouter {
     return null;
   }
 
+  /**
+   * The new box of a migration judges the `server.migrate` command the old box was ordered to run (Q01 P29c): the same
+   * gate on this box's own head, as the named server, and the command must name THIS box as its `target`.
+   */
+  async verifyMigrateAsTarget(command: unknown): Promise<{ ok: true; sourceServerId: string } | { ok: false; code: string }> {
+    const gate = this.ensureGate();
+    const me = this.o.serverId();
+    if (!gate || !me) return { ok: false, code: "auth-state-unknown" };
+    const w = await gate.witness(command);
+    if (!w.ok) return { ok: false, code: w.code };
+    if (w.cmd.op !== "server.migrate" || (w.cmd.payload as { target?: unknown }).target !== me) return { ok: false, code: "wrong-server" };
+    return { ok: true, sourceServerId: w.cmd.serverId };
+  }
+
   /** Start-up reconciliation of every box family (§29.4). */
   async reconcileAtStart(): Promise<number> {
     const g = this.ensureGate();
