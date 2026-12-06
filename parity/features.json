@@ -3367,7 +3367,7 @@
             ],
             [
               "apps/web/public/webapp/lib/savedBackups.js",
-              "flagship/server-archive-keys/v1"
+              "export async function savedView"
             ],
             [
               "apps/web/public/webapp/lib/backupPolicy.js",
@@ -4010,7 +4010,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/serverBackupFormat.js",
-              "export async function openWithAccountKeys"
+              "export function openWithAccountKeys"
             ]
           ]
         }
