@@ -1803,6 +1803,8 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           grants: storage.deviceCapabilityGrants,
           apex: env.SERVICES_APEX,
+          authState: authStateDeps(storage, env),
+          requireCommand: env.COM_REQUIRE_COMMAND_AUTH === "1",
           // The zone's root wildcard answers the new box's name; this only
           // clears the account's legacy records, which would stop it.
           ...(() => {

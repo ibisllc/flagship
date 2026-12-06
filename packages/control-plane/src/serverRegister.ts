@@ -19,7 +19,7 @@ import type {
 } from "@flagship/storage";
 import { HEX64, HEX128, equalBytes, hexToBytes, bytesToHex } from "./hex.js";
 import { addServerRefused } from "./adminAuthorityGate.js";
-import { SERIAL_RE, validateAndUseAuthCode } from "./authCode.js";
+import { COMMAND_AUTH_CODE_SIGNATURE, SERIAL_RE, validateAndUseAuthCode } from "./authCode.js";
 import { clearLegacyAccountDns, type AccountDnsDeps } from "./accountDns.js";
 import { userZoneOf } from "@flagship/services-zone";
 import { setRoutingTargetFromRegistration } from "./routing.js";
@@ -168,7 +168,13 @@ export async function handleServerRegister(
     ...(ac.adminRootPubKey ? { adminRootPubKey: hexToBytes(ac.adminRootPubKey) } : {}),
   };
   const userSig = hexToBytes(r.authCodeUserSignature);
-  if (!verifyAuthCode(authCode, userSig, authCode.userPubKey)) {
+  // A code `.com` admitted on a `com.server-create` command carries the zero marker; the stored record must hold the
+  // same marker (checked below, before the code is used). Anything else is verified under the IRK as before.
+  const byCommand = r.authCodeUserSignature === COMMAND_AUTH_CODE_SIGNATURE;
+  if (!byCommand && !verifyAuthCode(authCode, userSig, authCode.userPubKey)) {
+    return forbidden("invalid auth-code signature");
+  }
+  if (byCommand && (await deps.authCodes.get(authCode.serial))?.userSignatureHex !== COMMAND_AUTH_CODE_SIGNATURE) {
     return forbidden("invalid auth-code signature");
   }
   if (now > authCode.expiresAt) return forbidden("auth-code expired");
@@ -224,7 +230,7 @@ export async function handleServerRegister(
     const owner = await deps.usernames.get(authCode.username);
     const pinned = owner?.adminRootPubHex?.toLowerCase();
     const codeRoot = useResult.code.adminRootPubKey ? bytesToHex(useResult.code.adminRootPubKey) : undefined;
-    if (owner && !owner.isDemo && (!pinned || codeRoot !== pinned)) {
+    if (owner && !owner.isDemo && !byCommand && (!pinned || codeRoot !== pinned)) {
       return addServerRefused();
     }
   }
