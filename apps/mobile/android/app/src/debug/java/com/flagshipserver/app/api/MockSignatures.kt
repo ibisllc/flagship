@@ -24,6 +24,9 @@ object MockSignatures {
 
     private fun record(entry: String) = synchronized(log) { log += entry }
 
+    /** An owner order signed as a `flagship/command/v1` command with the phone's credential: "<op>:credential" (Q01 P32). */
+    fun noteCommand(op: String) = record("$op:credential")
+
     fun verifies(pub: ByteArray, bytes: ByteArray, sigHex: String?): Boolean {
         val sig = sigHex?.let(HexUtil::decode) ?: return false
         return try {

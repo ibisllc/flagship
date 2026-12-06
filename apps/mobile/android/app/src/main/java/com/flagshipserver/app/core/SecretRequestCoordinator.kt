@@ -161,6 +161,8 @@ class SecretRequestCoordinator(
         /** Boot unlock v2: the box's verified material and this request's per-boot reply key. */
         val pqMaterial: BootUnlockV2.Material? = null,
         val replyKemPub: ByteArray? = null,
+        /** A start-up unlock on v3 (Q01 P20): answered by [BootUnlockV3Flow], not by this coordinator. */
+        val unlockV3: BootUnlockV3Flow.Pending? = null,
     ) {
         val id: String get() = pending.id
         val serverDomain: String get() = pending.serverDomain

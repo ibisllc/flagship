@@ -52,7 +52,20 @@ class PendingServerReconciler(
      *  (it needs each box's STK-signed `trustStatus` + `identityPubKey`, which
      *  the mapped PodInfo doesn't carry). Default no-op. Mirror of iOS. */
     private val onDirectory: (pods: List<com.flagshipserver.app.api.PodDirectoryEntry>) -> Unit = { },
+    /** The server keys of the ids in an order, from the account's verified state (empty without a credential or for
+     *  another account). */
+    private val orderStks: (accountId: String, ids: List<String>) -> List<String> = ::stksFromPhoneState,
 ) {
+    companion object {
+        /** The default: this phone's own verified head names the servers. */
+        fun stksFromPhoneState(accountId: String, ids: List<String>): List<String> {
+            val session = runCatching { com.flagshipserver.app.keystore.PhoneCredentialStore.shared.session() }.getOrNull()
+            if (session == null || session.accountId != accountId) return emptyList()
+            val by = AccountServerEntry.list(session).associate { it.serverId to it.stkEd.lowercase() }
+            return ids.mapNotNull { by[it] }
+        }
+    }
+
     /** Run the full reconcile from the single merged `/pods` fetch.
      *  Best-effort: a network failure (or no signed-in user) leaves the
      *  existing local state untouched. NO biometric prompt — a pure read. */
@@ -78,7 +91,7 @@ class PendingServerReconciler(
         // raw entries to the aggregation seam BEFORE mapping, since it verifies
         // each box's STK-signed `trustStatus` under `identityPubKey`.
         onDirectory(directory.pods)
-        app.applyDirectoryServerOrder(directory.serverOrder)
+        app.applyDirectoryServerOrder(directory.serverOrder, orderStks)
 
         // Surface every registered server as ONLINE — REGARDLESS of any
         // heartbeat/cert side-channel. A registered fqdn matching a pending pod

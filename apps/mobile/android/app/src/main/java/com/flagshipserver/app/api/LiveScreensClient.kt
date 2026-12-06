@@ -489,11 +489,6 @@ class LiveScreensClient(
     override suspend fun boxFqdn(): String? =
         store.podBaseUrl.first()?.toHttpUrlOrNull()?.host
 
-    override suspend fun deliverServerOrder(wire: com.flagshipserver.app.core.ServerOrderWire): ServerOrderDeliveryResponse {
-        val body = json.encodeToString(com.flagshipserver.app.core.ServerOrderWire.serializer(), wire).toByteArray()
-        return request("/api/screens/server-order", ServerOrderDeliveryResponse.serializer(), "POST", body)
-    }
-
     override suspend fun postServing(body: BoxServingPost): BoxServingAck =
         request("/api/screens/serving", BoxServingAck.serializer(), "POST", json.encodeToString(BoxServingPost.serializer(), body).toByteArray())
 
@@ -513,9 +508,6 @@ class LiveScreensClient(
 
     @kotlinx.serialization.Serializable
     private data class WildcardGrantAck(val ok: Boolean = false, val restarting: Boolean = false)
-
-    override suspend fun debugAccessGrant(bodyJson: String): DebugAccessChangeResponse =
-        request("/api/screens/debug-access", DebugAccessChangeResponse.serializer(), "POST", bodyJson.toByteArray())
 
     override suspend fun stackStatus(): StackStatus = request("/api/stack", StackStatus.serializer())
 
@@ -630,9 +622,6 @@ class LiveScreensClient(
         request<Unit>("/api/screens/services/${java.net.URLEncoder.encode(serviceId, "UTF-8")}/publisher/reject", null, "POST", "{}".toByteArray())
     }
 
-    override suspend fun debugAccessRevoke(bodyJson: String): DebugAccessChangeResponse =
-        request("/api/screens/debug-access/revoke", DebugAccessChangeResponse.serializer(), "POST", bodyJson.toByteArray())
-
     override suspend fun releaseBox(bodyJson: String) {
         request<Unit>("/api/screens/box-release", null, "POST", bodyJson.toByteArray())
     }
@@ -745,9 +734,6 @@ class LiveScreensClient(
         return request("$savedPath/keys", SavedBackupsView.serializer(), "POST", body, readTimeoutSeconds = 60)
     }
 
-    override suspend fun runBackupNow(): BackupRunResponse =
-        request("$savedPath/run", BackupRunResponse.serializer(), "POST", ByteArray(0), readTimeoutSeconds = 30)
-
     override suspend fun savedBackupBundleChunk(archiveId: String, offset: Long): ByteArray =
         requestBytes("$savedPath/$archiveId/bundle?offset=$offset", readTimeoutSeconds = 300)
 
@@ -759,11 +745,6 @@ class LiveScreensClient(
 
     override suspend fun backupPolicy(): BackupPolicyView =
         request("/api/screens/backup-policy", BackupPolicyView.serializer())
-
-    override suspend fun setBackupPolicy(req: BackupPolicyRequest): BackupPolicyView {
-        val body = json.encodeToString(BackupPolicyRequest.serializer(), req).toByteArray()
-        return request("/api/screens/backup-policy", BackupPolicyView.serializer(), "POST", body, readTimeoutSeconds = 30)
-    }
 
     override suspend fun boxVault(): kotlinx.serialization.json.JsonObject =
         request("/api/screens/vault", kotlinx.serialization.json.JsonObject.serializer())

@@ -154,10 +154,10 @@ class GymHomeTest : GymBase() {
         waitUntilExists("pod-card-make-leader")
         gymShot("row-menu")
         tap("pod-card-make-leader")
-        assertSigned("server-order", "admin")
+        assertSigned("server.order", "credential")
         eventually(what = "Office first") { shownOrder().firstOrNull() == office }
         composeRule.waitUntil(10_000) { tagCount("leader-badge-pending", unmerged = true) == 1 }
-        assertEquals(1, mailboxMock.serverOrders.size)
+        assertEquals(1, commander.sent.count { it.op == "server.order" })
         gymShot("leader-moved")
     }
 
@@ -236,14 +236,14 @@ class GymHomeTest : GymBase() {
         val node = composeRule.onNode(row(first)).fetchSemanticsNode()
         val action = node.config[SemanticsActions.CustomActions].first { it.label == "Move down" }
         composeRule.runOnIdle { action.action() }
-        assertSigned("server-order", "admin")
+        assertSigned("server.order", "credential")
         eventually(what = "the first server moved down") { shownOrder().indexOf(first) == 1 }
         gymShot("moved-down")
         // And back up.
         val up = composeRule.onNode(row(first)).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Move up" }
         composeRule.runOnIdle { up.action() }
         eventually(what = "back on top") { shownOrder().first() == first }
-        assertEquals(2, mailboxMock.serverOrders.size)
+        assertEquals(2, commander.sent.count { it.op == "server.order" })
     }
 
     /** Dragging a row by its handle below the next one saves the new order. */
@@ -275,7 +275,7 @@ class GymHomeTest : GymBase() {
             repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, height * 1.4f / 12)) }
             up()
         }
-        assertSigned("server-order", "admin")
+        assertSigned("server.order", "credential")
         eventually(what = "the dragged server second") { shownOrder().indexOf(before.first()) == 1 }
         gymShot("dragged")
     }

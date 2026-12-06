@@ -4,7 +4,7 @@
 
 package com.flagshipserver.app.api
 
-import com.flagshipserver.app.core.ServerUpdateDeposit
+import com.flagshipserver.app.core.ServerUpdateFlow
 
 /**
  * Asks the box first. Only a 404 from a box that reported a full commit falls
@@ -21,7 +21,7 @@ suspend fun loadReleaseCatalog(
         return screens.serverUpdates(refresh)
     } catch (e: ScreensError.Http) {
         if (e.status != 404) throw e
-        val commit = currentCommit?.takeIf(ServerUpdateDeposit::isValidCommit) ?: throw e
+        val commit = currentCommit?.takeIf(ServerUpdateFlow::isValidCommit) ?: throw e
         return mailbox.fetchReleases(commit, refresh)
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.flagshipserver.app.api.BackupKeysRequest
-import com.flagshipserver.app.api.BackupPolicyRequest
 import com.flagshipserver.app.api.BackupPolicyView
 import com.flagshipserver.app.api.BackupSchedule
 import com.flagshipserver.app.api.SavedBackup
@@ -25,7 +24,10 @@ import com.flagshipserver.app.api.userFacing
 import com.flagshipserver.app.core.ArchiveDownloader
 import com.flagshipserver.app.core.ArchiveKey
 import com.flagshipserver.app.core.ArchiveKeys
-import com.flagshipserver.app.core.BackupPolicyOrder
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.BoxCommandRequest
+import com.flagshipserver.app.core.BoxCommanding
 import com.flagshipserver.app.core.BackupsText
 import com.flagshipserver.app.core.HexUtil
 import kotlinx.coroutines.CancellationException
@@ -42,6 +44,8 @@ import java.io.File
 class ServerBackupsViewModel(
     val serverFqdn: String,
     private val client: ScreensClient,
+    /** Sends the backup policy and "Back up now" as signed commands (Q01 P32). */
+    private val commander: BoxCommanding,
     /** An admin device of the account (or a demo account): it signs the orders and deposits keys. */
     val isAdmin: Boolean,
     /** Signs canonical bytes with the sensitive-order key (biometric-gated). */
@@ -203,12 +207,12 @@ class ServerBackupsViewModel(
         busy = true
         try {
             try {
-                client.runBackupNow()
+                sendBackupNow()
             } catch (t: Throwable) {
                 if (t is CancellationException || !isNoKeys(t)) throw t
                 // The box has no keys yet: hand it some, then try once more.
                 if (!deposit()) return
-                client.runBackupNow()
+                sendBackupNow()
             }
             view = client.savedBackups()
         } catch (e: CancellationException) {
@@ -248,6 +252,14 @@ class ServerBackupsViewModel(
         }
     }
 
+    /** "Back up now" is a `server.backup-now` command (Q01 P32): the box starts the run and answers at once. */
+    private suspend fun sendBackupNow() {
+        commander.send(BoxCommandRequest(
+            op = "server.backup-now", serverDomain = serverFqdn, delivery = BoxCommandDelivery.BOX,
+            reason = FSStrings.get(R.string.back_up, serverFqdn),
+        ))
+    }
+
     // ── Policy ─────────────────────────────────────────────────────
 
     /** Sign and send a new policy; the box's sentence on refusal. */
@@ -255,9 +267,17 @@ class ServerBackupsViewModel(
         if (!isAdmin) return false
         policyError = null
         return try {
-            val order = BackupPolicyOrder.make(serverFqdn, kind, phoneReserveBytes, now(), vault = vault)
-            val sig = sign(order.canonicalBytes())
-            policy = client.setBackupPolicy(BackupPolicyRequest(order, HexUtil.encode(sig)))
+            // The limit is the phone's reserve on a phone policy and 0 for every other one (the box sets the rest).
+            commander.send(BoxCommandRequest(
+                op = "server.backup-policy", serverDomain = serverFqdn,
+                payload = JsonObject(mapOf(
+                    "policy" to JsonPrimitive(kind),
+                    "limitBytes" to JsonPrimitive(if (kind == "phone") phoneReserveBytes else 0L),
+                    "vault" to JsonPrimitive(vault),
+                )),
+                delivery = BoxCommandDelivery.BOX, reason = FSStrings.get(R.string.set_the_backup_policy_of, serverFqdn),
+            ))
+            policy = client.backupPolicy()
             runCatching { client.savedBackups() }.onSuccess { view = it }
             maybeDeposit(auto = true)
             setUpVault()
@@ -310,12 +330,15 @@ class ServerBackupsViewModel(
         private val json = Json { ignoreUnknownKeys = true }
 
         fun isNoKeys(t: Throwable): Boolean {
+            if (t is BoxCommandRefusal) return t.code == "no-keys"
             if (t !is ScreensError.Http || t.status != 409) return false
             val o = runCatching { json.parseToJsonElement(t.body) as? JsonObject }.getOrNull() ?: return false
             return (o["code"] as? JsonPrimitive)?.content == "no-keys"
         }
 
         fun message(t: Throwable, fallback: String): String = when (t) {
+            is BoxCommandRefusal ->
+                if (t.code == "permission-denied" || t.code == "no-credential") com.flagshipserver.app.core.AdminOrderGate.SERVER else t.sentence
             is ArchiveDownloader.DownloadException -> t.message ?: fallback
             is ScreensError.Http -> t.boxError() ?: t.userFacing()
             is ScreensError -> t.userFacing()

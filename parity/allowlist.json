@@ -1036,11 +1036,6 @@
     },
     {
       "check": "test-vectors",
-      "key": "kotlin:boot-unlock-v3",
-      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The Android client builds replies and leases against these vectors in P20 (core/pq/BootUnlockV3.kt); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
       "key": "swift:boot-ca-time",
       "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
     },
@@ -1071,38 +1066,43 @@
     },
     {
       "check": "signed-tags",
-      "key": "android:flagship/auto-unlock-lease/v4",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/boot-reply/v3",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/disk-unlock-wrap/v1",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
       "key": "ios:flagship/server-order/v1",
-      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.order`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.order`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-order/v1",
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.order`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
     },
     {
       "check": "signed-tags",
       "key": "ios:flagship/server-decommission/v1",
-      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.decommission`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.decommission`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-decommission/v1",
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.decommission`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
     },
     {
       "check": "signed-tags",
       "key": "ios:flagship/debug-access-revoke/v1",
-      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `debug.revoke`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`debug.revoke`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/debug-access-revoke/v1",
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`debug.revoke`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
     },
     {
       "check": "test-vectors",
       "key": "swift:server-order",
-      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.order`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.order`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:server-order",
+      "reason": "Q01 P31/P32: both phones send owner orders as `flagship/command/v1` commands (`server.order`); the classical envelope is gone from iOS and Android. The TS protocol keeps it for the demo account routes, the live-e2e groups and the adversarial/compat tests, which move off it with P42 and the gym rewrite; delete it and its vectors then."
     },
     {
       "check": "signed-tags",

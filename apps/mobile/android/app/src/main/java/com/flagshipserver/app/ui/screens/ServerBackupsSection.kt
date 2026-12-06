@@ -76,6 +76,7 @@ internal fun ServerBackupsSection(serverDomain: String) {
     val app = LocalAppState.current
     val podClients = LocalPodClients.current
     val screens = LocalScreensClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val isAdmin = AdminOrderGate.allows(app)
     val client = remember(serverDomain) {
         val pod = app.pods.value.firstOrNull { it.fqdn.equals(serverDomain, ignoreCase = true) }
@@ -85,6 +86,7 @@ internal fun ServerBackupsSection(serverDomain: String) {
         ServerBackupsViewModel(
             serverFqdn = serverDomain,
             client = client,
+            commander = commander,
             isAdmin = isAdmin,
             sign = { bytes -> Keystore.adminSigningKey(FSStrings.get(R.string.approve_backups_for, serverDomain)).sign(bytes) },
             mintKeys = { n -> Keystore.mintServerArchiveKeys(n, FSStrings.get(R.string.approve_backups_for, serverDomain)) },

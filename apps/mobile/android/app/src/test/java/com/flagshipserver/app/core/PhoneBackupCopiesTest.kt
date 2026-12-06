@@ -66,7 +66,7 @@ class PhoneBackupCopiesTest {
         for (i in 1..3) {
             c.backupKeyPool.add(0, "%032x".format(500 + i))
             Thread.sleep(5)
-            c.runBackupNow()
+            c.applyBackupNow()
             while (c.savedBackups().running != null) Unit
             fetcher.run(listOf(server))
         }
@@ -123,7 +123,7 @@ class PhoneBackupCopiesTest {
         val c = MockScreensClient(simulatedLatencyMs = 0)
         c.archiveBytes = ByteArray(13 * 1024 * 1024) { (it % 253).toByte() }
         c.savedBackupsList.clear()
-        c.runBackupNow()
+        c.applyBackupNow()
         while (c.savedBackups().running != null) Unit
         val store = copies()
         val asked = mutableListOf<Long>()

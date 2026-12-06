@@ -229,8 +229,8 @@ class AccountRenameCarrier(
     /** The serving renewer for the new name (leases signed with the admin root when no renewal key is delegated). */
     private val renewer: (username: String) -> ServingRenewer,
     private val apex: String = Endpoints.dataApex,
-    /** The admin root's hybrid signature over a server order for a strict account, else null. */
-    private val pqServerOrder: suspend (canonical: ByteArray, key: Ed25519Sign, username: String) -> PqSignatureWire? = { _, _, _ -> null },
+    /** Signs the account's server order again (the rename dropped it with the old server names). */
+    private val commander: BoxCommanding,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** What was carried, for the tests. */
@@ -256,7 +256,7 @@ class AccountRenameCarrier(
         val old = p.oldName.lowercase()
         val new = p.newName.lowercase()
         val carry = p.carry ?: AccountRenameCarry()
-        val order = attempt { serverOrder(carry.serverOrder, new, k.adminRoot) } ?: false
+        val order = attempt { serverOrder(carry.serverOrder) } ?: false
         val orders = carry.orders(old, new, apex, now())
         var policies = 0
         for ((domain, view) in orders.policies) {
@@ -290,13 +290,16 @@ class AccountRenameCarrier(
         return out
     }
 
-    /** `.com` dropped the order with the rename: the same servers, signed again under the new name. */
-    private suspend fun serverOrder(stks: List<String>, new: String, key: Ed25519Sign): Boolean {
-        val clean = stks.map { it.lowercase() }.filter { Regex("^[0-9a-f]{64}$").matches(it) }.distinct().take(ServerOrderProtocol.MAX)
-        if (clean.isEmpty()) return false
-        val order = ServerOrder(new, clean, now(), HexUtil.encode(ByteArray(32).also(java.security.SecureRandom()::nextBytes)))
-        val wire = ServerOrderWire(order, ServerOrderProtocol.sign(order, key), pqServerOrder(ServerOrderProtocol.canonicalBytes(order), key, new))
-        mailbox.postServerOrder(new, wire)
+    /** `.com` dropped the order with the rename: the same servers, as a new `server.order` command (it names them by their
+     *  ids in the account's state, which a rename keeps). */
+    private suspend fun serverOrder(stks: List<String>): Boolean {
+        val ids = commander.serverIds(stks.map { it.lowercase() }.filter { Regex("^[0-9a-f]{64}$").matches(it) }.distinct().take(ServerOrderProtocol.MAX))
+        if (ids.isEmpty()) return false
+        commander.send(BoxCommandRequest(
+            op = "server.order",
+            payload = kotlinx.serialization.json.JsonObject(mapOf("order" to kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))),
+            delivery = BoxCommandDelivery.LANE, reason = ServerOrderSaver.REASON,
+        ))
         return true
     }
 
@@ -403,6 +406,7 @@ object LiveSettingsRename {
         direct: DirectNamesClient,
         sessions: com.flagshipserver.app.api.SessionStoring?,
         podClients: PodClients?,
+        commander: BoxCommanding,
     ): SettingsNameChoiceOps {
         val base = Endpoints.controlBaseUrl.trimEnd('/')
         fun enc(s: String) = java.net.URLEncoder.encode(s.lowercase(), "UTF-8")
@@ -458,10 +462,7 @@ object LiveSettingsRename {
                     ?: ServingRenewer(u, mailbox, box, renewalKey = { null }, silentAdminRoot = { null }, deviceKeyPub = { null },
                         delegation = { _, _ -> null }, recordDelegation = {})
             },
-            pqServerOrder = { canonical, key, u ->
-                if (!com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(u)) null
-                else com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(u, "admin-root", canonical, key, com.flagshipserver.app.keystore.Keystore.adminRootPubHex().orEmpty())
-            },
+            commander = commander,
         )
         return SettingsNameChoiceOps(live, app, reads, reHome, carrier, keys) { old, new, deviceId ->
             LiveAccountRenamed.adopt(old, new, deviceId, app, sessions)

@@ -4885,4 +4885,16 @@
     <string name="the_device_list_changed_meanwhile">The device list changed meanwhile. Nothing was changed. Try again.</string>
     <string name="remove_a_device_from_your_account">Remove a device from your account</string>
     <string name="tick_what_it_may_do_widen">Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.</string>
+    <string name="box_command_waiting_state">The server is waiting for the latest account state. Try again in a minute.</string>
+    <string name="box_command_not_allowed">This device isn\'t allowed to do that. Ask an admin device.</string>
+    <string name="box_command_in_progress">This is already running on the server.</string>
+    <string name="box_command_outcome_unknown">The server restarted while doing this. Check the server, then try again.</string>
+    <string name="box_command_too_old">This request is too old. Try again.</string>
+    <string name="box_command_unsupported">This server doesn\'t support that yet. Update the server first.</string>
+    <string name="box_command_not_in_account">This server isn\'t in the account yet. Try again in a minute.</string>
+    <string name="box_command_refused">The server refused this (%1$s).</string>
+    <string name="update_release_not_listed">This server didn\'t list that release. Update the release list and try again.</string>
+    <string name="unlock_v3_share_stale">This server\'s start-up key changed. Wait a moment and try again.</string>
+    <string name="unlock_v3_no_start_key">This server hasn\'t published its start-up key yet.</string>
+    <string name="unlock_v3_wrong_server">This isn\'t one of your servers.</string>
 </resources>

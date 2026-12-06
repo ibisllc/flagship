@@ -710,7 +710,8 @@
 //        not be told.
 //  v325: Q01 P24: backups are v3 (lib/serverBackupV3.js, lib/accountBackupRecipient.js); no archive-key pool or account-slot key.
 //  v324: Q01 server join (pq-suites §28.12): the chain verifier reads reserved slots and server-join hops.
-const SHELL_VERSION = "v325";
+//  v326: Q01 P32: the migration freeze sends the owner's `server.decommission` command (after-migrate), as the phones do.
+const SHELL_VERSION = "v326";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

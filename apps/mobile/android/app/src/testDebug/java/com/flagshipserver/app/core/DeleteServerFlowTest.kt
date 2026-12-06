@@ -2,7 +2,6 @@ package com.flagshipserver.app.core
 
 import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.api.MockFlagshipServerClient
-import com.flagshipserver.app.api.MockSecretMailboxClient
 import com.flagshipserver.app.api.ReleaseServerNameRequest
 import com.google.crypto.tink.subtle.Ed25519Sign
 import com.google.crypto.tink.subtle.Ed25519Verify
@@ -11,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonPrimitive
 
 class DeleteServerFlowTest {
 
@@ -18,7 +18,6 @@ class DeleteServerFlowTest {
     private val stk = "ab".repeat(32)
     private val now = 1_700_000_000_000L
     private val orderPair = Ed25519Sign.KeyPair.newKeyPair()
-    private val irkPair = Ed25519Sign.KeyPair.newKeyPair()
 
     private fun pod(identity: String = stk) = PodInfo(
         podId = PodInfo.podId(fqdn), name = "Home 2", fqdn = fqdn,
@@ -28,16 +27,14 @@ class DeleteServerFlowTest {
     private suspend fun run(
         pod: PodInfo,
         server: FlagshipServerClient,
-        mailbox: MockSecretMailboxClient,
+        commander: MockBoxCommander,
         orderKeyCalls: MutableList<String> = mutableListOf(),
     ) = DeleteServerFlow.run(
         pod = pod,
         username = "harry",
         server = server,
-        mailbox = mailbox,
+        commander = commander,
         orderKey = { orderKeyCalls += it; Ed25519Sign(orderPair.privateKey) },
-        mailboxKey = { Ed25519Sign(irkPair.privateKey) },
-        mailboxPubHex = { HexUtil.encode(irkPair.publicKey) },
         now = { now },
     )
 
@@ -51,39 +48,29 @@ class DeleteServerFlowTest {
         assertFalse(DeleteServerFlow.confirmationMatches(fqdn, p))
     }
 
-    @Test fun registeredServer_depositsWipeNowThenReleases_oneKeyFetch() = runTest {
-        val mailbox = MockSecretMailboxClient()
+    @Test fun registeredServer_sendsWipeNowThenReleases_oneKeyFetch() = runTest {
+        val commander = MockBoxCommander()
         val depositsAtRelease = mutableListOf<Int>()
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val server = object : FlagshipServerClient by mock {
             override suspend fun releaseServerName(req: ReleaseServerNameRequest) {
-                depositsAtRelease += mailbox.decommissionDeposits.size
+                depositsAtRelease += commander.sent.size
                 mock.releaseServerName(req)
             }
         }
         val keyCalls = mutableListOf<String>()
 
-        val outcome = run(pod(), server, mailbox, keyCalls)
+        val outcome = run(pod(), server, commander, keyCalls)
 
         assertEquals(DeleteServerFlow.Outcome.Deleted(erasureRequested = true), outcome)
         assertEquals(1, keyCalls.size)
         assertEquals(listOf(1), depositsAtRelease)
 
-        val (domain, body) = mailbox.decommissionDeposits.single()
-        assertEquals(fqdn, domain)
-        assertEquals(fqdn, body.order.podCanonical)
-        assertEquals(stk, body.order.retiredStkPubHex)
-        assertFalse(body.order.finalBackup)
-        assertEquals("wipe-now", body.order.diskDisposition)
-        assertEquals(0L, body.order.backupEpoch)
-        assertEquals(64, body.order.nonce.length)
-        assertEquals(now, body.order.issuedAt)
-        Ed25519Verify(orderPair.publicKey).verify(
-            HexUtil.decode(body.signature)!!,
-            ServerDecommissionOrder.canonicalBytes(
-                fqdn, stk, false, "wipe-now", 0L, body.order.nonce, now,
-            ),
-        )
+        val sent = commander.sent.single()
+        assertEquals("server.decommission", sent.op)
+        assertEquals(fqdn, sent.serverDomain)
+        assertEquals(BoxCommandDelivery.LANE, sent.delivery)
+        assertEquals(JsonPrimitive("wipe-now"), sent.payload["mode"])
 
         val release = mock.releasedServerNames.single()
         assertEquals(ReleaseServerNameRequest.Inner("harry", fqdn, now), release.request)
@@ -93,11 +80,11 @@ class DeleteServerFlowTest {
         )
     }
 
-    @Test fun depositFailure_stillReleases_andSaysSo() = runTest {
-        val mailbox = MockSecretMailboxClient().apply { nextDecommissionError = HttpException(503, "down") }
+    @Test fun sendFailure_stillReleases_andSaysSo() = runTest {
+        val commander = MockBoxCommander().apply { nextError = BoxCommandRefusal("http-503", 503) }
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
 
-        val outcome = run(pod(), mock, mailbox)
+        val outcome = run(pod(), mock, commander)
 
         assertEquals(DeleteServerFlow.Outcome.Deleted(erasureRequested = false), outcome)
         assertEquals(1, mock.releasedServerNames.size)
@@ -111,19 +98,19 @@ class DeleteServerFlowTest {
         )
     }
 
-    @Test fun neverRegistered_skipsTheDeposit() = runTest {
-        val mailbox = MockSecretMailboxClient()
+    @Test fun neverRegistered_sendsNothing() = runTest {
+        val commander = MockBoxCommander()
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
 
-        val outcome = run(pod(identity = ""), mock, mailbox)
+        val outcome = run(pod(identity = ""), mock, commander)
 
         assertEquals(DeleteServerFlow.Outcome.Deleted(erasureRequested = false), outcome)
-        assertTrue(mailbox.decommissionDeposits.isEmpty())
+        assertTrue(commander.sent.isEmpty())
         assertEquals(1, mock.releasedServerNames.size)
     }
 
     @Test fun releaseFailure_aborts() = runTest {
-        val mailbox = MockSecretMailboxClient()
+        val commander = MockBoxCommander()
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val server = object : FlagshipServerClient by mock {
             override suspend fun releaseServerName(req: ReleaseServerNameRequest) {
@@ -131,25 +118,23 @@ class DeleteServerFlowTest {
             }
         }
 
-        val outcome = run(pod(), server, mailbox)
+        val outcome = run(pod(), server, commander)
 
         assertTrue(outcome is DeleteServerFlow.Outcome.Failed)
         assertTrue((outcome as DeleteServerFlow.Outcome.Failed).message.contains("still reserved"))
     }
 
     @Test fun keyFailure_touchesNothing() = runTest {
-        val mailbox = MockSecretMailboxClient()
+        val commander = MockBoxCommander()
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
 
         val outcome = DeleteServerFlow.run(
-            pod = pod(), username = "harry", server = mock, mailbox = mailbox,
+            pod = pod(), username = "harry", server = mock, commander = commander,
             orderKey = { throw IllegalStateException("cancelled") },
-            mailboxKey = { Ed25519Sign(irkPair.privateKey) },
-            mailboxPubHex = { HexUtil.encode(irkPair.publicKey) },
         )
 
         assertTrue(outcome is DeleteServerFlow.Outcome.Failed)
-        assertTrue(mailbox.decommissionDeposits.isEmpty())
+        assertTrue(commander.sent.isEmpty())
         assertTrue(mock.releasedServerNames.isEmpty())
     }
 }

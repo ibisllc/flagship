@@ -1,21 +1,18 @@
-// "Update this server" VM logic (Android). Drives the VM against
-// MockSecretMailboxClient, asserting the box-reported-commit gate, the target
-// validation, the signed update wire body the `.com` lane accepts, and the
-// admin-root-vs-IRK order signing. JVM-testable (injected signer/pub — no
-// Android keystore).
+// "Update this server" VM logic (Android, Q01 P32). Drives the VM against the mock box commander and the mock
+// screens' release list, asserting the box-reported-commit gate, the target validation, the `server.update` command's
+// payload (release, from, the manifest digest the box listed) and the refusals' sentences.
 
 package com.flagshipserver.app.viewmodels
 
 import com.flagshipserver.app.api.LastUpdate
+import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.api.MockSecretMailboxClient
+import com.flagshipserver.app.core.BoxCommandRefusal
 import com.flagshipserver.app.core.InMemoryPendingUpdateStore
+import com.flagshipserver.app.core.MockBoxCommander
 import com.flagshipserver.app.core.PendingUpdate
 import com.flagshipserver.app.core.PendingUpdateStore
-import com.flagshipserver.app.core.HexUtil
-import com.flagshipserver.app.core.HttpException
-import com.flagshipserver.app.core.ServerUpdateOrder
-import com.google.crypto.tink.subtle.Ed25519Sign
-import com.google.crypto.tink.subtle.Ed25519Verify
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,29 +23,23 @@ import org.junit.Test
 
 class UpdateServerViewModelTest {
     private val server = "home.alice.flagship.services"
-    private val username = "alice"
-    private val current = "1234567890abcdef1234567890abcdef12345678"
-    private val target = "9f2c1ab3de4567890abcdef1234567890abcdef1"
-
-    private val irkKp = Ed25519Sign.KeyPair.newKeyPair()
-    private val adminKp = Ed25519Sign.KeyPair.newKeyPair()
+    // The mock screens' list: the box runs 9f2c1ab3, and lists 4b1e0c9d (the newest) and 1a2b3c4d.
+    private val current = "9f2c1ab3de4567890abcdef1234567890abcdef1"
+    private val target = "4b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+    private val unlisted = "1234567890abcdef1234567890abcdef12345678"
 
     private fun vm(
-        mailbox: MockSecretMailboxClient,
+        commander: MockBoxCommander,
         currentCommit: String?,
-        adminRoot: Boolean = false,
-        onSign: () -> Unit = {},
         store: PendingUpdateStore = InMemoryPendingUpdateStore(),
         clock: () -> Long = { 1700L },
         serverFqdn: String = server,
     ) = UpdateServerViewModel(
-        username = username,
         serverFqdn = serverFqdn,
         currentCommit = currentCommit,
-        mailbox = mailbox,
-        signer = { onSign(); Ed25519Sign(irkKp.privateKey) },
-        irkPubHex = { HexUtil.encode(irkKp.publicKey) },
-        orderSigner = { if (adminRoot) Ed25519Sign(adminKp.privateKey) else null },
+        mailbox = MockSecretMailboxClient(),
+        screens = MockScreensClient(),
+        commander = commander.also { it.now = clock },
         now = clock,
         pendingStore = store,
     )
@@ -57,94 +48,85 @@ class UpdateServerViewModelTest {
 
     @Test
     fun cannotUpdateWithoutBoxReportedCommit() = runTest {
-        val mb = MockSecretMailboxClient()
-        val m = vm(mb, currentCommit = null)
+        val c = MockBoxCommander()
+        val m = vm(c, currentCommit = null)
         assertFalse(m.canUpdate)
         assertNull(m.runningShort)
         assertFalse(m.update(target))
         assertTrue(m.phase.value is UpdateServerViewModel.Phase.Failed)
-        assertTrue("must never mint without a box-reported fromCommit", mb.updateDeposits.isEmpty())
+        assertTrue("must never sign without a box-reported from", c.sent.isEmpty())
     }
 
     @Test
     fun rejectsMalformedTargetWithoutSigning() = runTest {
-        val mb = MockSecretMailboxClient()
-        var signed = false
-        val m = vm(mb, currentCommit = current, onSign = { signed = true })
+        val c = MockBoxCommander()
+        val m = vm(c, currentCommit = current)
         assertFalse(m.update("deadbeef"))
         assertTrue(m.phase.value is UpdateServerViewModel.Phase.Failed)
-        assertFalse("must validate before prompting the biometric", signed)
-        assertTrue(mb.updateDeposits.isEmpty())
+        assertTrue(c.sent.isEmpty())
     }
 
     @Test
     fun rejectsTargetEqualToCurrent() = runTest {
-        val mb = MockSecretMailboxClient()
-        val m = vm(mb, currentCommit = current)
+        val c = MockBoxCommander()
+        val m = vm(c, currentCommit = current)
         assertFalse(m.canOrder(current))
         assertFalse(m.update(current))
-        assertTrue(mb.updateDeposits.isEmpty())
+        assertTrue(c.sent.isEmpty())
     }
 
-    // ── Mint → sign → deposit ────────────────────────────────────────────────
+    @Test
+    fun aReleaseTheBoxDidNotListIsNotSigned() = runTest {
+        val c = MockBoxCommander()
+        val m = vm(c, currentCommit = current)
+        assertFalse(m.update(unlisted))
+        assertTrue(m.phase.value is UpdateServerViewModel.Phase.Failed)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    // ── Sign → deliver ───────────────────────────────────────────────────────
 
     @Test
-    fun updateMintsSignsAndDepositsVerifiableOrder_adminRoot() = runTest {
-        val mb = MockSecretMailboxClient()
-        val m = vm(mb, currentCommit = current, adminRoot = true)
+    fun updateSignsAServerUpdateCommandNamingTheListedManifest() = runTest {
+        val c = MockBoxCommander()
+        val m = vm(c, currentCommit = current)
         assertTrue(m.update(target.uppercase())) // input normalizes
         assertEquals(UpdateServerViewModel.Phase.Done, m.phase.value)
-        assertEquals(1, mb.updateDeposits.size)
-        val (domain, body) = mb.updateDeposits[0]
-        assertEquals(server, domain)
-        assertEquals(server, body.order.serverDomain)
-        assertEquals(target, body.order.targetCommit)
-        assertEquals("fromCommit is the BOX-reported truth", current, body.order.fromCommit)
-        assertEquals(1700L, body.order.issuedAt)
-
-        // The order signature verifies under the ADMIN ROOT (Slice D), not the IRK.
-        val canonical = ServerUpdateOrder.canonicalBytes(
-            body.order.serverDomain, body.order.targetCommit,
-            body.order.fromCommit, body.order.nonce, body.order.issuedAt,
-        )
-        val sig = HexUtil.decode(body.signature)!!
-        Ed25519Verify(adminKp.publicKey).verify(sig, canonical) // throws on mismatch
-        assertThrows(Throwable::class.java) {
-            Ed25519Verify(irkKp.publicKey).verify(sig, canonical)
-        }
-        // The mailbox auth stays IRK-bound.
-        assertEquals(HexUtil.encode(irkKp.publicKey), body.auth.phoneIrkPub)
+        assertEquals(1, c.sent.size)
+        val sent = c.sent[0]
+        assertEquals("server.update", sent.op)
+        assertEquals(server, sent.serverDomain)
+        assertEquals(com.flagshipserver.app.core.BoxCommandDelivery.BOX_THEN_LANE, sent.delivery)
+        assertEquals(JsonPrimitive(target), sent.payload["release"])
+        assertEquals("from is the BOX-reported truth", JsonPrimitive(current), sent.payload["from"])
+        assertEquals(JsonPrimitive("4b".repeat(32)), sent.payload["endorsementDigest"])
     }
 
     @Test
-    fun updateSignsWithIrkWhenNoAdminRoot() = runTest {
-        val mb = MockSecretMailboxClient()
-        val m = vm(mb, currentCommit = current, adminRoot = false)
-        assertTrue(m.update(target))
-        val body = mb.updateDeposits[0].second
-        val canonical = ServerUpdateOrder.canonicalBytes(
-            body.order.serverDomain, body.order.targetCommit,
-            body.order.fromCommit, body.order.nonce, body.order.issuedAt,
-        )
-        Ed25519Verify(irkKp.publicKey).verify(HexUtil.decode(body.signature)!!, canonical)
-    }
-
-    @Test
-    fun depositFailureSurfaces() = runTest {
-        val mb = MockSecretMailboxClient()
-        mb.nextUpdateError = HttpException(403, "no")
-        val m = vm(mb, currentCommit = current)
+    fun aDeviceWithoutThePermissionSignsNothing() = runTest {
+        val c = MockBoxCommander().apply { allowed = false }
+        val m = vm(c, currentCommit = current)
         assertFalse(m.update(target))
-        assertTrue(m.phase.value is UpdateServerViewModel.Phase.Failed)
-        assertTrue(mb.updateDeposits.isEmpty())
+        val f = m.phase.value as UpdateServerViewModel.Phase.Failed
+        assertEquals(BoxCommandRefusal("permission-denied").sentence, f.message)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    @Test
+    fun aRefusalFromTheBoxSurfacesAsItsSentence() = runTest {
+        val c = MockBoxCommander().apply { nextError = BoxCommandRefusal("auth-state-stale", 409) }
+        val m = vm(c, currentCommit = current)
+        assertFalse(m.update(target))
+        val f = m.phase.value as UpdateServerViewModel.Phase.Failed
+        assertEquals(BoxCommandRefusal("auth-state-stale").sentence, f.message)
     }
 
     // ── Display helpers ──────────────────────────────────────────────────────
 
     @Test
     fun runningShortAndTargetProblemCopy() {
-        val m = vm(MockSecretMailboxClient(), currentCommit = current)
-        assertEquals("12345678", m.runningShort)
+        val m = vm(MockBoxCommander(), currentCommit = current)
+        assertEquals("9f2c1ab3", m.runningShort)
         assertNull(m.targetProblem(""))
         assertTrue(m.targetProblem("nothex") != null)
         assertTrue(m.targetProblem(current) != null)
@@ -160,7 +142,7 @@ class UpdateServerViewModelTest {
     @Test
     fun successStoresPendingWithTagAndFromCommit() = runTest {
         val store = InMemoryPendingUpdateStore()
-        val m = vm(MockSecretMailboxClient(), currentCommit = current, store = store, clock = { t0 })
+        val m = vm(MockBoxCommander(), currentCommit = current, store = store, clock = { t0 })
         assertNull(m.pending.value)
         assertTrue(m.update(target, "v1.2.0"))
         val p = store.get(server)!!
@@ -168,13 +150,13 @@ class UpdateServerViewModelTest {
         assertEquals(p, m.pending.value)
         assertEquals("v1.2.0", p.label)
         // A fresh VM (sheet closed, page reopened) still knows.
-        assertEquals(p, vm(MockSecretMailboxClient(), currentCommit = current, store = store).pending.value)
+        assertEquals(p, vm(MockBoxCommander(), currentCommit = current, store = store).pending.value)
     }
 
     @Test
     fun failureStoresNothing() = runTest {
         val store = InMemoryPendingUpdateStore()
-        val mb = MockSecretMailboxClient().apply { nextUpdateError = HttpException(500, "down") }
+        val mb = MockBoxCommander().apply { nextError = BoxCommandRefusal("http-500", 500) }
         val m = vm(mb, currentCommit = current, store = store)
         assertFalse(m.update(target))
         assertNull(store.get(server))
@@ -185,18 +167,18 @@ class UpdateServerViewModelTest {
 
     @Test
     fun labelFallsBackToShortCommit() {
-        assertEquals("9f2c1ab3", PendingUpdate(target, null, current, t0).label)
-        assertEquals("9f2c1ab3", PendingUpdate(target, " ", current, t0).label)
+        assertEquals("4b1e0c9d", PendingUpdate(target, null, current, t0).label)
+        assertEquals("4b1e0c9d", PendingUpdate(target, " ", current, t0).label)
     }
 
     @Test
     fun clearedWhenBoxRunsTheTarget() = runTest {
         val store = InMemoryPendingUpdateStore()
-        vm(MockSecretMailboxClient(), currentCommit = current, store = store, clock = { t0 }).update(target)
-        val stillOld = vm(MockSecretMailboxClient(), currentCommit = current, store = store)
+        vm(MockBoxCommander(), currentCommit = current, store = store, clock = { t0 }).update(target)
+        val stillOld = vm(MockBoxCommander(), currentCommit = current, store = store)
         assertFalse(stillOld.reconcile(current, null))
         assertTrue(stillOld.pending.value != null)
-        val moved = vm(MockSecretMailboxClient(), currentCommit = target, store = store)
+        val moved = vm(MockBoxCommander(), currentCommit = target, store = store)
         assertTrue(moved.reconcile(target.uppercase(), null))
         assertNull(moved.pending.value)
         assertNull(store.get(server))
@@ -206,7 +188,7 @@ class UpdateServerViewModelTest {
     fun clearedByEachMatchingNewerOutcome() = runTest {
         for (outcome in listOf("applied", "rolled-back", "refused")) {
             val store = InMemoryPendingUpdateStore()
-            val m = vm(MockSecretMailboxClient(), currentCommit = current, store = store, clock = { t0 })
+            val m = vm(MockBoxCommander(), currentCommit = current, store = store, clock = { t0 })
             m.update(target)
             val last = LastUpdate(outcome = outcome, at = t0 + minute, targetCommit = target, previousCommit = current)
             assertTrue(outcome, m.reconcile(current, last))
@@ -217,7 +199,7 @@ class UpdateServerViewModelTest {
     @Test
     fun notClearedByAnOlderOrDifferentOutcome() = runTest {
         val store = InMemoryPendingUpdateStore()
-        val m = vm(MockSecretMailboxClient(), currentCommit = current, store = store, clock = { t0 })
+        val m = vm(MockBoxCommander(), currentCommit = current, store = store, clock = { t0 })
         m.update(target)
         // The verdict on a previous order for the same commit.
         assertFalse(m.reconcile(current, LastUpdate("refused", at = t0 - 1, targetCommit = target)))
@@ -234,21 +216,21 @@ class UpdateServerViewModelTest {
         val p = PendingUpdate(target, null, current, t0)
         assertFalse(p.isStale(t0 + 29 * minute))
         assertTrue(p.isStale(t0 + 30 * minute))
-        assertTrue(p.sentLine(t0 + 5 * minute).startsWith("Update to 9f2c1ab3 sent 5m ago."))
+        assertTrue(p.sentLine(t0 + 5 * minute).startsWith("Update to 4b1e0c9d sent 5m ago."))
     }
 
     @Test
     fun sendAgainReordersTheSameTarget() = runTest {
         val store = InMemoryPendingUpdateStore()
         var clock = t0
-        val mb = MockSecretMailboxClient()
+        val mb = MockBoxCommander().apply { now = { clock } }
         val m = vm(mb, currentCommit = current, store = store, clock = { clock })
         m.update(target, "v1.2.0")
         clock = t0 + 31 * minute
         assertTrue(m.sendAgain())
-        assertEquals(2, mb.updateDeposits.size)
-        assertEquals(target, mb.updateDeposits[1].second.order.targetCommit)
-        assertEquals(current, mb.updateDeposits[1].second.order.fromCommit)
+        assertEquals(2, mb.sent.size)
+        assertEquals(JsonPrimitive(target), mb.sent[1].payload["release"])
+        assertEquals(JsonPrimitive(current), mb.sent[1].payload["from"])
         assertEquals(PendingUpdate(target, "v1.2.0", current, clock), store.get(server))
         assertFalse(store.get(server)!!.isStale(clock))
     }
@@ -256,7 +238,7 @@ class UpdateServerViewModelTest {
     @Test
     fun forgetClearsThePendingOrder() = runTest {
         val store = InMemoryPendingUpdateStore()
-        val m = vm(MockSecretMailboxClient(), currentCommit = current, store = store)
+        val m = vm(MockBoxCommander(), currentCommit = current, store = store)
         m.update(target)
         m.forget()
         assertNull(m.pending.value)
@@ -269,9 +251,9 @@ class UpdateServerViewModelTest {
     fun pendingIsPerServer() = runTest {
         val store = InMemoryPendingUpdateStore()
         val other = "work.alice.flagship.services"
-        vm(MockSecretMailboxClient(), currentCommit = current, store = store).update(target)
+        vm(MockBoxCommander(), currentCommit = current, store = store).update(target)
         assertNull(store.get(other))
-        val otherVm = vm(MockSecretMailboxClient(), currentCommit = current, store = store, serverFqdn = other)
+        val otherVm = vm(MockBoxCommander(), currentCommit = current, store = store, serverFqdn = other)
         assertNull(otherVm.pending.value)
         otherVm.update(target)
         otherVm.forget()

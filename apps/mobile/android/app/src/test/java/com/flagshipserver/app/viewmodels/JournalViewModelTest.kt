@@ -23,7 +23,7 @@ class JournalViewModelTest {
     private val server = "home.alice.flagship.services"
 
     private fun vm(
-        transport: PowerOffViewModelTest.RecordingTransport,
+        transport: RecordingTransport,
         kp: Ed25519Sign.KeyPair,
         now: Long = 1700L,
     ) = JournalViewModel(
@@ -35,7 +35,7 @@ class JournalViewModelTest {
 
     @Test fun load_selectedUnit_flowsToBody_andSignsCanonicalBytes() = runTest {
         val kp = Ed25519Sign.KeyPair.newKeyPair()
-        val transport = PowerOffViewModelTest.RecordingTransport(
+        val transport = RecordingTransport(
             """{"ok":true,"unit":"flagship-data-services","lines":["x"]}""",
         )
         val m = vm(transport, kp)
@@ -59,7 +59,7 @@ class JournalViewModelTest {
 
     @Test fun load_clampsLinesToMax() = runTest {
         val kp = Ed25519Sign.KeyPair.newKeyPair()
-        val transport = PowerOffViewModelTest.RecordingTransport("""{"ok":true,"unit":"flagship-daemon","lines":[]}""")
+        val transport = RecordingTransport("""{"ok":true,"unit":"flagship-daemon","lines":[]}""")
         vm(transport, kp).load(JournalUnits.DEFAULT_UNIT, JournalUnits.MAX_LINES + 9999)
         val body = transport.decode(JournalRequestBody.serializer())
         assertEquals(JournalUnits.MAX_LINES, body.request.lines)
@@ -67,7 +67,7 @@ class JournalViewModelTest {
 
     @Test fun load_loadedPhase_carriesUnit() = runTest {
         val kp = Ed25519Sign.KeyPair.newKeyPair()
-        val transport = PowerOffViewModelTest.RecordingTransport(
+        val transport = RecordingTransport(
             """{"ok":true,"unit":"flagship-data-services","lines":["a","b"]}""",
         )
         val m = vm(transport, kp)

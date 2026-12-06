@@ -132,12 +132,6 @@ class CanonicalBytesVectorsTest {
         "order-set-front-page" to { i ->
             SetFrontPageOrder.canonicalBytes(i.str("serverId"), i.str("label"), i.long("issuedAt"))
         },
-        "order-power-off-off" to { i ->
-            PowerOffOrder.canonicalBytes(i.str("serverId"), powerMode(i.str("mode")), i.long("issuedAt"))
-        },
-        "order-power-off-restart" to { i ->
-            PowerOffOrder.canonicalBytes(i.str("serverId"), powerMode(i.str("mode")), i.long("issuedAt"))
-        },
         "journal-read" to { i ->
             JournalRequest.canonicalBytes(i.str("serverId"), i.str("unit"), i.long("lines"), i.str("nonce"), i.long("issuedAt"))
         },
@@ -178,9 +172,6 @@ class CanonicalBytesVectorsTest {
             NameChangeEnvelope.canonicalBytes(i.str("aidPubHex"), i.str("oldUsername"), i.str("newUsername"), i.long("issuedAt"))
         },
     )
-
-    private fun powerMode(wire: String): PowerMode =
-        PowerMode.values().firstOrNull { it.wire == wire } ?: error("bad power mode $wire")
 
     private fun daemonBytes(i: JsonObject): ByteArray =
         DaemonStatusReport.canonicalBytes(

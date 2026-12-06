@@ -220,17 +220,8 @@ class MockSecretMailboxClient : SecretMailboxClient {
         return ServingLeasesResult(accepted = body.leases.size)
     }
 
-    val serverOrders: MutableList<Pair<String, com.flagshipserver.app.core.ServerOrderWire>> = mutableListOf()
-    /** When set, the next [postServerOrder] throws this, then clears it. */
-    var serverOrderError: Throwable? = null
     /** What [fetchPods] returns as `serverOrder`. */
     var directoryServerOrder: com.flagshipserver.app.core.ServerOrderWire? = null
-    override suspend fun postServerOrder(username: String, wire: com.flagshipserver.app.core.ServerOrderWire) {
-        serverOrderError?.let { serverOrderError = null; throw it }
-        adminOnly("server-order", com.flagshipserver.app.core.ServerOrderProtocol.canonicalBytes(wire.order), wire.signature)
-        serverOrders.add(username to wire)
-    }
-
     /** The gym's admin-pinned `.com`: an admin order the IRK signed is a 403. */
     private fun adminOnly(what: String, bytes: ByteArray, sig: String) {
         try {
@@ -240,26 +231,33 @@ class MockSecretMailboxClient : SecretMailboxClient {
         }
     }
 
-    /** When set, the next [depositDecommission] throws this, then clears it. */
-    var nextDecommissionError: Throwable? = null
-    val decommissionDeposits: MutableList<Pair<String, DecommissionDepositBody>> = mutableListOf()
-    override suspend fun depositDecommission(serverDomain: String, body: DecommissionDepositBody) {
-        nextDecommissionError?.let { nextDecommissionError = null; throw it }
-        decommissionDeposits.add(serverDomain to body)
+    // ---- unlock v3 (Q01 P20) ----
+    /** The rows [fetchBootRequestsV3] returns: `{ serverDomain, serverId, request }`. */
+    var bootRequestsV3: List<kotlinx.serialization.json.JsonObject> = emptyList()
+    /** What [readUnlockWrap] answers (null: no wrap for this credential). */
+    var unlockWrap: kotlinx.serialization.json.JsonElement? = null
+    val unlockWrapReads: MutableList<kotlinx.serialization.json.JsonObject> = mutableListOf()
+    val bootRepliesV3: MutableList<Triple<String, String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
+    val bootLeasesV4: MutableList<Pair<String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
+    var nextBootReplyError: Throwable? = null
+    /** What [fetchBootKeyBinding] answers (null: the box has published none). */
+    var bootKeyBinding: com.flagshipserver.app.core.BootKeyBindingWire? = null
+    override suspend fun fetchBootKeyBinding(serverDomain: String): com.flagshipserver.app.core.BootKeyBindingWire? = bootKeyBinding
+
+    override suspend fun fetchBootRequestsV3(username: String, readToken: String): List<kotlinx.serialization.json.JsonObject> = bootRequestsV3
+
+    override suspend fun readUnlockWrap(accountId: String, command: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? {
+        unlockWrapReads += command
+        return unlockWrap
     }
 
-    /** When set, the next [depositUpdate] throws this, then clears it. */
-    var nextUpdateError: Throwable? = null
-    val updateDeposits: MutableList<Pair<String, UpdateDepositBody>> = mutableListOf()
-    override suspend fun depositUpdate(serverDomain: String, body: UpdateDepositBody) {
-        nextUpdateError?.let { nextUpdateError = null; throw it }
-        val o = body.order
-        adminOnly(
-            "server-update",
-            com.flagshipserver.app.core.ServerUpdateOrder.canonicalBytes(o.serverDomain, o.targetCommit, o.fromCommit, o.nonce, o.issuedAt),
-            body.signature,
-        )
-        updateDeposits.add(serverDomain to body)
+    override suspend fun postBootReplyV3(serverId: String, nonce: String, reply: kotlinx.serialization.json.JsonObject) {
+        nextBootReplyError?.let { nextBootReplyError = null; throw it }
+        bootRepliesV3 += Triple(serverId, nonce, reply)
+    }
+
+    override suspend fun putBootLeaseV4(serverDomain: String, lease: kotlinx.serialization.json.JsonObject) {
+        bootLeasesV4 += serverDomain to lease
     }
 
     /** Scripted GET result for [fetchMigration] (null ⇒ 404 / no session). */
@@ -272,7 +270,7 @@ class MockSecretMailboxClient : SecretMailboxClient {
     var nextMigrationAbortError: Throwable? = null
     val migrationStarts: MutableList<Pair<String, MigrationStartBody>> = mutableListOf()
     val migrationConfirms: MutableList<Pair<String, MigrationControlBody>> = mutableListOf()
-    val migrationFreezes: MutableList<Pair<String, DecommissionDepositBody>> = mutableListOf()
+    val migrationFreezes: MutableList<Pair<String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
     val migrationAborts: MutableList<Pair<String, MigrationControlBody>> = mutableListOf()
     val migrationFetches: MutableList<String> = mutableListOf()
 
@@ -292,9 +290,9 @@ class MockSecretMailboxClient : SecretMailboxClient {
         migrationConfirms.add(serverDomain to body)
     }
 
-    override suspend fun depositMigrationFreeze(serverDomain: String, body: DecommissionDepositBody) {
+    override suspend fun depositMigrationFreeze(serverDomain: String, command: kotlinx.serialization.json.JsonObject) {
         nextMigrationFreezeError?.let { nextMigrationFreezeError = null; throw it }
-        migrationFreezes.add(serverDomain to body)
+        migrationFreezes.add(serverDomain to command)
     }
 
     override suspend fun depositMigrationAbort(serverDomain: String, body: MigrationControlBody) {

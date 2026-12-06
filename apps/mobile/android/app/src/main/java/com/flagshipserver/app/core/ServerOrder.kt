@@ -1,76 +1,35 @@
-// The owner's server order (docs/server-order.md). Kotlin mirror of
-// packages/protocol/src/serverOrder.ts; the pinned vectors in
-// packages/protocol/test-vectors/server-order/ lock the bytes.
+// The owner's server order (docs/server-order.md): a `server.order` command v1 (pq-suites.md §29.5; Q01 P32). Kotlin
+// mirror of the iOS `ServerOrderWire` and the webapp's `lib/serverOrder.js`.
 //
-// The first server in the order that is up leads; the role passes down the
-// list while higher servers are down. Servers the order doesn't list rank
-// after it, oldest first.
+// The first server in the order that is up leads; the role passes down the list while higher servers are down. Servers
+// the order doesn't list rank after it, oldest first.
 
 package com.flagshipserver.app.core
 
-import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.serialization.Serializable
 
+/**
+ * The owner's server order as `.com` hands it on (`/pods` `serverOrder`): the `server.order` command v1 it kept. Only the
+ * fields a phone reads are decoded; each box verifies the whole command itself.
+ */
 @Serializable
-data class ServerOrder(
-    val user: String,
-    /** The servers' STK public keys, lowercase hex, first = leader. */
-    val stks: List<String>,
-    val issuedAt: Long,
-    /** 32 random bytes, lowercase hex. */
-    val nonce: String,
-    /**
-     * Architecture v2 (pq-suites.md §16): per server in [stks], the hybrid key id of the box PQ
-     * binding this phone pinned, or `-`. Signed with the order so boxes pin their siblings
-     * through the account instead of `.com`. Null: the v1 canonical bytes.
-     */
-    val pqKeyIds: List<String>? = null,
-)
+data class ServerOrderWire(val command: Command? = null) {
+    @Serializable
+    data class Command(
+        val op: String = "",
+        val accountId: String = "",
+        val issuedAt: Long = 0,
+        val payload: Payload = Payload(),
+    )
 
-/** A signed order as it travels: `/pods`, `POST /api/accounts/<u>/server-order`. */
-@Serializable
-data class ServerOrderWire(
-    val order: ServerOrder,
-    val signature: String,
-    /** Architecture v2: the admin root's hybrid signature, required by a strict server. */
-    val pqSignature: com.flagshipserver.app.api.PqSignatureWire? = null,
-)
+    /** The serverIds (§28.1), first = leader. */
+    @Serializable
+    data class Payload(val order: List<String> = emptyList())
+}
 
 object ServerOrderProtocol {
-    const val TAG = "flagship/server-order/v1"
     const val MAX = 64
     private val HEX64 = Regex("^[0-9a-f]{64}$")
-    private val HEX128 = Regex("^[0-9a-f]{128}$")
-
-    fun path(username: String): String = "/api/accounts/${username.lowercase()}/server-order"
-
-    /** Throws IllegalArgumentException on anything the TS reference refuses. */
-    fun canonicalBytes(o: ServerOrder): ByteArray {
-        require(o.user.isNotEmpty() && o.user.none { it == '|' || it.code < 0x20 || it.code == 0x7f }) { "bad user" }
-        require(o.stks.isNotEmpty() && o.stks.size <= MAX) { "stks must list 1..$MAX servers" }
-        require(o.stks.all { HEX64.matches(it) }) { "each stk must be 32-byte lowercase hex" }
-        require(o.stks.toSet().size == o.stks.size) { "stks must not repeat" }
-        require(HEX64.matches(o.nonce)) { "nonce must be 32-byte lowercase hex" }
-        require(o.issuedAt > 0) { "issuedAt must be positive" }
-        val parts = mutableListOf(TAG, o.user.lowercase(), o.stks.joinToString(","), o.issuedAt.toString(), o.nonce)
-        o.pqKeyIds?.let { ids ->
-            require(ids.size == o.stks.size && ids.all { it == "-" || HEX64.matches(it) }) { "pqKeyIds must name one key id per stk" }
-            parts += "pq=" + ids.joinToString(",")
-        }
-        return parts.joinToString("|").toByteArray(Charsets.UTF_8)
-    }
-
-    /** The same order naming each server's pinned PQ key id (`-` where none is pinned). */
-    fun withPqKeyIds(o: ServerOrder, keyIdFor: (String) -> String?): ServerOrder =
-        o.copy(pqKeyIds = o.stks.map { stk -> keyIdFor(stk)?.takeIf { HEX64.matches(it) } ?: "-" })
-
-    fun sign(o: ServerOrder, signer: Ed25519Sign): String = HexUtil.encode(signer.sign(canonicalBytes(o)))
-
-    fun verify(o: ServerOrder, signatureHex: String, pub: ByteArray): Boolean = runCatching {
-        if (!HEX128.matches(signatureHex)) return false
-        CheckedEd25519Verify(pub).verify(HexUtil.decode(signatureHex)!!, canonicalBytes(o))
-        true
-    }.getOrDefault(false)
 
     /** True for a pod that can be named in an order: a registered, unrevoked
      *  server with a known STK. */

@@ -23,6 +23,10 @@ import com.flagshipserver.app.core.UserErrorText
 import com.flagshipserver.app.api.MigrationSession
 import com.flagshipserver.app.api.ScreensClient
 import com.flagshipserver.app.api.SecretMailboxClient
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.BoxCommandRequest
+import com.flagshipserver.app.core.BoxCommanding
 import com.flagshipserver.app.core.MigrationHoldStore
 import com.flagshipserver.app.core.ServerMigrationFlow
 import com.flagshipserver.app.core.ServerMigrationTimeline
@@ -50,6 +54,7 @@ class MigrationViewModel(
     private val username: String,
     private val mailbox: SecretMailboxClient,
     private val screens: ScreensClient,
+    private val commander: BoxCommanding,
     private val holdStore: MigrationHoldStore,
     private val signer: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.deriveIRK(r) },
     private val irkPubHex: suspend () -> String = { Keystore.irkPubHex() },
@@ -273,19 +278,20 @@ class MigrationViewModel(
                 )
                 mailbox.depositMigrationConfirmReady(serverFqdn, confirm)
             }
-            val freeze = ServerMigrationFlow.buildFreezeDeposit(
-                serverFqdn = serverFqdn,
-                username = username,
-                irk = irk,
-                irkPubHex = pub,
-                orderKey = orderKey,
-                oldStkPubHex = s.oldStkPubHex,
-                disposition = s.disposition,
-                issuedAt = now(),
-                nonce = randomNonce(),
-                authNonce = randomNonce(),
-            )
+            // The old server is retired by the owner's `server.decommission` command (after-migrate, Q01 P32); the
+            // migration is always wipe-after-handoff, which the command's mode says.
+            if (s.disposition != ServerMigrationFlow.Disposition.WipeAfterHandoff.wire) {
+                _errorMessage.value = FSStrings.get(R.string.that_didnt_work_try_again_in)
+                return
+            }
+            val freeze = commander.sign(BoxCommandRequest(
+                op = "server.decommission", serverDomain = serverFqdn,
+                payload = kotlinx.serialization.json.JsonObject(mapOf("mode" to kotlinx.serialization.json.JsonPrimitive("after-migrate"))),
+                delivery = BoxCommandDelivery.LANE, reason = reason,
+            ))
             mailbox.depositMigrationFreeze(serverFqdn, freeze)
+        } catch (e: BoxCommandRefusal) {
+            _errorMessage.value = e.sentence
         } catch (e: Throwable) {
             _errorMessage.value = FSStrings.get(R.string.couldnt_hand_off, UserErrorText.of(e))
         } finally {

@@ -15,4 +15,6 @@ object GymProbe {
     @Volatile var relay: MockQrRelayClient? = null
     @Volatile var access: com.flagshipserver.app.api.MockServiceAccessClient? = null
     @Volatile var boxDirect: com.flagshipserver.app.api.MockBoxDirect? = null
+    /** Owner orders (update, power, order, debug access, delete, backups) as the screens signed them (Q01 P32). */
+    @Volatile var commander: MockBoxCommander? = null
 }

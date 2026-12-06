@@ -140,10 +140,11 @@ class UpdateServerCardComposeTest {
 
     @Test fun sheetOpensOnThePostSendState() {
         val vm = UpdateServerViewModel(
-            username = "alice",
             serverFqdn = server,
             currentCommit = current,
             mailbox = MockSecretMailboxClient(),
+            screens = com.flagshipserver.app.api.MockScreensClient(),
+            commander = com.flagshipserver.app.core.MockBoxCommander(),
             pendingStore = storeWithPending(),
             now = { t0 + minute },
         )
@@ -157,10 +158,11 @@ class UpdateServerCardComposeTest {
 
     @Test fun sheetWithoutPending_showsThePicker() {
         val vm = UpdateServerViewModel(
-            username = "alice",
             serverFqdn = server,
             currentCommit = current,
             mailbox = MockSecretMailboxClient(),
+            screens = com.flagshipserver.app.api.MockScreensClient(),
+            commander = com.flagshipserver.app.core.MockBoxCommander(),
             pendingStore = InMemoryPendingUpdateStore(),
         )
         composeRule.setContent {

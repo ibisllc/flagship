@@ -587,11 +587,14 @@ class AppState(
 
     /** Take `/pods`' order when it is newer than the one held. A missing
      *  order never clears one (the owner's reorder may not have landed yet). */
-    fun applyDirectoryServerOrder(wire: ServerOrderWire?) {
-        val order = wire?.order ?: return
-        if (!order.user.equals(_currentUser.value, ignoreCase = true)) return
-        if (order.issuedAt <= _serverOrderIssuedAt.value) return
-        setServerOrder(order.stks, order.issuedAt)
+    fun applyDirectoryServerOrder(wire: ServerOrderWire?, stksOf: (accountId: String, serverIds: List<String>) -> List<String>) {
+        val c = wire?.command ?: return
+        if (c.op != "server.order" || c.issuedAt <= _serverOrderIssuedAt.value) return
+        // The command names servers by their ids in the account's state: this phone's own verified head maps them
+        // (nothing without a credential, or for another account).
+        val stks = stksOf(c.accountId, c.payload.order)
+        if (stks.isEmpty()) return
+        setServerOrder(stks, c.issuedAt)
     }
 
     /** New apps follow the current server (docs/app-placement.md §1), so a

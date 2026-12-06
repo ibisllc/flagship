@@ -41,12 +41,6 @@ class MockBoxDirect : JsonHttpTransport {
         val uri = java.net.URI(url)
         val host = uri.host.orEmpty()
         return when (method to uri.rawPath) {
-            "POST" to "/api/power" -> {
-                val r = json.decodeFromString(PowerOffOrderRequest.serializer(), body)
-                val mode = com.flagshipserver.app.core.PowerMode.fromWire(r.request.mode) ?: throw HttpException(400, "bad mode")
-                admin("power", com.flagshipserver.app.core.PowerOffOrder.canonicalBytes(r.request.serverId, mode, r.request.issuedAt), r.signature)
-                """{"ok":true,"mode":"${mode.wire}"}"""
-            }
             "POST" to "/api/journal" -> {
                 val r = json.decodeFromString(JournalRequestBody.serializer(), body)
                 """{"ok":true,"unit":"${r.request.unit}","lines":["gym: ${r.request.unit} started","gym: ${r.request.unit} is healthy"]}"""

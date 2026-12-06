@@ -4878,4 +4878,16 @@
     <string name="the_device_list_changed_meanwhile">La lista de dispositivos cambió mientras tanto. No se cambió nada. Vuelve a intentarlo.</string>
     <string name="remove_a_device_from_your_account">Quitar un dispositivo de tu cuenta</string>
     <string name="tick_what_it_may_do_widen">Marca lo que puede hacer. Añadir un permiso le da a este dispositivo lo que necesita para ello; añadir Administrador le da la clave de la cuenta.</string>
+    <string name="box_command_waiting_state">El servidor está esperando el estado más reciente de la cuenta. Inténtalo de nuevo en un minuto.</string>
+    <string name="box_command_not_allowed">Este dispositivo no tiene permiso para hacer eso. Pídeselo a un dispositivo administrador.</string>
+    <string name="box_command_in_progress">Esto ya se está ejecutando en el servidor.</string>
+    <string name="box_command_outcome_unknown">El servidor se reinició mientras hacía esto. Revisa el servidor y vuelve a intentarlo.</string>
+    <string name="box_command_too_old">Esta solicitud es demasiado antigua. Inténtalo de nuevo.</string>
+    <string name="box_command_unsupported">Este servidor aún no lo admite. Actualiza primero el servidor.</string>
+    <string name="box_command_not_in_account">Este servidor aún no está en la cuenta. Inténtalo de nuevo en un minuto.</string>
+    <string name="box_command_refused">El servidor rechazó esto (%1$s).</string>
+    <string name="update_release_not_listed">Este servidor no incluyó esa versión. Actualiza la lista de versiones e inténtalo de nuevo.</string>
+    <string name="unlock_v3_share_stale">La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo.</string>
+    <string name="unlock_v3_no_start_key">Este servidor aún no ha publicado su clave de arranque.</string>
+    <string name="unlock_v3_wrong_server">Este no es uno de tus servidores.</string>
 </resources>

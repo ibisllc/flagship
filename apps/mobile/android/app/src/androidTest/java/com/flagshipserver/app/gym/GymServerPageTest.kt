@@ -92,8 +92,8 @@ class GymServerPageTest : GymBase() {
 
     // ─── Update ──────────────────────────────────────────────────────────────
 
-    /** Update to latest signs the order with the admin root, deposits it on
-     *  `.com`, and the card shows it as sent. */
+    /** Update to latest signs a `server.update` command with the credential and sends it,
+     *  and the card shows it as sent. */
     @Test
     fun updateToLatestOrdersTheNewRelease() {
         openServer()
@@ -101,9 +101,9 @@ class GymServerPageTest : GymBase() {
         waitUntilExistsDesc("update-latest-btn", 15_000)
         gymShot("update-sheet")
         tapDesc("update-latest-btn")
-        assertSigned("server-update", "admin")
-        eventually(what = "the deposit") { mailboxMock.updateDeposits.size == 1 }
-        assertEquals("4b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c", mailboxMock.updateDeposits.single().second.order.targetCommit)
+        assertSigned("server.update", "credential")
+        eventually(what = "the command") { commander.sent.count { it.op == "server.update" } == 1 }
+        assertEquals("\"4b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c\"", commander.sent.single { it.op == "server.update" }.payload["release"].toString())
         waitUntilExistsDesc("sd-update-pending")
         gymShot("update-sent")
         tap("sheet-close")
@@ -121,9 +121,9 @@ class GymServerPageTest : GymBase() {
         waitText("Older releases don't have the fixes")
         gymShot("update-advanced")
         tapText("Go back")
-        assertSigned("server-update", "admin")
-        eventually(what = "the deposit") { mailboxMock.updateDeposits.size == 1 }
-        assertEquals("1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", mailboxMock.updateDeposits.single().second.order.targetCommit)
+        assertSigned("server.update", "credential")
+        eventually(what = "the command") { commander.sent.count { it.op == "server.update" } == 1 }
+        assertEquals("\"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b\"", commander.sent.single { it.op == "server.update" }.payload["release"].toString())
     }
 
     @Test
@@ -134,8 +134,8 @@ class GymServerPageTest : GymBase() {
         tapDesc("update-advanced")
         type("update-target-field", "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b")
         tapDesc("update-order-btn")
-        assertSigned("server-update", "admin")
-        eventually(what = "the deposit") { mailboxMock.updateDeposits.size == 1 }
+        assertSigned("server.update", "credential")
+        eventually(what = "the command") { commander.sent.count { it.op == "server.update" } == 1 }
     }
 
     // ─── Revoke, un-revoke, delete ───────────────────────────────────────────
@@ -214,7 +214,7 @@ class GymServerPageTest : GymBase() {
     // ─── Power ───────────────────────────────────────────────────────────────
 
     /** Each power button asks first; Cancel sends nothing, the confirm sends
-     *  an admin-signed order straight to the box. */
+     *  a signed command straight to the box. */
     @Test
     fun powerAsksThenSendsTheSignedOrder() {
         openServer()
@@ -222,14 +222,14 @@ class GymServerPageTest : GymBase() {
         waitText("restart?")
         tapText("Cancel")
         waitTextGone("will go offline.")
-        assertTrue(boxDirect.calls.none { it.path == "/api/power" })
+        assertTrue(commander.sent.none { it.op == "server.power" })
         tapDesc("sd-power-off")
         waitText("will go offline.")
         gymShot("power-confirm")
         composeRule.onNode(hasText("Lock and turn off") and androidx.compose.ui.test.hasClickAction() and !hasContentDescription("sd-power-off"))
             .performClick()
-        assertSigned("power", "admin")
-        eventually(what = "the order") { boxDirect.calls.any { it.path == "/api/power" && it.body.contains("\"off\"") } }
+        assertSigned("server.power", "credential")
+        eventually(what = "the order") { commander.sent.any { it.op == "server.power" && it.payload["action"]?.toString() == "\"power-off\"" } }
         waitText("This server is powering off")
         gymShot("powering-off")
     }

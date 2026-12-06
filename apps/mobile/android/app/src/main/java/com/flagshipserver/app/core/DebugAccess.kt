@@ -11,15 +11,15 @@ import java.util.Base64
 /**
  * Owner debug access (Kotlin mirror of packages/protocol/src/debugAccess.ts;
  * docs/recipe-delivery-and-remote-install.md "Debug access"): one SSH public
- * key the box lets in as `debug` until a set time, signed by the account's
- * admin root. Vectors: packages/protocol/test-vectors/debug-access/.
+ * key the box lets in as `debug` until a set time. Vectors: packages/protocol/test-vectors/debug-access/.
  *
  *   flagship/debug-access/v2|<serverDomain>|<sshPublicKey>|<issuedAt>|<expiresAt>
- *   flagship/debug-access-revoke/v1|<serverDomain>|<issuedAt>
+ *
+ * Only the create-time grant that rides the recipe uses this form now: turning debug access on, renewing and turning
+ * it off are `debug.grant` / `debug.revoke` commands (BoxCommand.kt; Q01 P32).
  */
 object DebugAccess {
     const val TAG = "flagship/debug-access/v2"
-    const val REVOKE_TAG = "flagship/debug-access-revoke/v1"
     const val HOUR_MS = 60L * 60 * 1000
     const val DEFAULT_MS = 24 * HOUR_MS
     const val MAX_MS = 7 * 24 * HOUR_MS
@@ -46,7 +46,6 @@ object DebugAccess {
     )
 
     data class Grant(val serverDomain: String, val sshPublicKey: String, val issuedAt: Long, val expiresAt: Long)
-    data class Revoke(val serverDomain: String, val issuedAt: Long)
 
     private val B64 = Regex("^[A-Za-z0-9+/]+={0,2}$")
 
@@ -104,26 +103,16 @@ object DebugAccess {
         return "$TAG|${g.serverDomain}|${g.sshPublicKey}|${g.issuedAt}|${g.expiresAt}".toByteArray(Charsets.UTF_8)
     }
 
-    fun revokeCanonicalBytes(r: Revoke): ByteArray {
-        guard("serverDomain", r.serverDomain)
-        return "$REVOKE_TAG|${r.serverDomain}|${r.issuedAt}".toByteArray(Charsets.UTF_8)
-    }
-
     /** Sign with the admin root (the IRK only on a box with none pinned). Throws the problem sentence. */
     fun sign(g: Grant, key: Ed25519Sign): String {
         grantProblem(g)?.let { throw IllegalArgumentException(it) }
         return HexUtil.encode(key.sign(canonicalBytes(g)))
     }
 
-    fun signRevoke(r: Revoke, key: Ed25519Sign): String = HexUtil.encode(key.sign(revokeCanonicalBytes(r)))
-
     fun verify(g: Grant, signatureHex: String, pub: ByteArray): Boolean {
         if (grantProblem(g) != null) return false
         return verifyBytes(canonicalBytes(g), signatureHex, pub)
     }
-
-    fun verifyRevoke(r: Revoke, signatureHex: String, pub: ByteArray): Boolean =
-        r.serverDomain.isNotEmpty() && verifyBytes(revokeCanonicalBytes(r), signatureHex, pub)
 
     private fun verifyBytes(bytes: ByteArray, signatureHex: String, pub: ByteArray): Boolean {
         val sig = HexUtil.decode(signatureHex) ?: return false
@@ -142,18 +131,9 @@ object DebugAccess {
         put("expiresAt", g.expiresAt)
     }
 
-    /** `{grant, signatureHex}`: the recipe's `debugGrant` sibling and the body of POST /api/screens/debug-access. */
+    /** `{grant, signatureHex}`: the recipe's `debugGrant` sibling. */
     fun envelopeJson(g: Grant, signatureHex: String): String = buildJsonObject {
         put("grant", grantJson(g))
-        put("signatureHex", signatureHex)
-    }.toString()
-
-    /** `{revoke, signatureHex}`: the body of POST /api/screens/debug-access/revoke. */
-    fun revokeJson(r: Revoke, signatureHex: String): String = buildJsonObject {
-        put("revoke", buildJsonObject {
-            put("serverDomain", r.serverDomain)
-            put("issuedAt", r.issuedAt)
-        })
         put("signatureHex", signatureHex)
     }.toString()
 }

@@ -297,12 +297,6 @@ interface ScreensClient {
     /** The FQDN of the box this client talks to, which a signed grant names. */
     suspend fun boxFqdn(): String? = null
 
-    /** `POST /api/screens/server-order` (docs/server-order.md): the owner's
-     *  signed order, the same wire posted to `.com`. 200 `{ok, adopted,
-     *  heldIssuedAt}`; 422 when it doesn't verify; a box from before answers 404. */
-    suspend fun deliverServerOrder(wire: com.flagshipserver.app.core.ServerOrderWire): ServerOrderDeliveryResponse =
-        throw ScreensError.NotImplemented("server order")
-
     /** `POST /api/screens/serving` (serving-wiring.md section 3): hand the box the owner's serving
      *  policy, leases and delegations; it verifies each under its pinned admin key before keeping it. */
     suspend fun postServing(body: BoxServingPost): BoxServingAck =
@@ -317,12 +311,6 @@ interface ScreensClient {
      *  pinned key. 403 when the box can't verify it. */
     suspend fun postServerWildcardGrant(issuedAt: Long, signatureHex: String): Unit =
         throw ScreensError.NotImplemented("server wildcard grant")
-
-    /** `POST /api/screens/debug-access` with `{grant, signatureHex}` (the JSON
-     *  string from DebugAccess.envelopeJson). A refusal carries the box's
-     *  sentence (`boxError()`); a box from before answers 404. */
-    suspend fun debugAccessGrant(bodyJson: String): DebugAccessChangeResponse =
-        throw ScreensError.NotImplemented("debug access")
 
     /** `POST /api/screens/box-release {order, signatureHex, pqSignature?}`: wipes a retail box.
      *  A refusal carries a `release-*` code (`ReleaseThisBox.refusal`). */
@@ -430,10 +418,6 @@ interface ScreensClient {
     suspend fun rejectPublisher(serviceId: String): Unit =
         throw ScreensError.NotImplemented("publisher key")
 
-    /** `POST /api/screens/debug-access/revoke` with `{revoke, signatureHex}`. */
-    suspend fun debugAccessRevoke(bodyJson: String): DebugAccessChangeResponse =
-        throw ScreensError.NotImplemented("debug access")
-
     /** `GET /api/screens/direct-access` (docs/direct-access-and-domains.md §7). A box from before answers 404. */
     suspend fun directAccess(): com.flagshipserver.app.core.DirectAccess.View =
         throw ScreensError.NotImplemented("direct access")
@@ -506,9 +490,6 @@ interface ScreensClient {
         throw ScreensError.NotImplemented("saved backups")
     suspend fun depositBackupKeys(req: BackupKeysRequest): SavedBackupsView =
         throw ScreensError.NotImplemented("saved backups")
-    /** 202 `{archiveId}`; 409 `code: no-keys` when the box has no keys, 409 when busy. */
-    suspend fun runBackupNow(): BackupRunResponse =
-        throw ScreensError.NotImplemented("saved backups")
     /** ≤ 4 MiB of a saved backup's one `.flagship` file, from [offset]. */
     suspend fun savedBackupBundleChunk(archiveId: String, offset: Long): ByteArray =
         throw ScreensError.NotImplemented("saved backups")
@@ -542,9 +523,6 @@ interface ScreensClient {
 
     // The backup policy and the size limit it puts on app data.
     suspend fun backupPolicy(): BackupPolicyView =
-        throw ScreensError.NotImplemented("backup policy")
-    /** 403 not an admin / another server, 409 `code: over-backup-limit` or a newer policy, all `{error}`. */
-    suspend fun setBackupPolicy(req: BackupPolicyRequest): BackupPolicyView =
         throw ScreensError.NotImplemented("backup policy")
 
     // Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10), owner sessions only.

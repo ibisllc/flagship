@@ -511,7 +511,7 @@ class GymOctoberTest : GymBase() {
         waitUntilExists("sd-leader-pending", timeoutMs = 15_000)
         composeRule.onNodeWithTag("sd-leader-status").assertTextContains("This server leads")
         gymShot("server-order-pending")
-        assertSigned("server-order", "admin")
+        assertSigned("server.order", "credential")
 
         // Home shows Office as the leader, in gray, until it confirms.
         Espresso.pressBack()

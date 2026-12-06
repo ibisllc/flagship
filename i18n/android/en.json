@@ -19992,5 +19992,53 @@
   "tick_what_it_may_do_widen": {
     "en": "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.",
     "ctx": "ui/screens/TrustedDevicesScreen.kt Edit permissions (Q01 P28 follow-up: widening)"
+  },
+  "box_command_waiting_state": {
+    "en": "The server is waiting for the latest account state. Try again in a minute.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_not_allowed": {
+    "en": "This device isn't allowed to do that. Ask an admin device.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_in_progress": {
+    "en": "This is already running on the server.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_outcome_unknown": {
+    "en": "The server restarted while doing this. Check the server, then try again.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_too_old": {
+    "en": "This request is too old. Try again.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_unsupported": {
+    "en": "This server doesn't support that yet. Update the server first.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_not_in_account": {
+    "en": "This server isn't in the account yet. Try again in a minute.",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "box_command_refused": {
+    "en": "The server refused this (%1$s).",
+    "ctx": "core/BoxCommand.kt refusal sentence (Q01 P32)"
+  },
+  "update_release_not_listed": {
+    "en": "This server didn't list that release. Update the release list and try again.",
+    "ctx": "Q01 P32 box commands (from the iOS wording)"
+  },
+  "unlock_v3_share_stale": {
+    "en": "This server's start-up key changed. Wait a moment and try again.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
+  },
+  "unlock_v3_no_start_key": {
+    "en": "This server hasn't published its start-up key yet.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
+  },
+  "unlock_v3_wrong_server": {
+    "en": "This isn't one of your servers.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
   }
 }

@@ -118,59 +118,6 @@ class ServerMigrationFlowTest {
         )
         assertTrue(verifies(HexUtil.decode(body.signature)!!, bytes, adminKp.publicKey))
     }
-
-    // ── Freeze deposit ────────────────────────────────────────────────────────
-
-    @Test
-    fun freezeDepositReusesDecommissionCanonicalWithFinalBackupForced() {
-        val body = ServerMigrationFlow.buildFreezeDeposit(
-            serverFqdn = server, username = username,
-            irk = irk, irkPubHex = irkPubHex, orderKey = null,
-            oldStkPubHex = "AB".repeat(32),
-            disposition = "wipe-after-handoff",
-            issuedAt = 1700L,
-            nonce = ByteArray(32) { 7 },
-            authNonce = ByteArray(32) { 8 },
-        )
-        // The freeze handler's session constraints, satisfied by construction:
-        // targets the old instance (lowercased), finalBackup === true,
-        // disposition matches.
-        assertEquals(oldStk, body.order.retiredStkPubHex)
-        assertTrue("the final delta IS the point of the freeze", body.order.finalBackup)
-        assertEquals("wipe-after-handoff", body.order.diskDisposition)
-
-        // The signature is the EXISTING ServerDecommissionOrder canonical —
-        // no migration-specific re-implementation.
-        val bytes = ServerDecommissionOrder.canonicalBytes(
-            podCanonical = body.order.podCanonical,
-            retiredStkPubHex = body.order.retiredStkPubHex,
-            finalBackup = body.order.finalBackup,
-            diskDisposition = body.order.diskDisposition,
-            backupEpoch = body.order.backupEpoch,
-            nonce = body.order.nonce,
-            issuedAt = body.order.issuedAt,
-        )
-        assertTrue(verifies(HexUtil.decode(body.signature)!!, bytes, irkKp.publicKey))
-    }
-
-    @Test
-    fun freezeDepositRejectsWipeNowAndJunkDispositions() {
-        for (bad in listOf("wipe-now", "nuke", "")) {
-            try {
-                ServerMigrationFlow.buildFreezeDeposit(
-                    serverFqdn = server, username = username,
-                    irk = irk, irkPubHex = irkPubHex, orderKey = null,
-                    oldStkPubHex = oldStk, disposition = bad,
-                    issuedAt = 1700L,
-                    nonce = ByteArray(32) { 7 },
-                    authNonce = ByteArray(32) { 8 },
-                )
-                fail("disposition $bad must be rejected")
-            } catch (_: ServerMigrationFlow.MigrationFlowException) {
-                // expected
-            }
-        }
-    }
 }
 
 /** The 8-step timeline + waiting-copy mapping (mirror of iOS

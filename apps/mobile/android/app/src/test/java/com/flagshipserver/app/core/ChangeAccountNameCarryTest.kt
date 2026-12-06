@@ -64,6 +64,7 @@ class ChangeAccountNameCarryTest {
 
     private val server = MockFlagshipServerClient()
     private val mailbox = MockSecretMailboxClient()
+    private val commander = MockBoxCommander()
     private val direct = MockDirectNamesClient()
     private val voici = MockVoiciClient(now = { now })
     private val app = AppState()
@@ -132,7 +133,7 @@ class ChangeAccountNameCarryTest {
             voici = voici, mailbox = mailbox, direct = direct, box = { null },
             renewer = { u -> ServingRenewer(u, mailbox, null, renewalKey = { null }, silentAdminRoot = { null }, deviceKeyPub = { null },
                 delegation = { _, _ -> null }, recordDelegation = {}, now = { now }) },
-            apex = "flagship.services", now = { now },
+            apex = "flagship.services", commander = commander, now = { now },
         )
         return SettingsNameChoiceOps(com, app, reads, reHome, carrier, { keys }) { _, n, _ -> adopted += n }
     }
@@ -144,10 +145,9 @@ class ChangeAccountNameCarryTest {
         assertTrue("own-grant" in revoked && "their-grant" in revoked)
 
         // The server order.
-        val (orderUser, wire) = mailbox.serverOrders.last()
-        assertEquals(new, orderUser)
-        assertEquals(new, wire.order.user)
-        assertEquals(listOf(stk), wire.order.stks)
+        val order = commander.sent.last { it.op == "server.order" }
+        assertEquals(BoxCommandDelivery.LANE, order.delivery)
+        assertEquals(listOf(stk), (order.payload["order"] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content })
 
         // The serving setting for the server's new name, one generation up, and its first lease.
         val (policyUser, posted) = mailbox.servingPolicies.last()

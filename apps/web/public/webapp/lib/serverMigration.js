@@ -4,7 +4,7 @@
 // migration session on `.com`, the owner provisions a provisional second pod
 // (a NORMAL add-server recipe — nothing migration-specific in it), the new
 // box attaches + pre-seeds from peer-backup, and the phone drives
-// confirm-ready → freeze (the graceful-decommission deposit, reused verbatim)
+// confirm-ready → freeze (the owner's `server.decommission` command, after-migrate)
 // → the new box takes over the name.
 //
 // Canonical bytes here are built byte-identical to @flagship/protocol's
@@ -40,11 +40,9 @@
 
 import { controlApex } from "./apex.js";
 import { signDepositedOrder } from "./adminSigning.js";
-import {
-  buildMailboxAuth,
-  buildDecommissionOrder,
-  canonicalDecommissionBytes,
-} from "./serverReplacement.js";
+import { buildMailboxAuth } from "./serverReplacement.js";
+import { serverIdOf, signBoxCommand } from "./boxCommand.js";
+import { getSession } from "./state.js";
 
 import { tr } from "./i18n.js";
 // ---- Canonical-bytes tags — MUST match @flagship/protocol ----
@@ -255,41 +253,26 @@ export function abortMigration(args, deps = {}) {
 }
 
 /**
- * Phase 5 — freeze: EXACTLY the graceful-decommission deposit (the eviction
- * lane is reused verbatim), posted to the session-validated /migration/freeze
- * route. The order targets the session's OLD instance, always carries a final
- * backup (the final delta the new box restores before take-over), and must
- * match the migration order's disposition.
+ * Phase 5 — freeze: the owner's `server.decommission` command v1 (`order:lifecycle`, F; Q01 P29), mode `after-migrate`,
+ * for the migrating instance, posted to the session-validated /migration/freeze route as `{ command }`. `.com` checks
+ * the command names that instance and hands it to the box command lane; the old box verifies it on its own head. The
+ * migration is always wipe-after-handoff, which the mode says.
  */
 export async function freezeMigration(args, deps = {}) {
-  const { serverDomain, username, session, umk, irkPubHex, signWithIrk } = args;
+  const { serverDomain, session } = args;
   if (!serverDomain) throw err("serverDomain required", 400);
   if (!session || !session.oldStkPubHex) throw err("no migration session", 400);
-  if (!(umk instanceof Uint8Array) || typeof signWithIrk !== "function") {
-    throw err("unlock the webapp first", 400);
-  }
+  if (session.disposition !== "wipe-after-handoff") throw err("invalid migration disposition", 400);
   const f = deps.fetch || fetch;
-  const toHex = deps.bytesToHex || defaultBytesToHex;
   const origin = deps.origin || controlApex();
 
-  // backupEnrolled:true forces finalBackup=true — the freeze handler rejects
-  // a no-final-backup order (the final delta IS the point of the freeze).
-  const order = buildDecommissionOrder({
-    serverDomain,
-    retiredStkPubHex: String(session.oldStkPubHex).toLowerCase(),
-    disposition: session.disposition,
-    backupEnrolled: true,
-    now: deps.now,
-    getRandomValues: deps.getRandomValues,
-  });
-  const sig = await signWithIrk(umk, canonicalDecommissionBytes(order));
-  const mailboxAuth = await buildMailboxAuth({ username, umk, signWithIrk, irkPubHex }, deps);
-  const body = await postDeposit(
-    `${origin}/api/server/${encodeURIComponent(serverDomain)}/migration/freeze`,
-    { ...mailboxAuth, order, signature: toHex(sig) },
-    f,
-  );
-  return { ok: true, order, body };
+  const account = deps.accountSession ?? getSession();
+  const serverId = serverIdOf(account, serverDomain);
+  if (!serverId) throw err(tr("This server isn't in the account yet. Try again in a minute."), 400);
+  const payload = { mode: "after-migrate" };
+  const command = await (deps.sign ?? ((p) => signBoxCommand(account, { op: "server.decommission", serverId, payload: p })))(payload);
+  const body = await postDeposit(`${origin}/api/server/${encodeURIComponent(serverDomain)}/migration/freeze`, { command }, f);
+  return { ok: true, command, body };
 }
 
 // ---------------------------------------------------------------------------

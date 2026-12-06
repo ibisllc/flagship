@@ -4877,4 +4877,16 @@
     <string name="the_device_list_changed_meanwhile">その間にデバイスの一覧が変わりました。何も変更されていません。もう一度お試しください。</string>
     <string name="remove_a_device_from_your_account">アカウントからデバイスを削除</string>
     <string name="tick_what_it_may_do_widen">このデバイスに許可する操作にチェックを入れます。権限を追加すると必要な鍵が渡されます。管理者を追加するとアカウントの鍵が渡されます。</string>
+    <string name="box_command_waiting_state">サーバーはアカウントの最新の状態を待っています。1分後にもう一度お試しください。</string>
+    <string name="box_command_not_allowed">このデバイスにはその操作が許可されていません。管理者デバイスに依頼してください。</string>
+    <string name="box_command_in_progress">これはすでにサーバーで実行中です。</string>
+    <string name="box_command_outcome_unknown">この処理中にサーバーが再起動しました。サーバーを確認してから、もう一度お試しください。</string>
+    <string name="box_command_too_old">このリクエストは古すぎます。もう一度お試しください。</string>
+    <string name="box_command_unsupported">このサーバーはまだそれに対応していません。先にサーバーを更新してください。</string>
+    <string name="box_command_not_in_account">このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。</string>
+    <string name="box_command_refused">サーバーがこれを拒否しました（%1$s）。</string>
+    <string name="update_release_not_listed">このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。</string>
+    <string name="unlock_v3_share_stale">このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。</string>
+    <string name="unlock_v3_no_start_key">このサーバーはまだ起動キーを公開していません。</string>
+    <string name="unlock_v3_wrong_server">これはあなたのサーバーではありません。</string>
 </resources>

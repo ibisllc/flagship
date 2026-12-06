@@ -345,10 +345,11 @@ fun ServerDetailScreen(
 
         // Owner debug access: a banner while it's on, the controls further down.
         val loadedDetail = (detail as? LoadingState.Loaded)?.value
-        val debugVm = remember(loadedDetail?.serverFqdn, client) {
+        val boxCommander = com.flagshipserver.app.core.LocalBoxCommander.current
+        val debugVm = remember(loadedDetail?.serverFqdn, boxCommander) {
             val fqdn = loadedDetail?.serverFqdn
-            if (fqdn != null && client != null) {
-                com.flagshipserver.app.viewmodels.DebugAccessViewModel(fqdn, client, loadedDetail.debugAccess)
+            if (fqdn != null) {
+                com.flagshipserver.app.viewmodels.DebugAccessViewModel(fqdn, boxCommander, loadedDetail.debugAccess)
             } else {
                 null
             }
@@ -688,13 +689,20 @@ private fun BootUnlockApprovalCard(
                             strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
                         ),
                     )
-                    // Keep the lease id the approval returned: it is the kill switch's handle.
-                    object : ApprovalSource {
-                        override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?) =
-                            inner.approvePendingUnlock(serverDomain, depositAutoLease, acceptFirstSightKey)
-                                .also { id -> if (id != null) store.setLeaseId(serverDomain, id) }
-                        override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?) =
-                            inner.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+                    // A start-up unlock is answered on unlock v3 with this phone's own credential (Q01 P20); the
+                    // serve authorization (entitlement) stays with the coordinator.
+                    if (com.flagshipserver.app.core.Variant.usesMockClients) {
+                        // The mock gym has no credential: its unlock stays on the scripted mailbox, and keeps the
+                        // lease id the approval returned (the kill switch's handle).
+                        object : ApprovalSource {
+                            override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?) =
+                                inner.approvePendingUnlock(serverDomain, depositAutoLease, acceptFirstSightKey)
+                                    .also { id -> if (id != null) store.setLeaseId(serverDomain, id) }
+                            override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?) =
+                                inner.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+                        }
+                    } else {
+                        com.flagshipserver.app.viewmodels.UnlockV3ApprovalSource(com.flagshipserver.app.keystore.PhoneBootUnlock.live(mailbox, context), inner)
                     }
                 }
             },
@@ -1272,14 +1280,13 @@ private fun PowerCard(serverDomain: String, isLuks: Boolean = true) {
     val username by app.currentUser.collectAsState()
 
     val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val lockStore = remember { BootLockStateStore.from(context) }
     val vm = remember(serverDomain) {
         PowerOffViewModel(
             serverDomain = serverDomain,
-            // Slice D — power-off is SENSITIVE: the biometric gate signs with the
-            // admin master root when this device holds one (else the owner IRK,
-            // the key the daemon's /api/power pins on a legacy box). Never silent.
-            signer = { reason -> Keystore.adminSigningKey(reason) },
+            // The power order is a `server.power` command signed with this phone's credential (Q01 P32).
+            commander = commander,
             // SEC-LOCK-001: the lock itself is recorded at the boot service (account key).
             bootLock = if (isLuks) BootLock(mailbox) else null,
             lockStore = lockStore,
@@ -1315,17 +1322,6 @@ private fun PowerCard(serverDomain: String, isLuks: Boolean = true) {
                         Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.semantics { contentDescription = "sd-lock-summary" })
                     }
-                }
-                (phase as? PowerOffPhase.LockUnconfirmed)?.let { u ->
-                    // A restart was NOT sent: it could not be locked at the boot service.
-                    Text(u.message, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.semantics { contentDescription = "sd-lock-unconfirmed" })
-                    FSSecondaryButton(
-                        label = stringResource(R.string.shut_down),
-                        onClick = { scope.launch { vm.shutDownInstead(); refreshLock() } },
-                        block = true,
-                        modifier = Modifier.semantics { contentDescription = "sd-shutdown-instead" },
-                    )
                 }
                 FSSecondaryButton(
                     label = if (busy) stringResource(R.string.working) else offLabel,
@@ -1525,6 +1521,7 @@ internal fun UpdateServerCard(
     val mailbox = LocalSecretMailboxClient.current
     val screens = LocalScreensClient.current
     val toasts = LocalToastCenter.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val username by app.currentUser.collectAsState()
@@ -1537,10 +1534,11 @@ internal fun UpdateServerCard(
     // box's latest report; the pending order survives in the store.
     val vm = remember(serverDomain, currentCommit, username) {
         UpdateServerViewModel(
-            username = username ?: "",
             serverFqdn = serverDomain,
             currentCommit = currentCommit,
             mailbox = mailbox,
+            screens = screens,
+            commander = commander,
             now = clock,
             pendingStore = store,
         ).also { it.reconcile(currentCommit, lastUpdate) }
@@ -2096,6 +2094,7 @@ private fun MigrateServerButton(serverDomain: String) {
     val app = LocalAppState.current
     val mailbox = LocalSecretMailboxClient.current
     val screens = LocalScreensClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val context = LocalContext.current
     val username by app.currentUser.collectAsState()
     var showSheet by remember { mutableStateOf(false) }
@@ -2115,6 +2114,7 @@ private fun MigrateServerButton(serverDomain: String) {
                 username = username ?: "",
                 mailbox = mailbox,
                 screens = screens,
+                commander = commander,
                 holdStore = com.flagshipserver.app.core.MigrationHoldStore.from(context),
             )
         }
@@ -2144,6 +2144,7 @@ private fun DangerZoneCard(pod: com.flagshipserver.app.core.PodInfo, canTransfer
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
     val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val toasts = LocalToastCenter.current
     val scope = rememberCoroutineScope()
     val username by app.currentUser.collectAsState()
@@ -2188,7 +2189,7 @@ private fun DangerZoneCard(pod: com.flagshipserver.app.core.PodInfo, canTransfer
                 scope.launch {
                     try {
                         com.flagshipserver.app.core.deleteServer(
-                            pod, app, server, mailbox, toasts, onDeleted = onDeleted,
+                            pod, app, server, commander, toasts, onDeleted = onDeleted,
                         )
                     } finally {
                         deleting = false

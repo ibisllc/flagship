@@ -70,8 +70,8 @@
           "status": "present",
           "anchors": [
             [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/ServerOrder.kt",
-              "flagship/server-order/v1"
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/ServerOrderSaver.kt",
+              "op = \"server.order\""
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/ServerOrderList.kt",

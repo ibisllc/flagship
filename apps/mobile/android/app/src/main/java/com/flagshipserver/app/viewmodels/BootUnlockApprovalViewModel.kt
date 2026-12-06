@@ -48,6 +48,23 @@ class CoordinatorApprovalSource(
         coordinator.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
 }
 
+/**
+ * The approval source of this phone's own credential (Q01 P20): a start-up unlock is answered on unlock v3 (`flow`); the
+ * serve authorization (entitlement) request stays with [entitlement] until it moves onto a command.
+ */
+class UnlockV3ApprovalSource(
+    private val flow: com.flagshipserver.app.core.BootUnlockV3Flow,
+    private val entitlement: ApprovalSource,
+) : ApprovalSource {
+    override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?): String? {
+        flow.respond(serverDomain)
+        return null
+    }
+
+    override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?): String? =
+        entitlement.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+}
+
 class BootUnlockApprovalViewModel(
     private val serverDomain: String,
     /** Builds the live approval source for the active account, or null when no
@@ -156,6 +173,8 @@ class BootUnlockApprovalViewModel(
             State.ConfirmCode(e.look)
         } catch (e: SecretRequestCoordinator.CoordinatorException.Refused) {
             State.Failed(e.reason.message())
+        } catch (e: com.flagshipserver.app.core.BootUnlockV3Flow.Refused) {
+            State.Failed(e.sentence)
         } catch (e: BoxKeyChangedException) {
             State.KeyChanged(e)
         } catch (t: Throwable) {

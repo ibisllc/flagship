@@ -4878,4 +4878,16 @@
     <string name="the_device_list_changed_meanwhile">Die Geräteliste hat sich inzwischen geändert. Es wurde nichts geändert. Versuche es erneut.</string>
     <string name="remove_a_device_from_your_account">Ein Gerät aus deinem Konto entfernen</string>
     <string name="tick_what_it_may_do_widen">Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel.</string>
+    <string name="box_command_waiting_state">Der Server wartet auf den neuesten Kontostand. Versuche es in einer Minute erneut.</string>
+    <string name="box_command_not_allowed">Dieses Gerät darf das nicht. Frag ein Admin-Gerät.</string>
+    <string name="box_command_in_progress">Das läuft bereits auf dem Server.</string>
+    <string name="box_command_outcome_unknown">Der Server wurde dabei neu gestartet. Prüfe den Server und versuche es dann erneut.</string>
+    <string name="box_command_too_old">Diese Anfrage ist zu alt. Versuche es erneut.</string>
+    <string name="box_command_unsupported">Dieser Server unterstützt das noch nicht. Aktualisiere zuerst den Server.</string>
+    <string name="box_command_not_in_account">Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut.</string>
+    <string name="box_command_refused">Der Server hat das abgelehnt (%1$s).</string>
+    <string name="update_release_not_listed">Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut.</string>
+    <string name="unlock_v3_share_stale">Der Startschlüssel dieses Servers hat sich geändert. Warte einen Moment und versuche es erneut.</string>
+    <string name="unlock_v3_no_start_key">Dieser Server hat seinen Startschlüssel noch nicht veröffentlicht.</string>
+    <string name="unlock_v3_wrong_server">Das ist keiner deiner Server.</string>
 </resources>
