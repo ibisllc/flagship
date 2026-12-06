@@ -3,8 +3,11 @@
 // (docs/outbound-proxy.md): the initramfs has no Node, so the unlock calls are
 // sealed here and carried to the relay by curl.
 //
-// One suite only, matching packages/protocol/src/ohttp.ts:
-// DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM.
+// One suite only, matching packages/protocol/src/ohttp.ts: the X-Wing KEM
+// (ML-KEM-768 + X25519; HPKE id 0x647a), HKDF-SHA256, AES-128-GCM. The
+// classical DHKEM(X25519) suite is refused (pq-inventory B-14). X-Wing's
+// shared secret is 32 bytes and binding, so it feeds the HPKE key schedule
+// directly.
 package ohttp
 
 import (
@@ -16,19 +19,27 @@ import (
 	"errors"
 	"io"
 
+	"github.com/cloudflare/circl/kem/xwing"
 	"golang.org/x/crypto/curve25519"
 	"golang.org/x/crypto/hkdf"
 )
 
 const (
-	kemX25519  = 0x0020
+	kemXWing   = 0x647a
 	kdfSHA256  = 0x0001
 	aeadAES128 = 0x0001
 	nk         = 16
 	nn         = 12
 	nh         = 32
-	nenc       = 32
+	npk        = xwing.PublicKeySize
+	neseed     = 64
 	secretLen  = 16 // max(Nn, Nk)
+)
+
+// EncLen is the X-Wing encapsulation; ContextLen is what ohttp-seal writes (hex) for ohttp-open: enc || response secret.
+const (
+	EncLen     = xwing.CiphertextSize
+	ContextLen = EncLen + secretLen
 )
 
 // KeyConfig is one gateway key configuration (RFC 9458 §3).
@@ -37,16 +48,41 @@ type KeyConfig struct {
 	PublicKey []byte
 }
 
-// ParseKeyConfig accepts a configuration only if it offers our KEM and suite.
+// validatePublicKey is the X-Wing public key check of pq-suites.md section 4.2: the ML-KEM part passes the FIPS 203
+// 7.2 modulus check (every 12-bit coefficient below 3329) and the X25519 part is not a small-order point.
+func validatePublicKey(pk []byte) error {
+	if len(pk) != npk {
+		return errors.New("bad public key length")
+	}
+	for i := 0; i+3 <= 1152; i += 3 {
+		a := int(pk[i]) | int(pk[i+1]&0x0f)<<8
+		b := int(pk[i+1]>>4) | int(pk[i+2])<<4
+		if a >= 3329 || b >= 3329 {
+			return errors.New("bad public key")
+		}
+	}
+	scalar := make([]byte, 32)
+	scalar[0] = 8
+	scalar[31] = 0x40
+	if _, err := curve25519.X25519(scalar, pk[1184:]); err != nil {
+		return errors.New("bad public key")
+	}
+	return nil
+}
+
+// ParseKeyConfig accepts a configuration only if it offers our KEM (with a valid key) and suite.
 func ParseKeyConfig(b []byte) (KeyConfig, error) {
-	if len(b) < 1+2+nenc+2 {
+	if len(b) < 1+2+npk+2 {
 		return KeyConfig{}, errors.New("key config too short")
 	}
-	if binary.BigEndian.Uint16(b[1:3]) != kemX25519 {
+	if binary.BigEndian.Uint16(b[1:3]) != kemXWing {
 		return KeyConfig{}, errors.New("unsupported KEM")
 	}
-	pub := append([]byte(nil), b[3:3+nenc]...)
-	o := 3 + nenc
+	pub := append([]byte(nil), b[3:3+npk]...)
+	if err := validatePublicKey(pub); err != nil {
+		return KeyConfig{}, err
+	}
+	o := 3 + npk
 	n := int(binary.BigEndian.Uint16(b[o : o+2]))
 	o += 2
 	if n%4 != 0 || o+n != len(b) {
@@ -77,8 +113,7 @@ func cat(parts ...[]byte) []byte {
 }
 
 var (
-	kemSuite  = cat([]byte("KEM"), u16(kemX25519))
-	hpkeSuite = cat([]byte("HPKE"), u16(kemX25519), u16(kdfSHA256), u16(aeadAES128))
+	hpkeSuite = cat([]byte("HPKE"), u16(kemXWing), u16(kdfSHA256), u16(aeadAES128))
 	hpkeV1    = []byte("HPKE-v1")
 )
 
@@ -116,27 +151,26 @@ func gcm(key []byte) cipher.AEAD {
 }
 
 // EncapsulateRequest seals a Binary HTTP request for the gateway. A nil
-// ephemeral key draws a fresh one (the argument is a test seam).
-func EncapsulateRequest(cfg KeyConfig, request, ephemeral []byte) ([]byte, Context, error) {
-	skE := ephemeral
-	if skE == nil {
-		skE = make([]byte, 32)
-		if _, err := rand.Read(skE); err != nil {
+// eseed (64 bytes) draws fresh randomness (the argument is a test seam).
+func EncapsulateRequest(cfg KeyConfig, request, eseed []byte) ([]byte, Context, error) {
+	if eseed == nil {
+		eseed = make([]byte, neseed)
+		if _, err := rand.Read(eseed); err != nil {
 			return nil, Context{}, err
 		}
 	}
-	enc, err := curve25519.X25519(skE, curve25519.Basepoint)
+	if len(eseed) != neseed {
+		return nil, Context{}, errors.New("eseed must be 64 bytes")
+	}
+	if err := validatePublicKey(cfg.PublicKey); err != nil {
+		return nil, Context{}, err
+	}
+	shared, enc, err := xwing.Encapsulate(cfg.PublicKey, eseed)
 	if err != nil {
 		return nil, Context{}, err
 	}
-	dh, err := curve25519.X25519(skE, cfg.PublicKey)
-	if err != nil {
-		return nil, Context{}, err
-	}
-	eae := labeledExtract(kemSuite, nil, "eae_prk", dh)
-	shared := labeledExpand(kemSuite, eae, "shared_secret", cat(enc, cfg.PublicKey), 32)
 
-	hdr := cat([]byte{cfg.KeyID}, u16(kemX25519), u16(kdfSHA256), u16(aeadAES128))
+	hdr := cat([]byte{cfg.KeyID}, u16(kemXWing), u16(kdfSHA256), u16(aeadAES128))
 	info := cat([]byte("message/bhttp request"), []byte{0}, hdr)
 	pskIDHash := labeledExtract(hpkeSuite, nil, "psk_id_hash", nil)
 	infoHash := labeledExtract(hpkeSuite, nil, "info_hash", info)

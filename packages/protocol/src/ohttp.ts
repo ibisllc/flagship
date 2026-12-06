@@ -5,30 +5,36 @@
 // but only ciphertext; `.com`'s gateway sees the request but only the relay's
 // address.
 //
-// One suite only: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM
-// (RFC 9180 ids 0x0020 / 0x0001 / 0x0001), the suite of RFC 9458's example.
-// Pure JS (noble), so the same code runs in the Worker, the daemon and Node
-// scripts.
+// One suite only: the X-Wing KEM (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem; HPKE id 0x647a of
+// draft-ietf-hpke-pq), HKDF-SHA256, AES-128-GCM (RFC 9180 ids 0x647a / 0x0001 / 0x0001). The classical suite of RFC
+// 9458's example (DHKEM X25519, id 0x0020) is refused everywhere: a recorded relay session must not open under a
+// future quantum computer (pq-inventory B-14). X-Wing's shared secret is already a 32-byte binding KEM secret, so it
+// feeds the HPKE key schedule directly (no DHKEM extract/expand). Pure JS (noble), so the same code runs in the
+// Worker, the daemon and Node scripts.
 
-import { x25519 } from "@noble/curves/ed25519.js";
+import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
 import { gcm } from "@noble/ciphers/aes";
 import { extract as hkdfExtract, expand as hkdfExpand } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import { randomBytes } from "@noble/hashes/utils";
+import { hybridSealKeygen, parseHybridSealPublicKey } from "./pqHybrid.js";
 import type { Bytes } from "./types.js";
 
 export const OHTTP_REQUEST_MEDIA_TYPE = "message/ohttp-req";
 export const OHTTP_RESPONSE_MEDIA_TYPE = "message/ohttp-res";
 export const OHTTP_KEYS_MEDIA_TYPE = "application/ohttp-keys";
 
-export const KEM_X25519_HKDF_SHA256 = 0x0020;
+export const KEM_XWING = 0x647a;
 export const KDF_HKDF_SHA256 = 0x0001;
 export const AEAD_AES_128_GCM = 0x0001;
 
 const NK = 16;
 const NN = 12;
 const NH = 32;
-const NENC = 32;
+const NENC = 1120;
+const NPK = 1216;
+const NSEED = 32;
+const NESEED = 64;
 
 const te = new TextEncoder();
 
@@ -50,8 +56,7 @@ function u16(n: number): Uint8Array {
 
 // ---------------------------------------------------------------- HPKE (RFC 9180, base mode)
 
-const KEM_SUITE = concat(te.encode("KEM"), u16(KEM_X25519_HKDF_SHA256));
-const HPKE_SUITE = concat(te.encode("HPKE"), u16(KEM_X25519_HKDF_SHA256), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM));
+const HPKE_SUITE = concat(te.encode("HPKE"), u16(KEM_XWING), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM));
 const HPKE_V1 = te.encode("HPKE-v1");
 
 function labeledExtract(suite: Bytes, salt: Bytes, label: string, ikm: Bytes): Uint8Array {
@@ -60,11 +65,6 @@ function labeledExtract(suite: Bytes, salt: Bytes, label: string, ikm: Bytes): U
 
 function labeledExpand(suite: Bytes, prk: Bytes, label: string, info: Bytes, len: number): Uint8Array {
   return hkdfExpand(sha256, prk, concat(u16(len), HPKE_V1, suite, te.encode(label), info), len);
-}
-
-function kemSharedSecret(dh: Bytes, enc: Bytes, pkR: Bytes): Uint8Array {
-  const eaePrk = labeledExtract(KEM_SUITE, new Uint8Array(0), "eae_prk", dh);
-  return labeledExpand(KEM_SUITE, eaePrk, "shared_secret", concat(enc, pkR), 32);
 }
 
 interface HpkeContext {
@@ -94,27 +94,27 @@ function hpkeExport(ctx: HpkeContext, exporterContext: Bytes, len: number): Uint
 
 export interface OhttpKeyConfig {
   keyId: number;
-  /** X25519 public key, 32 bytes. */
+  /** X-Wing public key, 1216 bytes. */
   publicKey: Uint8Array;
 }
 
 export interface OhttpGatewayKey extends OhttpKeyConfig {
-  /** X25519 private key, 32 bytes. */
+  /** X-Wing secret key: the 32-byte seed. */
   privateKey: Uint8Array;
 }
 
-/** A gateway key from a 32-byte X25519 private key. */
+/** A gateway key from a 32-byte X-Wing seed. */
 export function ohttpGatewayKey(keyId: number, privateKey: Bytes): OhttpGatewayKey {
   if (!Number.isInteger(keyId) || keyId < 0 || keyId > 255) throw new Error("keyId must be 0..255");
-  if (privateKey.length !== 32) throw new Error("privateKey must be 32 bytes");
-  return { keyId, privateKey: Uint8Array.from(privateKey), publicKey: x25519.getPublicKey(privateKey) };
+  if (privateKey.length !== NSEED) throw new Error("privateKey must be a 32-byte X-Wing seed");
+  return { keyId, privateKey: Uint8Array.from(privateKey), publicKey: hybridSealKeygen(privateKey).publicKey };
 }
 
 /** One key configuration: key id, KEM, public key, and the one suite we support. */
 export function encodeOhttpKeyConfig(c: OhttpKeyConfig): Uint8Array {
   return concat(
     Uint8Array.of(c.keyId),
-    u16(KEM_X25519_HKDF_SHA256),
+    u16(KEM_XWING),
     c.publicKey,
     u16(4),
     u16(KDF_HKDF_SHA256),
@@ -132,13 +132,18 @@ export function encodeOhttpKeys(configs: readonly OhttpKeyConfig[]): Uint8Array 
   );
 }
 
-/** Parse one key configuration; null unless it offers our KEM and suite. */
+/** Parse one key configuration; null unless it offers the X-Wing KEM (a valid public key) and our suite. */
 export function parseOhttpKeyConfig(b: Bytes): OhttpKeyConfig | null {
-  if (b.length < 1 + 2 + NENC + 2) return null;
+  if (b.length < 1 + 2 + NPK + 2) return null;
   const kem = (b[1]! << 8) | b[2]!;
-  if (kem !== KEM_X25519_HKDF_SHA256) return null;
-  const publicKey = Uint8Array.from(b.subarray(3, 3 + NENC));
-  let o = 3 + NENC;
+  if (kem !== KEM_XWING) return null;
+  const publicKey = Uint8Array.from(b.subarray(3, 3 + NPK));
+  try {
+    parseHybridSealPublicKey(publicKey);
+  } catch {
+    return null;
+  }
+  let o = 3 + NPK;
   const len = (b[o]! << 8) | b[o + 1]!;
   o += 2;
   if (len % 4 !== 0 || o + len !== b.length) return null;
@@ -172,7 +177,7 @@ const RESPONSE_LABEL = te.encode("message/bhttp response");
 const SECRET_LEN = Math.max(NN, NK);
 
 function header(keyId: number): Uint8Array {
-  return concat(Uint8Array.of(keyId), u16(KEM_X25519_HKDF_SHA256), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM));
+  return concat(Uint8Array.of(keyId), u16(KEM_XWING), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM));
 }
 
 /** What a side keeps to seal or open the response. */
@@ -181,17 +186,17 @@ export interface OhttpResponseContext {
   secret: Uint8Array;
 }
 
-/** Client: encrypt `request` (Binary HTTP) for the gateway. `ephemeralPrivateKey` is a test seam. */
+/** Client: encrypt `request` (Binary HTTP) for the gateway. `eseed` (64 bytes) is a test seam. */
 export function encapsulateOhttpRequest(
   config: OhttpKeyConfig,
   request: Bytes,
-  ephemeralPrivateKey?: Bytes,
+  eseed?: Bytes,
 ): { encapsulated: Uint8Array; context: OhttpResponseContext } {
-  const skE = ephemeralPrivateKey ? Uint8Array.from(ephemeralPrivateKey) : x25519.utils.randomSecretKey();
-  const enc = x25519.getPublicKey(skE);
-  const dh = x25519.getSharedSecret(skE, config.publicKey);
+  if (eseed && eseed.length !== NESEED) throw new Error("eseed must be 64 bytes");
+  parseHybridSealPublicKey(config.publicKey);
+  const { cipherText: enc, sharedSecret } = ml_kem768_x25519.encapsulate(config.publicKey, eseed ? Uint8Array.from(eseed) : randomBytes(NESEED));
   const hdr = header(config.keyId);
-  const ctx = keySchedule(kemSharedSecret(dh, enc, config.publicKey), concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
+  const ctx = keySchedule(sharedSecret, concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
   const ct = gcm(ctx.key, ctx.baseNonce).encrypt(request);
   return {
     encapsulated: concat(hdr, enc, ct),
@@ -220,7 +225,7 @@ export function decapsulateOhttpRequest(
   const kdf = (encapsulated[3]! << 8) | encapsulated[4]!;
   const aead = (encapsulated[5]! << 8) | encapsulated[6]!;
   const key = keys.find((k) => k.keyId === keyId);
-  if (!key || kem !== KEM_X25519_HKDF_SHA256 || kdf !== KDF_HKDF_SHA256 || aead !== AEAD_AES_128_GCM) {
+  if (!key || kem !== KEM_XWING || kdf !== KDF_HKDF_SHA256 || aead !== AEAD_AES_128_GCM) {
     throw new OhttpError("key", "unknown key or suite");
   }
   const hdr = encapsulated.subarray(0, 7);
@@ -229,8 +234,8 @@ export function decapsulateOhttpRequest(
   let ctx: HpkeContext;
   let request: Uint8Array;
   try {
-    const dh = x25519.getSharedSecret(key.privateKey, enc);
-    ctx = keySchedule(kemSharedSecret(dh, enc, key.publicKey), concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
+    const ss = ml_kem768_x25519.decapsulate(enc, key.privateKey);
+    ctx = keySchedule(ss, concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
     request = gcm(ctx.key, ctx.baseNonce).decrypt(ct);
   } catch {
     throw new OhttpError("decrypt", "could not decrypt the request");
