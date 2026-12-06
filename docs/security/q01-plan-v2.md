@@ -915,7 +915,12 @@ their devices; the transparency inbox route on `.com`. Depends on P02R. P04R and
 
 (The veto-passkey package proposed during the revision is dropped: the owner chose factor-proved cancels.)
 
-**P47. Server join (added 2026-12-05; partly built, blocked on decisions).** How a `servers` entry enters the
+**P47. Server join (added 2026-12-05; BUILT with the reserved slot, 2026-12-05, RESUME §10; pq-suites §28.12).**
+The description below records the earlier stop. Left: `server.migrate` (next: sign it once the new server joined, with
+the migrate flow's own create), the browser create through one recovery-window passkey step (after P34, signing the same
+slot `change`), `tools/live-e2e` groups still on old order forms, and a live gym run.
+
+**P47 history (partly built, blocked on decisions).** How a `servers` entry enters the
 authorization state. P29b found that nothing builds that hop, so a box refuses every command.
 
 *Built:* `serverJoinChange` (`packages/protocol/src/serverJoin.ts`): the next `servers` and `credentials` of the admin's
@@ -971,7 +976,7 @@ the box, `.com`, every client, the demo provisioner and the gym. `server.migrate
 3. *Recipe account pin: built.* `authPin` (`flagship/recipe-auth-pin/v1`, pq-suites §31.6 [P48]), signed by the
    creating phone; engine, install blob, bootstrap config and `seal-disk-backup` check. The webapp signs none (item 2).
    The demo cloud-init has none until item 4.
-4. *Demo and gym genesis: not built.* `.com`'s demo provisioner must make a genesis (a KEK-derived admin credential and
+4. *Demo and gym genesis: built with the server join (2026-12-05).* Was: not built. `.com`'s demo provisioner must make a genesis (a KEK-derived admin credential and
    UMK), bind it in the auth-state store, put `accountId`/`authGenesisHash` in the cloud-init `config.json` and sign an
    `authPin` into the demo install blob; the gym fleet must stop using `/api/username/claim` alone. It only pays off
    with the join (nothing else lets a gym box take an order). Never touch `playstore-test-0725` live.

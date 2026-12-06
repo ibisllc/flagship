@@ -194,6 +194,13 @@ checked at boot, §30.3); op ids kept until `expiresAt + window + SKEW` (now §2
 ## 8. Questions for you, and decisions still with the owner
 
 For you:
+- **Server join amendment (pq-suites §28.12, added after R2; built).** A `server-join` transition authorised by no
+  admin signature at fill time, but by a slot the admin's create-time `change` reserved and the box's STK. Please check:
+  the slot rules (24 h cap, `by` still admin, `replaces`), that the transition can change nothing else, that the
+  enrolment key shares its seed with the first-contact HMAC secret (separate HKDF info), that `.com`'s extra
+  registration check is defence in depth only, and the stated powers of a stolen unused recipe. Evidence:
+  `test-vectors/auth-state` `server-join*` and `join-slot*` cases (TS, Rust, Swift, Kotlin, webapp),
+  `control-plane/tests/serverJoin.test.ts`, `server-daemon/tests/installJoin.test.ts`.
 - **Q-R2-1.** Is a CA-certified hot receipt key in the `.com` Worker, with transferable equivocation proofs exchanged
   by holders, an acceptable basis for the hard bound, or do you want a second, independent receipt signer (a quorum)?
 - **Q-R2-2.** The box's recovery wait counts only time the box was running (TPM clock or a persisted uptime
