@@ -25,9 +25,12 @@ import {
   verifyRecoveryCancel,
   verifyUnlockProjection,
   ZERO_HASH,
+  applyServerJoin,
+  serverJoinMessage,
 } from "../../packages/protocol/src/authState.ts";
+import { buildServerJoinHop, deriveJoinKey, reserveJoinSlots, withoutJoinSlot } from "../../packages/protocol/src/serverJoin.ts";
 import { credentialId, recordHash } from "../../packages/protocol/src/credential.ts";
-import { hybridSealKeygen, hybridSigKeygen, mldsa65PublicKey, pqKeyId } from "../../packages/protocol/src/pqHybrid.ts";
+import { hybridSealKeygen, hybridSign, hybridSigKeygen, mldsa65PublicKey, pqKeyId } from "../../packages/protocol/src/pqHybrid.ts";
 
 const hex = (b) => Buffer.from(b).toString("hex");
 const unhex = (h) => Uint8Array.from(Buffer.from(h, "hex"));
@@ -345,6 +348,134 @@ export async function generate({ fixtures: F, now }) {
   {
     const b = next(g1Body, { credentials: sortCreds([entry("browser", PA, ["order:apps", `unlock:${home}`]), entry("member-phone", PM, ["order:apps", "unlock:*"])]) });
     hopCase("last-admin-removed", ["g1"], resign(b, [byAdmin], k1), "no-admin-left");
+  }
+
+  // ── §28.12 the reserved slot and the server join ──
+  {
+    const seedOf = (l) => sha256(new TextEncoder().encode(`flagship/q01-fixture/v1|${l}`));
+    const box = (n, name, unlockMode) => {
+      const stk = hybridSigKeygen(seedOf(`${n}/stk-ed`), seedOf(`${n}/stk-mldsa`));
+      const boot = hybridSigKeygen(seedOf(`${n}/boot-ed`), seedOf(`${n}/boot-mldsa`));
+      return {
+        sign: (m) => hybridSign(stk.secretKey, "flagship/server-join/v1", m, { deterministic: true }),
+        entry: {
+          serverId: hex(pqKeyId(0x0002, stk.publicKey)),
+          domain: `${name}.q01-fixture.flagship.services`,
+          stkEd: hex(stk.publicKey.subarray(0, 32)),
+          stkMldsa: hex(stk.publicKey.subarray(32)),
+          bootKeyId: hex(pqKeyId(0x0002, boot.publicKey)),
+          boxKemId: hex(pqKeyId(0x0001, hybridSealKeygen(seedOf(`${n}/box-kem`)).publicKey)),
+          custody: "software",
+          unlockMode,
+        },
+      };
+    };
+    const secret = seedOf("join/secret");
+    const secret2 = seedOf("join/secret-2");
+    const den = box("den", "den", "lease");
+    const twin = box("den-twin", "den", "lease");
+    const home2 = box("home-new", "home", "approve");
+    const denDomain = den.entry.domain;
+    const homeDomain = S.home.entry.domain;
+    const adminId = C["admin-phone"].id;
+    const reserve = (prev, domain, sec, unlockMode, over = {}, issuedAt = prev.issuedAt + DAY) => {
+      const slots = reserveJoinSlots(prev, { domain, enrolKey: deriveJoinKey(sec).pub, expiresAt: issuedAt + HOUR * 6, unlockMode, signer: adminId }, issuedAt)
+        .map((x) => (x.domain === domain ? { ...x, ...over } : x));
+      return next(prev, { slots, issuedAt });
+    };
+    // r1: A's admin phone reserves a new server "den" (unattended); j1: den fills it.
+    const r1Body = reserve(g1Body, denDomain, secret, "lease");
+    hops.r1 = hopOf(r1Body, [byAdmin(r1Body)], k1);
+    const joinHop = (head, b, sec, at) => buildServerJoinHop(head, b.entry, sec, b.sign, at, { deterministic: true });
+    const joinAt = r1Body.issuedAt + HOUR;
+    hops.j1 = await joinHop(r1Body, den, secret, joinAt);
+    // r2/j2: the owner rebuilds "home": the old key leaves the state only when the new box joins.
+    const r2Body = reserve(g1Body, homeDomain, secret2, "approve");
+    hops.r2 = hopOf(r2Body, [byAdmin(r2Body)], k1);
+    hops.j2 = await joinHop(r2Body, home2, secret2, r2Body.issuedAt + HOUR);
+    for (const k of ["r1", "j1", "r2", "j2"]) H[k] = stateHash(hops[k].body);
+
+    hopCase("join-slot-reserved", ["g1"], "r1", "ok");
+    hopCase("server-join", ["g1", "r1"], "j1", "ok");
+    hopCase("server-join-replaces", ["g1", "r2"], "j2", "ok");
+    // One recipe, two machines: whichever hop lands first, the other one is refused for good.
+    const twinHop = await joinHop(r1Body, twin, secret, joinAt);
+    hopCase("server-join-twin-alone", ["g1", "r1"], twinHop, "ok");
+    hopCase("server-join-twin-after-first", ["g1", "r1", "j1"], twinHop, "auth-state-chain");
+    {
+      // Rebuilt on the head after the first fill, the second machine finds no slot.
+      const after = hops.j1.body;
+      const body = { ...clone(after), version: after.version + 1, prevHash: stateHash(after), transition: "server-join", issuedAt: after.issuedAt + HOUR };
+      body.servers = [...body.servers.filter((x) => x.domain !== denDomain), twin.entry].sort((a, b) => (a.serverId < b.serverId ? -1 : 1));
+      body.credentials = twinHop.body.credentials;
+      hopCase("server-join-second-fill", ["g1", "r1", "j1"], { body, sigs: twinHop.sigs, records: [] }, "slot-unavailable");
+    }
+    const k = knownOf(r1Body);
+    const revoked = withoutJoinSlot(r1Body, denDomain);
+    const rv = next(r1Body, { ...revoked, version: r1Body.version + 1, prevHash: stateHash(r1Body), issuedAt: r1Body.issuedAt + 60_000 });
+    delete rv.slots;
+    hops.r1x = hopOf(rv, [byAdmin(rv)], k);
+    H.r1x = stateHash(rv);
+    hopCase("join-slot-revoked", ["g1", "r1"], "r1x", "ok");
+    {
+      const stale = { ...clone(hops.j1.body), version: rv.version + 1, prevHash: stateHash(rv), issuedAt: rv.issuedAt + 60_000 };
+      hopCase("server-join-after-revoke", ["g1", "r1", "r1x"], { body: stale, sigs: hops.j1.sigs, records: [] }, "slot-unavailable");
+    }
+    {
+      // A join the reservation does not allow, signed correctly by the box and the slot key.
+      const signJoin = (body, sec, b) => ({
+        body,
+        sigs: sortHopSigs([
+          { role: "join-slot", ...halfSig(hybridSign(deriveJoinKey(sec).secretKey, "flagship/server-join/v1", serverJoinMessage("slot", accountId, stateHash(body)), { deterministic: true })) },
+          { role: "server", ...halfSig(b.sign(serverJoinMessage("server", accountId, stateHash(body)))) },
+        ]),
+        records: [],
+      });
+      const halfSig = (sig) => ({ ed: hex(sig.subarray(0, 64)), mldsa: hex(sig.subarray(64)) });
+      const good = applyServerJoin(r1Body, den.entry, joinAt);
+      hopCase("server-join-wrong-slot-key", ["g1", "r1"], signJoin(good, secret2, den), "bad-signature");
+      hopCase("server-join-not-signed-by-its-stk", ["g1", "r1"], signJoin(good, secret, twin), "bad-signature");
+      {
+        const h = signJoin(good, secret, den);
+        hopCase("server-join-without-server-signature", ["g1", "r1"], { ...h, sigs: h.sigs.filter((x) => x.role === "join-slot") }, "auth-state-signers");
+        hopCase("server-join-with-admin-signature", ["g1", "r1"], { ...h, sigs: sortHopSigs([...h.sigs.filter((x) => x.role === "server"), byAdmin(good)]) }, "auth-state-signers");
+        const swapped = { ...h, sigs: sortHopSigs(h.sigs.map((x) => ({ ...x, role: x.role === "server" ? "join-slot" : "server" }))) };
+        hopCase("server-join-roles-swapped", ["g1", "r1"], swapped, "bad-signature");
+      }
+      const grant = clone(good);
+      grant.credentials = grant.credentials.map((c) => (c.id === C.browser.id ? { ...c, permissions: [...c.permissions, `unlock:${den.entry.serverId}`].sort() } : c));
+      hopCase("server-join-grants-more", ["g1", "r1"], signJoin(grant, secret, den), "auth-state-scope");
+      const mode = applyServerJoin(r1Body, { ...den.entry, unlockMode: "approve" }, joinAt);
+      hopCase("server-join-unlock-mode-differs", ["g1", "r1"], signJoin(mode, secret, den), "auth-state-scope");
+      const late = applyServerJoin(r1Body, den.entry, r1Body.slots[0].expiresAt + 1);
+      hopCase("server-join-after-expiry", ["g1", "r1"], signJoin(late, secret, den), "expired");
+      // The reserving credential lost `admin` before the fill: the slot is void.
+      const demoted = next(r1Body, {
+        credentials: r1Body.credentials.map((c) => (c.id === adminId ? { ...c, permissions: ["unlock:*"] } : c)),
+        issuedAt: r1Body.issuedAt + 60_000,
+      });
+      hops.r1d = hopOf(demoted, [credSig(demoted, "admin-phone-2")], k);
+      H.r1d = stateHash(demoted);
+      hopCase("server-join-reserver-not-admin", ["g1", "r1", "r1d"], signJoin(applyServerJoin(demoted, den.entry, demoted.issuedAt + 60_000), secret, den), "permission-denied");
+    }
+    const bad = (over, sec = secret) => {
+      const b = reserve(g1Body, denDomain, sec, "lease", over);
+      return hopOf(b, [byAdmin(b)], k1);
+    };
+    hopCase("join-slot-for-another-signer", ["g1"], bad({ by: C["admin-phone-2"].id }), "auth-state-scope");
+    hopCase("join-slot-too-long", ["g1"], bad({ expiresAt: g1Body.issuedAt + 3 * DAY }), "auth-state-scope");
+    hopCase("join-slot-already-expired", ["g1"], bad({ expiresAt: g1Body.issuedAt }), "auth-state-scope");
+    hopCase("join-slot-replaces-nothing", ["g1"], bad({ replaces: work }), "auth-state-scope");
+    {
+      const b = reserve(g1Body, homeDomain, secret, "approve");
+      delete b.slots[0].replaces;
+      hopCase("join-slot-over-a-server-without-replaces", ["g1"], hopOf(b, [byAdmin(b)], k1), "auth-state-scope");
+      hopCase("join-slot-by-non-admin", ["g1"], hopOf(r1Body, [credSig(r1Body, "browser")], k1), "auth-state-signers");
+      const empty = next(g1Body, { slots: [] });
+      hopCase("join-slots-empty", ["g1"], hopOf(empty, [byAdmin(empty)], k1), "bad-encoding");
+      const gen = { ...clone(g1Body), slots: r1Body.slots };
+      hopCase("genesis-with-a-join-slot", [], hopOf(gen, [credSig(gen, "admin-phone"), roleSig(gen, "recovery-authority", RA.ra, PA)], new Set()), "auth-state-scope");
+    }
   }
   hopCase("custody-below-policy", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { admin: "hardware" } } }, [byAdmin], k1), "custody-below-policy");
   hopCase("policy-met", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { "order:members": "hardware-wrapped" } } }, [byAdmin], k1), "ok");

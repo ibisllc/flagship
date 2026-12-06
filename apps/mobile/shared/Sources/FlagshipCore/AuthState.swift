@@ -15,6 +15,9 @@ public enum AuthState {
     public static let tagAuthState = "flagship/auth-state/v1"
     public static let tagRecoveryProposal = "flagship/recovery-proposal/v1"
     public static let tagRecoveryCancel = "flagship/recovery-cancel/v1"
+    public static let tagServerJoin = "flagship/server-join/v1"
+    /// §28.12: a join slot lives no longer than the longest recipe (24 h).
+    public static let joinSlotMaxMs: Int64 = 86_400_000
     public static let tagCredentialId = "flagship/credential-id/v1"
     public static let tagCredentialRecord = "flagship/credential-record/v1"
     public static let skewMs: Int64 = 300_000
@@ -23,10 +26,10 @@ public enum AuthState {
     public static let maxSafe: Int64 = 9_007_199_254_740_991
     static let adminKinds = ["phone", "key-surface"]
     /// §26.8 caps (`bad-encoding` above them).
-    static let capCredentials = 128, capPeople = 64, capServers = 64, capPermissions = 64, capRecords = 16, capSigs = 3, capBodyBytes = 262_144
+    static let capCredentials = 128, capPeople = 64, capServers = 64, capPermissions = 64, capRecords = 16, capSigs = 3, capSlots = 16, capBodyBytes = 262_144
     static let zeroHash = String(repeating: "0", count: 64)
-    static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire"]
-    static let roles = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new"]
+    static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire", "server-join"]
+    static let roles = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new", "join-slot", "server"]
     static let levels = ["admin", "member"]
     static let kinds = ["phone", "watch", "browser", "key-surface", "share"]
     static let custody = ["software", "hardware-wrapped", "hardware"]
@@ -229,12 +232,25 @@ public enum AuthState {
         try ensure(sorted(creds.map { str($0, "id") }))
         return creds
     }
+    /// §28.12 reserved join slots, sorted by domain.
+    static func parseSlots(_ v: JSONValue?) throws {
+        guard let slots = v?.array, !slots.isEmpty, slots.count <= capSlots else { throw Refusal("bad-encoding") }
+        for e in slots {
+            let m = try obj(e)
+            try exactKeys(m, ["domain", "enrolKey", "expiresAt", "unlockMode", "by"], ["replaces"])
+            try ensure(isDnsName(str(e, "domain")) && time(m["expiresAt"]) && ["approve", "lease"].contains(str(e, "unlockMode")) &&
+                hexOk(m["by"], 32) && (m["replaces"].map { hexOk($0, 32) } ?? true))
+            try parseSignerKey(m["enrolKey"])
+        }
+        try ensure(sorted(slots.map { str($0, "domain") }))
+    }
+
     static func parseBody(_ b: JSONValue?, gym: Bool) throws {
         let o = try obj(b)
         guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
         guard transitions.contains(str(b, "transition")) else { throw Refusal("unsupported-version", got: gotString(o["transition"])) }
         try exactKeys(o, ["v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-                          "people", "recoveryDelaySec", "servers", "credentials"], ["policy"])
+                          "people", "recoveryDelaySec", "servers", "credentials"], ["policy", "slots"])
         try ensure(hexOk(o["accountId"], 16) && pos(o["version"]) && hexOk(o["prevHash"], 32) && time(o["issuedAt"]) && pos(o["umkEpoch"]))
         try parseSignerKey(o["umkProofKey"])
         let r = try obj(o["accountBackupRecipient"])
@@ -257,6 +273,7 @@ public enum AuthState {
         }
         try ensure(sorted(servers.map { str($0, "serverId") }))
         try parseEntries(o["credentials"], cap: capCredentials)
+        if o["slots"] != nil { try parseSlots(o["slots"]) }
         try ensure(((try? CanonicalJson.canonicalJsonBytes(b ?? .null))?.count ?? Int.max) <= capBodyBytes)
         if let p = o["policy"] {
             let pm = try obj(p)
@@ -391,7 +408,8 @@ public enum AuthState {
         let body = hop["body"]!
         let (merged, fresh) = try resolveRecords(arr(body, "credentials"), arr(prev?.body, "credentials"), arr(hop, "records"), store)
         if !sigKeyOk(str(body["umkProofKey"], "edPub"), str(body["umkProofKey"], "mldsaPub")) ||
-            !arr(body, "servers").allSatisfy({ sigKeyOk(str($0, "stkEd"), str($0, "stkMldsa")) }) {
+            !arr(body, "servers").allSatisfy({ sigKeyOk(str($0, "stkEd"), str($0, "stkMldsa")) }) ||
+            !arr(body, "slots").allSatisfy({ sigKeyOk(str($0["enrolKey"], "edPub"), str($0["enrolKey"], "mldsaPub")) }) {
             throw Refusal("bad-public-key")
         }
         for p in arr(body, "people") { if let r = p["recovery"] { try recoverySetKeysOk(r) } }
@@ -409,6 +427,12 @@ public enum AuthState {
         }
         if int(body, "issuedAt") > now + skewMs { throw Refusal("not-yet-valid") }
         let sigs = arr(hop, "sigs")
+        if transition == "server-join", let p = prev {
+            try checkServerJoin(p, body, sigs)
+            try checkKindsAndPeople(body)
+            try checkInvariants(body)
+            return State(body: body, stateHash: try stateHash(body), records: merged)
+        }
         try checkSigners(prev, body, sigs, merged)
         try checkScope(prev?.body, body, sigs)
         try checkInvariants(body)
@@ -484,6 +508,83 @@ public enum AuthState {
         }
     }
 
+    /// The bytes a `server-join` signer signs (§28.12): `role` is `slot` or `server`.
+    public static func serverJoinMessage(role: String, accountId: String, joinStateHash: String) -> [UInt8] {
+        [UInt8]("\(tagServerJoin)|\(role)|\(accountId)|\(joinStateHash)".utf8)
+    }
+
+    /// §28.12: the state a `server-join` makes from `prev`, computed the same by every verifier.
+    public static func applyServerJoin(_ prev: JSONValue, _ entry: JSONValue, issuedAt: Int64) throws -> JSONValue {
+        let domain = str(entry, "domain")
+        guard let slot = arr(prev, "slots").first(where: { str($0, "domain") == domain }) else { throw Refusal("slot-unavailable") }
+        let gone = slot["replaces"]?.string
+        let servers = (arr(prev, "servers").filter { str($0, "domain") != domain && (gone == nil || str($0, "serverId") != gone) } + [entry])
+            .sorted { str($0, "serverId") < str($1, "serverId") }
+        let lease = str(entry, "unlockMode") == "lease" ? "lease:\(str(entry, "serverId"))" : nil
+        var credentials: [JSONValue] = []
+        for c in arr(prev, "credentials") {
+            var permissions = perms(c).filter { gone == nil || parsePermission($0)?.server != gone }
+            if let l = lease, str(c, "id") == str(slot, "by"), !permissions.contains(l) {
+                permissions = (permissions + [l]).sorted { CanonicalJson.utf16Less($0, $1) }
+            }
+            let shared = c["servers"]?.array.map { $0.filter { gone == nil || $0.string != gone } }
+            if permissions.isEmpty || (shared?.isEmpty ?? false) { continue }
+            var next = with(c, ["permissions": .array(permissions.map { .string($0) })])
+            if let shared { next = with(next, ["servers": .array(shared)]) }
+            credentials.append(next)
+        }
+        let slots = arr(prev, "slots").filter { str($0, "domain") != domain }
+        let body = with(prev, [
+            "version": .int(int(prev, "version") + 1), "prevHash": .string(try stateHash(prev)), "transition": "server-join",
+            "issuedAt": .int(issuedAt), "servers": .array(servers), "credentials": .array(credentials),
+        ])
+        return slots.isEmpty ? without(body, "slots") : with(body, ["slots": .array(slots)])
+    }
+
+    /// §28.12: exactly one slot filled, unexpired, its reserver still `admin`; signed by the slot key and the new STK.
+    static func checkServerJoin(_ prev: State, _ body: JSONValue, _ sigs: [JSONValue]) throws {
+        let left = Set(arr(body, "slots").map { str($0, "domain") })
+        let filled = arr(prev.body, "slots").filter { !left.contains(str($0, "domain")) }
+        guard filled.count == 1 else { throw Refusal("slot-unavailable") }
+        let slot = filled[0]
+        let issued = int(body, "issuedAt")
+        if issued > int(slot, "expiresAt") { throw Refusal("expired") }
+        guard let by = credentialIn(prev.body, str(slot, "by"), now: issued), perms(by).contains("admin") else { throw Refusal("permission-denied") }
+        let domain = str(slot, "domain")
+        guard let entry = arr(body, "servers").first(where: { str($0, "domain") == domain }) else { throw Refusal("auth-state-scope") }
+        let held = arr(prev.body, "servers").first { str($0, "domain") == domain }
+        let roles = sigs.map { str($0, "role") }
+        if roles.count != 2 || !roles.contains("join-slot") || !roles.contains("server") { throw Refusal("auth-state-signers") }
+        let hash = try stateHash(body)
+        let stk: JSONValue = ["edPub": .string(str(entry, "stkEd")), "mldsaPub": .string(str(entry, "stkMldsa"))]
+        for s in sigs {
+            try requireHalves(s)
+            let server = str(s, "role") == "server"
+            let r = verifySig(server ? stk : slot["enrolKey"], tagServerJoin,
+                              serverJoinMessage(role: server ? "server" : "slot", accountId: str(body, "accountId"), joinStateHash: hash), s)
+            if r != "ok" { throw Refusal(r) }
+        }
+        if held?["serverId"]?.string != slot["replaces"]?.string || str(entry, "unlockMode") != str(slot, "unlockMode") ||
+            arr(prev.body, "servers").contains(where: { str($0, "serverId") == str(entry, "serverId") && str($0, "domain") != domain }) {
+            throw Refusal("auth-state-scope")
+        }
+        if !same(try applyServerJoin(prev.body, entry, issuedAt: issued), body) { throw Refusal("auth-state-scope") }
+    }
+
+    /// §28.12: the slots a `change` adds or alters.
+    static func checkNewSlots(_ prev: JSONValue, _ next: JSONValue, _ signer: String) throws {
+        let issued = int(next, "issuedAt")
+        for s in arr(next, "slots") {
+            let domain = str(s, "domain")
+            if let before = arr(prev, "slots").first(where: { str($0, "domain") == domain }), same(before, s) { continue }
+            let held = arr(next, "servers").first { str($0, "domain") == domain }
+            if str(s, "by") != signer || held?["serverId"]?.string != s["replaces"]?.string || !(int(s, "expiresAt") > issued) ||
+                int(s, "expiresAt") > issued + joinSlotMaxMs + skewMs {
+                throw Refusal("auth-state-scope")
+            }
+        }
+    }
+
     /// §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state.
     static func checkKindsAndPeople(_ b: JSONValue) throws {
         let ids = Set(arr(b, "servers").map { str($0, "serverId") })
@@ -531,7 +632,7 @@ public enum AuthState {
         try checkKindsAndPeople(b)
         let credCred = str(sigs.first { str($0, "role") == "credential" }, "cred")
         guard let p = prev else {
-            if int(b, "umkEpoch") != 1 { throw Refusal("auth-state-scope") }
+            if int(b, "umkEpoch") != 1 || b["slots"] != nil { throw Refusal("auth-state-scope") }
             // Only the founder's own person may carry a factor set at genesis.
             let founderPerson = arr(b, "credentials").first { str($0, "id") == credCred }?["person"]?.string
             for q in arr(b, "people") where q["recovery"] != nil && q["id"]?.string != founderPerson { throw Refusal("auth-state-scope") }
@@ -549,8 +650,9 @@ public enum AuthState {
                 if q["id"]?.string == signerPerson { continue }
                 if !same(prevPeople[str(q, "id")]?["recovery"], q["recovery"]) { throw Refusal("auth-state-scope") }
             }
+            try checkNewSlots(p, b, credCred)
         case "umk-rotate":
-            try keep(["servers", "policy", "recoveryDelaySec", "people"])
+            try keep(["servers", "slots", "policy", "recoveryDelaySec", "people"])
             if int(b, "umkEpoch") != int(p, "umkEpoch") + 1 || str(b["umkProofKey"], "id") == str(p["umkProofKey"], "id") ||
                 str(b["accountBackupRecipient"], "keyId") == str(p["accountBackupRecipient"], "keyId") {
                 throw Refusal("auth-state-scope")

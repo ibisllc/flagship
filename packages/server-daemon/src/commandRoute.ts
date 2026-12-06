@@ -252,8 +252,9 @@ export interface OwnServerKeys {
 }
 
 /**
- * This box's serverId in the head: the `servers` entry for its domain, only while that entry names the box's own keys.
- * An entry naming another key for the domain is not this box, so no command addressed to it runs here (§28.1, P47).
+ * This box's serverId in the head: the `servers` entry for its domain, only while that entry names the box's own keys,
+ * both halves. Until the box's join (§28.12) put exactly these keys into the account history, or when the entry names
+ * another key for the domain, no command runs here.
  */
 export function serverIdForDomain(
   head: { body: { servers?: ReadonlyArray<{ serverId: string; domain: string; stkEd: string; stkMldsa: string }> } } | null,
@@ -262,6 +263,6 @@ export function serverIdForDomain(
 ): string | null {
   const d = domain.toLowerCase();
   const e = head?.body.servers?.find((s) => s.domain === d);
-  if (!e || !own || e.stkEd !== own.stkEd.toLowerCase()) return null;
-  return own.stkMldsa && e.stkMldsa !== own.stkMldsa.toLowerCase() ? null : e.serverId;
+  if (!e || !own?.stkMldsa || e.stkEd !== own.stkEd.toLowerCase() || e.stkMldsa !== own.stkMldsa.toLowerCase()) return null;
+  return e.serverId;
 }

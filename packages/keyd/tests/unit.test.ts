@@ -65,7 +65,7 @@ describe("key migration", () => {
   it("moves each key into the keyd directory 0400 and removes the readable copy", () => {
     setup();
     const r = migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") });
-    expect(r).toEqual({ moved: ["identity", "swk"], alreadyThere: [], missing: ["identity-mldsa", "cgk"] });
+    expect(r).toEqual({ moved: ["identity", "swk"], alreadyThere: [], missing: ["identity-mldsa", "identity-kem", "cgk"] });
     expect(readFileSync(join(dir, "keyd/identity.key"), "utf8").trim()).toBe(KEY);
     expect(statSync(join(dir, "keyd/identity.key")).mode & 0o777).toBe(0o400);
     expect(existsSync(join(dir, "legacy/identity/identity.priv.hex"))).toBe(false);

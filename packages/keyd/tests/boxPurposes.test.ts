@@ -71,6 +71,13 @@ const ORG_BOX_PURPOSES = new Set(["flagship/org-box-kem/v1", "flagship/org-box-l
 const APP_SYNC_BOX_PURPOSES = new Set(["flagship/app-sync-hello/v1", "flagship/app-sync-crown-request/v1"]);
 
 /**
+ * The server join's bytes come from serverJoinMessage (packages/protocol/src/authState.ts), signed through the join's
+ * `signAsServer` callback (packages/server-daemon/src/installJoin.ts), which this scan cannot follow;
+ * packages/server-daemon/tests/installJoin.test.ts signs one through keyd's policy.
+ */
+const JOIN_BOX_PURPOSES = new Set(["flagship/server-join/v1"]);
+
+/**
  * The box's receive key (packages/protocol/src/boxKem.ts): signBoxKemBinding takes keyd's sign.hybrid as a callback
  * (packages/server-daemon/src/pqKeyBinding.ts ensureBoxKemBinding), which this scan cannot follow;
  * packages/keyd/tests/keyd.test.ts signs one through keyd's policy and refuses another key's.
@@ -117,7 +124,7 @@ describe("box signing purposes", () => {
   });
 
   it("lists nothing the box does not sign", () => {
-    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t) && !RECEIVE_KEY_BOX_PURPOSES.has(t));
+    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t) && !RECEIVE_KEY_BOX_PURPOSES.has(t) && !JOIN_BOX_PURPOSES.has(t));
     expect(idle).toEqual([]);
     for (const t of NOT_BOX_PURPOSES) expect(BOX_SIGN_PURPOSES.has(t), t).toBe(false);
   });

@@ -57,7 +57,11 @@ export class InstallDiskBackupError extends Error {
   }
 }
 
-async function mintReadToken(o: InstallDiskBackupOptions, fetchImpl: typeof fetch, now: number): Promise<string> {
+export async function mintReadToken(
+  o: Pick<InstallDiskBackupOptions, "username" | "serverDomain" | "stkPub" | "signAsBox" | "controlOrigin">,
+  fetchImpl: typeof fetch,
+  now: number,
+): Promise<string> {
   const username = o.username.toLowerCase();
   const box = {
     username,

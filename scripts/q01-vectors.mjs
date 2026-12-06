@@ -42,7 +42,7 @@ export const REFUSALS = new Set([
   "auth-state-rollback", "auth-state-fork", "auth-state-chain", "auth-state-signers", "auth-state-scope",
   "no-admin-left", "auth-state-stale", "auth-state-unknown", "recovery-pending", "recovery-not-pending",
   "recovery-effective", "wrong-server", "signer-stale-state", "not-yet-valid", "expired", "bad-window", "replayed",
-  "in-progress", "outcome-unknown", "unlock-below-floor", "nonce-mismatch", "reply-key-mismatch",
+  "in-progress", "outcome-unknown", "unlock-below-floor", "slot-unavailable", "nonce-mismatch", "reply-key-mismatch",
   "share-gen-mismatch", "qr-commit-mismatch", "decrypt-failed", "recovery-not-cancellable", "nonce-store-failed",
   "enrol-mismatch",
   // R2 (§26.5): head receipts, compare-and-set, the effective head, recovery factors, operation reservation, boot.

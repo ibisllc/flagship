@@ -812,6 +812,20 @@ SERVER_IDENTITY_PUB_HEX="$(tr -d '\\n' < /var/flagship/identity/identity.pub.hex
 ID_ARGS=(--priv-hex "$SERVER_IDENTITY_PRIV_HEX")
 fi
 
+# The server join (pq-suites.md §28.12): the account history takes this server's exact keys, so its ML-DSA and
+# receive-key seeds are made now, beside the STK, for flagship-keyd to move in at its first start. The recipe's one-time
+# enrolment secret is kept root-only until the join: the daemon drops it from the recipe copy once the owner blesses
+# the server. An org server has no account history.
+if [ "$(jq -r '.kind // ""' "$BLOB_JSON")" != "org" ]; then
+    if [ "\${FLAGSHIP_BOX_KEY_IN_KEYD:-0}" != "1" ]; then
+        for _seed in identity-mldsa identity-kem; do
+            [ -s "/var/flagship/identity/$_seed.priv.hex" ] || \\
+                (umask 077; head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \\n' > "/var/flagship/identity/$_seed.priv.hex")
+        done
+    fi
+    (umask 077; jq -r '.enrollmentKeyHex // empty' "$BLOB_JSON" > /var/flagship/server-join.secret)
+fi
+
 # Entitlement bundle: deliberately NOT minted here. The daemon hard-
 # requires an IRK-signed RootEntitlement on every tunnel HELLO, and the
 # production hub verifies that signature against the owner IRK (irkLookup,
@@ -968,6 +982,48 @@ echo "[register] done"
 WRAPPER
 chmod +x /usr/local/sbin/flagship-first-boot-register.sh
 
+# The server join, once registered: fill the slot the owner reserved in the account history with this box's keys, and
+# retry until the history lists them (exit 3: the slot is gone for good). The encrypted install does it inline, before
+# the disk is re-keyed, so this unit is skipped there.
+cat > /usr/local/sbin/flagship-server-join.sh <<'JOIN'
+#!/bin/bash
+set -uo pipefail
+exec >>/var/log/flagship-server-join.log 2>&1
+date
+cd /opt/flagship
+. /etc/flagship-bootstrap.env
+[ -f /var/flagship/registered.flag ] || { echo "[join] not registered yet"; exit 1; }
+if [ -S /run/flagship-keyd/keyd.sock ] || [ -z "\${SERVER_IDENTITY_PRIV_HEX:-}" ]; then ID_ARGS=(--keyd-socket /run/flagship-keyd/keyd.sock); else ID_ARGS=(--priv-hex "$SERVER_IDENTITY_PRIV_HEX"); fi
+flagship-tsx scripts/install-helper.ts join-server "\${ID_ARGS[@]}" \\
+    --control-plane "$(echo "$REGISTRATION_URL" | sed -E 's#/api/server/register$##')" \\
+    --username "$USERNAME" --server-domain "$SERVER_DOMAIN" \\
+    --blob /var/flagship/install-blob.json --secret-file /var/flagship/server-join.secret || exit $?
+date > /var/flagship/server-joined.flag
+shred -u /var/flagship/server-join.secret 2>/dev/null || rm -f /var/flagship/server-join.secret
+echo "[join] done"
+JOIN
+chmod +x /usr/local/sbin/flagship-server-join.sh
+cat > /etc/systemd/system/flagship-server-join.service <<'JOINUNIT'
+[Unit]
+Description=Flagship server join (this server's keys into the account history)
+After=network-online.target flagship-first-boot-register.service
+Wants=network-online.target
+ConditionPathExists=!/var/flagship/server-joined.flag
+ConditionPathExists=/var/flagship/server-join.secret
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/flagship
+ExecStart=/usr/local/sbin/flagship-server-join.sh
+Restart=on-failure
+RestartPreventExitStatus=3
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+JOINUNIT
+
 # Stash the variables the wrapper needs (the bootstrap has them in scope;
 # systemd's ExecStart sees only the unit's environment).
 cat > /etc/flagship-bootstrap.env <<ENV
@@ -1018,7 +1074,7 @@ UNIT
 # system. Do NOT \`systemctl start\` — systemd isn't the init here.
 systemctl daemon-reload 2>/dev/null || true
 # Podman has no daemon to enable; its API socket (for compose) was linked above.
-systemctl enable flagship-daemon.service flagship-first-boot-register.service flagship-data-services.service || \\
+systemctl enable flagship-daemon.service flagship-first-boot-register.service flagship-server-join.service flagship-data-services.service || \\
     echo "[flagship-bootstrap] WARNING: systemctl enable failed (will retry would be needed on real boot)"
 # ── FIRST-BOOT AUTOSTART: enable the units DETERMINISTICALLY. ────────────────
 # ROOT CAUSE of the "installed but DEAD at the login prompt" box (live-proven on
@@ -1035,7 +1091,7 @@ systemctl enable flagship-daemon.service flagship-first-boot-register.service fl
 # setup already relies on). This needs no running systemd and can't be a no-op,
 # so the units are GUARANTEED enabled for the first real boot.
 mkdir -p /etc/systemd/system/multi-user.target.wants
-for _u in flagship-daemon flagship-first-boot-register flagship-data-services; do
+for _u in flagship-daemon flagship-first-boot-register flagship-server-join flagship-data-services; do
     ln -sf "/etc/systemd/system/\${_u}.service" \\
         "/etc/systemd/system/multi-user.target.wants/\${_u}.service"
 done
@@ -1458,6 +1514,20 @@ if ! flagship-tsx scripts/install-helper.ts provision-pq "\${ID_ARGS[@]}" \\
     --control-plane "$CONTROL_PLANE_BASE" --boot-dir /boot --data-dir /var/flagship; then
     echo "[flagship-bootstrap] FATAL: the quantum-safe boot material was refused — keeping the install-time key (recoverable), aborting"
     exit 1
+fi
+
+# D3. The server join (pq-suites.md §28.12): the account history takes this server's keys, the boot key just made
+#     among them, before the install-time key goes: a phone approves a start-up unlock only for a server the history
+#     lists. A refusal aborts here, recoverably (a slot another machine used or the owner took back never opens).
+if [ "$(jq -r '.kind // ""' "$BLOB_JSON")" != "org" ]; then
+    if ! flagship-tsx scripts/install-helper.ts join-server "\${ID_ARGS[@]}" \\
+        --control-plane "$CONTROL_PLANE_BASE" --username "$USERNAME" --server-domain "$SERVER_DOMAIN" \\
+        --blob "$BLOB_JSON" --boot-dir /boot --data-dir /var/flagship; then
+        echo "[flagship-bootstrap] FATAL: this server could not join the account — keeping the install-time key (recoverable), aborting"
+        exit 1
+    fi
+    date > /var/flagship/server-joined.flag
+    rm -f /var/flagship/server-join.secret
 fi
 
 # /boot facts the initramfs unlock reads on every boot.

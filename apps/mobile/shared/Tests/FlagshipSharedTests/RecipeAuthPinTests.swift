@@ -14,9 +14,16 @@ final class RecipeAuthPinTests: XCTestCase {
         let v = try XCTUnwrap(JSONValue.parse(String(contentsOf: try XCTUnwrap(found), encoding: .utf8)))
         let pin = try JSONDecoder().decode(RecipeAuthPin.self, from: Data(CanonicalJson.canonicalJson(try XCTUnwrap(v["pin"])).utf8))
         let bytes = try RecipeAuthPin.payload(accountId: pin.accountId, genesisHash: pin.genesisHash, headVersion: pin.headVersion,
-                                              headHash: pin.headHash, serverDomain: pin.serverDomain, serial: pin.serial, issuedAt: pin.issuedAt)
+                                              headHash: pin.headHash, serverDomain: pin.serverDomain, serial: pin.serial, joinKeyId: pin.joinKeyId, issuedAt: pin.issuedAt)
         XCTAssertEqual(AuthState.verifyCredentialSignature(
             edPub: v["record"]?["edPub"]?.string ?? "", mldsaPub: v["record"]?["mldsaPub"]?.string ?? "",
             purpose: RecipeAuthPin.tag, payload: bytes, sig: v["pin"]?["sig"]), "ok")
+        // The reserved slot's key derives from the recipe's enrolment secret as in the box's TypeScript (§28.12).
+        let secret = try CanonicalJson.hexToBytes(v["joinKey"]?["enrolmentSecretHex"]?.string ?? "")
+        let key = try ServerSlot.joinKey(enrolmentSecret: secret)
+        XCTAssertEqual(key["id"]?.string, v["joinKey"]?["id"]?.string)
+        XCTAssertEqual(key["edPub"]?.string, v["joinKey"]?["edPub"]?.string)
+        XCTAssertEqual(key["mldsaPub"]?.string, v["joinKey"]?["mldsaPub"]?.string)
+        XCTAssertEqual(pin.joinKeyId, key["id"]?.string)
     }
 }

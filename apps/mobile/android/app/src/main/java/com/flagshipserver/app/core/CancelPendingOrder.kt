@@ -12,7 +12,8 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Cancel a pending order: release the reserved name (`.com` drops the routing
- * claim so the name can be used again), then revoke the install auth-code.
+ * claim so the name can be used again), revoke the install auth-code, then take
+ * back the server's join slot from the account history (pq-suites §28.12).
  *
  * A failure comes back as the reason in plain words ([UserErrorText]) instead
  * of one fixed "check your connection" line, so a refusal `.com` sent and a
@@ -36,6 +37,8 @@ object CancelPendingOrder {
         /** The auth-code revoke stays an IRK order. */
         revokeKey: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.deriveIRK(r) },
         now: () -> Long = { System.currentTimeMillis() },
+        /** Best effort: the released name and revoked code already stop a registration, and the slot expires. */
+        revokeSlot: suspend (serverDomain: String, reason: String) -> Unit = { d, r -> revokeAccountSlot(d, r) },
     ): Outcome {
         if (!InstallFinishTarget.isWellFormed(pod.fqdn)) return Outcome.Cancelled(releasedName = false)
         val reason = FSStrings.get(R.string.cancel_server, pod.name.ifBlank { pod.serverLabel })
@@ -61,12 +64,25 @@ object CancelPendingOrder {
                     )
                 }
             }
+            runCatching { revokeSlot(pod.fqdn, reason) }
             return Outcome.Cancelled(releasedName = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             return Outcome.Failed(failureSentence(e))
         }
+    }
+
+    private suspend fun revokeAccountSlot(serverDomain: String, reason: String) {
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        if (!store.hasCredential()) return
+        val session = store.session() ?: return
+        val held = session.state.body["slots"]?.toString()?.contains("\"domain\":\"$serverDomain\"") == true
+        if (!session.isAdmin || !held) return
+        com.flagshipserver.app.core.pq.ServerSlot.revoke(
+            session, com.flagshipserver.app.core.pq.AuthStateClient(), { store.signer(reason) }, serverDomain,
+            persist = { store.saveChain(it) },
+        )
     }
 
     /** What the person reads when the cancel didn't go through. */

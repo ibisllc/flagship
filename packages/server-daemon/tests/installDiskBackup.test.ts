@@ -71,7 +71,7 @@ function opts(chain: Chain, served: AuthHop[], pin: { headVersion?: number; head
       serial: "fs-order",
       authPin: signRecipeAuthPin(
         { v: 1, accountId: chain.accountId, genesisHash: chain.genesisHash, headVersion: 1, headHash: chain.genesisHash,
-          serverDomain: "new.alice.flagship.services", serial: "fs-order", issuedAt: T0 },
+          serverDomain: "new.alice.flagship.services", serial: "fs-order", joinKeyId: "ab".repeat(32), issuedAt: T0 },
         seeds(chain.admin),
       ) as unknown,
       stkPub: ed25519.getPublicKey(stkSeed),
