@@ -198,7 +198,7 @@ describe("invite bearer-token mitigations (#83)", () => {
       expect(html).toContain("/invite/preview?h=");
       expect(html).toContain("context-note");
       // The page surfaces the bearer caution before any redemption.
-      expect(html.toLowerCase()).toMatch(/anyone holding this link/);
+      expect(html).toContain("Anyone with the link can claim the invitation.");
     });
   });
 

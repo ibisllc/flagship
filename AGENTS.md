@@ -240,7 +240,8 @@ listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release 
 
 Start at [the resume runbook](docs/runbooks/0.5-RESUME.md) and [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md).
 The 2026-12-06 handover verified `origin/release/0.5` at `ea57369ea` (unsigned shell v330). Preserve local
-`mac/q01-p30b`. P39 needs the Vault keyd fix and P37c needs cloud work recovery or completion. The call matrix,
+`mac/q01-p30b`. Candidate `origin/mac/q01-p39-keyd` has the P30b recovery, P33 custom link commands and the
+keyd-held Vault writer. P30 journal verification, remaining P33 operations and P37c/mesh are open. The call matrix,
 live gym, security sign-off and store carry-over are open. Production waits for the owner's account repair confirmation
 and release window. Use [the deployment sheet](docs/runbooks/0.5-deploy-sheet.md).
 

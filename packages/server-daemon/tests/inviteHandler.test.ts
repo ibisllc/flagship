@@ -527,7 +527,7 @@ describe("invite handler — issue → accept → revoke", () => {
     expect(body).toContain("flagshipSignAcceptance");
     expect(body).toContain("/.flagship/app/");
     // Single-use bearer-model caution
-    expect(body.toLowerCase()).toContain("single-use");
+    expect(body).toContain("It works only once.");
   });
 
   it("canonical envelope round-trips through sign/verify", () => {
