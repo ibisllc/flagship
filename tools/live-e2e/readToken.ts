@@ -7,6 +7,19 @@ import { ACCOUNT_READ_TOKEN_LABEL, signDeviceEndpointClaim, type Keypair } from 
 
 const cache = new Map<string, { token: string; expiresAt: number }>();
 
+/**
+ * An account with an authorization history mints its read token with a `com.read-token` command signed by one of its
+ * credentials (pq-suites.md §29.5); the IRK mints nothing since Q01 P04. `lib/accountHistory.ts` registers each
+ * account's minter; an account with no history (or no registered minter) falls back to the old IRK claim, which only
+ * a `.com` that still honours it answers.
+ */
+export type CredentialReadMinter = () => Promise<{ token: string; expiresAt: number }>;
+const credentialMinters = new Map<string, CredentialReadMinter>();
+export function useCredentialForReads(control: string, username: string, mint: CredentialReadMinter): void {
+  credentialMinters.set(`${control}|${username}`, mint);
+  for (const k of [...cache.keys()]) if (k.startsWith(`${control}|${username}|`)) cache.delete(k);
+}
+
 /** `{ authorization }` for reading `username`'s `/pods`, minted with its IRK. */
 export async function accountReadHeaders(
   control: string,
@@ -16,6 +29,16 @@ export async function accountReadHeaders(
   const key = `${control}|${username}|${bytesToHex(irk.publicKey)}`;
   const hit = cache.get(key);
   if (hit && Date.now() < hit.expiresAt - 60_000) return { authorization: `Bearer ${hit.token}` };
+  const minter = credentialMinters.get(`${control}|${username}`);
+  if (minter) {
+    try {
+      const m = await minter();
+      cache.set(key, m);
+      return { authorization: `Bearer ${m.token}` };
+    } catch {
+      // No history yet (a demo account made before the join, a gone account): the claim below says what `.com` makes of it.
+    }
+  }
   const issuedAt = Date.now();
   const claim = {
     username,

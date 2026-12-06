@@ -19,7 +19,7 @@ import {
   type Command,
   type CredentialSecrets,
 } from "@flagship/protocol";
-import { accountReadHeaders } from "../readToken.js";
+import { accountReadHeaders, useCredentialForReads } from "../readToken.js";
 import { CONTROL, KEK, assert, http, postJson, short, sleep } from "./harness.js";
 import type { Account, Box } from "./fleet.js";
 
@@ -30,6 +30,31 @@ export function adminCredential(acct: Account): { credId: string; secrets: Requi
   return { credId: credentialId(pk.subarray(0, 32), pk.subarray(32)), secrets };
 }
 
+/** A `com.read-token` command (§29.5) signed by the account's admin credential on the head `.com` serves. */
+export async function mintCredentialReadToken(acct: Account): Promise<{ token: string; expiresAt: number }> {
+  const signer = adminCredential(acct);
+  const h = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(acct.username)}/auth-state/head`);
+  assert(h.status === 200, `auth-state head ${h.status}: ${short(h.text)}`);
+  const now = Date.now();
+  const command: Command = signCommand(
+    {
+      v: 1, op: "com.read-token", accountId: String(h.json.accountId), serverId: "*", signer: signer.credId, authVersion: Number(h.json.version),
+      stateHash: String(h.json.stateHash), payload: { scope: "account", opId: commandOpId(now) }, nonce: bytesToHex(randomBytes(16)),
+      issuedAt: now, expiresAt: now + 240_000,
+    },
+    signer.secrets.edSeed,
+    signer.secrets.mldsaSeed,
+  );
+  const r = await postJson(`https://${CONTROL}/api/accounts/${encodeURIComponent(acct.username)}/read-token`, { command });
+  assert(r.status === 200 && typeof r.json?.token === "string", `read token ${r.status}: ${short(r.text)}`);
+  return { token: r.json.token, expiresAt: Number(r.json.expiresAt) };
+}
+
+/** Every read of this account's `.com` routes from now on carries a credential-minted token (see readToken.ts). */
+export function readWithCredential(acct: Account): void {
+  useCredentialForReads(CONTROL, acct.username, () => mintCredentialReadToken(acct));
+}
+
 export interface History {
   accountId: string;
   genesisHash: string;
@@ -38,6 +63,7 @@ export interface History {
 
 /** The chain `.com` serves, verified from its genesis. */
 export async function readHistory(acct: Account): Promise<History> {
+  readWithCredential(acct);
   const h = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(acct.username)}/auth-state/head`);
   assert(h.status === 200, `auth-state head ${h.status}: ${short(h.text)}`);
   const accountId = String(h.json.accountId);

@@ -23,3 +23,21 @@ it("caches a token only for the account key that requested it", async () => {
   expect(newHeader).not.toEqual(oldHeader);
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+it("mints with the registered credential minter, once, and falls back to the IRK claim when it fails", async () => {
+  const { useCredentialForReads } = await import("../readToken.js");
+  const key = new Uint8Array(randomBytes(32));
+  const irk = { privateKey: key, publicKey: ed25519.getPublicKey(key) };
+  const mint = vi.fn(async () => ({ token: "from-credential", expiresAt: Date.now() + 600_000 }));
+  useCredentialForReads("example.test", "credential-test", mint);
+  const fetchMock = vi.fn(async () => Response.json({ token: "from-irk", expiresAt: Date.now() + 300_000 }));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await accountReadHeaders("example.test", "credential-test", irk)).toEqual({ authorization: "Bearer from-credential" });
+  await accountReadHeaders("example.test", "credential-test", irk);
+  expect(mint).toHaveBeenCalledTimes(1);
+  expect(fetchMock).not.toHaveBeenCalled();
+  useCredentialForReads("example.test", "history-less", async () => {
+    throw new Error("auth-state-unknown");
+  });
+  expect(await accountReadHeaders("example.test", "history-less", irk)).toEqual({ authorization: "Bearer from-irk" });
+});
