@@ -19,7 +19,6 @@ import {
   signServerRevokeBySelf,
   verifyRootEntitlement,
   verifyArchiveDownloadApproval,
-  verifyRescueSession,
   verifyBackupPolicy,
   verifyOfflineSecrets,
   verifyServerShareGrant,
@@ -45,7 +44,6 @@ import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js"
 import { StrangerDirectController } from "./transport/strangerDirect.js";
 import { fetchUdpEchoEndpoints, pinnedOverlayBinary } from "./transport/overlayUdp.js";
 import { buildRescue } from "./rescue/rescue.js";
-import { buildRescueAuthorize } from "./rescue/authority.js";
 import { exportNotice } from "./rescue/exportNotice.js";
 import { DeviceRevocations, type SignedRevocation } from "./deviceRevocations.js";
 import { makeRelayTrustExceptionResolver } from "./relayTrustExceptions.js";
@@ -391,7 +389,6 @@ import {
   AdminRootPinLostError,
   buildAdminRootRotationPoller,
   fileAdminRootPinStore,
-  applyDeliveredRotations,
   recoverLostAdminRootPin,
   resolvePinnedAdminRoot,
   type RotationPq,
@@ -5577,6 +5574,49 @@ async function wireRuntimeSurfaces(deps: {
   );
   // A large download (a backup) runs on the requesting session's authority: ending the session stops it.
   runtime.setDownloadTracker((req, cancel, label) => trackWork(req, label, () => cancel("session ended")));
+  // The owner's way in when `.com` is gone (docs/data-sovereignty.md): a `server.rescue` command checked by the box's own
+  // gate on its last confirmed head, bound to this box's own certificate, no call to anyone (Q01 P29c).
+  const rescue =
+    cfg && env.serverFqdn
+      ? buildRescue({
+        serverFqdn: env.serverFqdn,
+        signAsBox: (msg) => custodian.signAsBox(msg),
+        signHybridAsBox: deps.stkHybridSigner,
+        certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
+        submit: (command) => commandRouterRef.current?.submit(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
+        archive: serverArchiveService,
+        apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
+        appStates: (ids) => rescueAppStatus.statuses(ids),
+        status: async () => {
+          const m = await collectServerMetrics({ provider: null, now: () => Date.now() }).catch(() => null);
+          return {
+            version: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
+            startedAt: rescueStartedAt,
+            certValidUntil: liveCertInfoRef.current?.notAfter ?? null,
+            ...(m ? { cpuPercent: m.cpuPercent, memUsedBytes: m.memUsedBytes, memTotalBytes: m.memTotalBytes, diskUsedBytes: m.diskUsedBytes, diskTotalBytes: m.diskTotalBytes } : {}),
+          };
+        },
+        control: runtime.servicePlatform
+          ? {
+              app: (action, serviceId) => {
+                const p = runtime.servicePlatform!;
+                return action === "app-stop" ? p.stopService(serviceId) : p.restartService(serviceId);
+              },
+              // A plain restart or power-off: the box unlocks again as it always does (through
+              // .com), so with .com gone a restarted server stays locked until it is back.
+              power: (mode) => deps.hostPowerRunner.power(mode),
+            }
+          : null,
+        note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
+        onExport: (e) => exportAlert(e),
+        log: (m) => console.log(m),
+      })
+
+      : null;
+  if (rescue) {
+    commandRouterRef.current?.register("server.rescue", (cmd) => rescue.executeRescue(cmd));
+    commandRouterRef.current?.register("server.offline-control", (cmd) => rescue.executeControl(cmd));
+  }
   const screensHandle = buildScreensHttp({
     delegations: deps.delegations,
     restoredAccess: deps.restoredAccess,
@@ -5660,62 +5700,7 @@ async function wireRuntimeSurfaces(deps: {
     appSync: appSyncRef.current,
     serverArchive: serverArchiveService,
     restoreMerge: restoreMergeService,
-    // The owner's way in when `.com` is gone (docs/data-sovereignty.md): proven by
-    // a signed order bound to this box's own certificate, no call to anyone.
-    rescue:
-      cfg && env.serverFqdn
-        ? buildRescue({
-            serverFqdn: env.serverFqdn,
-            signAsBox: (msg) => custodian.signAsBox(msg),
-            signHybridAsBox: deps.stkHybridSigner,
-            certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
-            authorize: buildRescueAuthorize({
-              irkPub: () => cfg.irkPublicKey,
-              adminRootPub: () => cfg.adminRootPub,
-              username: cfg.userId,
-              adminGrants: () => deps.accessPrincipals.book?.adminGrants() ?? [],
-            }),
-            revocations: deps.accessPrincipals.revocations,
-            rotations: async (entries) => {
-              const out = await applyDeliveredRotations({
-                username: cfg.userId,
-                seedAdminRootHex: cfg.adminRootPub ? bytesToHexStr(cfg.adminRootPub) : null,
-                pinStore: fileAdminRootPinStore(`${dataDir}/admin-root-pin.json`),
-                entries,
-                pq: rotationPq,
-                restart: () => restarts.request("admin root rotated by the owner; restarting to re-bind the authority anchor"),
-                onLog: (m) => console.log(m),
-              });
-              return { rotated: out.rotated, ...(out.rotated ? {} : { reason: out.reason }) };
-            },
-            archive: serverArchiveService,
-            apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
-            appStates: (ids) => rescueAppStatus.statuses(ids),
-            status: async () => {
-              const m = await collectServerMetrics({ provider: null, now: () => Date.now() }).catch(() => null);
-              return {
-                version: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
-                startedAt: rescueStartedAt,
-                certValidUntil: liveCertInfoRef.current?.notAfter ?? null,
-                ...(m ? { cpuPercent: m.cpuPercent, memUsedBytes: m.memUsedBytes, memTotalBytes: m.memTotalBytes, diskUsedBytes: m.diskUsedBytes, diskTotalBytes: m.diskTotalBytes } : {}),
-              };
-            },
-            control: runtime.servicePlatform
-              ? {
-                  app: (action, serviceId) => {
-                    const p = runtime.servicePlatform!;
-                    return action === "app-stop" ? p.stopService(serviceId) : p.restartService(serviceId);
-                  },
-                  // A plain restart or power-off: the box unlocks again as it always does (through
-                  // .com), so with .com gone a restarted server stays locked until it is back.
-                  power: (mode) => deps.hostPowerRunner.power(mode),
-                }
-              : null,
-            note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
-            onExport: (e) => exportAlert(e),
-            log: (m) => console.log(m),
-          })
-        : null,
+    rescue,
     backupPolicy: backupPolicyHttp,
     // The status pill (docs/app-placement.md §6): one `docker ps` for every
     // app, and what's deploying or being edited here.

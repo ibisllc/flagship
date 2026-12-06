@@ -13,7 +13,7 @@ public enum CommandV1 {
     public static let freshClasses: [String: String] = [
         "server.update": "F", "server.decommission": "F", "server.migrate": "F", "server.self-delete": "F",
         "server.order": "F", "server.power": "F", "server.backup-policy": "F", "server.backup-now": "-",
-        "server.restore": "F", "server.rescue": "F", "server.disk-backup-verified": "F", "server.umk-migrate": "F", "server.reencrypt": "F", "debug.grant": "F",
+        "server.restore": "F", "server.rescue": "-", "server.offline-control": "-", "server.disk-backup-verified": "F", "server.umk-migrate": "F", "server.reencrypt": "F", "debug.grant": "F",
         "debug.revoke": "-", "app.install": "F", "app.uninstall": "F", "app.env": "F", "app.copy": "F", "app.egress": "F",
         "app.access-list": "F", "app.api-key-create": "F", "app.api-key-revoke": "-", "app.db-write": "F",
         "app.chat-approval": "F", "app.gpu-approval": "F", "members.invite": "com", "members.invite-withdraw": "com",
@@ -40,7 +40,7 @@ public enum CommandV1 {
             "server.update": ("order:lifecycle", D), "server.decommission": ("order:lifecycle", D), "server.migrate": ("order:lifecycle", D),
             "server.self-delete": ("order:lifecycle", D), "server.order": ("order:lifecycle", D), "server.power": ("order:lifecycle", R),
             "server.backup-policy": ("order:lifecycle", R), "server.backup-now": ("order:lifecycle", R), "server.restore": ("restore-to:<this sid>", R),
-            "server.rescue": ("order:lifecycle", R), "server.disk-backup-verified": ("admin or restore-unlock", R),
+            "server.rescue": ("admin", R), "server.offline-control": ("admin", R), "server.disk-backup-verified": ("admin or restore-unlock", R),
             "server.umk-migrate": ("admin", R), "server.reencrypt": ("admin", R),
             "debug.grant": ("order:debug", R), "debug.revoke": ("order:debug", R),
             "app.install": ("order:apps", R), "app.uninstall": ("order:apps", R), "app.env": ("order:apps", R), "app.copy": ("order:apps", R),

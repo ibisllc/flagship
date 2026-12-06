@@ -74,13 +74,10 @@ import {
   deriveSWK,
   openBackupWithPasscode,
   parseBackupFile,
+  rescueHelloDigest,
   rescueHelloFromBody,
-  signOfflineControl,
-  signRescueSession,
   wrapAccountSlot,
   wrapPasscodeSlot,
-  type Keypair,
-  type OfflineControlAction,
   type RescueExchange,
 } from "@flagship/protocol";
 import { addBox, createRealAccount, pair, pods, waitOnline, type Account, type Box } from "../lib/fleet.js";
@@ -96,17 +93,19 @@ import {
   appStateIn,
   applyCutCommand,
   bundleOffsets,
-  controlOrderFor,
+  controlPayloadFor,
   cutDelta,
   cutScript,
   nonceHex,
   parseCutCounters,
   parseSshClient,
   rescueHeaders,
-  sessionOrderFor,
+  sessionExchangeFor,
+  type OfflineControlAction,
   type RuleCounter,
 } from "../lib/sovereignty.js";
 import { PY_APP, pyAppFiles } from "../groups/runtimes.js";
+import { signOwnerCommand } from "../lib/accountHistory.js";
 
 const PASSCODE = "gym-rescue-passcode-9v4q";
 const ARGON = { m: 1024, t: 1, p: 1 };
@@ -321,9 +320,13 @@ async function main(): Promise<number> {
       assert(check.ok, `the hello does not check out: ${check.ok ? "" : check.reason}`);
       return { h, seen: r.certSha256 };
     };
-    const openSession = async (h: RescueExchange, signer: Keypair, cert?: string) => {
-      const order = sessionOrderFor(h, Date.now(), cert);
-      return lan("POST", "/api/rescue/session", { order, signatureHex: bytesToHex(signRescueSession(order, signer)) });
+    // The phone's answer to a hello is a `server.rescue` command from an admin credential of the account (§29.5),
+    // naming the hello's digest; the box judges it on its own last confirmed head, no receipt, no `.com`.
+    const openSession = async (h: RescueExchange, signAs: Account, cert?: string) => {
+      const x = sessionExchangeFor(h, Date.now(), cert);
+      const command = await signOwnerCommand(A, boxA, "server.rescue", { helloDigest: rescueHelloDigest(x) }, signAs);
+      const r = await lan("POST", "/api/rescue/session", { command, exchange: { clientNonce: x.clientNonce, boxNonce: x.boxNonce, issuedAt: x.issuedAt } });
+      return Object.assign(r, { exchange: x });
     };
 
     await rec.check("the box's hello is signed by its pinned identity key (STK) and names the certificate this connection saw", async () => {
@@ -332,26 +335,22 @@ async function main(): Promise<number> {
     });
     await rec.check("an order naming another certificate (a relaying machine in the middle) is refused", async () => {
       const { h } = await hello();
-      const r = await openSession(h, A.keys.adminRoot, "0".repeat(64));
+      const r = await openSession(h, A, "0".repeat(64));
       assert(r.status === 403, `expected 403, got ${r.status}: ${short(r.body.toString("utf8"))}`);
       return short(r.json?.error ?? r.status, 120);
     });
-    await rec.check("an IRK-signed session order is refused on this admin-pinned box", async () => {
+    await rec.check("a stranger's credential (account B's admin device) is refused", async () => {
       const { h } = await hello();
-      const r = await openSession(h, A.keys.irk);
-      assert(r.status === 403, `expected 403, got ${r.status}`);
-      return short(r.json?.error ?? r.status, 120);
-    });
-    await rec.check("a stranger's key (account B's admin root) is refused", async () => {
-      const { h } = await hello();
-      const r = await openSession(h, B.keys.adminRoot);
+      const r = await openSession(h, B);
       assert(r.status === 403, `expected 403, got ${r.status}`);
       return short(r.json?.error ?? r.status, 120);
     });
     let token = "";
-    const opened = await rec.check("the admin root opens a rescue session over the private network, with no .com", async () => {
+    let sessionHello: RescueExchange | null = null;
+    const opened = await rec.check("an admin device opens a rescue session over the private network, with no .com and no fresh receipt", async () => {
       const { h } = await hello();
-      const r = await openSession(h, A.keys.adminRoot);
+      const r = await openSession(h, A);
+      sessionHello = r.exchange;
       assert(r.status === 200 && /^[0-9a-f]{64}$/.test(String(r.json?.token)), `session ${r.status}: ${short(r.body.toString("utf8"))}`);
       token = r.json.token;
       return `token until ${new Date(Number(r.json.expiresAt)).toISOString()}`;
@@ -363,20 +362,17 @@ async function main(): Promise<number> {
       assert(r.status === 200, `server ${r.status}: ${short(r.body.toString("utf8"))}`);
       return r.json;
     };
-    let sessionNonce = "";
     await rec.check("the server summary lists the app and its state", async () => {
       const j = await server();
-      sessionNonce = String(j.sessionNonce ?? "");
       const st = appStateIn(j, serviceId);
       assert(st === "running" || st === "starting", `${serviceId} is ${st}`);
-      assert(/^[0-9a-f]{32}$/.test(sessionNonce), "no session nonce");
       return `${(j.apps ?? []).length} app(s); ${PY_APP} ${st}; controls ${short(j.controls)}`;
     });
 
     // ── 4. offline control ──────────────────────────────────────────────────────────────────────
-    const control = (action: OfflineControlAction, target = serviceId, nonce?: string) => {
-      const order = controlOrderFor({ serverDomain: boxA.fqdn, sessionNonce, action, target, now: Date.now(), ...(nonce ? { nonce } : {}) });
-      const body = { order, signatureHex: bytesToHex(signOfflineControl(order, A.keys.adminRoot)) };
+    const control = async (action: OfflineControlAction, target = serviceId) => {
+      const command = await signOwnerCommand(A, boxA, "server.offline-control", controlPayloadFor({ helloDigest: rescueHelloDigest(sessionHello!), action, target }));
+      const body = { command };
       return { body, send: () => lan("POST", "/api/rescue/control", body, rh, 180_000) };
     };
     const waitState = async (want: string[], ms = 3 * 60_000) => {
@@ -390,26 +386,26 @@ async function main(): Promise<number> {
       throw new Error(`${PY_APP} is ${st}, not ${want.join("/")}`);
     };
     await rec.check("offline control: stop the app (signed order), the summary shows it stopped", async () => {
-      const r = await control("app-stop").send();
+      const r = await (await control("app-stop")).send();
       assert(r.status === 200, `stop ${r.status}: ${short(r.body.toString("utf8"))}`);
       return await waitState(["stopped"]);
     });
     await rec.check("offline control: start it again, it runs", async () => {
-      const r = await control("app-start").send();
+      const r = await (await control("app-start")).send();
       assert(r.status === 200, `start ${r.status}: ${short(r.body.toString("utf8"))}`);
       return await waitState(["running"]);
     });
     await rec.check("offline control: restart it; the same signed order sent again is refused", async () => {
-      const c = control("app-restart");
+      const c = await control("app-restart");
       const r = await c.send();
       assert(r.status === 200, `restart ${r.status}: ${short(r.body.toString("utf8"))}`);
       const again = await lan("POST", "/api/rescue/control", c.body, rh);
       assert(again.status === 403, `replay ${again.status}`);
       return `${await waitState(["running"])}; replay ${again.status}`;
     });
-    await rec.check("an offline order signed by the IRK is refused", async () => {
-      const order = controlOrderFor({ serverDomain: boxA.fqdn, sessionNonce, action: "app-restart", target: serviceId, now: Date.now() });
-      const r = await lan("POST", "/api/rescue/control", { order, signatureHex: bytesToHex(signOfflineControl(order, A.keys.irk)) }, rh);
+    await rec.check("an offline command from another account's admin device is refused", async () => {
+      const command = await signOwnerCommand(A, boxA, "server.offline-control", controlPayloadFor({ helloDigest: rescueHelloDigest(sessionHello!), action: "app-restart", target: serviceId }), B);
+      const r = await lan("POST", "/api/rescue/control", { command }, rh);
       assert(r.status === 403, `expected 403, got ${r.status}`);
       return "403";
     });

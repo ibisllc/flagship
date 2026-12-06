@@ -258,6 +258,19 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("ok-share-power-covered", "home", signed("ok-share-power-covered", "share", "server.power", HOME, restart), "ok");
   verify("ok-share-app-install-covered", "home", signed("ok-share-app-install-covered", "share", "app.install", HOME, install("s")), "ok");
   verify("share-decommission", "home", signed("share-decommission", "share", "server.decommission", HOME, { mode: "wipe-now" }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  // P29c: rescue and the offline controls run on the last confirmed head with no fresh receipt, from an admin device.
+  const rescue = { helloDigest: D32("rescue-hello") };
+  const offline = (action, target) => ({ ...rescue, action, target });
+  verify("ok-rescue-admin-without-receipt", "home", signed("ok-rescue-admin-without-receipt", "admin-phone", "server.rescue", HOME, rescue), "ok", { receipts: [] });
+  verify("rescue-by-member", "home", signed("rescue-by-member", "member-phone", "server.rescue", HOME, rescue), "permission-denied");
+  verify("rescue-by-share", "home", signed("rescue-by-share", "share", "server.rescue", HOME, rescue), "permission-denied");
+  verify("rescue-with-the-old-key-id-field", "home", signed("rescue-with-the-old-key-id-field", "admin-phone", "server.rescue", HOME, { rescueKeyId: D32("rescue-key") }), "bad-encoding");
+  verify("rescue-for-another-server", "work", signed("rescue-for-another-server", "admin-phone", "server.rescue", HOME, rescue), "wrong-server");
+  verify("ok-offline-app-restart-without-receipt", "home", signed("ok-offline-app-restart-without-receipt", "admin-phone", "server.offline-control", HOME, offline("app-restart", "alice--notes")), "ok", { receipts: [] });
+  verify("ok-offline-server-shutdown", "home", signed("ok-offline-server-shutdown", "admin-phone", "server.offline-control", HOME, offline("server-shutdown", "home.alice.flagship.services")), "ok");
+  verify("offline-unknown-action", "home", signed("offline-unknown-action", "admin-phone", "server.offline-control", HOME, offline("server-delete", "home.alice.flagship.services")), "bad-encoding");
+  verify("offline-by-member", "home", signed("offline-by-member", "member-phone", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
+  verify("offline-by-share", "home", signed("offline-by-share", "share", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
   verify("share-migrate", "home", signed("share-migrate", "share", "server.migrate", HOME, { target: WORK }, { expiresAt: issuedAt + DAY }), "permission-denied");
   verify("share-app-order-uncovered", "work", signed("share-app-order-uncovered", "share", "app.uninstall", WORK, { ref: "notes" }), "permission-denied");
   verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");

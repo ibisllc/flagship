@@ -117,23 +117,31 @@ export async function waitJoined(acct: Account, serverDomain: string, minutes = 
 }
 
 /**
- * An owner command to one box (§29): signed by the admin credential on the account's head, sent to the box's own
- * `/api/commands`. The box fetches its own head receipt for a sensitive op.
+ * An owner command to one box (§29), signed by `signAs`'s admin credential (default: the account's own) on the head
+ * `.com` serves; `over` sets fields of the command before it is signed (a test of a refusal).
  */
-export async function sendCommand(acct: Account, box: Box, op: string, payload: Record<string, unknown> = {}, attachment?: string) {
-  const signer = adminCredential(acct);
+export async function signOwnerCommand(acct: Account, box: Box, op: string, payload: Record<string, unknown> = {}, signAs: Account = acct, over: Partial<Command> = {}): Promise<Command> {
+  const signer = adminCredential(signAs);
   const h = await readHistory(acct);
   const entry = h.head.body.servers.find((s) => s.domain === box.fqdn);
   assert(entry, `${box.fqdn} has not joined the account yet`);
   const now = Date.now();
-  const command: Command = signCommand(
+  return signCommand(
     {
       v: 1, op, accountId: h.accountId, serverId: OPS[op]?.target === "account" ? "*" : entry.serverId, signer: signer.credId, authVersion: h.head.body.version,
       stateHash: h.head.stateHash, payload: { ...payload, opId: commandOpId(now) }, nonce: bytesToHex(randomBytes(16)),
-      issuedAt: now, expiresAt: now + 600_000,
-    },
+      issuedAt: now, expiresAt: now + 600_000, ...over,
+    } as Parameters<typeof signCommand>[0],
     signer.secrets.edSeed,
     signer.secrets.mldsaSeed,
   );
+}
+
+/**
+ * An owner command to one box (§29): signed by the admin credential on the account's head, sent to the box's own
+ * `/api/commands`. The box fetches its own head receipt for a sensitive op.
+ */
+export async function sendCommand(acct: Account, box: Box, op: string, payload: Record<string, unknown> = {}, attachment?: string) {
+  const command = await signOwnerCommand(acct, box, op, payload);
   return postJson(`https://${box.fqdn}/api/commands`, { command, ...(attachment ? { attachment } : {}) }, {}, 120_000);
 }

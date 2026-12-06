@@ -140,12 +140,13 @@ pub struct OpSpec {
 }
 
 /// Ops a share credential never sends (§28.4 "co-manage, never destroy").
-const SHARE_DENIED: [&str; 6] = [
+const SHARE_DENIED: [&str; 7] = [
     "server.decommission",
     "server.migrate",
     "server.self-delete",
     "server.order",
     "server.rescue",
+    "server.offline-control",
     "server.restore",
 ];
 
@@ -322,15 +323,35 @@ pub const OPS: &[OpSpec] = &[
             ("keyEnvelopeDigest", H32, false),
         ],
     },
+    // §29.5 R2 (P29c, owner 2026-12-05): rescue runs on the box's last confirmed head with no fresh receipt, from an
+    // admin device; `helloDigest` binds it to one box hello.
     OpSpec {
         op: "server.rescue",
         target: Target::Server,
-        permission: "order:lifecycle",
+        permission: "admin",
         window: WINDOW_R,
-        fresh: Fresh::F,
+        fresh: Fresh::Routine,
         sensitive: true,
         routine_when: None,
-        fields: &[("rescueKeyId", H32, false)],
+        fields: &[("helloDigest", H32, false)],
+    },
+    OpSpec {
+        op: "server.offline-control",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
+            ("helloDigest", H32, false),
+            (
+                "action",
+                Field::Enum(&["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"]),
+                false,
+            ),
+            ("target", Str(253), false),
+        ],
     },
     OpSpec {
         op: "server.disk-backup-verified",

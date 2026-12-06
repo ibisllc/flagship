@@ -5,7 +5,10 @@
  * are unit-tested (tests/sovereignty.test.ts) without a box.
  */
 import { randomBytes } from "node:crypto";
-import type { OfflineControlAction, OfflineControlOrder, RescueExchange } from "@flagship/protocol";
+import type { RescueExchange } from "@flagship/protocol";
+
+/** The actions of `server.offline-control` (pq-suites.md §29.5). */
+export type OfflineControlAction = "app-start" | "app-stop" | "app-restart" | "server-restart" | "server-shutdown";
 
 /** The nft table the cut lives in; deleting it restores the box's egress exactly. */
 export const CUT_TABLE = "flagship_sovereignty_cut";
@@ -90,13 +93,18 @@ export function parseSshClient(line: string): string | null {
 
 export const nonceHex = (): string => randomBytes(16).toString("hex");
 
-/** The session order answering a hello; `certSha256` defaults to the hello's (the phone checked it equals what its TLS saw). */
-export function sessionOrderFor(hello: RescueExchange, now: number, certSha256 = hello.certSha256): RescueExchange {
+/**
+ * What a `server.rescue` command answers: the hello's own fields with the time the phone signed it; `certSha256` defaults
+ * to the hello's (the phone checked it equals what its TLS saw), and another value is what a man in the middle would
+ * carry. The command's payload names its digest (`rescueHelloDigest`); the exchange rides beside it.
+ */
+export function sessionExchangeFor(hello: RescueExchange, now: number, certSha256 = hello.certSha256): RescueExchange {
   return { serverDomain: hello.serverDomain, clientNonce: hello.clientNonce, boxNonce: hello.boxNonce, certSha256, issuedAt: now };
 }
 
-export function controlOrderFor(o: { serverDomain: string; sessionNonce: string; action: OfflineControlAction; target: string; now: number; nonce?: string }): OfflineControlOrder {
-  return { serverDomain: o.serverDomain.toLowerCase(), sessionNonce: o.sessionNonce, action: o.action, target: o.target, nonce: o.nonce ?? nonceHex(), issuedAt: o.now };
+/** The payload of a `server.offline-control` command on the session a hello opened (the target: the app, or the server's own name). */
+export function controlPayloadFor(o: { helloDigest: string; action: OfflineControlAction; target: string }): { helloDigest: string; action: OfflineControlAction; target: string } {
+  return { helloDigest: o.helloDigest, action: o.action, target: o.action.startsWith("app-") ? o.target : o.target.toLowerCase() };
 }
 
 export function rescueHeaders(token: string): Record<string, string> {

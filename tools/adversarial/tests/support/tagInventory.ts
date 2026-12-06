@@ -182,7 +182,6 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/box-proxy-lane/v1": "vectors control-plane boxProxyLane.test.ts (a wrong key, a tampered body and a missing header are refused; the time window) and server-daemon outboundProxyFailure.test.ts",
   "flagship/box-health/v1": "vectors control-plane serverHealth.test.ts (tagged bytes stored as tagged; no untagged report after a tagged one or boxLevel 3) and server-daemon healthReporter.test.ts (signs the tagged bytes, B2 #2)",
   "flagship/gpu-approval-withdraw/v1": "vectors gpuApprovalVectors.test.ts, server-daemon gpuApprovals.test.ts, flagship-gpu tests/owner_approval.rs (gpud's own floor: a re-presented or older-generation approval refused, survives a restart, never lowered)",
-  "flagship/offline-control/v1": "vectors rescue/offline-control.json + pq-vectors.json; AT-RSC-01/02 (rescue.test.ts); server-daemon rescue.test.ts end to end",
   "flagship/lan-discovery/v1": "mac HMAC under the STK public key naming the LAN announcement; AT-RSC-04, lanDiscovery.test.ts",
   "flagship/pb-checkin/v1": "vectors peerBackupNet.test.ts (STK-signed at the call site)",
   "flagship/pb-directory/v1": "vectors peer-backup shared vectors (genPeerBackupVectors.ts); STK-signed at the call site",

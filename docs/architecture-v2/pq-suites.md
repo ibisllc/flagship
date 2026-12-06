@@ -2784,7 +2784,8 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "cluster" \| "none", limitBytes: int, vault: bool, opId }` (P29b: `limitBytes` is the space a phone reserves, nonzero exactly for `phone`; `vault` is the off-site copy switch) |
 | `server.backup-now` | server | `order:lifecycle` | — (a backup of the box's own data; credential wraps are added only under a fresh receipt, §31.3) | R | `{ opId }` |
 | `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32, opId }` (R2: §31.4 binding) |
-| `server.rescue` | server | `order:lifecycle` | F | R | `{ rescueKeyId: h32, opId }` |
+| `server.rescue` **[P29c]** | server | `admin` | `-` (sensitive; owner decision 2026-12-05: rescue exists for when `.com` is gone, so it runs on the box's last confirmed head with no fresh receipt, only over the local network, only from an admin credential) | R | `{ helloDigest: h32, opId }` (`rescueKeyId` was defined nowhere and is gone: `helloDigest` = SHA-256 of the box's hello canonical bytes, below) |
+| `server.offline-control` **[P29c]** | server | `admin` | `-` (sensitive; same reason) | R | `{ helloDigest: h32, action: "app-start" \| "app-stop" \| "app-restart" \| "server-restart" \| "server-shutdown", target: string ≤ 253, opId }` |
 | `server.disk-backup-verified` **[R2]** | server | `admin` or `restore-unlock` | F | R | `{ keyslotGen: int, manifestDigest: h32, opId }` (§31.2) |
 | `debug.grant` | server | `order:debug` | F | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
 | `debug.revoke` | server | `order:debug` | — (withdraws access) | R | `{ grantId: id16, opId }` |
@@ -2829,9 +2830,30 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 ~~\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive.~~ (R2: column F above.)
 
 **Share credentials** (§28.4 "Share coverage"): refused `server.decommission`, `server.migrate`, `server.self-delete`,
-`server.order`, `server.rescue`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
+`server.order`, `server.rescue`, `server.offline-control`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
 `lease`; **[R2]** a share holding `unlock:<id>` may send `com.unlock-wraps-read` for that covered server (its own wrap,
 §30.2); every other op is allowed to a share holding its permission, on a covered server.
+
+**[P29c, rescue as built (2026-12-06; for the reviewer)]** The rescue session of docs/data-sovereignty.md is a `server.rescue`
+command. `flagship/rescue-hello/v1` (signed by the box's STK, bound to the TLS leaf it is presented on, carrying a nonce
+the box issued: unchanged) stays the box's half; the owner's `flagship/rescue-session/v1` order and the
+`flagship/offline-control/v1` orders are gone. `helloDigest = SHA-256(rescue-hello canonical bytes)` of the hello being
+answered (so a command names one connection, one certificate, one box nonce, one phone nonce, one time); the box checks
+that it issued the nonce (its own MAC), that the hello is under two minutes old and unspent, that the certificate is its
+current leaf, and that the digest matches, then submits the command to its gate. The gate judges it on the **last effective
+head** with no receipt (`-`): `.com` may be down and no receipt can be had. The credential must hold `admin` (not a
+share, not a member phone, not a browser, which never holds `admin`); a credential the box's head does not list is
+`signer-unknown`. The command must be signed against the box's head version (`signer-stale-state` otherwise): a phone
+whose copy of the account is older than the box's cannot rescue until it has caught up. Rescue is refused off the local
+network before the gate (`refuseRescueOffLan`). Every open session is an Activity entry (`server.rescue.opened`, naming the
+signing credential's id prefix) and an alert to the admin devices, so the owner sees it at reconnect; so is every
+offline control, and refusals (throttled to one a ten seconds). `server.offline-control` binds to the open session by the
+same `helloDigest` and is run once by the gate; `target` is the app's service id for an app action and the server's own
+domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the 24-hour cooling of
+a newly granted admin device (the account history records no time a credential became an admin, and the order is `-`),
+the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
+`/api/rescue/admin-root-rotation` (a box adopts account-history hops only under a head receipt, §28.5, so a phone cannot
+hand one over without `.com`). Both are listed for the reviewer in the P29c report.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`

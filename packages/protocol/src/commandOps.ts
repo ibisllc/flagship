@@ -51,6 +51,8 @@ const hosts: CommandField = { t: "hosts" };
 const R = COMMAND_WINDOW_R;
 const D = COMMAND_WINDOW_D;
 const RANKS = ["member", "manager", "master"] as const;
+/** The actions of `server.offline-control` (docs/data-sovereignty.md "Offline control"). */
+export const OFFLINE_ACTIONS = ["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"] as const;
 /** The families whose operations each verifier keeps (§29.4): the box's (targets `server`, `account`) and `.com`'s. */
 export const BOX_FAMILIES = ["app", "debug", "keys", "members", "server", "share"] as const;
 export const COM_FAMILIES = ["com", "members", "wallet"] as const;
@@ -58,7 +60,7 @@ export const COM_FAMILIES = ["com", "members", "wallet"] as const;
 const opAck = (families: readonly string[]) => ({ family: { t: "enum", v: families } as CommandField, ackOpId: id16, ackBinding: h32 });
 
 /** Ops a share credential never sends (§28.4 "co-manage, never destroy"); also every admin, debug, restore, lease op. */
-const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.restore"]);
+const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.offline-control", "server.restore"]);
 
 type Extra = Partial<Pick<CommandOpSpec, "routineWhen">> & { sensitive?: boolean };
 
@@ -91,7 +93,12 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.backup-policy": op("server", "order:lifecycle", R, "F", { policy: { t: "enum", v: ["phone", "peer", "cluster", "none"] }, limitBytes: uint, vault: { t: "bool" } }),
   "server.backup-now": op("server", "order:lifecycle", R, "-", {}),
   "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32 }),
-  "server.rescue": op("server", "order:lifecycle", R, "F", { rescueKeyId: h32 }),
+  // §29.5 R2 (P29c, owner 2026-12-05): rescue is for when `.com` is gone, so it runs on the box's last confirmed head with
+  // no fresh receipt (`-`, but sensitive), from an admin device, on the local network. `helloDigest` binds it to one
+  // box hello (one connection, one certificate, one nonce).
+  "server.rescue": op("server", "admin", R, "-", { helloDigest: h32 }, { sensitive: true }),
+  // The basic offline controls of an open rescue session: each action is its own command, bound to that session's hello.
+  "server.offline-control": op("server", "admin", R, "-", { helloDigest: h32, action: { t: "enum", v: OFFLINE_ACTIONS }, target: { t: "str", max: 253 } }, { sensitive: true }),
   "server.disk-backup-verified": op("server", "admin or restore-unlock", R, "F", { keyslotGen: uint, manifestDigest: h32 }),
   // §33.2 step 4 (P27): start or resume this server's part of a UMK rotation; `keyDigest` binds the sealed current disk
   // passphrase riding beside the command (opened by keyd only in its fixed shape).
