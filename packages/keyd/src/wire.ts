@@ -17,6 +17,8 @@ export const OPS = [
   "status",
   "sign",
   "sign.hybrid",
+  "vault.public",
+  "vault.sign",
   "sign.identity",
   "evidence.note",
   "evidence.list",

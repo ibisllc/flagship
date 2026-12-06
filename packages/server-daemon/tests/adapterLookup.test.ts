@@ -225,13 +225,15 @@ describe("pinned adapter-vetting keys", () => {
   });
 
   it("parses a pinned key with its window, and refuses anything malformed", () => {
-    const pub = hex(VET.publicKey);
+    const classical = hex(VET.publicKey);
+    const pub = "ab".repeat(1984);
     const ok = parseAdapterVettingKeys(JSON.stringify({ schema: 1, keys: [{ pubHex: pub, notBefore: "2026-10-24T00:00:00Z", notAfter: "2027-10-24T00:00:00Z" }] }));
     expect(ok).toEqual([{ pubHex: pub, notBefore: Date.parse("2026-10-24T00:00:00Z"), notAfter: Date.parse("2027-10-24T00:00:00Z") }]);
     expect(hasCurrentVettingKey(ok!, Date.parse("2027-01-01T00:00:00Z"))).toBe(true);
     expect(hasCurrentVettingKey(ok!, Date.parse("2028-01-01T00:00:00Z"))).toBe(false);
     for (const bad of [
       "nope",
+      JSON.stringify({ schema: 1, keys: [{ pubHex: classical, notBefore: "2026-10-24T00:00:00Z", notAfter: "2027-10-24T00:00:00Z" }] }),
       JSON.stringify({ schema: 2, keys: [] }),
       JSON.stringify({ schema: 1, keys: [{ pubHex: "AB", notBefore: "2026-10-24", notAfter: "2027-10-24" }] }),
       JSON.stringify({ schema: 1, keys: [{ pubHex: pub, notBefore: "2027-10-24", notAfter: "2026-10-24" }] }),

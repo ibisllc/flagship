@@ -21,6 +21,7 @@ import {
   signBlindedVoucher,
 } from "@flagship/protocol";
 import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVaultStorage } from "@flagship/storage";
+import { KeydService } from "../../keyd/src/service.js";
 import { buildVaultClient } from "../../server-daemon/src/vault/vaultClient.js";
 import { voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { handleVaultOpen, handleVaultRequest, handleVaultVoucherRedeem, handleVaultWriter, vaultSweep, type VaultDeps } from "../src/vault.js";
@@ -75,7 +76,13 @@ describe("box vault client against .com", () => {
       const r = await handleVaultRequest(deps, JSON.parse(String(init.body)));
       return new Response(JSON.stringify(r.body), { status: r.status });
     }) as typeof fetch;
-    const client = buildVaultClient({ dir, comBaseUrl: "https://flagshipserver.com/", enabled: () => true, newestBundle: async () => current, fetch: fetchImpl, note: (k) => void notes.push(k), now: () => clock.now });
+    const keyd = new KeydService({ identitySeed: randomBytes(32), vaultWriterSeed: randomBytes(32) });
+    const client = buildVaultClient({
+      dir, comBaseUrl: "https://flagshipserver.com/", enabled: () => true,
+      writerPublicKey: () => String(keyd.handle({ id: 1, op: "vault.public", args: {} }).result.publicKey),
+      signWriterRequest: (args) => String(keyd.handle({ id: 2, op: "vault.sign", args }).result.sig),
+      newestBundle: async () => current, fetch: fetchImpl, note: (k) => void notes.push(k), now: () => clock.now,
+    });
 
     // Not set up yet: the owner's device opens the vault and lets this box's writer key in, then hands it the ids.
     expect(await client.tick()).toBe("not-set-up");

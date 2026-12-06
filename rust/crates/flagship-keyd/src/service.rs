@@ -34,6 +34,48 @@ const MAX_MAC_BYTES: usize = 64 * 1024;
 const APP_COPY_ENV_PREFIX: &[u8] = b"flagship/app-copy-env/v1|";
 const BULK: usize = 3 * 1024 * 1024;
 
+const VAULT_REQUEST: &str = "flagship/vault-request/v1";
+
+fn vault_writer_message(args: &Args, public: &str) -> KeydResult<String> {
+    let invalid = || KeydError::bad_request("invalid Vault writer request");
+    let string = |field| args.get(field).and_then(Value::as_str).ok_or_else(invalid);
+    let id = |text: &str| {
+        text.len() == 32
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let vault = string("vaultId")?;
+    let op = string("op")?;
+    let slot = string("slot")?;
+    let object = string("object")?;
+    let arg = string("arg")?;
+    let issued_at = args
+        .get("issuedAt")
+        .and_then(Value::as_u64)
+        .filter(|&time| time <= 9_007_199_254_740_991)
+        .ok_or_else(invalid)?;
+    let uses_object = matches!(
+        op,
+        "upload-start" | "upload-part" | "upload-complete" | "upload-abort" | "delete"
+    );
+    if !id(vault)
+        || (!uses_object && !matches!(op, "status" | "list"))
+        || (uses_object && (!id(slot) || !id(object)))
+        || (!uses_object && !object.is_empty())
+        || (!slot.is_empty() && !id(slot))
+        || arg.len() > 128
+        || !arg
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
+    {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "{VAULT_REQUEST}|{vault}|{public}|{op}|{slot}|{object}|{arg}|{issued_at}"
+    ))
+}
+
 /// Where provisioned keys are written (`fileKeyStore`); `None` keeps them in memory only.
 pub type KeyStoreDir = Option<PathBuf>;
 
@@ -42,6 +84,7 @@ pub struct KeydService {
     pub_hex: String,
     /// The STK AND its ML-DSA-65 key (`identity-mldsa.key`), for `sign.hybrid`.
     hybrid: Option<HybridSigningKey>,
+    vault_writer: Option<HybridSigningKey>,
     mldsa_pub_hex: Option<String>,
     /// The box's X-Wing receive key (`identity-kem.key`, boxKem.ts): the SWK, the CGK, their re-keys
     /// and a disk re-key's passphrase arrive hybrid-sealed to it.
@@ -147,6 +190,7 @@ impl KeydService {
             signing: Some(signing),
             pub_hex,
             hybrid: None,
+            vault_writer: None,
             mldsa_pub_hex: None,
             kem: None,
             kem_pub_hex: None,
@@ -406,6 +450,18 @@ impl KeydService {
             .ok_or("bad hybrid key")?;
         self.mldsa_pub_hex = Some(ml);
         self.hybrid = Some(key);
+        Ok(self)
+    }
+
+    /// Adds the Vault writer key from keyd's independent seed.
+    ///
+    /// # Errors
+    /// A message when the derived seeds do not make a valid hybrid key.
+    pub fn with_vault_writer_seed(mut self, seed: &[u8; 32]) -> Result<Self, String> {
+        let ed = hkdf32(seed, &[], b"flagship/keyd/vault-writer-ed/v1");
+        let mldsa = hkdf32(seed, &[], b"flagship/keyd/vault-writer-mldsa/v1");
+        self.vault_writer =
+            Some(HybridSigningKey::from_seeds(&ed, &mldsa).map_err(|e| e.to_string())?);
         Ok(self)
     }
 
@@ -750,6 +806,33 @@ impl KeydService {
                     r.insert("kemPublicKey".to_owned(), Value::from(k.clone()));
                 }
                 done(r)
+            }
+            "vault.public" | "vault.sign" => {
+                let public_only = op == "vault.public";
+                no_extra_args(
+                    a,
+                    if public_only {
+                        &[]
+                    } else {
+                        &["vaultId", "op", "slot", "object", "arg", "issuedAt"]
+                    },
+                )?;
+                let key = self
+                    .vault_writer
+                    .as_ref()
+                    .ok_or_else(|| KeydError::not_provisioned("Vault writer key is unavailable"))?;
+                let public = to_hex(key.verifying_key().as_bytes());
+                if public_only {
+                    return done(obj! { "publicKey" => public });
+                }
+                let msg = vault_writer_message(a, &public)?;
+                let sig = key
+                    .sign(VAULT_REQUEST, msg.as_bytes())
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                Ok(Handled {
+                    result: obj! { "sig" => to_hex(&sig) },
+                    purpose: Some(VAULT_REQUEST.to_owned()),
+                })
             }
             "sign.hybrid" => {
                 // The same purpose list as `sign`, signed with the STK AND its ML-DSA-65 key
@@ -1939,9 +2022,15 @@ impl KeydService {
                 })?;
                 done(obj! { "version" => version })
             }
-            "archive.create" | "archive.passcodeSlot" | "archive.import" | "archive.restoreOpen"
-            | "archive.sealFrame" | "archive.openFrame" | "archive.sealBody"
-            | "archive.openBody" | "archive.close" => {
+            "archive.create"
+            | "archive.passcodeSlot"
+            | "archive.import"
+            | "archive.restoreOpen"
+            | "archive.sealFrame"
+            | "archive.openFrame"
+            | "archive.sealBody"
+            | "archive.openBody"
+            | "archive.close" => {
                 let now = (self.clock)();
                 done(self.archive.handle(op, a, now, self.kem.as_ref())?)
             }

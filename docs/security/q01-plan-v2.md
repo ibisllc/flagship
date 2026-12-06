@@ -761,7 +761,8 @@ thread statements signed by a credential (command or a hybrid page signature), v
 
 **P39. B-15, B-16 and B-18: push, adapters, Vault control (5 d).** Push inner seal on X-Wing (fits the 4 KB APNs
 payload; vectors); adapter and publisher signatures hybrid (the marketplace is on in 0.5, so it cannot be WITHHELD);
-Vault owner and writer keys become credentials (owner) and the box STK hybrid (writer), verified by `.com`. Closes D18
+Vault owner and writer keys become a credential (owner) and a separate keyd-held hybrid key (writer), verified by `.com`.
+The writer stays independent of the STK to preserve Vault unlinkability (owner, 2026-12-06). Closes D18
 (inner), D23, E4.
 
 **P40. keyd TPM seed sealing and the custody interface (4 d).** §1.10 in TS keyd and Rust keyd; custody labels in the

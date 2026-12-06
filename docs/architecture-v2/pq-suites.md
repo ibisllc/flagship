@@ -2912,7 +2912,6 @@ notes (a demotion no longer reaches keyd, see below).
   no more than manager for that person until keyd can verify a command (a later keyd op). The Rust `flagship-access` crate
   still verifies the old rank/mode/remove entries; its journal and entry vectors no longer hold those cases.
 
-||||||| 936e07094
 **[P36 step 1, rescue follow-ups as built (2026-12-06)]** *Cooling.* The 24-hour cooling of a newly enrolled admin is back,
 counted on the box and from nothing a signer or `.com` says: `CredentialFirstSeen` (`rescue/firstSeen.ts`,
 `<dataDir>/rescue-first-seen.json`) stamps each credential the first time the box's accepted head lists it (every head
@@ -4507,3 +4506,38 @@ user did not confirm.
 the blob signature under `userPubKey`, so they refuse such a recipe until a rule says how it is authenticated. A plain "skip a zero
 signature" loses what the signature protects (`registrationUrl`, `bootUnlockMode`, `diskEncryption`, the installer ref); the pin
 signs none of them. Candidate: the pin's credential signs a digest of the blob (a pin field, vectors in four ports).
+
+## 37. Push seal, adapter vetting keys, Vault control keys (Q01 P39, built 2026-12-06)
+
+**B-15, push inner seal.** `flagship/push-seal/v1` (`pushSeal.ts`): `sealPushPayload(recipientPub, tokenId, payload, issuedAt)` is
+the shared X-Wing seal (`hybridSeal`, envelope v2) with the token id as context, so a payload cannot be replayed to another
+registration; the envelope is the header plus `enc(1120)` plus AES-256-GCM, about 1.2 KB over the payload (at most 2048 bytes),
+inside APNs' 4096. A registration's `pushX25519Pub` is now the 1216-byte X-Wing key (name kept on the wire). `.com` accepts
+a 64-hex legacy key too (`com.push-token` field type `push-key`) because the store builds before 0.5 register 32 random bytes
+nothing ever sealed to; `sealPushPayload` refuses such a key. The webapp registers an X-Wing key (integrated shell v333). **Open:** iOS and
+Android registration and the unseal on the device (P19/P20); until then payloads stay content-free.
+
+**B-16, adapter attestation and index signatures.** A pinned vetting key is a hybrid Ed25519 + ML-DSA-65 key (3968 hex): the box's
+`release/adapter-vetting-keys.json` parser refuses a classical key, `signerPubHex` carries the hybrid public key, and
+attestations and indexes are signed `hybridSign(…, "flagship/adapter-attestation/v1" | "flagship/adapter-index/v1")` and checked
+with `hybridVerify` (both halves). The protocol verifier still accepts a 64-hex pin for the old vectors, but no release pins one.
+`.com`'s secret `ADAPTER_ATTESTATION_SIGNING_KEY` is now 128 hex (Ed25519 seed then ML-DSA seed); a 64-hex value attests nothing.
+The pin list is empty today, so no adapter lookup was ever on: nothing needs migrating. Publisher keys for `eff.app-install`
+were not found as a separate signature in this tree (the install effect is gated by the owner's command, §28).
+
+**B-18, Vault control keys.** An owner or writer key is a legacy Ed25519 key (64 hex, 128-hex signatures) or a hybrid key (3968
+hex, 6746-hex signatures); the key's length says which and a signature of the other form never verifies
+(`vault.ts`: `verify` per purpose tag, `HybridVaultSigner`). `deriveVaultOwnerHybridKey(umk)` derives the hybrid owner key from the
+UMK (`flagship/vault-owner-key/v2`, 64 bytes, independent of the v1 key). A hybrid writer is stored and revoked by its SHA-256
+(`vaultWriterId`), so `writer-revoke`'s 128-character `arg` still fits. `.com` refuses a legacy key with 403 `classical-key` once
+`VAULT_REQUIRE_HYBRID=1`. The Vault writer key is hybrid and independent of the STK (owner, 2026-12-06), so the
+Vault API receives no box identity. TypeScript and Rust keyd persist a 32-byte random `vault-writer.key` in their
+private state directory and derive independent Ed25519 and ML-DSA seeds by HKDF-SHA-256 with empty salt and the
+labels `flagship/keyd/vault-writer-ed/v1` and `flagship/keyd/vault-writer-mldsa/v1`. The daemon receives the public
+key from `vault.public` and requests typed signatures from `vault.sign`; the latter refuses download, writer
+revocation and out-of-schema requests. The keyd reset discards the seed. A pre-release box with a daemon-held writer
+must get an owner-signed grant for its keyd writer before it can upload again. Its vault id, slot and archives stay
+intact. **Open (P19/P20):** the phones and the webapp still derive and sign the
+legacy owner key; flip `VAULT_REQUIRE_HYBRID` after they sign hybrid, and they must accept a 3968-hex `writerPub` from the box.
+The plan wording "owner becomes a credential" (the owner key chained through the account's credential records, checked by
+`.com`) is NOT built: the owner key stays a UMK-derived key opened first-wins, now hybrid-capable.

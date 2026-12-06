@@ -1188,6 +1188,21 @@
       "check": "test-vectors",
       "key": "web:chat-approval",
       "reason": "Q01 P30b: the webapp sends this order as a command now (lib/appCommands.js); the vectors stay for the native ports until their senders move (RESUME §10 \"Q01 P30b\"). Remove with the native canonical forms (P43)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
     }
   ]
 }

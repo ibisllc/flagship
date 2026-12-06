@@ -40,6 +40,7 @@ import {
   hybridVerify,
   canonicalPqKeyBinding,
   verifyPqKeyBinding,
+  verifyVaultRequest,
 } from "@flagship/protocol";
 import { AcmeAccount, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydServer, KeydService, KeydSyncClient, LETS_ENCRYPT_HOSTS, TlsKeys, encodeFrame, namesFor, readKeyFile, tls12ServerSignedMessage, tls13ServerSignedMessage } from "../src/index.js";
 import { KeydAcmeIssuer } from "../../server-daemon/src/acme/keydAcme.js";
@@ -86,6 +87,8 @@ function writeKey(dir: string, name: string, key: Uint8Array): void {
   writeFileSync(join(dir, `${name}.key`), hex(key) + "\n", { mode: 0o400 });
 }
 
+const VAULT_WRITER_SEED = new Uint8Array(32).fill(0x64);
+
 const OWNER_SEED = new Uint8Array(32).fill(0x42);
 const OWNER_PUB_HEX = Buffer.from(ed.getPublicKey(OWNER_SEED)).toString("hex");
 /** An owner-signed SWK/CGK delivery as the daemon hands it to keyd. */
@@ -100,6 +103,7 @@ function stateDir(opts: { swk?: boolean; cgk?: boolean; pq?: boolean; fqdn?: str
   writeKey(dir, "identity", SEED);
   if (opts.pq !== false) writeKey(dir, "identity-mldsa", PQ_SEED);
   writeKey(dir, "identity-kem", KEM_SEED);
+  writeKey(dir, "vault-writer", VAULT_WRITER_SEED);
   if (opts.swk !== false) writeKey(dir, "swk", SWK);
   if (opts.cgk !== false) writeKey(dir, "cgk", CGK);
   if (opts.fqdn !== null) writeFileSync(join(dir, "policy.json"), JSON.stringify({ serverFqdn: opts.fqdn ?? FQDN }), { mode: 0o400 });
@@ -217,6 +221,34 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
       }
       await expect(c.call("sign", { msg: hex(Uint8Array.of(0xff, 0xfe, 0x7c, 1)) })).rejects.toMatchObject({ code: "forbidden" });
       c.close();
+    } finally {
+      await k.cleanup();
+    }
+  });
+
+  it("keeps the Vault writer separate from the STK and agrees with TS", async () => {
+    const k = await startRust();
+    try {
+      const c = await client(k.sock);
+      try {
+        const ts = new KeydService({ identitySeed: SEED, pqSeed: PQ_SEED, vaultWriterSeed: VAULT_WRITER_SEED });
+        const { publicKey } = ts.handle({ id: 1, op: "vault.public", args: {} }).result;
+        const signerPub = String(publicKey);
+        expect(await c.call("vault.public", {})).toEqual({ publicKey: signerPub });
+        expect(signerPub).not.toBe(hex(HYBRID_PUB));
+        const args = { vaultId: "ab".repeat(16), slot: "cd".repeat(16), object: "ef".repeat(16), op: "upload-start" as const, arg: "67108864", issuedAt: 1 };
+        const tsSignature = ts.handle({ id: 2, op: "vault.sign", args }).result.sig;
+        const rustSignature = (await c.call("vault.sign", args)).sig;
+        expect(verifyVaultRequest({ ...args, signerPub }, tsSignature)).toBe(true);
+        expect(verifyVaultRequest({ ...args, signerPub }, rustSignature)).toBe(true);
+        expect(verifyVaultRequest({ ...args, signerPub, arg: "1" }, rustSignature)).toBe(false);
+        for (const refused of [{ ...args, op: "download" }, { ...args, object: "" }, { ...args, signerPub: hex(HYBRID_PUB) }]) {
+          expect(() => ts.handle({ id: 3, op: "vault.sign", args: refused })).toThrow();
+          await expect(c.call("vault.sign", refused)).rejects.toMatchObject({ code: "bad-request" });
+        }
+      } finally {
+        c.close();
+      }
     } finally {
       await k.cleanup();
     }

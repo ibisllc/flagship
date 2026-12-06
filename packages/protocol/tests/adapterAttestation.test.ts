@@ -8,6 +8,7 @@ import {
   canonicalAdapterAttestation,
   canonicalAdapterIndex,
   ed,
+  hybridSigKeygen,
   signAdapterAttestation,
   signAdapterIndex,
   verifyAdapterAttestation,
@@ -108,5 +109,29 @@ describe("adapter attestation rules", () => {
       ok: false,
       reason: "bad-signature",
     });
+  });
+});
+
+describe("hybrid vetting keys (Q01 P39 B-16)", () => {
+  const sk = Uint8Array.from({ length: 64 }, (_, i) => i + 7);
+  const hk = { hybridSecretKey: sk };
+  const pub = Buffer.from(hybridSigKeygen(sk.subarray(0, 32), sk.subarray(32)).publicKey).toString("hex");
+  const pinned = [{ pubHex: pub, notBefore: 0, notAfter: 4_000_000_000_000 }];
+  const a = V.attestations.pass.fields as AdapterAttestation;
+  it("signs and verifies an attestation and an index under a hybrid pin", () => {
+    const s = signAdapterAttestation(a, hk);
+    expect(s.signerPubHex).toBe(pub);
+    expect(verifyAdapterAttestation(s, pinned)).toBe(true);
+    const body: AdapterIndexBody = { sequence: 1, prevDigestHex: "genesis", issuedAt: a.issuedAt, expiresAt: a.issuedAt + 1000, attestationDigests: [], withdrawn: [] };
+    expect(verifyAdapterIndex(signAdapterIndex(body, hk), pinned, null, a.issuedAt + 1)).toMatchObject({ ok: true });
+  });
+  it("refuses a classical signature or a tampered half under a hybrid pin", () => {
+    const s = signAdapterAttestation(a, hk);
+    const bad = s.signatureHex.slice(0, 20) + (s.signatureHex[20] === "0" ? "1" : "0") + s.signatureHex.slice(21);
+    expect(verifyAdapterAttestation({ ...s, signatureHex: bad }, pinned)).toBe(false);
+    const mlTampered = s.signatureHex.slice(0, 200) + (s.signatureHex[200] === "0" ? "1" : "0") + s.signatureHex.slice(201);
+    expect(verifyAdapterAttestation({ ...s, signatureHex: mlTampered }, pinned)).toBe(false);
+    const classical = signAdapterAttestation(a, vet);
+    expect(verifyAdapterAttestation({ ...classical, signerPubHex: pub }, pinned)).toBe(false);
   });
 });

@@ -146,9 +146,21 @@ fn run() -> Result<(), String> {
         )?),
         None => None,
     };
+    let vault_writer_seed =
+        match read_key_file(&state.join("vault-writer.key")).map_err(|e| e.to_string())? {
+            Some(key) => key,
+            None => {
+                let mut key = Zeroizing::new([0u8; 32]);
+                getrandom::fill(key.as_mut()).map_err(|e| format!("random: {e}"))?;
+                save_key_file(&state, "vault-writer", &key)
+                    .map_err(|e| format!("vault-writer.key: {e}"))?;
+                key
+            }
+        };
     let mut service = KeydService::new(&identity, swk, cgk, Some(state.clone()), tls, acme)
         .with_pq_seed(&pq_seed)?
-        .with_kem_seed(&kem_seed)?;
+        .with_kem_seed(&kem_seed)?
+        .with_vault_writer_seed(&vault_writer_seed)?;
     if let (Some(irk), Some(f)) = (&owner, &owner_fqdn) {
         service = service.with_owner(irk, f);
         service = service.with_state_dir(state.clone());

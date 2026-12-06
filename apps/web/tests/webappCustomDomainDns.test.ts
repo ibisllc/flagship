@@ -174,6 +174,6 @@ describe("no DNS token ever leaves the page", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/customDomainDns.js"');
     expect(sw).toContain('"/vendor/flagship-dns/dns.js"');
-    expect(sw).toContain('SHELL_VERSION = "v332"');
+    expect(sw).toContain('SHELL_VERSION = "v333"');
   });
 });

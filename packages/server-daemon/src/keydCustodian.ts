@@ -30,6 +30,7 @@ import {
   type ServerId,
   type UnlockProjectionBody,
   type UnlockWrapsDepositBody,
+  type VaultRequest,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
 import type { BoxSigner, GossipOps, SwkOps, BootAuthArgs } from "./keyCustodian.js";
@@ -173,6 +174,18 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   signHybridAsBox(msg: Bytes): Bytes {
     return unhex(this.#client.call("sign.hybrid", { msg: hex(msg) }).sig);
   }
+  vaultWriterPublicKey(): string {
+    const value = this.#client.call("vault.public", {}).publicKey;
+    if (typeof value !== "string" || !/^[0-9a-f]{3968}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer key");
+    return value;
+  }
+
+  signVaultWriterRequest(request: Omit<VaultRequest, "signerPub">): string {
+    const value = this.#client.call("vault.sign", { ...request }).sig;
+    if (typeof value !== "string" || !/^[0-9a-f]{6746}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer signature");
+    return value;
+  }
+
   /**
    * keyd returns no general plaintext of what is sealed to the box: sealed keys go in with
    * `provisionSwkSealed` / `provisionCgkSealed`, pairing orders come out of `unsealPairingOrder`.

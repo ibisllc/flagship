@@ -719,7 +719,8 @@
 //  v330: Q01 server creation by command: a browser-only owner creates a server through the recovery window (lib/browserCreate.js).
 //  v331: Q01 P30b: chat approvals, API keys, database writes, access lists, egress and app copies are commands (lib/appCommands.js; no signed route is left for them).
 //  v332: Q01 P33: custom link changes use com.voici-name and credential sessions mint account read tokens.
-const SHELL_VERSION = "v332";
+//  v333: Q01 P39: push registration supplies an X-Wing key.
+const SHELL_VERSION = "v333";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -38,6 +38,9 @@ import {
   verifyDeviceRevocationList,
   sealLlmPayload,
   validatePurposeTag,
+  parseVaultRequest,
+  TAG_VAULT_REQUEST,
+  vaultRequestCanonicalBytes,
 } from "@flagship/protocol";
 import { hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";
@@ -106,13 +109,25 @@ const ACCESS_SYNC_TAG = "flagship/access-sync/v1|";
 const ACCESS_SYNC_KEY_INFO = "flagship/access-sync/key/v1";
 const MAX_MAC_BYTES = 64 * 1024;
 
+function vaultWriterKey(seed: Uint8Array): ReturnType<typeof hybridSigKeygen> {
+  const edSeed = hkdf(sha256, seed, undefined, "flagship/keyd/vault-writer-ed/v1", 32);
+  const mldsaSeed = hkdf(sha256, seed, undefined, "flagship/keyd/vault-writer-mldsa/v1", 32);
+  try {
+    return hybridSigKeygen(edSeed, mldsaSeed);
+  } finally {
+    edSeed.fill(0);
+    mldsaSeed.fill(0);
+  }
+}
+
 export interface KeyStore {
   /** Persist a provisioned secret (0400, owned by the keyd user). */
-  save(name: "swk" | "cgk" | "identity-mldsa" | "identity-kem" | "swk-retired", bytes: Uint8Array): void;
+  save(name: "swk" | "cgk" | "identity-mldsa" | "identity-kem" | "swk-retired" | "vault-writer", bytes: Uint8Array): void;
 }
 
 export interface KeydServiceInit {
   identitySeed: Uint8Array;
+  vaultWriterSeed?: Uint8Array;
   /** The STK's ML-DSA-65 seed (`identity-mldsa.key`); absent means no hybrid signing. */
   pqSeed?: Uint8Array | undefined;
   /** The box's X-Wing receive-key seed (`identity-kem.key`, boxKem.ts); absent means no sealed key can come in. */
@@ -190,6 +205,7 @@ export class KeydService {
   readonly #ownerKeyPath: string | null;
   #ownerKey: OwnerKeyState | null;
   readonly #store: KeyStore | undefined;
+  readonly #vaultWriter: ReturnType<typeof hybridSigKeygen> | null;
   readonly #purposes: ReadonlySet<string>;
   readonly #tls: TlsKeys | null;
   readonly #acme: AcmeAccount | null;
@@ -216,6 +232,7 @@ export class KeydService {
   constructor(init: KeydServiceInit) {
     if (init.identitySeed.length !== 32) throw new Error("keyd: identity seed must be 32 bytes");
     this.#seed = init.identitySeed.slice();
+    this.#vaultWriter = init.vaultWriterSeed ? vaultWriterKey(init.vaultWriterSeed) : null;
     this.#pub = ed.getPublicKey(this.#seed);
     this.#pubHex = toHex(this.#pub);
     if (init.pqSeed !== undefined && init.pqSeed.length !== 32) throw new Error("keyd: ML-DSA seed must be 32 bytes");
@@ -401,6 +418,21 @@ export class KeydService {
             ...(this.#kemPubHex ? { kemPublicKey: this.#kemPubHex } : {}),
           },
         };
+      case "vault.public":
+      case "vault.sign": {
+        noExtraArgs(a, req.op === "vault.public" ? [] : ["vaultId", "op", "slot", "object", "arg", "issuedAt"]);
+        const key = this.#vaultWriter;
+        if (!key) throw new KeydError("not-provisioned", "Vault writer key is unavailable");
+        const publicKey = toHex(key.publicKey);
+        if (req.op === "vault.public") return { result: { publicKey } };
+        const request = parseVaultRequest({ ...a, signerPub: publicKey });
+        if (!request || request.op === "download" || request.op === "writer-revoke"
+          || [a.slot, a.object, a.arg].some((value) => typeof value !== "string")) {
+          throw new KeydError("bad-request", "invalid Vault writer request");
+        }
+        const msg = vaultRequestCanonicalBytes(request);
+        return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_REQUEST, msg)) }, purpose: TAG_VAULT_REQUEST };
+      }
       case "sign.hybrid": {
         // The same purpose list as `sign`, signed with the STK AND its ML-DSA-65 key
         // (flagship/hybrid-sig/ed25519-mldsa65/v1, purpose = the message's own tag).

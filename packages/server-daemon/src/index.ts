@@ -5439,11 +5439,14 @@ async function wireRuntimeSurfaces(deps: {
       note,
       log: (m) => console.log(m),
     });
-    const vault = env.controlPlaneBaseUrl
+    const vaultKeyd = custodian instanceof KeydCustodian ? custodian : null;
+    const vault = env.controlPlaneBaseUrl && vaultKeyd
       ? buildVaultClient({
           dir: join(dataDir, "vault"),
           comBaseUrl: env.controlPlaneBaseUrl,
           enabled: () => policy.current().vault,
+          writerPublicKey: () => vaultKeyd.vaultWriterPublicKey(),
+          signWriterRequest: (request) => vaultKeyd.signVaultWriterRequest(request),
           newestBundle: () => serverArchiveService.newestSavedBundle(),
           note,
           log: (m) => console.log(m),

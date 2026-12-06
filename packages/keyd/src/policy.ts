@@ -357,6 +357,7 @@ export class RateLimiter {
 export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: number }> = {
   sign: { perSecond: 2000, burst: 4000 },
   "sign.hybrid": { perSecond: 200, burst: 400 },
+  "vault.sign": { perSecond: 8, burst: 32 },
   unseal: { perSecond: 50, burst: 100 },
   "tls.sign": { perSecond: 500, burst: 1000 },
   "tls.createKey": { perSecond: 24 / 3600, burst: 24 },

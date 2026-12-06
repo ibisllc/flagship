@@ -21,6 +21,7 @@ import {
   isPushRelayCategory,
   verifyPushRelayRequest,
   verifyPushTokenRegister,
+  isPushSealKey,
   verifyPushTokenRevoke,
   type PushRelayCategory,
   type PushRelayRequest,
@@ -170,7 +171,9 @@ export async function handlePushRegister(
   } catch {
     return malformed("invalid hex");
   }
-  if (pushPub.length !== 32) return malformed("pushX25519Pub must be 32 bytes");
+  // A registration key is an X-Wing public key (1216 bytes; senders seal to it, `pushSeal.ts`). The store builds before
+  // 0.5 still send 32 random bytes that nothing ever sealed to: those are kept until they carry an X-Wing key (P19/P20).
+  if (pushPub.length !== 32 && !isPushSealKey(pushPub)) return malformed("pushX25519Pub must be an X-Wing public key");
 
   const claim: PushTokenRegister = {
     username: r.username,

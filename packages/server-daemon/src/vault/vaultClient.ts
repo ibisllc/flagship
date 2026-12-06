@@ -3,7 +3,7 @@
  * upload the newest saved backup (the `.flagship` file, sealed under the account's keys) to the vault, padded to a
  * 64 MiB step, in 64 MiB parts straight to the storage provider through URLs `.com` presigns.
  *
- * The box signs with its own random vault writer key (`<dir>/writer.json`), never its box key, so `.com` can't link
+ * The box signs with its own keyd-held Vault writer key, never its box key, so `.com` can't link
  * the vault to the server. An admin device registers that key for this server's slot at `.com` and then hands the
  * box the vault id and slot (`POST /api/screens/vault/config`).
  *
@@ -12,10 +12,9 @@
  *   POST   /api/screens/vault/config   { vaultId, slot }
  *   DELETE /api/screens/vault/config
  */
-import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ed, signVaultRequest, VAULT_PAD_BYTES, vaultPaddedBytes, vaultPartsDigest, type VaultOp } from "@flagship/protocol";
+import { VAULT_PAD_BYTES, vaultPaddedBytes, vaultPartsDigest, type VaultOp, type VaultRequest } from "@flagship/protocol";
 import type { PairedSessionGate } from "../alertInboxHttp.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import type { SavedBundle } from "../serverArchive/service.js";
@@ -54,6 +53,8 @@ export interface VaultClientOptions {
   dir: string;
   comBaseUrl: string;
   enabled: () => boolean;
+  writerPublicKey: () => string;
+  signWriterRequest: (request: Omit<VaultRequest, "signerPub">) => string;
   newestBundle: () => Promise<SavedBundle | null>;
   /** `.com` calls and the provider's presigned URLs (the box's ordinary outbound fetch). */
   fetch?: typeof fetch;
@@ -67,34 +68,16 @@ export function buildVaultClient(opts: VaultClientOptions) {
   const log = opts.log ?? (() => {});
   const f = opts.fetch ?? fetch;
   const base = opts.comBaseUrl.replace(/\/+$/, "");
-  let seed: Uint8Array | null = null;
   let saved: Saved | null = null;
   let state: VaultBoxState = "off";
   let uploading: string | null = null;
 
   const statePath = join(opts.dir, "state.json");
-  const writerPath = join(opts.dir, "writer.json");
 
   async function writeAtomic(path: string, text: string): Promise<void> {
     await mkdir(opts.dir, { recursive: true, mode: 0o700 });
     await writeFile(`${path}.tmp`, text, { mode: 0o600 });
     await rename(`${path}.tmp`, path);
-  }
-
-  async function writer(): Promise<{ privateKey: Uint8Array; publicKey: Uint8Array }> {
-    if (!seed) {
-      try {
-        const raw = JSON.parse(await readFile(writerPath, "utf8")) as { seedHex?: string };
-        if (typeof raw.seedHex === "string" && /^[0-9a-f]{64}$/.test(raw.seedHex)) seed = Buffer.from(raw.seedHex, "hex");
-      } catch {
-        /* none yet */
-      }
-      if (!seed) {
-        seed = randomBytes(32);
-        await writeAtomic(writerPath, JSON.stringify({ seedHex: Buffer.from(seed).toString("hex") }));
-      }
-    }
-    return { privateKey: seed, publicKey: ed.getPublicKey(seed) };
   }
 
   async function load(): Promise<Saved> {
@@ -117,13 +100,13 @@ export function buildVaultClient(opts: VaultClientOptions) {
 
   async function call(op: VaultOp, slot: string, object: string, arg: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const s = await load();
-    const w = await writer();
-    const request = { vaultId: s.vaultId!, signerPub: Buffer.from(w.publicKey).toString("hex"), op, slot, object, arg, issuedAt: now() };
-    const signature = signVaultRequest(request, w);
+    const request = { vaultId: s.vaultId!, op, slot, object, arg, issuedAt: now() };
+    const signerPub = opts.writerPublicKey();
+    const signature = opts.signWriterRequest(request);
     const res = await f(`${base}/api/vault/request`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request, signature, ...extra }),
+      body: JSON.stringify({ request: { ...request, signerPub }, signature, ...extra }),
       signal: AbortSignal.timeout(60_000),
     });
     let body: Record<string, unknown> = {};
@@ -266,9 +249,8 @@ export function buildVaultClient(opts: VaultClientOptions) {
 
   async function view() {
     const s = await load();
-    const w = await writer();
     return {
-      writerPub: Buffer.from(w.publicKey).toString("hex"),
+      writerPub: opts.writerPublicKey(),
       vaultId: s.vaultId,
       slot: s.slot,
       state,
@@ -324,9 +306,8 @@ export function buildVaultClient(opts: VaultClientOptions) {
       if (typeof t.unref === "function") t.unref();
       return () => clearInterval(t);
     },
-    /** Forget the writer key (a wipe). */
+    /** The box wipe also resets keyd, which owns the writer key. */
     async forget(): Promise<void> {
-      seed = null;
       saved = null;
       await rm(opts.dir, { recursive: true, force: true });
     },

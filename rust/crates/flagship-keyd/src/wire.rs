@@ -14,6 +14,8 @@ pub const OPS: &[&str] = &[
     "status",
     "sign",
     "sign.hybrid",
+    "vault.public",
+    "vault.sign",
     "sign.identity",
     "evidence.note",
     "evidence.list",

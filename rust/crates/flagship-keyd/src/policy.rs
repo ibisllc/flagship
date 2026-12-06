@@ -769,6 +769,13 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "vault.sign",
+        Limit {
+            per_second: 8.0,
+            burst: 32.0,
+        },
+    ),
+    (
         "unseal",
         Limit {
             per_second: 50.0,

@@ -20,7 +20,6 @@ import {
   adapterFileCapabilityDigest,
   adapterIndexDigest,
   attestationDigest,
-  ed,
   repoAdapterProblems,
   signAdapterAttestation,
   signAdapterIndex,
@@ -28,7 +27,7 @@ import {
   type AdapterAttestation,
   type AdapterIndexBody,
   type AdapterIndexDocument,
-  type Keypair,
+  type HybridVettingKey,
   type SignedAdapterAttestation,
 } from "@flagship/protocol";
 import type { D1Database } from "@flagship/storage";
@@ -60,7 +59,7 @@ const INDEX_VERSIONS_KEPT = 30;
 export interface AdapterVettingEnv extends ServiceInferenceEnv {
   DB?: D1Database;
   ADAPTERS_BUCKET?: AdapterBucketLike;
-  /** 64 hex: the Ed25519 seed of the online attestation key. Unset: nothing is attested. */
+  /** 128 hex: the hybrid attestation key's Ed25519 seed then its ML-DSA-65 seed (Q01 P39 B-16). Unset or a 64-hex classical seed: nothing is attested. */
   ADAPTER_ATTESTATION_SIGNING_KEY?: string;
   /** HMAC key for complaint sources. Unset: complaints are kept but count toward no withdrawal. */
   ADAPTER_COMPLAINT_SALT?: string;
@@ -68,11 +67,10 @@ export interface AdapterVettingEnv extends ServiceInferenceEnv {
 
 export type RevokeReason = "reports" | "review" | "do-not-adapt" | "admin";
 
-export function attestationKey(env: AdapterVettingEnv): Keypair | null {
+export function attestationKey(env: AdapterVettingEnv): HybridVettingKey | null {
   const seed = env.ADAPTER_ATTESTATION_SIGNING_KEY?.trim().toLowerCase();
-  if (!seed || !/^[0-9a-f]{64}$/.test(seed)) return null;
-  const privateKey = Uint8Array.from(seed.match(/../g)!.map((x) => parseInt(x, 16)));
-  return { privateKey, publicKey: ed.getPublicKey(privateKey) };
+  if (!seed || !/^[0-9a-f]{128}$/.test(seed)) return null;
+  return { hybridSecretKey: Uint8Array.from(seed.match(/../g)!.map((x) => parseInt(x, 16))) };
 }
 
 async function sha256Hex(text: string): Promise<string> {
