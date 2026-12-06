@@ -104,11 +104,15 @@ async function makeCom(t0: number) {
       expiresAt: t0 + 6 * 3600_000,
       adminRootPubKey: admin.publicKey,
     };
+    // The IRK-signed issue is a demo account's only (Q01 P34 cut-over): issue as one, then make the account real again.
+    const real = (await s.usernames.get("harry"))!;
+    await s.usernames.put({ ...real, isDemo: true });
     const r = await handleAuthCodeIssue(
       { storage: s.authCodes, usernames: s.usernames, grants: s.deviceCapabilityGrants, now: () => t0 },
       { code: wire(c), signature: hex(signAuthCode(c, irk)), adminSignature: hex(signAuthCodeAdmin(c, admin)) } as never,
     );
     expect(r.status).toBe(200);
+    await s.usernames.put(real);
     const blob: InstallBlob = {
       version: 2,
       serverDomain: c.serverDomain,

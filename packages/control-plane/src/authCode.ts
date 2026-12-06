@@ -167,7 +167,8 @@ export async function handleAuthCodeIssue(
   };
   if (body?.command !== undefined) return issueByCommand(deps, body.command, code, registered, now);
   // Real accounts add a server only by `com.server-create` (Q01 P34 cut-over): the IRK-signed issue and the admin
-  // root's approval are gone. A demo account (operator-run, no credentials) keeps issuing with its own key.
+  // root's approval (authorizeAddServer, deleted for them) are gone. A demo account (operator-run, no credentials) keeps
+  // issuing with its own key.
   if (!registered.isDemo) return addServerRefused();
   const sig = hexToBytes(body.signature as string);
   if (!verifyAuthCode(code, sig, userPubKey)) return forbidden("invalid signature");

@@ -930,6 +930,7 @@ const OPTIONAL_SHELL = [
   "/lib/frontPage.js",
   "/lib/humanError.js",
   "/lib/appCommands.js",
+  "/lib/browserCreate.js",
   "/lib/journal.js",
   "/lib/liveSync.js",
   "/lib/secondStepWatch.js",
