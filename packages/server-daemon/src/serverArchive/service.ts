@@ -35,19 +35,13 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   BACKUP_BUNDLE_HEADER_BYTES,
   archiveDownloadCode,
-  archiveKeysDigest,
   backupBundleFileName,
   backupBundleHeader,
   parseBackupBundleHeader,
   parseArchiveDownloadApproval,
-  parseArchiveKeys,
-  parseArchiveKeysDeposit,
-  parseBackupSlots,
-  wrapAccountSlot,
   type ArchiveDownloadApproval,
-  type ArchiveKeysDeposit,
   type BackupBody,
-  type BackupSlot,
+  type BackupSlotV3,
 } from "@flagship/protocol";
 import { renderDownloadPage } from "./downloadPage.js";
 import { mkdir, open, readFile, rename, rm, stat, statfs } from "node:fs/promises";
@@ -56,12 +50,13 @@ import { pipeline } from "node:stream/promises";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { ARCHIVE_EXCLUDES, ARCHIVE_INCLUDES, buildServerArchive, estimateServerArchive, type ArchiveBuildDeps } from "./build.js";
 import { ARCHIVE_FRAME_BYTES, ArchiveError, checkBackupFile, checkDataFile, writeBackupFile, type ArchiveKey } from "./format.js";
-import { daemonCustody, localCipher, type ArchiveCipher, type ArchiveKeyCustody, type KeydArchiveCustody } from "./archiveKeys.js";
+import { daemonCustody, type ArchiveCipher, type ArchiveKeyCustody, type ArchiveIds, type WrapRecipient } from "./archiveKeys.js";
+import type { RestoreAuthorizations } from "./restoreAuth.js";
 import { isolationView } from "./isolation.js";
 import { rustTarChecker } from "./tarCheck.js";
 import { checkArchiveContents, installArchive, unpackArchive, type ArchiveRestoreDeps, type RestoreAppResult } from "./restore.js";
 import type { RestoreWait } from "./restoreWait.js";
-import { KEY_POOL_LOW, KEY_POOL_MAX, SAVED_BACKUP_FILE, SAVED_DATA_FILE, SavedBackups, type SavedBackupMeta, type SavedState } from "./saved.js";
+import { SAVED_BACKUP_FILE, SAVED_DATA_FILE, SavedBackups, type SavedBackupMeta, type SavedState } from "./saved.js";
 import { isDue, nextRunAt, parseSchedule, retained, slotStartAtOrBefore } from "./schedule.js";
 import type { MigratePause } from "./migratePause.js";
 
@@ -132,8 +127,6 @@ export interface ServerArchiveServiceOptions {
   saved?: {
     /** `<dataDir>/server-backups`: kept across restarts (never under `dir`). */
     dir: string;
-    /** Check an admin device's `flagship/server-archive-keys/v1` under this box's sensitive-order authority. */
-    authorizeKeys: (d: ArchiveKeysDeposit, sig: Uint8Array) => boolean;
     /** Size of the disk holding `dir` (default: statfs). */
     diskBytes?: (dir: string) => Promise<number>;
     /** Share of the disk saved backups may take. Default 0.5. */
@@ -149,6 +142,17 @@ export interface ServerArchiveServiceOptions {
   fetchImpl?: typeof fetch;
   /** Who holds archive keys (plan G6): flagship-keyd where it runs, else this process. */
   keys?: ArchiveKeyCustody;
+  /**
+   * Who a new backup is for (pq-suites.md §31.3): the account, this box's server id and the recipients its content key is
+   * wrapped for, from the verified authorization head; or why none can be named (no head, stale, no recipient).
+   */
+  wraps?: () => Promise<{ accountId: string; serverId: string; recipients: WrapRecipient[] } | { refused: string }>;
+  /** This box's own server id and the account (restore envelopes bind them). Absent ⇒ a restore is refused. */
+  restoreIds?: () => { accountId: string; serverId: string } | null;
+  /** The `server.restore` commands the box gate has verified (shared with the restore-merge service). */
+  restoreAuth?: RestoreAuthorizations;
+  /** The box receive key's seed for a classic box without keyd (keyd opens restore envelopes itself). */
+  boxKemSeed?: () => Uint8Array;
   /** Whether app files folders go through the broker (shown on the views). */
   filesThroughBroker?: () => boolean;
   now?: () => number;
@@ -287,8 +291,10 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
    */
   async function makeArchive(a: {
     archiveId: string;
+    accountId: string;
+    serverId: string;
     key: ArchiveKey;
-    slots: BackupSlot[];
+    slots: BackupSlotV3[];
     dataPath: string;
     backupPath: string;
     dataName: string;
@@ -333,7 +339,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       excludes: ARCHIVE_EXCLUDES,
       data: { fileName: a.dataName, bytes: r.bytes, sha256: r.sha256, frameBytes: ARCHIVE_FRAME_BYTES },
     };
-    const written = await writeBackupFile(a.backupPath, { archiveId: a.archiveId, key: a.key, slots: a.slots, body });
+    const written = await writeBackupFile(a.backupPath, { archiveId: a.archiveId, accountId: a.accountId, serverId: a.serverId, key: a.key, slots: a.slots, body });
     // "Ready" and "saved" mean the file was read back and opened, not just written: the size and
     // hash are the ones just made and every frame decrypts. It covers both the one-off backup
     // (the file the owner downloads) and the saved and scheduled ones. A backup that fails this
@@ -353,19 +359,19 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
 
   function startBackup(req: HttpRequest): Promise<HttpResponse> {
     return (async () => {
-      let b: { archiveId?: unknown; key?: unknown; slots?: unknown };
+      let b: { archiveId?: unknown; passcode?: unknown };
       try {
         b = JSON.parse(req.body.toString("utf8")) as typeof b;
       } catch {
         return err(400, "invalid json");
       }
       if (typeof b.archiveId !== "string" || !/^[0-9a-f]{32}$/.test(b.archiveId)) return err(400, "archiveId must be 16 bytes of lowercase hex");
-      if (typeof b.key !== "string" || !/^[0-9a-f]{64}$/.test(b.key)) return err(400, "key must be 32 bytes of lowercase hex");
-      const slots: BackupSlot[] | null = parseBackupSlots(b.slots);
-      if (!slots) return err(400, "slots must hold a passcode slot, an account slot, or both");
       // Back up now always has a passcode: it is what opens the backup on an account that isn't yours (owner, 2026-10-16).
-      if (!slots.some((s) => s.kind === "passcode")) return err(400, "a backup made with Back up now needs a passcode", { code: "passcode-required" });
+      if (typeof b.passcode !== "string" || b.passcode.length === 0 || b.passcode.length > 256) return err(400, "a backup made with Back up now needs a passcode", { code: "passcode-required" });
       if (running || otherJob()) return err(409, "a backup or restore is already running here");
+      const who = await opts.wraps?.();
+      if (!who) return err(409, NO_RECIPIENTS, { code: "no-recipients" });
+      if ("refused" in who) return err(409, who.refused, { code: "no-recipients" });
       await ensureDir();
       if ((await free(opts.dir)) < MIN_FREE_BYTES) return err(507, "this server doesn't have enough free disk space to make a backup");
       running = true;
@@ -375,10 +381,19 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       await dropBackupFiles();
       note("server.backup.started", "Started a backup of this server.");
       const archiveId = b.archiveId;
-      // The content key goes to keyd at once where it runs; this request's copy is zeroed.
+      // The content key is made here (in keyd where it runs) and wrapped for the account and the granted devices.
       let key: ArchiveCipher;
+      let slots: BackupSlotV3[];
+      const ids: ArchiveIds = { archiveId, accountId: who.accountId, serverId: who.serverId };
       try {
-        key = await custody.importKey(archiveId, Buffer.from(b.key, "hex"));
+        const made = await custody.create(ids, who.recipients, now());
+        key = made.cipher;
+        try {
+          slots = [...made.wraps, await key.passcodeSlot(b.passcode)];
+        } catch (e) {
+          void key.close();
+          throw e;
+        }
       } catch (e) {
         running = false;
         job.state = "failed";
@@ -386,7 +401,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
         return err(503, job.reason);
       }
       void makeArchive({
-        archiveId,
+        ...ids,
         key,
         slots,
         dataPath: dataFile,
@@ -773,15 +788,18 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
   // -------------------------------------------------------------------------
 
   const store = opts.saved ? new SavedBackups(opts.saved.dir) : null;
-  const custody: ArchiveKeyCustody = opts.keys ?? daemonCustody;
-  const keydPool: KeydArchiveCustody | null = custody.kind === "keyd" ? (custody as KeydArchiveCustody) : null;
+  const custody: ArchiveKeyCustody =
+    opts.keys ??
+    daemonCustody(
+      opts.boxKemSeed ??
+        (() => {
+          throw new ArchiveError("this server holds no receive key");
+        }),
+    );
   let extraction: "rust" | "ts" = "ts";
   void rustTarChecker().then((b) => (extraction = b ? "rust" : "ts")).catch(() => {});
-  /** The pool as this process keeps it on disk (classic custody: every entry carries its key). */
-  const heldKeys = () => keyPool.filter((k): k is { archiveId: string; kekHex: string } => typeof k.kekHex === "string");
   const isolation = () => isolationView(custody.kind, opts.filesThroughBroker?.() ? "broker" : "daemon", extraction);
   let savedState: SavedState | null = null;
-  let keyPool: Array<{ archiveId: string; kekHex?: string }> = [];
   let savedJob: {
     archiveId: string;
     trigger: "schedule" | "now";
@@ -810,8 +828,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     if (moving) out.add(moving);
     return out;
   }
-  const NO_KEYS =
-    "an admin device of your account hasn't approved backups for this server yet: open this server in the Flagship app on an admin device";
+  const NO_RECIPIENTS = "this server cannot name who may open a backup yet (its account state is not verified): try again in a minute";
 
   async function state(): Promise<SavedState> {
     if (!savedState) savedState = await store!.loadState();
@@ -874,14 +891,12 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     if (running || otherJob()) return err(409, "a backup or restore is already running here");
     if (purpose === "migrate" && !opts.migrate) return err(404, "this server can't be moved yet: update it first");
     const s = await state();
-    const k = keyPool[0];
-    if (!k) return err(409, NO_KEYS, { code: "no-keys" });
+    const who = await opts.wraps?.();
+    if (!who) return err(409, NO_RECIPIENTS, { code: "no-recipients" });
+    if ("refused" in who) return err(409, who.refused, { code: "no-recipients" });
+    const k = { archiveId: randomBytes(16).toString("hex") };
     // Migrate: pause every app first, so nothing is written after the backup.
     if (purpose === "migrate") await opts.migrate!.pause.pause();
-    // The key leaves the pool (on disk) before it is used, so it is never used twice.
-    keyPool = keyPool.slice(1);
-    // Under keyd the key leaves keyd's pool (its disk) when keyd takes it; here only the ids are held.
-    if (!keydPool) await store.saveKeys(heldKeys());
     s.usedIds.push(k.archiveId);
     const startedAt = now();
     if (trigger === "schedule") {
@@ -899,23 +914,14 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     let key: ArchiveCipher | null = null;
     void (async () => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      let slot: BackupSlot;
-      if (keydPool) {
-        // keyd takes the account key out of its pool, makes the content key and wraps it: neither is seen here.
-        const made = await keydPool.create(k.archiveId);
-        key = made.cipher;
-        slot = made.slot;
-      } else {
-        const raw = randomBytes(32);
-        const kek = Buffer.from(k.kekHex ?? "", "hex");
-        slot = wrapAccountSlot(k.archiveId, raw, kek, randomBytes(12));
-        kek.fill(0);
-        key = localCipher(raw, k.archiveId);
-      }
+      // keyd makes the content key and wraps it for the account and the granted devices: it is not seen here.
+      const ids: ArchiveIds = { archiveId: k.archiveId, accountId: who.accountId, serverId: who.serverId };
+      const made = await custody.create(ids, who.recipients, now());
+      key = made.cipher;
       return makeArchive({
-        archiveId: k.archiveId,
+        ...ids,
         key,
-        slots: [slot],
+        slots: made.wraps,
         dataPath: join(dir, SAVED_DATA_FILE),
         backupPath: join(dir, SAVED_BACKUP_FILE),
         dataName: `${stem}.flagship-data`,
@@ -993,17 +999,13 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       schedule: s.schedule,
       /** False while the backup policy isn't phone-side: the schedule doesn't run (Back up now still does). */
       scheduleActive: active,
-      nextRunAt: keyPool.length === 0 || !active ? null : nextRunAt(s.schedule, s.history, t),
+      nextRunAt: !active ? null : nextRunAt(s.schedule, s.history, t),
       lastRun: s.lastRun,
       running: savedJob
         ? { archiveId: savedJob.archiveId, trigger: savedJob.trigger, startedAt: savedJob.startedAt, progress: savedJob.progress, ...(savedJob.estimatedBytes !== undefined ? { estimatedBytes: savedJob.estimatedBytes } : {}) }
         : null,
-      keysLeft: keyPool.length,
       /** Set while Migrate has this server's apps paused. */
       migratePause: opts.migrate?.pause.current() ?? null,
-      /** How many keys the apps should send (one approval), 0 while the pool is full enough. */
-      keysWanted: keyPool.length < KEY_POOL_LOW ? Math.min(400, KEY_POOL_MAX - keyPool.length) : 0,
-      ...(keyPool.length === 0 && s.schedule.frequency !== "off" ? { waitingReason: NO_KEYS } : {}),
       usedBytes: backups.reduce((n, m) => n + m.bytes + m.backupBytes, 0),
       backups,
       isolation: isolation(),
@@ -1032,38 +1034,9 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     return json(200, await savedView());
   }
 
-  async function depositKeys(req: HttpRequest): Promise<HttpResponse> {
-    let b: { deposit?: unknown; signature?: unknown; keys?: unknown };
-    try {
-      b = JSON.parse(req.body.toString("utf8")) as typeof b;
-    } catch {
-      return err(400, "invalid json");
-    }
-    const d: ArchiveKeysDeposit | null = parseArchiveKeysDeposit(b.deposit);
-    const keys = parseArchiveKeys(b.keys);
-    if (!d || !keys || typeof b.signature !== "string" || !/^[0-9a-f]{128}$/.test(b.signature)) return err(400, "malformed keys");
-    if (d.serverDomain !== opts.build.serverFqdn) return err(403, "these keys are for a different server");
-    if (d.count !== keys.length || d.digest !== archiveKeysDigest(keys)) return err(400, "the keys don't match their signature");
-    if (Math.abs(now() - d.issuedAt) > 10 * 60_000) return err(403, "the approval is stale: approve again");
-    if (!opts.saved!.authorizeKeys(d, Buffer.from(b.signature, "hex"))) return err(403, "only an admin device of this account can approve backups");
-    const s = await state();
-    const have = new Set([...keyPool.map((k) => k.archiveId), ...s.usedIds]);
-    const fresh = keys.filter((k) => !have.has(k.archiveId)).slice(0, Math.max(0, KEY_POOL_MAX - keyPool.length));
-    if (keydPool) {
-      // The account keys go to keyd; this process keeps only which archives they are for.
-      if (fresh.length > 0) await keydPool.poolAdd(fresh.map((k) => ({ archiveId: k.archiveId, kekHex: k.kekHex })));
-      const used = new Set(s.usedIds);
-      keyPool = (await keydPool.poolIds()).filter((id) => !used.has(id)).map((archiveId) => ({ archiveId }));
-    } else {
-      keyPool = [...keyPool, ...fresh].slice(0, KEY_POOL_MAX);
-      await store!.saveKeys(heldKeys());
-    }
-    return json(200, await savedView());
-  }
-
   /** The schedule's tick: start a run when one is due. */
   async function tick(): Promise<void> {
-    if (!store || running || otherJob() || keyPool.length === 0) return;
+    if (!store || running || otherJob()) return;
     if (opts.saved?.scheduleActive && !opts.saved.scheduleActive()) return;
     const s = await state();
     if (!isDue(s.schedule, s.history, now())) return;
@@ -1075,7 +1048,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     const rest = path.slice(SAVED_PATH.length);
     if (rest === "" && method === "GET") return json(200, await savedView());
     if (rest === "/schedule" && method === "PUT") return putSchedule(req);
-    if (rest === "/keys" && method === "POST") return depositKeys(req);
     if (rest === "/run" && method === "POST") {
       let purpose: unknown;
       try {
@@ -1230,13 +1202,20 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     const w = waiting();
     if (!w) return err(409, "this server isn't waiting for a backup", { code: "not-waiting" });
     if (!restore || restore.state !== "ready" || restore.archiveId !== w.archiveId) return err(409, "upload the whole data file first");
-    let b: { key?: unknown };
+    let b: { envelope?: unknown };
     try {
       b = JSON.parse(req.body.toString("utf8")) as typeof b;
     } catch {
       return err(400, "invalid json");
     }
-    if (typeof b.key !== "string" || !/^[0-9a-f]{64}$/.test(b.key)) return err(400, "key must be 32 bytes of lowercase hex");
+    if (typeof b.envelope !== "string" || !/^[0-9a-f]{2,16384}$/.test(b.envelope)) return err(400, "envelope must be the restore key envelope in hex");
+    // The key comes only with a verified `server.restore` command for this archive, from a credential that holds
+    // `restore-to` for this server (the gate checked it and its revocation), naming this very envelope.
+    const envDigest = createHash("sha256").update(Buffer.from(b.envelope, "hex")).digest("hex");
+    const auth = opts.restoreAuth?.take(w.archiveId, w.sha256, envDigest) ?? null;
+    if (!auth) return err(403, "no restore was authorized for this backup and key: approve it from a device allowed to restore onto this server", { code: "restore-not-authorized" });
+    const me = opts.restoreIds?.();
+    if (!me) return err(503, "this server does not know its own identity yet");
     if (running || otherJob()) return err(409, "a backup or restore is already running here");
     running = true;
     const job = restore;
@@ -1244,11 +1223,19 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     job.reason = undefined;
     let key: ArchiveCipher;
     try {
-      key = await custody.importKey(w.archiveId, Buffer.from(b.key, "hex"));
+      const opened = await custody.restoreOpen({ archiveId: w.archiveId, ...me }, { archiveDigest: w.sha256, keyEnvelopeDigest: envDigest, envelope: b.envelope });
+      // The envelope's sender is the credential that opened the backup: it must be the one that signed the command.
+      if (opened.senderId !== auth.signer) {
+        void opened.cipher.close();
+        running = false;
+        job.state = "ready";
+        return err(403, "the restore key was not sealed by the device that authorized the restore", { code: "restore-mismatch" });
+      }
+      key = opened.cipher;
     } catch (e) {
       running = false;
       job.state = "ready";
-      return err(503, `this server's key service refused the backup's key: ${(e as Error).message}`);
+      return err(403, `this server did not accept the restore key: ${(e as Error).message}`, { code: "restore-mismatch" });
     }
     opts.wait?.setRestoring(true);
     note("server.restore.started", "Restoring this server's backup.");
@@ -1586,38 +1573,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       if (store) {
         await store.init();
         savedState = await store.loadState();
-        keyPool = await store.loadKeys();
-        if (keydPool) {
-          // Keys an earlier release kept on disk here move into keyd once, then the file holds none.
-          const legacy = keyPool.filter((k): k is { archiveId: string; kekHex: string } => typeof k.kekHex === "string");
-          if (legacy.length > 0) {
-            await keydPool.poolAdd(legacy.map((k) => ({ archiveId: k.archiveId, kekHex: k.kekHex })));
-            await store.saveKeys([]);
-            log(`[server-archive] moved ${legacy.length} backup key(s) into flagship-keyd`);
-          }
-          keyPool = (await keydPool.poolIds()).map((archiveId) => ({ archiveId }));
-        }
-        // Keys discarded after an account key change stay in keyd's pool but are never used here.
-        const used = new Set(savedState.usedIds);
-        keyPool = keyPool.filter((k) => !used.has(k.archiveId));
       }
-    },
-    /**
-     * Account master-key rotation: the pre-deposited account keys were made under the old account
-     * key, so a backup sealed with one stays openable by whoever kept that key. Drops them (counted
-     * as used, so keyd's copies are never taken either); an admin device deposits a new batch.
-     * Returns how many were dropped.
-     */
-    async discardUnusedKeys(): Promise<number> {
-      if (!store) return 0;
-      const s = await state();
-      const n = keyPool.length;
-      if (n === 0) return 0;
-      s.usedIds.push(...keyPool.map((k) => k.archiveId));
-      keyPool = [];
-      if (!keydPool) await store.saveKeys([]);
-      await store.saveState(s);
-      return n;
     },
     /** One look at the schedule (the daemon calls it every few minutes). */
     tick,

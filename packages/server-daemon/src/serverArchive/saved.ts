@@ -7,16 +7,11 @@
  */
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ArchiveKey } from "@flagship/protocol";
 import { DEFAULT_SCHEDULE, parseSchedule, type BackupSchedule, type RunHistory } from "./schedule.js";
 
 export const SAVED_BACKUP_FILE = "backup.flagship-backup";
 export const SAVED_DATA_FILE = "data.flagship-data";
-/** The pool holds at most this many unused keys. */
-export const KEY_POOL_MAX = 800;
-/** Below this many unused keys the apps top the pool up (one approval). */
-export const KEY_POOL_LOW = 30;
-/** Ids already used, remembered so a replayed deposit can't reuse one. */
+/** Ids already used, remembered so a backup id is never made twice. */
 const USED_IDS_MAX = 4000;
 
 export interface SavedBackupMeta {
@@ -73,9 +68,6 @@ export class SavedBackups {
   private statePath() {
     return join(this.dir, "state.json");
   }
-  private keysPath() {
-    return join(this.dir, "keys.json");
-  }
   entryDir(archiveId: string) {
     return join(this.dir, archiveId);
   }
@@ -110,19 +102,6 @@ export class SavedBackups {
   async saveState(s: SavedState): Promise<void> {
     if (s.usedIds.length > USED_IDS_MAX) s.usedIds = s.usedIds.slice(-USED_IDS_MAX);
     await writeAtomic(this.statePath(), JSON.stringify(s));
-  }
-
-  async loadKeys(): Promise<ArchiveKey[]> {
-    try {
-      const raw = JSON.parse(await readFile(this.keysPath(), "utf8")) as unknown;
-      return Array.isArray(raw) ? (raw as ArchiveKey[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  async saveKeys(keys: ArchiveKey[]): Promise<void> {
-    await writeAtomic(this.keysPath(), JSON.stringify(keys));
   }
 
   /** Every complete saved backup, newest first. */

@@ -56,6 +56,8 @@ const TAG_SLOT_V3 = "flagship/server-backup-slot/v3";
 const TAG_BODY_V3 = "flagship/server-backup-body/v3";
 const TAG_FRAME_V3 = "flagship/server-backup-data/v3";
 export const BACKUP_V3_MAGIC = "flagship-backup";
+/** The data file's first bytes; v2 files start with `flagship-backup-data/v2\n` and are refused. */
+export const BACKUP_DATA_MAGIC_V3 = "flagship-backup-data/v3\n";
 export const BACKUP_V3_MAX_CREDENTIAL_WRAPS = 64;
 const BACKUP_V3_FILE_MAX = 256 * 1024;
 const WRAP_PLAINTEXT_LEN = 32;

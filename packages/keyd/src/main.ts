@@ -109,7 +109,6 @@ async function main(): Promise<void> {
     identitySeed: identity, pqSeed, kemSeed, swk, cgk, ...(swkRetired ? { swkRetired } : {}), store: fileKeyStore(STATE),
     ownerKeyPath: join(STATE, "owner-key.json"), ...(tls ? { tls } : {}), ...(acme ? { acme } : {}),
     policyPath: join(STATE, "policy.json"),
-    archivePoolPath: join(STATE, "archive-keks.json"),
     revocationsPath: join(STATE, "revocations.json"),
     caKeysPath: join(STATE, "ca-keys.json"),
     revocationListPath: join(STATE, "revocation-list.json"),

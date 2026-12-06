@@ -7,8 +7,7 @@
  * replays the lane itself from its own pin (verifyAccountKeyRotationChain), and only on a verified hop
  * adopts the new IRK and AID, without a re-pair: membership is re-anchored, the owner key file on /boot
  * and the rotated-key record are rewritten, every owner and companion session ends (their parent is the
- * account, not a device, so a removed device's sessions cannot be told apart), unused pre-deposited
- * backup keys are discarded, and the per-server re-keys (serverRekeyConsumer.ts) are flagged as due.
+ * account, not a device, so a removed device's sessions cannot be told apart), and the per-server re-keys (serverRekeyConsumer.ts) are flagged as due.
  * keyd, when the box runs it, is handed the lane too and follows it under its own admin-root pin.
  *
  * Pin: `<dataDir>/account-key-pin.json` (durable write, 0600): the epoch, IRK, AID and admin root the
@@ -41,8 +40,8 @@ export const ACCOUNT_KEY_ROTATION_CAPABILITY = "account-key-rotation/v1";
 /**
  * The keys this box holds that came from the old UMK, replaced by an admin device after a hop
  * (serverRekeyConsumer.ts): the account's gossip key and this server's workload key. Everything else
- * a hop leaves is handled elsewhere: unused backup keys are discarded here and refilled by an admin
- * device from the new UMK; the disk key's copy on `.com` is sealed again to the new account key by the
+ * a hop leaves is handled elsewhere: a saved backup's account wrap is made again by P27's per-archive
+ * rewrap (umkRotation.ts); the disk key's copy on `.com` is sealed again to the new account key by the
  * device that changed it; sessions are paired again by each kept device.
  */
 export const REKEY_AFTER_ROTATION = ["cgk", "swk", "disk"] as const;
@@ -383,8 +382,6 @@ export interface AccountKeyRotationHooks {
   persistIrk(newIrkPubHex: string): Promise<void>;
   /** End every owner and companion session (their parent is the account, not a device). */
   clearOwnerSessions(): Promise<number>;
-  /** Drop the unused pre-deposited backup keys (made under the old account key). */
-  discardArchiveKeys(): Promise<number>;
   /** Activity (`account.key.rotated`). */
   note(kind: string, detail: string, ok: boolean): void;
   restart(reason: string): void;
@@ -433,23 +430,22 @@ async function fetchLane(o: AccountKeyRotationConsumerOptions): Promise<{ keyEpo
 }
 
 /** The box's local steps for verified hops. Safe to run again after a crash (the pin keeps them pending). */
-async function applyHops(o: AccountKeyRotationConsumerOptions, hops: AccountKeyHop[]): Promise<{ rewritten: number; sessions: number; keys: number }> {
+async function applyHops(o: AccountKeyRotationConsumerOptions, hops: AccountKeyHop[]): Promise<{ rewritten: number; sessions: number }> {
   const first = hops[0]!;
   const last = hops[hops.length - 1]!;
   let rewritten = 0;
   for (const h of hops) rewritten += await o.hooks.reissueStableIds(h.oldIrkPubHex, h.newIrkPubHex);
   await o.hooks.persistIrk(last.newIrkPubHex);
   const sessions = await o.hooks.clearOwnerSessions();
-  const keys = await o.hooks.discardArchiveKeys();
   const removed = new Set(hops.flatMap((h) => h.removedDeviceIds)).size;
   o.hooks.note(
     "account.key.rotated",
     `Your account key changed (epoch ${first.fromEpoch} to ${last.toEpoch}). ${removed} device${removed === 1 ? "" : "s"} removed; ` +
-      `${sessions} browser session${sessions === 1 ? "" : "s"} ended; ${rewritten} membership row${rewritten === 1 ? "" : "s"} re-anchored; ` +
-      `${keys} unused backup key${keys === 1 ? "" : "s"} discarded. This server now waits for its keys to be replaced.`,
+      `${sessions} browser session${sessions === 1 ? "" : "s"} ended; ${rewritten} membership row${rewritten === 1 ? "" : "s"} re-anchored. ` +
+      `This server now waits for its keys to be replaced.`,
     true,
   );
-  return { rewritten, sessions, keys };
+  return { rewritten, sessions };
 }
 
 export async function pollAccountKeyRotations(o: AccountKeyRotationConsumerOptions): Promise<AccountKeyPollOutcome> {

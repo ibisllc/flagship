@@ -356,8 +356,9 @@ export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: num
   "owner.rotate": { perSecond: 0.1, burst: 10 },
   "rekey.cgk": { perSecond: 0.1, burst: 5 },
   "rekey.swk": { perSecond: 0.1, burst: 5 },
-  "archive.pool.add": { perSecond: 0.1, burst: 5 },
   "archive.create": { perSecond: 0.1, burst: 10 },
+  "archive.passcodeSlot": { perSecond: 0.1, burst: 10 },
   "archive.import": { perSecond: 0.1, burst: 10 },
+  "archive.restoreOpen": { perSecond: 0.1, burst: 10 },
   "*": { perSecond: 5000, burst: 10000 },
 };
