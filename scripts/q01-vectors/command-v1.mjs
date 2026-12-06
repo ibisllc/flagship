@@ -151,7 +151,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("ok-app-install-member", "home", signed("ok-app-install-member", "member-phone", "app.install", HOME, install("a")), "ok");
   verify("ok-com-read-token-browser", "com", signed("ok-com-read-token-browser", "browser", "com.read-token", "*", { scope: "account" }), "ok");
   verify("ok-account-server-order", "home", signed("ok-account-server-order", "admin-phone", "server.order", "*", { order: [HOME, WORK] }, { expiresAt: issuedAt + DAY }), "ok");
-  verify("ok-restore-admin-star", "home", signed("ok-restore-admin-star", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), keyEnvelopeDigest: D32("key-envelope") }), "ok");
+  verify("ok-restore-admin-star", "home", signed("ok-restore-admin-star", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "new-server" }), "ok");
+  verify("ok-restore-into-a-running-server", "home", signed("ok-restore-into-a-running-server", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "running-server" }), "ok");
+  verify("restore-into-nothing-known", "home", signed("restore-into-nothing-known", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 123456789, keyEnvelopeDigest: D32("key-envelope"), into: "elsewhere" }), "bad-encoding");
   verify("ok-share-update-share", "home", signed("ok-share-update-share", "share", "share.update", HOME, update), "ok");
   verify("ok-unlock-wraps-read-member", "com", signed("ok-unlock-wraps-read-member", "member-phone", "com.unlock-wraps-read", "*", { server: HOME }), "ok");
   verify("ok-unlock-wraps-read-by-lease", "com", signed("ok-unlock-wraps-read-by-lease", "browser", "com.unlock-wraps-read", "*", { server: WORK }), "ok");
@@ -196,7 +198,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("uppercase-nonce", "home", signed("uppercase-nonce", "admin-phone", "server.power", HOME, restart, { nonce: caseRandom("uppercase-nonce").nonce.toUpperCase() }), "bad-encoding");
   verify("unsorted-hosts", "home", signed("unsorted-hosts", "member-phone", "app.egress", HOME, { ref: "notes", allow: ["b.example.com", "a.example.com"], deny: [] }), "bad-encoding");
   verify("env-value-hash-on-unset", "home", signed("env-value-hash-on-unset", "member-phone", "app.env", HOME, { ref: "notes", name: "X", change: "unset", valueHash: D32("value") }), "bad-encoding");
-  verify("restore-without-key-envelope", "home", signed("restore-without-key-envelope", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive") }), "bad-encoding");
+  verify("restore-without-key-envelope", "home", signed("restore-without-key-envelope", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), bytes: 4096, into: "new-server" }), "bad-encoding");
+  verify("restore-without-bytes", "home", signed("restore-without-bytes", "admin-phone", "server.restore", HOME, { archiveId: I16("archive"), archiveDigest: D32("archive"), keyEnvelopeDigest: D32("key-envelope"), into: "new-server" }), "bad-encoding");
   verify("lease-deposit-max-uses-zero", "com", signed("lease-deposit-max-uses-zero", "browser", "com.lease-deposit", "*", { server: WORK, leaseId: I16("lease"), sealedDigest: D32("lease"), expiresAt: now + DAY, maxUses: 0 }), "bad-encoding");
   verify("lease-deposit-max-uses-17", "com", signed("lease-deposit-max-uses-17", "browser", "com.lease-deposit", "*", { server: WORK, leaseId: I16("lease"), sealedDigest: D32("lease"), expiresAt: now + DAY, maxUses: 17 }), "bad-encoding");
   // step 3

@@ -2413,16 +2413,13 @@ async function main(): Promise<void> {
       : null;
   const statusHeartbeatRef: { current: DaemonStatusHeartbeat | null } = { current: null };
   // A server created to restore a backup waits for it (docs/server-backup-
-  // and-clone.md): the owner-signed restore order rides beside the pairing
-  // order, and Home shows "Waiting for its backup" from the heartbeat.
+  // and-clone.md): the owner's `server.restore` command, sent once the box has
+  // joined, opens the wait, and Home shows "Waiting for its backup" from the heartbeat.
   const restoreWait = cfg
     ? buildRestoreWait({
         path: `${dataDir}/restore-wait.json`,
         donePath: `${dataDir}/restore-done.json`,
-        serverDomain: env.serverFqdn!,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-        username: cfg.userId,
+        hasApps: () => (runtime.servicePlatform?.list().length ?? 0) > 0,
         onChange: () => statusHeartbeatRef.current?.backupWaitChanged(),
         note: (kind, detail) => activityLog.note(kind, detail),
         log: (m) => console.log(m),
@@ -2483,7 +2480,6 @@ async function main(): Promise<void> {
         })
       : null;
   const adoptPairingSiblings = async (json: string) => {
-    await restoreWait?.adoptFromPairingJson(json);
     await backupPolicy?.adoptFromPairingJson(json);
   };
   const statusHeartbeat = startDaemonStatusHeartbeat({
@@ -5305,7 +5301,22 @@ async function wireRuntimeSurfaces(deps: {
     return svc;
   })();
   if (serverArchiveService) {
-    commandRouterRef.current?.register("server.restore", (cmd) => restoreAuthorizations.note(cmd));
+    restoreAuthorizations.setHolds((signer) => {
+      const head = authStateRef.current?.holder.head() ?? null;
+      const sid = serverIdForDomain(head, env.serverFqdn!, ownStkRef.current);
+      const c = head?.body.credentials.find((x) => x.id === signer && (x.expiresAt === undefined || trustedNow() <= x.expiresAt));
+      return !!sid && !!c && (c.permissions.includes(`restore-to:${sid}`) || c.permissions.includes("restore-to:*"));
+    });
+    // A server made to restore a backup waits for exactly the archive this command names (pq-suites.md §31.8); a whole
+    // server's backup goes only to a server with no apps yet.
+    commandRouterRef.current?.register("server.restore", async (cmd) => {
+      // `running-server`: a restore-merge's key envelope (the plan is its own signed message); only the authorization is kept.
+      if ((cmd.payload as { into: string }).into === "new-server") {
+        const refused = await deps.restoreWait?.adoptCommand(cmd);
+        if (refused) throw new CommandEffectError("restore-refused", refused);
+      }
+      return restoreAuthorizations.note(cmd);
+    });
     commandRouterRef.current?.register("server.backup-now", async () => {
       const r = await serverArchiveService.backupNow();
       const body = JSON.parse(String(r.body)) as { error?: string; code?: string };

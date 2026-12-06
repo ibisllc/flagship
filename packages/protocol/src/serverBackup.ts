@@ -15,16 +15,13 @@
  * to open. The data file is checked by streaming its SHA-256, never by loading
  * it; the box that restores it opens it frame by frame.
  *
- * The restore order: a server created to restore a backup is told so by an
- * owner-signed `flagship/server-restore/v1` that rides beside its pairing order;
- * it binds the new server to one data file (id, size, SHA-256), so the box
- * accepts that file and no other.
+ * The restore: a server created to restore a backup is told so by a `server.restore` command (pq-suites.md §29.5,
+ * §31.8) sent once the box has joined the account; it binds the new server to one data file (id, size, SHA-256) and one
+ * key envelope, so the box accepts that file and no other.
  */
 import { argon2id } from "@noble/hashes/argon2";
 import { gcm } from "@noble/ciphers/aes";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
-import { ed } from "./edSync.js";
-import { legacyFieldGuard, resolveMsgSigner, type MsgSigner } from "./canonicalBase.js";
 import type { Bytes } from "./types.js";
 
 export const BACKUP_MAGIC = "flagship-backup";
@@ -52,8 +49,6 @@ export interface BackupArgonParams {
 }
 /** The keyfile's profile: a guess costs about a second on a phone. */
 export const BACKUP_ARGON_PARAMS: BackupArgonParams = { m: 65536, t: 3, p: 4 };
-
-export const TAG_SERVER_RESTORE = "flagship/server-restore/v1";
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -188,88 +183,6 @@ export function parseBackupBody(text: string): BackupBody | null {
     excludes: strings(o.excludes),
     data: { fileName: d.fileName, bytes: d.bytes, sha256: d.sha256, frameBytes: d.frameBytes },
   };
-}
-
-// ---------------------------------------------------------------------------
-// The restore order
-// ---------------------------------------------------------------------------
-
-export interface ServerRestoreOrder {
-  /** The new server, which waits for this backup and no other. */
-  serverDomain: string;
-  archiveId: string;
-  /** The data file's exact size and SHA-256 (lowercase hex). */
-  bytes: number;
-  sha256: string;
-  issuedAt: number;
-}
-
-/** `flagship/server-restore/v1|<serverDomain>|<archiveId>|<bytes>|<sha256>|<issuedAt>` */
-export function serverRestoreCanonicalBytes(o: ServerRestoreOrder): Bytes {
-  if (o.serverDomain.length === 0) throw new Error("server-restore: empty serverDomain");
-  legacyFieldGuard("serverDomain", o.serverDomain);
-  if (!HEX32.test(o.archiveId)) throw new Error("server-restore: bad archiveId");
-  if (!Number.isSafeInteger(o.bytes) || o.bytes < 1) throw new Error("server-restore: bad bytes");
-  if (!HEX64.test(o.sha256)) throw new Error("server-restore: bad sha256");
-  if (!Number.isSafeInteger(o.issuedAt) || o.issuedAt < 0) throw new Error("server-restore: bad issuedAt");
-  return enc([TAG_SERVER_RESTORE, o.serverDomain, o.archiveId, String(o.bytes), o.sha256, String(o.issuedAt)].join("|"));
-}
-
-export function signServerRestoreOrder(o: ServerRestoreOrder, signer: MsgSigner): Bytes {
-  return resolveMsgSigner(signer)(serverRestoreCanonicalBytes(o));
-}
-
-/** Never throws. */
-export function verifyServerRestoreOrder(o: ServerRestoreOrder, sig: Bytes, pub: Bytes): boolean {
-  try {
-    return ed.verify(sig, serverRestoreCanonicalBytes(o), pub);
-  } catch {
-    return false;
-  }
-}
-
-/** Shape-check an untrusted order (no signature check). */
-export function parseServerRestoreOrder(v: unknown): ServerRestoreOrder | null {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
-  const r = v as Record<string, unknown>;
-  if (typeof r.serverDomain !== "string" || typeof r.archiveId !== "string" || typeof r.sha256 !== "string") return null;
-  if (typeof r.bytes !== "number" || typeof r.issuedAt !== "number") return null;
-  const o: ServerRestoreOrder = { serverDomain: r.serverDomain, archiveId: r.archiveId, bytes: r.bytes, sha256: r.sha256, issuedAt: r.issuedAt };
-  try {
-    serverRestoreCanonicalBytes(o);
-  } catch {
-    return null;
-  }
-  return o;
-}
-
-/**
- * The restore order as it rides inside a pairing order's JSON
- * (`{request, signature, restore: {order, signatureHex}}`): pull it out and
- * verify it names this box, under the owner's key (or the caller's own
- * authorization, e.g. an admin-pinned box's sensitive-order gate). Null when
- * absent or bad.
- */
-export function openRestoreFromPairingJson(
-  json: string,
-  ownerPub: Bytes | ((order: ServerRestoreOrder, sig: Bytes) => boolean),
-  expectedServerDomain: string,
-): { order: ServerRestoreOrder; signatureHex: string } | null {
-  let r: unknown;
-  try {
-    r = (JSON.parse(json) as { restore?: unknown })?.restore;
-  } catch {
-    return null;
-  }
-  if (typeof r !== "object" || r === null) return null;
-  const { order: raw, signatureHex } = r as { order?: unknown; signatureHex?: unknown };
-  const order = parseServerRestoreOrder(raw);
-  if (!order || typeof signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(signatureHex)) return null;
-  if (order.serverDomain.toLowerCase() !== expectedServerDomain.toLowerCase()) return null;
-  const sig = hexToBytes(signatureHex);
-  const authorized = typeof ownerPub === "function" ? ownerPub(order, sig) : verifyServerRestoreOrder(order, sig, ownerPub);
-  if (!authorized) return null;
-  return { order, signatureHex };
 }
 
 // ---------------------------------------------------------------------------

@@ -92,7 +92,11 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.power": op("server", "order:lifecycle", R, "F", { action: { t: "enum", v: ["restart", "power-off", "shut-down"] } }),
   "server.backup-policy": op("server", "order:lifecycle", R, "F", { policy: { t: "enum", v: ["phone", "peer", "cluster", "none"] }, limitBytes: uint, vault: { t: "bool" } }),
   "server.backup-now": op("server", "order:lifecycle", R, "-", {}),
-  "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32 }),
+  // P29c: `bytes` is the data file's exact size (what the create-time `server-restore` order carried beside its SHA-256),
+  // so the box that waits for the backup knows how much to take and accepts that file and no other. `into` says whether the
+  // box is a new server made to take a whole server's backup (it waits, and refuses if it already has apps) or a running
+  // one a restore-merge plan (§31.4) restores apps into (it only authorizes the key envelope, once).
+  "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, bytes: uint, keyEnvelopeDigest: h32, into: { t: "enum", v: ["new-server", "running-server"] } }),
   // §29.5 R2 (P29c, owner 2026-12-05): rescue is for when `.com` is gone, so it runs on the box's last confirmed head with
   // no fresh receipt (`-`, but sensitive), from an admin device, on the local network. `helloDigest` binds it to one
   // box hello (one connection, one certificate, one nonce).

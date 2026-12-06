@@ -224,7 +224,7 @@ describe("keyd boot share and unlock wraps", () => {
       try {
         const s2 = y.svc();
         y.ready(s2);
-        y.chain.change({ servers: [newServer("other").entry] });
+        y.chain.change({ servers: [] });
         expect(() => y.wraps(s2)).toThrow(/wrong-server/);
       } finally {
         y.cleanup();

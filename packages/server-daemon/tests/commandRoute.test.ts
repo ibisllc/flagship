@@ -120,8 +120,8 @@ describe("the box command route", () => {
 describe("the server order as a command", () => {
   it("adopts a newer verified order, ranks by STK through the head, and keeps the floor across a lost file", async () => {
     const second = newServer("cabin");
-    const c = new Chain(T0);
-    c.change({ servers: [c.server.entry, second.entry].sort((a, b) => (a.serverId < b.serverId ? -1 : 1)), credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
+    const c = new Chain(T0, undefined, [second]);
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
     const { router, holder } = await setup(c);
     const path = join(dir, "server-order.json");
     const order = buildServerOrderHolder({ path, stkOf: (sid) => holder.head()?.body.servers.find((s) => s.serverId === sid)?.stkEd ?? null, now: () => now });

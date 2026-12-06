@@ -320,7 +320,9 @@ pub const OPS: &[OpSpec] = &[
         fields: &[
             ("archiveId", Id16, false),
             ("archiveDigest", H32, false),
+            ("bytes", Uint, false),
             ("keyEnvelopeDigest", H32, false),
+            ("into", Field::Enum(&["new-server", "running-server"]), false),
         ],
     },
     // §29.5 R2 (P29c, owner 2026-12-05): rescue runs on the box's last confirmed head with no fresh receipt, from an

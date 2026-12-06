@@ -24,7 +24,6 @@ const read = (path: string) => JSON.parse(readFileSync(join(here, "../../..", pa
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const B = read("packages/protocol/test-vectors/server-backup/vectors.json") as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const R = read("packages/protocol/test-vectors/server-restore/vectors.json") as any;
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
@@ -50,23 +49,6 @@ describe("server-backup passcode vectors (webapp port)", () => {
 
   it("refuses a v2 backup file with a sentence", () => {
     expect(() => fmt.parseBackupFile(`${JSON.stringify({ magic: "flagship-backup", v: 2 })}\n`)).toThrow(/older version of Flagship/);
-  });
-});
-
-describe("server-restore vectors (webapp port)", () => {
-  it.each(R.cases.map((c: unknown, i: number) => [i, c]))("signs case #%i beside the pairing order", async (_i, c) => {
-    const k = c as { order: { serverDomain: string; archiveId: string; bytes: number; sha256: string; issuedAt: number }; canonical: string; signature: string };
-    expect(new TextDecoder().decode(fmt.serverRestoreCanonicalBytes(k.order))).toBe(k.canonical);
-    const json = await fmt.attachRestoreOrder(JSON.stringify({ request: { type: "add-paired-session" }, signature: "ab" }), {
-      ...k.order,
-      sign: (bytes: Uint8Array) => signWithIrk(seed(R.umkSeedHex), bytes),
-    });
-    const o = JSON.parse(json);
-    expect(o.request).toEqual({ type: "add-paired-session" });
-    expect(o.restore).toEqual({ order: k.order, signatureHex: k.signature });
-  });
-  it.each(R.invalid.map((c: unknown, i: number) => [i, c]))("refuses invalid #%i", (_i, c) => {
-    expect(() => fmt.serverRestoreCanonicalBytes(c)).toThrow();
   });
 });
 

@@ -2783,7 +2783,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.power` | server | `order:lifecycle` | F | R | `{ action: "restart" \| "power-off" \| "shut-down", opId }` (R2: two restarts are observable) |
 | `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "cluster" \| "none", limitBytes: int, vault: bool, opId }` (P29b: `limitBytes` is the space a phone reserves, nonzero exactly for `phone`; `vault` is the off-site copy switch) |
 | `server.backup-now` | server | `order:lifecycle` | — (a backup of the box's own data; credential wraps are added only under a fresh receipt, §31.3) | R | `{ opId }` |
-| `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32, opId }` (R2: §31.4 binding) |
+| `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, bytes: uint, keyEnvelopeDigest: h32, into: "new-server" \| "running-server", opId }` (R2: §31.4 binding; **[P29c]** `bytes` and `into`, §31.8) |
 | `server.rescue` **[P29c]** | server | `admin` | `-` (sensitive; owner decision 2026-12-05: rescue exists for when `.com` is gone, so it runs on the box's last confirmed head with no fresh receipt, only over the local network, only from an admin credential) | R | `{ helloDigest: h32, opId }` (`rescueKeyId` was defined nowhere and is gone: `helloDigest` = SHA-256 of the box's hello canonical bytes, below) |
 | `server.offline-control` **[P29c]** | server | `admin` | `-` (sensitive; same reason) | R | `{ helloDigest: h32, action: "app-start" \| "app-stop" \| "app-restart" \| "server-restart" \| "server-shutdown", target: string ≤ 253, opId }` |
 | `server.disk-backup-verified` **[R2]** | server | `admin` or `restore-unlock` | F | R | `{ keyslotGen: int, manifestDigest: h32, opId }` (§31.2) |
@@ -3312,6 +3312,41 @@ payload carries `keyEnvelopeDigest = SHA-256(envelope)`. The destination box ope
 verifies (§29.3, an `F` op), names this server, `archiveId` and `archiveDigest` match the archive it received (the
 digest over the whole `.flagship` file), and `SHA-256(envelope)` equals `keyEnvelopeDigest`. A swapped archive,
 envelope or destination fails before any data is decrypted.
+
+### 31.8 Restoring onto a server that has not joined yet **[P29c amendment, 2026-12-06; for the reviewer]**
+
+The create-time restore order (`flagship/server-restore/v1`, signed by the admin root or the IRK, riding beside the pairing
+order) is gone. A command lives ten minutes and is judged on the box's head, and a box that is only being created is in
+neither the history nor the command's reach, so no command can be signed for it at create time. What replaces it, using
+only what the join already provides (§28.12, §31.6):
+
+1. **Create.** The phone makes the server as for any other: the reserved slot and the recipe `authPin`. The recipe and the
+   pairing order carry **no restore field**; a stolen recipe says nothing about a backup. The phone keeps its own record
+   that this pending server is for a restore (it knows the archive and its data file).
+2. **Join.** The box registers, joins (§28.12), and adopts the head that lists its keys. Until then it takes no command.
+3. **The command.** The phone, now holding the box's `serverId` from the head, sends `server.restore` with `into:
+   "new-server"` and `{ archiveId, archiveDigest = SHA-256 of the data file, bytes = its size, keyEnvelopeDigest }` (§31.4:
+   the envelope sealed to the box's `boxKemId`, made after the join). The box's gate checks it as any `F` command
+   (`restore-to:<this serverId>`, a fresh receipt). Its executor puts the box in the **waiting state** (`restore-wait.json`):
+   one archive, its size and digest, the signing credential; refused if the box already runs apps
+   (`has-apps`), if it already waits for another archive, or if it already restored this one. Home reads the heartbeat's
+   `awaitingBackup`. The state replaces what the order bound; nothing about it is trusted from the recipe.
+4. **The data.** The upload, the box-to-box pull and the peer fetch are unchanged: each takes exactly `bytes` bytes of the
+   waiting archive, and the commit checks the SHA-256 against `archiveDigest` before anything is opened.
+5. **The commit.** The key envelope arrives with the commit; the box opens it only for the authorization the command
+   noted (`RestoreAuthorizations.take`: the archive, the data digest and `SHA-256(envelope)` must equal the command's, the
+   envelope's sender must be the signing credential). **The authorization outlives the command's ten minutes** (24 hours;
+   the upload comes after the command and a backup takes longer than ten minutes to send), is single use, and is
+   **re-checked against the box's head when taken**: the signing credential must still hold `restore-to:<this server>` (a
+   credential revoked or narrowed since signing authorizes nothing). A restart loses the authorization (it is memory
+   only), not the wait: the phone sends the command again and the same wait continues.
+6. **A restore into a running server** (`into: "running-server"`, a restore-merge, §31.4) is the same command with no wait:
+   the box keeps only the authorization for the envelope; the merge plan is its own signed message (P30).
+
+What this loses against the old order: nothing a recipe carried was authority that a command does not carry better (it was
+signed under the IRK or admin root, which are gone); what it adds is one phone step after the join (the phone is present
+for the whole create anyway). Browser-only owners create servers through the recovery window (P34); the same command is
+signed there once the join is done.
 
 ### 31.7 Server backups v3, as built **[P24, as built (2026-12-06)]**
 
