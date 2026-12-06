@@ -12,6 +12,8 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import com.flagshipserver.app.MainActivity
+import com.flagshipserver.app.core.pq.PushSeal
+import com.flagshipserver.app.keystore.Keystore
 import kotlinx.coroutines.launch
 
 object PushMessageHandler {
@@ -24,6 +26,15 @@ object PushMessageHandler {
         fallbackTitle: String? = null,
         fallbackBody: String? = null,
     ) {
+        data["sealedPush"]?.let { encoded ->
+            val fields = runCatching {
+                val tokenId = requireNotNull(Keystore.pushTokenId())
+                val seed = requireNotNull(Keystore.pushSealSeed())
+                PushSeal.fields(seed, tokenId, encoded)
+            }.getOrNull() ?: return
+            data.clear()
+            data.putAll(fields)
+        }
         // Another device removed this one (docs/revocation-ui.md): ask `.com` with this device's own key. Only its
         // `403 device-removed` answer erases the account's keys; the push itself shows and erases nothing.
         if (com.flagshipserver.app.core.DeviceRemovedCheck.matches(data)) {

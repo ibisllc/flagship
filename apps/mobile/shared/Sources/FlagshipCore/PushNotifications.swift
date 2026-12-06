@@ -24,16 +24,26 @@ public final class PushNotifications: NSObject {
     public let linker: DeepLinker
     public private(set) var deviceToken: Data?
     public var onDeviceTokenChange: ((Data?) -> Void)?
+    private nonisolated let pushSealKey: @Sendable () -> (seed: [UInt8], tokenId: String)?
 
     /// The newest APNs token this app was given, as hex, for screens that
     /// register it somewhere besides the account (a shared server's start-up
     /// notices).
     public private(set) static var latestTokenHex: String?
 
-    public init(linker: DeepLinker) {
+    public init(linker: DeepLinker, pushSealKey: @escaping @Sendable () -> (seed: [UInt8], tokenId: String)? = { nil }) {
         self.linker = linker
+        self.pushSealKey = pushSealKey
         super.init()
         UNUserNotificationCenter.current().delegate = self
+    }
+
+    public nonisolated func notificationInfo(_ outer: [AnyHashable: Any]) -> [AnyHashable: Any]? {
+        guard let sealed = outer["sealedPush"] else { return outer }
+        guard let encoded = sealed as? String, let key = pushSealKey(),
+              let fields = try? PushSeal.fields(seed: key.seed, tokenId: key.tokenId, encoded: encoded)
+        else { return nil }
+        return Dictionary(uniqueKeysWithValues: fields.map { (AnyHashable($0.key), $0.value as Any) })
     }
 
     public func requestAuthorization() async -> Bool {
@@ -261,7 +271,10 @@ extension PushNotifications: UNUserNotificationCenterDelegate {
         // foregrounded should still drive the install-progress surface (the
         // user is very likely watching the provisioning screen). Route it
         // without also enqueuing a deep link — they're already in-app.
-        let info = notification.request.content.userInfo
+        guard let info = notificationInfo(notification.request.content.userInfo) else {
+            completionHandler([])
+            return
+        }
         // A `generic` push (`app-access` from an older box): the app is open,
         // so it fetches what's waiting from the box (access requests and
         // build chats that need the owner) and asks in-app instead of a banner.
@@ -308,7 +321,10 @@ extension PushNotifications: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let userInfo = response.notification.request.content.userInfo
+        guard let userInfo = notificationInfo(response.notification.request.content.userInfo) else {
+            completionHandler()
+            return
+        }
         let category = response.notification.request.content.categoryIdentifier
         Task { @MainActor in
             // `generic` / `app-access` carry nothing about the app or host:

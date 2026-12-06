@@ -972,7 +972,10 @@ struct FlagshipApp: App {
                     // App-target publisher so the boot-approval + audit
                     // surfaces fan out to the paired watch.
                     WatchSecurityAlertsPublisher.shared.activate()
-                    let push = PushNotifications(linker: linker)
+                    let push = PushNotifications(linker: linker) {
+                        guard let seed = Keystore.pushSealSeed(), let tokenId = Keystore.pushTokenId() else { return nil }
+                        return (seed, tokenId)
+                    }
                     let privacy = self.privacy
                     let registrar = PushRegistrar(appState: appState, client: activeServerClient,
                                                   isEnabled: { privacy.pushNotificationsEnabled })
@@ -1237,6 +1240,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
+        let decoded = userInfo["sealedPush"] == nil ? userInfo : push?.notificationInfo(userInfo)
+        guard let userInfo = decoded else { completionHandler(.noData); return }
         if AccountKeyRotationCheck.isPush(userInfo) {
             Task {
                 await AccountKeyRotationCheck.run()

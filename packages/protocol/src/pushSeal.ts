@@ -3,7 +3,7 @@
  * wire keeps its name; the bytes are the 1216-byte key) and a sender seals a payload to it with the shared hybrid seal
  * (`flagship/push-seal/v1`, `hybridSeal`): the push vendor, `.com` and the relays carry opaque ciphertext. The context
  * binds the token id, so a sealed payload cannot be replayed to another registration. The envelope is
- * `header ‖ enc(1120) ‖ AES-256-GCM`, about 1.2 KB over the payload, inside APNs' 4 KB.
+ * `header ‖ enc(1120) ‖ AES-256-GCM`, about 1.2 KB over the payload. The encoded field is bounded separately.
  *
  * A classical (32-byte) key is not a push seal key: `sealPushPayload` refuses it.
  */
@@ -14,11 +14,14 @@ import {
   hybridSealWithRandomness,
   parseHybridSealPublicKey,
 } from "./pqHybrid.js";
+import { base64UrlEncode } from "./builderPairing.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_PUSH_SEAL = "flagship/push-seal/v1";
-/** The longest payload sealed, so the envelope fits APNs' 4096 bytes with room for the alert. */
+/** Bound the binary envelope before encoding for a provider. */
 export const PUSH_SEAL_MAX_PLAINTEXT = 2048;
+/** Leave 512 bytes of APNs' 4096-byte budget for the alert and JSON framing. */
+export const PUSH_SEAL_MAX_FIELD = 3584;
 const te = new TextEncoder();
 
 /** True for a registration key a sender may seal to: a valid 1216-byte X-Wing public key. */
@@ -48,4 +51,11 @@ export function sealPushPayload(recipientPub: Bytes, tokenId: string, payload: B
 export function openPushPayload(recipientSeed: Bytes, tokenId: string, sealed: Bytes): { payload: Bytes; issuedAt: number } {
   const r = hybridOpen(recipientSeed, TAG_PUSH_SEAL, contextOf(tokenId), sealed);
   return { payload: r.plaintext, issuedAt: r.header.issuedAt };
+}
+
+/** The optional provider field understood by native clients. The outer alert contains no inner fields. */
+export function sealPushFields(recipientPub: Bytes, tokenId: string, fields: Record<string, string>, issuedAt: number): { sealedPush: string } {
+  const sealedPush = base64UrlEncode(sealPushPayload(recipientPub, tokenId, te.encode(JSON.stringify(fields)), issuedAt));
+  if (sealedPush.length > PUSH_SEAL_MAX_FIELD) throw new Error("push seal: encoded payload too large");
+  return { sealedPush };
 }

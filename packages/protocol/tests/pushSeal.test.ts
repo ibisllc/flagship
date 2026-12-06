@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
-import { hybridSealKeygen, isPushSealKey, openPushPayload, sealPushPayload, PUSH_SEAL_MAX_PLAINTEXT } from "../src/index.js";
+import { base64UrlDecode, PUSH_SEAL_MAX_FIELD, sealPushFields, hybridSealKeygen, isPushSealKey, openPushPayload, sealPushPayload, PUSH_SEAL_MAX_PLAINTEXT } from "../src/index.js";
 
 const VEC = fileURLToPath(new URL("../test-vectors/push-seal/vectors.json", import.meta.url));
 const seed = new Uint8Array(32).map((_, i) => i + 1);
@@ -18,6 +18,14 @@ describe("push seal (Q01 P39 B-15)", () => {
     const r = openPushPayload(seed, tokenId, sealed);
     expect(bytesToHex(r.payload)).toBe(bytesToHex(payload));
     expect(r.issuedAt).toBe(1_800_000_000);
+  });
+  it("bounds the encoded provider field and leaves room for a content-free alert", () => {
+    const fields = { kind: "approval", id: "abc" };
+    const envelope = sealPushFields(kp.publicKey, tokenId, fields, 1);
+    expect(envelope.sealedPush.length).toBeLessThanOrEqual(PUSH_SEAL_MAX_FIELD);
+    expect(Buffer.byteLength(JSON.stringify({ aps: { alert: "Flagship" }, ...envelope }))).toBeLessThan(4096);
+    expect(JSON.parse(new TextDecoder().decode(openPushPayload(seed, tokenId, base64UrlDecode(envelope.sealedPush)!).payload))).toEqual(fields);
+    expect(() => sealPushFields(kp.publicKey, tokenId, { body: "a".repeat(2000) }, 1)).toThrow(/encoded payload too large/);
   });
   it("binds the token id", () => {
     const sealed = sealPushPayload(kp.publicKey, tokenId, payload, 1);

@@ -2,6 +2,7 @@ package com.flagshipserver.app.core.pq
 
 import com.flagshipserver.app.core.pq.PqVectors.h
 import com.flagshipserver.app.core.pq.PqVectors.x
+import java.util.Base64
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -36,6 +37,8 @@ class PqHybridVectorsTest {
         val sealed = h(vector.s("sealedHex"))
         assertEquals(PushSeal.PUBLIC_KEY_BYTES, PushSeal.publicKey(seed).size)
         assertEquals(vector.s("payloadHex"), x(PushSeal.open(seed, token, sealed)))
+        assertEquals(mapOf("kind" to "approval", "id" to "abc"), PushSeal.fields(seed, token, Base64.getUrlEncoder().withoutPadding().encodeToString(sealed)))
+        assertTrue(runCatching { PushSeal.fields(seed, token, "A".repeat(3585)) }.isFailure)
         assertEquals("decrypt-failed", code { PushSeal.open(seed, "f".repeat(32), sealed) })
         val changed = sealed.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
         assertEquals("decrypt-failed", code { PushSeal.open(seed, token, changed) })

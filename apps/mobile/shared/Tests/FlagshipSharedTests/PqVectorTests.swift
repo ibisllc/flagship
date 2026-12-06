@@ -37,6 +37,10 @@ final class PqVectorTests: XCTestCase {
         let sealed = h(vector["sealedHex"])
         XCTAssertEqual(try PushSeal.publicKey(seed: seed).count, PushSeal.publicKeyBytes)
         XCTAssertEqual(try PushSeal.open(seed: seed, tokenId: token, sealed: sealed), h(vector["payloadHex"]))
+        let encoded = Data(sealed).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        XCTAssertEqual(try PushSeal.fields(seed: seed, tokenId: token, encoded: encoded), ["kind": "approval", "id": "abc"])
+        XCTAssertThrowsError(try PushSeal.fields(seed: seed, tokenId: token, encoded: String(repeating: "A", count: 3585)))
         XCTAssertThrowsError(try PushSeal.open(seed: seed, tokenId: String(repeating: "f", count: 32), sealed: sealed))
         var changed = sealed
         changed[changed.count - 1] ^= 1
