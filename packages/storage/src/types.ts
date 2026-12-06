@@ -12,7 +12,6 @@ import type { NameRegistryStorage } from "./names.js";
 import type { MeterBatchEntry, MeterBatchResult, MeterCounter, MeterStore } from "@ibisllc/billing-metering";
 import type { BootSuspensionOrder, BootSuspensionState, SuspensionOutcome } from "@flagship/protocol";
 import type { ServerShareStorage } from "./serverShares.js";
-import type { AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import type { RecoveryTotpStorage } from "./recoveryTotp.js";
 import type { ServerOrderStorage } from "./serverOrders.js";
 import type { DirectAccessStorage } from "./directAccess.js";
@@ -797,131 +796,6 @@ export interface WebauthnRecoveryStorage {
    * so a captured assertion cannot be replayed within the challenge's few minutes.
    */
   consumeChallenge(nonceHex: string, expiresAt: number, now: number): Promise<boolean>;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// Pending re-pair (recovery J.3 — IRK takeover after lost-UMK recovery)
-// ──────────────────────────────────────────────────────────────────────
-
-export interface PendingRePairRecord {
-  username: string;
-  newIrkPubHex: string;
-  oldIrkPubHex: string;
-  initiatedAt: number;
-  /** Wall-clock ms after which `complete` will swap if no objection. */
-  completesAt: number;
-  /** Set when an objection is filed; blocks completion. */
-  objectedAt?: number;
-  /**
-   * v1.2 — grace duration captured EXPLICITLY on the row in seconds.
-   * Set to 3 days (259_200) for single-device accounts and 24h
-   * (86_400) for multi-device. Stored on the row (rather than
-   * recomputed from account_type at completion time) so a row that
-   * crossed the migration boundary keeps its original grace even if
-   * the account's type changes mid-flow. Defaults to 86_400 on legacy
-   * rows.
-   */
-  graceSeconds?: number;
-  /**
-   * v1.2 — true iff the account was multi-device at initiation time,
-   * meaning the RePairInitiate must include a valid TOTP or
-   * recovery-code proof. Phase 2 rejects re-pair attempts that lack
-   * the proof; this flag preserves the requirement on the row for
-   * the eventual /complete step.
-   */
-  totpRequired?: boolean;
-  /**
-   * v1.2 — true once the TOTP/recovery proof has been verified for
-   * this pending row. Belt-and-braces guard so /complete can refuse
-   * to swap an unverified row even if the require-flag was set.
-   */
-  totpProofConsumed?: boolean;
-  /**
-   * v1.2 Phase 2 — bitfield tracking which scheduled push alerts
-   * have ALREADY fired for this pending row. See migration
-   * 0029_re_pair_alerts.sql for the bit layout. The scheduler MUST
-   * treat a power-of-2 increment as the only legal mutation
-   * (OR-in a single bit); repeated fires of the same offset are
-   * no-ops (the bit's already set). Absent / 0 = nothing fired yet.
-   *
-   *   bit 0 = T+0       (fired on initiate)
-   *   bit 1 = ~⅓-grace  (first intermediate objection reminder, single-device)
-   *   bit 2 = ~⅔-grace  (second intermediate objection reminder, single-device)
-   *   bit 3 = (reserved; retired 7d-only rung, kept for bitmap stability)
-   *   bit 4 = urgent    (~1h before completesAt; both flows)
-   *
-   * The intermediate rungs are now FRACTIONS of the row's grace
-   * window (the single-device grace shrank 7d→3d) rather than fixed
-   * day offsets; the numeric bit values are unchanged. See
-   * rePairAlerts.ts.
-   */
-  alertsFiredBitmap?: number;
-  /**
-   * The signatures the initiate carried, served to the account's boxes so
-   * they can verify the re-pair themselves instead of trusting `.com`.
-   * `oldIrkSignature` exists only for the registered-key routes.
-   */
-  proof?: { issuedAt: number; newIrkSignature: string; oldIrkSignature?: string };
-  /** Set by the atomic claim that starts the key swap; a veto after this fails. */
-  completingAt?: number;
-  /** Admin key that vetoed the attempt; absent for a self-cancel. */
-  vetoedByHex?: string;
-  vetoSignatureHex?: string;
-  /** Offline-alert threshold frozen at initiation (the wait is at least twice this). */
-  offlineAlertMs?: number;
-}
-
-export interface PendingRePairStorage {
-  /**
-   * Initiate a re-pair. Returns ok=false if a pending row already
-   * exists (caller should object the old one before re-initiating).
-   */
-  initiate(rec: PendingRePairRecord): Promise<{ ok: true } | { ok: false; reason: string }>;
-  get(username: string): Promise<PendingRePairRecord | undefined>;
-  /** Mark the row as objected; no-op if no row exists. Returns whether the row existed. */
-  object(username: string, at: number): Promise<boolean>;
-  /**
-   * An active admin's veto. Succeeds only while the row is neither objected nor
-   * already claimed for completion; returns whether THIS call won.
-   */
-  veto(username: string, at: number, byHex: string, signatureHex: string): Promise<boolean>;
-  /**
-   * The one atomic step before the key swap. Succeeds only if no objection or
-   * veto landed first; returns whether THIS call won.
-   */
-  claimCompletion(username: string, at: number): Promise<boolean>;
-  /** Delete the row (called after `complete` succeeds). */
-  delete(username: string): Promise<boolean>;
-  /**
-   * v1.2 Phase 2 — walk every non-objected pending row, capped at
-   * `limit` (default 100). Used by the cron-driven alert scheduler
-   * (`schedulePendingRePairAlerts`) so it can OR-in the next-due
-   * bit on each row crossing a T+1d/T+3d/T+6d/T+7d threshold.
-   * Returns rows in initiation-ascending order so the scheduler
-   * processes the oldest pendings first.
-   */
-  listActive(limit?: number): Promise<PendingRePairRecord[]>;
-  /**
-   * v1.2 Phase 2 — OR a single new bit into `alerts_fired_bitmap`
-   * for the given username. Returns the post-write bitmap so the
-   * caller can confirm idempotency. No-op (returns the existing
-   * value) if the bit was already set.
-   */
-  orInAlertsFiredBit(username: string, bit: number): Promise<number>;
-  /**
-   * Single use for an accepted initiate (security report F3): records `digestHex` (the
-   * SHA-256 of the initiate's canonical bytes, or of a credential it spent) until
-   * `expiresAt`. Returns false when it was already recorded. Rows past their expiry are
-   * swept on each call. Table `re_pair_initiates_used` (migration 0161).
-   */
-  claimInitiate(digestHex: string, expiresAt: number, now: number): Promise<boolean>;
-  /**
-   * After an admin veto, refuse that new key until `until` (security report F3). Table
-   * `re_pair_vetoed_keys` (migration 0161); a later veto of the same key moves `until`.
-   */
-  blockVetoedKey(username: string, newIrkPubHex: string, until: number): Promise<void>;
-  /** When the veto block on this account's new key ends, if it is still in force at `now`. */
-  vetoedKeyBlockedUntil(username: string, newIrkPubHex: string, now: number): Promise<number | undefined>;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -2156,7 +2030,6 @@ export interface Storage {
   boxSealedLeases: BoxSealedLeaseStorage;
   watchBootKeys: WatchBootKeyStorage;
   bootSuspensions: BootSuspensionStorage;
-  pendingRePairs: PendingRePairStorage;
   webauthnRecovery: WebauthnRecoveryStorage;
   marketplace: MarketplaceStorage;
   pushTokens: PushTokenStorage;
@@ -2188,8 +2061,6 @@ export interface Storage {
   namespace: NamespaceStorage;
   peerBackupManifests: PeerBackupManifestStorage;
   serverShares: ServerShareStorage;
-  /** Admin-key recovery requests (migration 0166). */
-  adminRootRecoveries: AdminRootRecoveryStorage;
   /** The admin's optional code check on the cloud-recovery download (migration 0183). */
   recoveryTotp: RecoveryTotpStorage;
   /** The owner's server order (docs/server-order.md). */

@@ -126,8 +126,13 @@ export interface AuthStateStorage {
 
   recoveryPending(accountId: string): Promise<RecoveryPendingRow | undefined>;
   putRecoveryPending(row: RecoveryPendingRow): Promise<void>;
-  /** Pending records whose delay has run out at `now`. */
-  dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]>;
+  /**
+   * The recovery tick's one read: pending records whose delay ran out at `now`, plus those still in their delay whose
+   * last reminder (or start) is at least `everyMs` before `now` (§32.3), soonest effect first.
+   */
+  recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]>;
+  /** Claims the reminder of that pending record at `now`; false when another tick already took it or it is no longer pending. */
+  markRecoveryReminded(accountId: string, proposalHash: string, now: number, everyMs: number): Promise<boolean>;
 
   putUnlockWrap(row: UnlockWrapRow): Promise<void>;
   unlockWrap(serverId: string, credId: string): Promise<UnlockWrapRow | undefined>;
@@ -143,7 +148,10 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   constructor(
     private readonly escrow?: InMemoryRecoveryRecordV4Storage,
     private readonly umk?: InMemoryUmkRotationStorage,
-  ) {}
+  ) {
+    // The rotation store's `done` drops the previous seals in the same record store (§33.5).
+    if (umk && escrow) umk.escrow ??= escrow;
+  }
   private readonly history: RecoveryHistoryRow[] = [];
   private readonly grants = new Map<string, FactorGrantUse>();
   private readonly ids = new Map<string, string>();
@@ -151,6 +159,8 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   private readonly states = new Map<string, AuthStateRow[]>();
   private readonly recs = new Map<string, Map<string, string>>();
   private readonly pending = new Map<string, RecoveryPendingRow>();
+  /** `accountId|proposalHash` → when its last reminder went. */
+  private readonly reminded = new Map<string, number>();
   private readonly wraps = new Map<string, UnlockWrapRow>();
 
   async bindAccount(accountId: string, username: string, _at: number): Promise<boolean> {
@@ -270,12 +280,22 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   async putRecoveryPending(row: RecoveryPendingRow): Promise<void> {
     this.pending.set(row.accountId, { ...row });
   }
-  async dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]> {
+  private remindable(r: RecoveryPendingRow, now: number, everyMs: number): boolean {
+    const last = this.reminded.get(`${r.accountId}|${r.proposalHash}`) ?? r.firstSeenAt;
+    return r.state === "pending" && r.effectAt > now && last <= now - everyMs;
+  }
+  async recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
     return [...this.pending.values()]
-      .filter((r) => r.state === "pending" && r.effectAt <= now)
+      .filter((r) => (r.state === "pending" && r.effectAt <= now) || this.remindable(r, now, everyMs))
       .sort((a, b) => a.effectAt - b.effectAt)
       .slice(0, limit)
       .map((r) => ({ ...r }));
+  }
+  async markRecoveryReminded(accountId: string, proposalHash: string, now: number, everyMs: number): Promise<boolean> {
+    const r = this.pending.get(accountId);
+    if (!r || r.proposalHash !== proposalHash || !this.remindable(r, now, everyMs)) return false;
+    this.reminded.set(`${accountId}|${proposalHash}`, now);
+    return true;
   }
   async putUnlockWrap(row: UnlockWrapRow): Promise<void> {
     this.wraps.set(`${row.serverId}|${row.credId}`, { ...row });
@@ -479,7 +499,8 @@ export class D1AuthStateStorage implements AuthStateStorage {
            base_hash = excluded.base_hash, hop_json = excluded.hop_json, first_seen_at = excluded.first_seen_at,
            cancel_by = excluded.cancel_by, effect_at = excluded.effect_at, state = excluded.state,
            cancel_json = excluded.cancel_json, cancelled_at = excluded.cancelled_at, updated_at = excluded.updated_at,
-           decision_json = excluded.decision_json`,
+           decision_json = excluded.decision_json,
+           reminded_at = CASE WHEN recovery_pending.proposal_hash = excluded.proposal_hash THEN recovery_pending.reminded_at ELSE NULL END`,
       )
       .bind(
         row.accountId, row.proposalHash, row.baseVersion, row.baseHash, row.hopJson, row.firstSeenAt, row.cancelBy, row.effectAt,
@@ -570,7 +591,13 @@ export class D1AuthStateStorage implements AuthStateStorage {
       for (const x of c.umk.seals) {
         stmts.push(
           db
-            .prepare("UPDATE recovery_escrow_v4 SET umk_seal = ?3, umk_epoch = ?4, updated_at = ?5 WHERE account_id = ?1 AND person_id = ?2 AND state = 'active'")
+            .prepare(
+              // §33.5: the replaced seal stays readable until the rotation is done (every expression reads the old row).
+              `UPDATE recovery_escrow_v4 SET
+                 prev_umk_seals = json_insert(COALESCE(prev_umk_seals, '[]'), '$[#]', json_object('umkEpoch', umk_epoch, 'umkSeal', umk_seal)),
+                 umk_seal = ?3, umk_epoch = ?4, updated_at = ?5
+               WHERE account_id = ?1 AND person_id = ?2 AND state = 'active' AND umk_epoch != ?4`,
+            )
             .bind(c.accountId, x.personId, x.umkSeal, c.umk.toEpoch, c.umk.at),
         );
       }
@@ -600,12 +627,27 @@ export class D1AuthStateStorage implements AuthStateStorage {
     const r = await this.db.prepare("DELETE FROM recovery_grants_used WHERE expires_at < ?1").bind(now).run();
     return r.meta?.changes ?? 0;
   }
-  async dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]> {
+  async recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
     const r = await this.db
-      .prepare(`SELECT ${PENDING_COLS} FROM recovery_pending WHERE state = 'pending' AND effect_at <= ?1 ORDER BY effect_at LIMIT ?2`)
-      .bind(now, limit)
+      .prepare(
+        `SELECT ${PENDING_COLS} FROM recovery_pending
+         WHERE state = 'pending' AND (effect_at <= ?1 OR COALESCE(reminded_at, first_seen_at) <= ?1 - ?2)
+         ORDER BY effect_at LIMIT ?3`,
+      )
+      .bind(now, everyMs, limit)
       .all<PendingDbRow>();
     return (r.results ?? []).map(pendingRow);
+  }
+  async markRecoveryReminded(accountId: string, proposalHash: string, now: number, everyMs: number): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        `UPDATE recovery_pending SET reminded_at = ?3
+         WHERE account_id = ?1 AND proposal_hash = ?2 AND state = 'pending' AND effect_at > ?3
+           AND COALESCE(reminded_at, first_seen_at) <= ?3 - ?4`,
+      )
+      .bind(accountId, proposalHash, now, everyMs)
+      .run();
+    return (r.meta?.changes ?? 0) > 0;
   }
   async putUnlockWrap(row: UnlockWrapRow): Promise<void> {
     await this.db

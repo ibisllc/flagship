@@ -51,7 +51,7 @@ async function setup(c: Chain) {
   await holder.sync();
   await holder.offerReceipt(c.receipt(now));
   const fqdn = c.server.entry.domain;
-  const router = new BoxCommandRouter({ dataDir: dir, serverFqdn: fqdn, hooks: () => holder.commandGateHooks(), serverId: () => serverIdForDomain(holder.head(), fqdn), now: () => now, log: () => {} });
+  const router = new BoxCommandRouter({ dataDir: dir, serverFqdn: fqdn, hooks: () => holder.commandGateHooks(), serverId: () => serverIdForDomain(holder.head(), fqdn, c.server.entry), now: () => now, log: () => {} });
   return { holder, router, src };
 }
 

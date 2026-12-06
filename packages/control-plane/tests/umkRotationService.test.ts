@@ -18,7 +18,8 @@ const fx = (label: string) => new Uint8Array(createHash("sha256").update(`flagsh
 
 async function account() {
   const umk = new InMemoryUmkRotationStorage();
-  const store = new InMemoryAuthStateStorage(new InMemoryRecoveryRecordV4Storage(), umk);
+  const records = new InMemoryRecoveryRecordV4Storage();
+  const store = new InMemoryAuthStateStorage(records, umk);
   let now = g1.body.issuedAt;
   const deps: UmkServiceDeps = { store, umk, replay: () => new InMemoryCommandReplayStore(), now: () => now };
   const g = await storeGenesis(deps, "rotator", g1);
@@ -27,7 +28,7 @@ async function account() {
   const r = await handlePostAuthState(deps, V.fixtures.accountId, { hops: [g2] });
   if (r.status !== 200) throw new Error(JSON.stringify(r.body));
   now = hop.body.issuedAt;
-  return { deps, umk, store };
+  return { deps, umk, store, records };
 }
 const body = (over: Record<string, unknown> = {}) => ({ hop, umkSeals: stage.output.umkSeals, deliveries: stage.output.deliveries, compromise: true, ...over });
 
@@ -48,7 +49,19 @@ describe("UMK rotation on .com", () => {
   });
 
   it("stages, commits with the seals and serves each holder its delivery until the rotation is done", async () => {
-    const { deps, umk, store } = await account();
+    const { deps, umk, store, records } = await account();
+    // Each admin person's record before the rotation, with its seal for the old epoch (§33.5).
+    const fromEpoch = g2.body.umkEpoch as number;
+    const seals = stage.output.umkSeals as { personId: string; umkSeal: string }[];
+    expect(seals.length).toBeGreaterThan(0);
+    for (const x of seals) {
+      const digest = x.personId.padEnd(64, "0").slice(0, 64);
+      await records.stage({
+        accountId: V.fixtures.accountId, personId: x.personId, escrowDigest: digest, state: "staged", recipientKeyId: "ee".repeat(16), passkeyCredentialId: "dd".repeat(16),
+        passkeyCoseHex: "a1", passkeyAlg: -7, blob: "blob", umkSeal: `old-${x.personId}`, umkEpoch: fromEpoch, previousUmkSeals: [], createdAt: 1, updatedAt: 1,
+      });
+      await records.activate(V.fixtures.accountId, x.personId, digest, 1);
+    }
     const s = await handleStageUmkRotation(deps, V.fixtures.accountId, body());
     expect(s.status).toBe(200);
     const migrationId = (s.body as { migrationId: string }).migrationId;
@@ -59,6 +72,11 @@ describe("UMK rotation on .com", () => {
     expect(c.status).toBe(200);
     expect((await store.head(V.fixtures.accountId))?.version).toBe(3);
     expect((await umk.get(V.fixtures.accountId, migrationId))?.state).toBe("committed");
+    // Until the rotation is done each person's old-epoch seal stays beside the new one.
+    for (const x of seals) {
+      const r = (await records.active(V.fixtures.accountId, x.personId))!;
+      expect([r.umkSeal, r.umkEpoch, r.previousUmkSeals]).toEqual([x.umkSeal, hop.body.umkEpoch, [{ umkEpoch: fromEpoch, umkSeal: `old-${x.personId}` }]]);
+    }
     const got = (await handleGetDeliveries(deps, V.fixtures.accountId, holder)).body as { umk: { credId: string }[]; migrations: { compromise: boolean }[] };
     expect(got.umk.map((d) => d.credId)).toEqual([holder]);
     expect(got.migrations[0]!.compromise).toBe(true);
@@ -67,7 +85,9 @@ describe("UMK rotation on .com", () => {
     const admin = { edSeed: fx("admin-phone/ed"), mldsaSeed: fx("admin-phone/mldsa") };
     const stmt = new TextEncoder().encode(umkRotationDoneStatement(V.fixtures.accountId, migrationId));
     expect((await handleUmkRotationDone(deps, V.fixtures.accountId, migrationId, { sig: signCredential(member, "flagship/umk-rotation-done/v1", stmt) })).status).toBe(403);
+    expect((await records.active(V.fixtures.accountId, seals[0]!.personId))!.previousUmkSeals).toHaveLength(1);
     expect((await handleUmkRotationDone(deps, V.fixtures.accountId, migrationId, { sig: signCredential(admin, "flagship/umk-rotation-done/v1", stmt) })).status).toBe(200);
+    for (const x of seals) expect((await records.active(V.fixtures.accountId, x.personId))!.previousUmkSeals).toEqual([]);
     expect(((await handleGetDeliveries(deps, V.fixtures.accountId, holder)).body as { umk: unknown[] }).umk).toEqual([]);
   });
 });

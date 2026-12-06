@@ -55,6 +55,7 @@ import {
   newKeySurfaceCredential,
   newRecoverySeeds,
   openEscrowUmk,
+  openEscrowUmks,
   openKeySurface,
   openRecordV4,
   pinHead,
@@ -555,13 +556,21 @@ async function openFactors(deps, saved, passphrase) {
   try {
     const rec = okOrThrow(await deps.api.escrowFetch(saved.accountId, saved.personId, { passkey: { challenge, assertion: got.assertion } }));
     const plaintext = openRecordV4(rec.blob, got.first, saved.accountId, saved.personId, rec.recipientKeyId);
-    const { umk, srk } = openEscrowUmk(hexToBytes(plaintext.escrowKemSeed), saved.accountId, saved.personId, rec.umkEpoch, rec.umkSeal);
+    // §33.5: the current seal first; mid-migration the earlier epochs' UMKs come too, for backups not yet resealed.
+    const opened = openEscrowUmks(hexToBytes(plaintext.escrowKemSeed), saved.accountId, saved.personId, rec);
+    const current = opened[0].umkEpoch === rec.umkEpoch ? opened[0] : null;
+    const previousUmks = opened.filter((o) => o !== current);
+    if (!current) {
+      for (const o of previousUmks) wipe(o.umk, o.srk);
+      throw new SurfaceRefusal("decrypt-failed");
+    }
+    const { umk, srk } = current;
     const ks = await openKeySurface(saved, got.second);
     const now = deps.now();
     const chain = await verifiedChain(deps, saved, ks, now);
     const compared = await compareRecoveryWithState({ plaintext, blobHex: rec.blob, umk, state: chain.head.body });
     const anchored = await escrowAnchor(chain.states, plaintext, rec.blob);
-    return { rec, plaintext, umk, srk, ks, chain, now, ok: compared === "ok" && anchored === "ok", prfSecond: got.second };
+    return { rec, plaintext, umk, srk, previousUmks, ks, chain, now, ok: compared === "ok" && anchored === "ok", prfSecond: got.second };
   } finally {
     wipe(got.first);
   }
@@ -569,6 +578,7 @@ async function openFactors(deps, saved, passphrase) {
 
 function closeFactors(f) {
   wipe(f.umk, f.srk, f.prfSecond);
+  for (const o of f.previousUmks ?? []) wipe(o.umk, o.srk);
   closeKeySurface(f.ks);
 }
 

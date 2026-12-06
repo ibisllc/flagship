@@ -289,8 +289,13 @@ pub const OPS: &[OpSpec] = &[
         sensitive: true,
         routine_when: None,
         fields: &[
-            ("policy", Field::Enum(&["phone", "peer", "none"]), false),
+            (
+                "policy",
+                Field::Enum(&["phone", "peer", "cluster", "none"]),
+                false,
+            ),
             ("limitBytes", Uint, false),
+            ("vault", Bool, false),
         ],
     },
     OpSpec {
@@ -610,6 +615,17 @@ pub const OPS: &[OpSpec] = &[
         sensitive: true,
         routine_when: None,
         fields: BOX_OP_ACK,
+    },
+    // §26.7.2 R2: clears one held equivocation proof; sensitive, but column `-` (a held proof refuses every `F` op).
+    OpSpec {
+        op: "server.equivocation-ack",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("proofId", H32, false), ("headVersion", Uint, false), ("headHash", H32, false)],
     },
     OpSpec {
         op: "com.read-token",

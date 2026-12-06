@@ -138,6 +138,35 @@ export async function generate({ fixtures: F, now }) {
   openSeal("umk-open-tampered", { seal: sealed.slice(0, -2) + (sealed.endsWith("00") ? "01" : "00") }, "decrypt-failed");
   openSeal("umk-open-epoch-zero", { umkEpoch: 0 }, "bad-encoding");
 
+  // §33.5 (finding 7): mid-migration the download carries earlier epochs' seals; the device opens the current one
+  // first, then each previous one newest first, skipping a seal that does not open.
+  const umk3 = "33".repeat(32);
+  const sealAt = (name, umkEpoch, umk, kemPub = set.escrowKemPub) => sealEscrowUmk({
+    escrowKemPub: unhex(kemPub), accountId, personId, umkEpoch, umk: unhex(umk), srk: unhex(srk), issuedAt: now, eseed: unhex(caseRandom(name).eseed),
+  });
+  const s1 = sealAt("umk-any-e1", 1, F.umk);
+  const s2 = sealAt("umk-any-e2", 2, F.umk2);
+  const s3 = sealAt("umk-any-e3", 3, umk3);
+  const ra2Set = recoverySetFromRecord({ ...plaintext, escrowKemSeed: F.recoveryAuthorities.ra2.escrowKemSeed });
+  const foreign1 = sealAt("umk-any-foreign", 1, F.umk, ra2Set.escrowKemPub);
+  const damaged = (x) => x.slice(0, -2) + (x.endsWith("00") ? "01" : "00");
+  const any = (name, umkEpoch, umkSeal, previousUmkSeals, expect, opened) =>
+    cases.push({
+      name,
+      kind: "umk-open-any",
+      input: { escrowKemSeed: ra.escrowKemSeed, accountId, personId, umkEpoch, umkSeal, previousUmkSeals },
+      expect,
+      ...(expect === "ok" ? { output: { opened: opened.map(([e, u]) => ({ umkEpoch: e, umk: u, srk })) } } : {}),
+    });
+  any("umk-any-current-only", 2, s2, [], "ok", [[2, F.umk2]]);
+  any("umk-any-mid-migration", 2, s2, [{ umkEpoch: 1, umkSeal: s1 }], "ok", [[2, F.umk2], [1, F.umk]]);
+  any("umk-any-previous-newest-first", 3, s3, [{ umkEpoch: 1, umkSeal: s1 }, { umkEpoch: 2, umkSeal: s2 }], "ok", [[3, umk3], [2, F.umk2], [1, F.umk]]);
+  any("umk-any-current-damaged", 2, damaged(s2), [{ umkEpoch: 1, umkSeal: s1 }], "ok", [[1, F.umk]]);
+  any("umk-any-previous-foreign-skipped", 2, s2, [{ umkEpoch: 1, umkSeal: foreign1 }], "ok", [[2, F.umk2]]);
+  any("umk-any-previous-wrong-epoch-skipped", 2, s2, [{ umkEpoch: 3, umkSeal: s1 }], "ok", [[2, F.umk2]]);
+  any("umk-any-duplicate-epoch-once", 2, s2, [{ umkEpoch: 2, umkSeal: s2 }, { umkEpoch: 1, umkSeal: s1 }], "ok", [[2, F.umk2], [1, F.umk]]);
+  any("umk-any-none-opens", 2, damaged(s2), [{ umkEpoch: 1, umkSeal: foreign1 }], "decrypt-failed");
+
   // Derive and compare (§32.1, §32.7 step 5) against the public parts of an effective head.
   const u = umkPublicKeys(unhex(F.umk));
   const state = {
@@ -173,7 +202,9 @@ export async function generate({ fixtures: F, now }) {
       "PRF output (wrong passphrase), another account, person or passkey is decrypt-failed; a decrypted plaintext that " +
       "is not exactly a canonical v4 object for this account and person is refused. Kind umk-seal: " +
       "hybridSeal(escrowKemPub, 'flagship/escrow-umk/v1', sender 32 zero bytes, context [accountId, personId, " +
-      "u64be(umkEpoch)], UMK ‖ SRK) with the given eseed; kind umk-open opens it. Kind compare: derive and compare the " +
+      "u64be(umkEpoch)], UMK ‖ SRK) with the given eseed; kind umk-open opens it. Kind umk-open-any (§33.5): open the current seal, then each previous seal newest " +
+      "first (an epoch once), skipping any that does not open; output the opened list in that order, none is " +
+      "decrypt-failed. Kind compare: derive and compare the " +
       "record (and the UMK, when given) with an effective head's public parts.",
     now,
     fixtures: { accountId, personId, passphrase, passkeyCredentialId, prfOut, srk },

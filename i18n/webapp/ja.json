@@ -4561,5 +4561,7 @@
   "The server refused this ({0}).": "サーバーがこれを拒否しました（{0}）。",
   "A server in this order isn't in the account yet. Try again in a minute.": "この順序のサーバーの一つがまだアカウントに含まれていません。1分後にもう一度お試しください。",
   "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。",
-  "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。"
+  "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。",
+  "This browser is still on your account": "このブラウザはまだアカウントに登録されています",
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "鍵は消去されましたが、Flagship に接続できなかったため削除できませんでした。管理者デバイスの「設定」の「信頼済みデバイス」から削除してください。"
 }

@@ -1077,14 +1077,15 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     if (rest === "/schedule" && method === "PUT") return putSchedule(req);
     if (rest === "/keys" && method === "POST") return depositKeys(req);
     if (rest === "/run" && method === "POST") {
-      let purpose: "backup" | "migrate" = "backup";
+      let purpose: unknown;
       try {
-        const b = req.body.length > 0 ? (JSON.parse(req.body.toString("utf8")) as { purpose?: unknown }) : {};
-        if (b.purpose === "migrate") purpose = "migrate";
+        purpose = req.body.length > 0 ? (JSON.parse(req.body.toString("utf8")) as { purpose?: unknown }).purpose : undefined;
       } catch {
         return err(400, "invalid json");
       }
-      return runSaved("now", purpose);
+      // "Back up now" is the `server.backup-now` command; this route only starts a move's final backup.
+      if (purpose !== "migrate") return err(400, "send the server.backup-now command for a backup", { code: "unsupported-version" });
+      return runSaved("now", "migrate");
     }
     if (rest === "/resume" && method === "POST") {
       if (!opts.migrate) return err(404, "not found");
@@ -1623,6 +1624,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     /** Whether a backup or a whole-server restore is running here. */
     busy: (): boolean => running,
     /** Another job that holds backups back while it runs (a restore into this server). */
+    /** `server.backup-now` (pq-suites.md §29.5): start a saved backup now; the answer is the start route's. */
+    backupNow: (): Promise<HttpResponse> => runSaved("now"),
     setOtherJob(fn: () => boolean): void {
       otherJob = fn;
     },

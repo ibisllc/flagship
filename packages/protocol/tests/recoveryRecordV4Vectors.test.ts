@@ -7,6 +7,7 @@ import {
   RecoveryRecordError,
   compareRecoveryWithState,
   openEscrowUmk,
+  openEscrowUmks,
   openRecoveryRecordV4,
   recoveryEscrowDigest,
   sealEscrowUmk,
@@ -78,6 +79,14 @@ describe("recovery-record-v4 vectors", () => {
           expect(code(() => {
             const o = openEscrowUmk(unhex(i.escrowKemSeed), i.accountId, i.personId, i.umkEpoch, i.seal);
             out = { umk: h(o.umk), srk: h(o.srk) };
+          })).toBe(c.expect);
+          if (c.expect === "ok") expect(out).toEqual(c.output);
+          break;
+        }
+        case "umk-open-any": {
+          let out: unknown;
+          expect(code(() => {
+            out = { opened: openEscrowUmks(unhex(i.escrowKemSeed), i.accountId, i.personId, i).map((o) => ({ umkEpoch: o.umkEpoch, umk: h(o.umk), srk: h(o.srk) })) };
           })).toBe(c.expect);
           if (c.expect === "ok") expect(out).toEqual(c.output);
           break;

@@ -1,23 +1,17 @@
-// The admin's optional code check on the cloud-recovery download (docs/recovery-passkey-gate.md). While it is on,
-// downloading the recovery copy needs the recovery passkey AND a code from an authenticator app. `.com` keeps the
+// Each admin person's optional code check on their own recovery download (pq-suites.md §32.1 R2, Q01 P25). While it
+// is on, downloading that person's recovery also needs a code from their authenticator app. `.com` keeps the
 // authenticator secret; it only gates the download and never opens the recovery copy.
 //
-// Turning it on or off is an admin order, `flagship/recovery-totp/v1` (packages/protocol/src/recoveryTotp.ts, shared
-// vectors packages/protocol/test-vectors/recovery-totp): the admin root signs it here (with its hybrid half when this
-// browser holds the bound ML-DSA half), an admin by grant with its device key, and an account that pins no admin root
-// (legacy, demo) with its account key.
+// Turning it on or off is the person's own `com.recovery-totp` credential command (permission `admin`, sensitive):
+// `.com` sets the check of the signer's person, never another person's.
 
-import { bytesToHex, signWithIrk } from "../keystore.js";
+import { bytesToHex } from "../keystore.js";
 import { controlApex } from "./apex.js";
 import { getSession } from "./state.js";
-import { adminKeyFor } from "./adminRoot.js";
-import { isAdminRootKey } from "./keyCustody.js";
-import { signAdminOrder } from "./adminSigning.js";
+import { signSessionCommand } from "./browserSession.js";
 import { throwIfRateLimited } from "./rateLimited.js";
 import { ensureHost, buildOverlay } from "./modal.js";
 import { tr } from "./i18n.js";
-
-export const TAG_RECOVERY_TOTP = "flagship/recovery-totp/v1";
 
 /** The apps' sentence for each refusal `.com` gives (same keys as iOS and Android). */
 export const RECOVERY_TOTP_ERRORS = Object.freeze({
@@ -41,34 +35,15 @@ export const RECOVERY_TOTP_COPY = Object.freeze({
   confirmOff: tr("Stop asking for a code when recovering?"),
 });
 
-const HEX64 = /^[0-9a-f]{64}$/;
-
-/** The canonical bytes both halves of the admin's signature cover. Mirrors canonicalRecoveryTotpChange. */
-export function canonicalRecoveryTotpBytes(c) {
-  if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(c.username)) throw new Error("invalid username");
-  if (typeof c.enabled !== "boolean") throw new Error("enabled must be a boolean");
-  if (c.enabled ? !HEX64.test(c.secretDigestHex) : c.secretDigestHex !== "none") throw new Error("invalid secretDigestHex");
-  if (!Number.isSafeInteger(c.issuedAt) || c.issuedAt < 0) throw new Error("invalid issuedAt");
-  if (!/^[0-9a-f]{32}$/.test(c.nonceHex)) throw new Error("invalid nonceHex");
-  return new TextEncoder().encode([TAG_RECOVERY_TOTP, c.username.toLowerCase(), c.enabled ? "on" : "off", c.secretDigestHex, c.issuedAt, c.nonceHex].join("|"));
-}
-
 /** SHA-256 (hex) of the secret's base32 text, upper case without spaces or padding. */
 export async function recoveryTotpSecretDigestHex(secretBase32) {
   const text = String(secretBase32).replace(/[\s=]/g, "").toUpperCase();
   return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 }
 
-/** `{ signatureHex, pqSignature }` from whichever key this browser may sign the order with. */
-async function signChange(bytes, session) {
-  if (isAdminRootKey(session?.adminRootSeed)) {
-    const s = await signAdminOrder(session.adminRootSeed, bytes);
-    return { signatureHex: s.signatureHex, pqSignature: s.pqSignature };
-  }
-  const admin = await adminKeyFor(session);
-  if (admin) return { signatureHex: bytesToHex(await admin.sign(bytes)), pqSignature: null };
-  if (!(session?.umk instanceof Uint8Array)) throw new Error("unlock first");
-  return { signatureHex: bytesToHex(await signWithIrk(session.umk, bytes)), pqSignature: null };
+/** The person this browser's credential belongs to, from the session's verified head. */
+export function sessionPerson(session) {
+  return session?.authState?.body?.credentials?.find((c) => c.id === session.credId)?.person ?? null;
 }
 
 async function refusal(res) {
@@ -84,36 +59,31 @@ async function refusal(res) {
   return e;
 }
 
-/** A fresh secret to show once: `{ secret, otpauthUrl, qrPngBase64, pending, expiresAt }`. Nothing is stored yet. */
-export async function beginRecoveryTotp(username, deps = {}) {
+const base = (session, apex) => `${apex ?? controlApex()}/api/accounts/${encodeURIComponent(session.accountId)}/recovery-totp`;
+
+/** A fresh secret for this browser's person: `{ secret, otpauthUrl, qrPngBase64, pending, expiresAt }`. Nothing is stored. */
+export async function beginRecoveryTotp(deps = {}) {
   const f = deps.fetch ?? fetch;
-  const res = await f(`${deps.apex ?? controlApex()}/api/users/${encodeURIComponent(username)}/recovery-totp/begin`, { method: "POST" });
+  const session = deps.session ?? getSession();
+  const res = await f(`${base(session, deps.apex)}/begin`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ personId: sessionPerson(session) }),
+  });
   if (!res.ok) throw await refusal(res);
   return res.json();
 }
 
-/** Turn the check on (`begin` + one current `code`) or off. Resolves to `{ ok, totpRequired }`. */
-export async function setRecoveryTotp({ username, enabled, begin = null, code = "" }, deps = {}) {
+/** Turn this browser's person's check on (`begin` + one current `code`) or off. Resolves to `{ ok, totpRequired }`. */
+export async function setRecoveryTotp({ enabled, begin = null, code = "" }, deps = {}) {
   const f = deps.fetch ?? fetch;
   const session = deps.session ?? getSession();
-  const change = {
-    username: username.toLowerCase(),
-    enabled,
-    secretDigestHex: enabled ? await recoveryTotpSecretDigestHex(begin.secret) : "none",
-    issuedAt: (deps.now ?? Date.now)(),
-    nonceHex: bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
-  };
-  const signed = await (deps.sign ?? signChange)(canonicalRecoveryTotpBytes(change), session);
-  const body = {
-    change,
-    signature: signed.signatureHex,
-    ...(signed.pqSignature ? { pqSignature: signed.pqSignature } : {}),
-    ...(enabled ? { pending: begin.pending, code: String(code).replace(/\s+/g, "") } : {}),
-  };
-  const res = await f(`${deps.apex ?? controlApex()}/api/users/${encodeURIComponent(username)}/recovery-totp`, {
+  const payload = enabled ? { enabled: true, secretDigest: await recoveryTotpSecretDigestHex(begin.secret) } : { enabled: false };
+  const command = await (deps.signCommand ?? signSessionCommand)(session, { op: "com.recovery-totp", payload, ...(deps.apex ? { apex: deps.apex } : {}) });
+  const res = await f(base(session, deps.apex), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ command, ...(enabled ? { pending: begin.pending, code: String(code).replace(/\s+/g, "") } : {}) }),
   });
   if (!res.ok) throw await refusal(res);
   return res.json();

@@ -120,7 +120,7 @@ The script stops and asks at each of these; nothing else needs you.
 | every release, and at least every 45 days | YubiKey PIN + touch (twice): the signed runtime manifest `release/runtime-manifest.json`, then deploy `.com` so `/api/runtime/manifest` and `/runtime` serve it | 3d |
 | every release | the canary: read `npm run canary`, widen 1 → 5 → 20 → 50 → 100 every 48 h or more, or sign the stop; the root key file from the stick each time | 9b |
 | once | turn on update receipts on the maintainers' own boxes (`FLAGSHIP_UPDATE_RECEIPTS=1` in the daemon env, or `POST /api/update-reports {"share":true}`) and run one deliberate rollback drill | 9b |
-| once | prod secrets `FLAGSHIP_RECOVERY_PROOF_SECRET` (passkey recovery challenges; `openssl rand -hex 32`) on prod AND the gym Worker | 5 |
+| once | prod secrets `FLAGSHIP_RECOVERY_PROOF_SECRET` (passkey recovery challenges) and, from 0.5, `FLAGSHIP_RECOVERY_GRANT_SECRET` (the rp3 factor grant, its own key; each `openssl rand -hex 32`) on prod AND the gym Worker | 5 |
 | once | a public test repo with tags `v1` and `v2`, named in `GYM_SYNC_REPO` (the gym's upstream-sync group skips without it) | 6 |
 | every release | accept or refuse gym skips (exit 3); the DNS canary | 6 |
 | once | the adapter attestation key, complaint salt and review key on `.com`; the key's public half in `release/adapter-vetting-keys.json` | 5 |

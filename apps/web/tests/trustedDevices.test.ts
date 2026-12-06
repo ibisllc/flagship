@@ -153,3 +153,15 @@ describe("trusted-devices quarantine (v1.2 Phase 4)", () => {
 
 // The danger zone (Replace device, Wipe & restart) left this view: Wipe & restart is "Reset account keys" in
 // Account security and each row offers only rename and "Remove from account" (webappDeviceRemoved.test.ts).
+
+describe("Remove this device while .com is unreachable", () => {
+  it("says the account was not told, and passes a refusal on", async () => {
+    const { removeSelfIfReachable } = await import("../public/webapp/lib/browserSession.js");
+    expect(await removeSelfIfReachable({}, { remove: async () => ({ version: 2 }) })).toBe(true);
+    expect(await removeSelfIfReachable({}, { remove: async () => { throw new TypeError("fetch failed"); } })).toBe(false);
+    expect(await removeSelfIfReachable({}, { remove: async () => { throw Object.assign(new Error("x"), { status: 503 }); } })).toBe(false);
+    await expect(
+      removeSelfIfReachable({}, { remove: async () => { throw Object.assign(new Error("x"), { code: "no-admin-left", status: 409 }); } }),
+    ).rejects.toMatchObject({ code: "no-admin-left" });
+  });
+});

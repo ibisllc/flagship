@@ -62,13 +62,15 @@ describe("box command gate", () => {
   it("refuses every vector refusal at the box with the vector's code and never runs it", async () => {
     let runs = 0;
     for (const c of V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home")) {
-      const g = new BoxCommandGate({ dataDir: tmp(), serverId: HOME, state: () => state(c.input.receipts), now: () => V.now });
+      const g = new BoxCommandGate({ dataDir: tmp(), serverId: HOME, state: () => state(c.input.receipts), now: () => V.now, acknowledgeEquivocation: async () => null });
       const r = await g.submit(c.input.command, async () => { runs++; return null; });
       expect(r.ok ? "ok" : r.code, c.name).toBe(c.expect);
       if (c.expect !== "ok") expect(r.ok).toBe(false);
     }
-    // A server.op-ack's effect is the gate's own acknowledgement, never the caller's executor.
-    expect(runs).toBe(V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home" && x.expect === "ok" && x.input.command.op !== "server.op-ack").length);
+    // A server.op-ack's effect is the gate's own acknowledgement and a server.equivocation-ack's the holder's, never the
+    // caller's executor.
+    const own = new Set(["server.op-ack", "server.equivocation-ack"]);
+    expect(runs).toBe(V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home" && x.expect === "ok" && !own.has(x.input.command.op)).length);
   });
 
   it("answers the vector replay cases from the operation files (restart = a new daemon process)", async () => {

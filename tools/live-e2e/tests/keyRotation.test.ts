@@ -59,13 +59,6 @@ describe("account key rotation on .com (the key-rotation gym group's account hal
     const umk = new Uint8Array(randomBytes(32));
     const flow = keyRotationFlow({ control: `https://${APEX}`, controlApex: APEX, username, umk, irk, aid, adminRoot: root, fetchImpl: f, readHeaders: (k) => accountReadHeadersVia(f, APEX, username, k) });
     expect(await flow.addDevices()).toBe("three devices granted");
-    expect(await flow.adminRootRecovery()).toMatch(/^no proof 401; requested \(waits 72 h\); vetoed, the same key 429; a new request waiting, release early 4\d\d; cancelled/);
-    // Production's 3-day wait is longer than the group sits through: it SKIPs unless the gym Worker shortens it.
-    await expect(flow.adminRootRelease({ maxWaitMs: 15 * 60_000 })).rejects.toMatchObject({ longWait: true });
-    // The release itself, past the wait (the clock moved instead of waiting 3 days).
-    vi.useFakeTimers({ toFake: ["Date"] });
-    expect(await flow.adminRootRelease({ maxWaitMs: Infinity, waitUntil: async (t) => void vi.setSystemTime(t + 1_000) })).toMatch(/^waited 259200 s; released the escrowed admin root to the asking key; another key 4\d\d$/);
-    vi.useRealTimers();
     expect(await flow.rotate()).toMatch(/^epoch 0 → 1, 2 kept, 1 removed; the replay applied:false$/);
     expect(await flow.keptFollows()).toMatch(/^1 delivery\(ies\); opened the new account key; acknowledged epoch 1$/);
     expect(await flow.lostCutOut()).toMatch(/no live grant$/);

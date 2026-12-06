@@ -350,6 +350,27 @@ export async function removeOwnCredential(session, { fetchImpl = globalThis.fetc
   throw coded("auth-state-conflict");
 }
 
+/**
+ * "Remove this device": the best-effort self-removal sent before the keys are wiped. Resolves false when `.com` could
+ * not be reached (the wipe still happens and the person is told this browser is still listed); a refusal throws.
+ */
+export async function removeSelfIfReachable(session, { remove = removeOwnCredential } = {}) {
+  try {
+    await remove(session);
+    return true;
+  } catch (e) {
+    if (e?.status && e.status < 500) throw e;
+    if (e?.status || e instanceof TypeError) return false;
+    throw e;
+  }
+}
+
+/** What the person reads after a wipe that could not tell the account. */
+export const stillListedNotice = () => ({
+  title: tr("This browser is still on your account"),
+  message: tr("Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices."),
+});
+
 // ── the PIN lock wraps the credential (never a UMK) ──────────────────────────
 
 async function aesKey(raw) {

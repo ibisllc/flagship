@@ -4,6 +4,7 @@
  * (`AuthCommit.umk`), so its seals and the new head land in one transaction.
  */
 import type { D1Database } from "./d1.js";
+import type { InMemoryRecoveryRecordV4Storage } from "./recoveryRecordsV4.js";
 
 export type UmkRotationState = "staged" | "committed" | "done";
 
@@ -49,6 +50,8 @@ export interface UmkRotationStorage {
 }
 
 export class InMemoryUmkRotationStorage implements UmkRotationStorage {
+  /** The record store the auth-state commit shares, so `markDone` drops the previous seals (§33.5); linked by it. */
+  escrow?: InMemoryRecoveryRecordV4Storage;
   readonly rows = new Map<string, UmkRotationRow>();
   private readonly grantRows = new Map<string, GrantDeliveryRow>();
   private key = (a: string, m: string) => `${a}|${m}`;
@@ -78,6 +81,7 @@ export class InMemoryUmkRotationStorage implements UmkRotationStorage {
   async markDone(accountId: string, migrationId: string, at: number): Promise<boolean> {
     const r = this.rows.get(this.key(accountId, migrationId));
     if (!r || r.state !== "committed") return false;
+    this.escrow?.dropPreviousSeal(accountId, r.fromEpoch);
     r.state = "done";
     r.deliveriesJson = "[]";
     r.updatedAt = at;
@@ -154,11 +158,22 @@ export class D1UmkRotationStorage implements UmkRotationStorage {
     return (r.results ?? []).map(fromDb);
   }
   async markDone(accountId: string, migrationId: string, at: number): Promise<boolean> {
-    const r = await this.db
-      .prepare("UPDATE umk_rotations SET state = 'done', deliveries_json = '[]', updated_at = ?3 WHERE account_id = ?1 AND migration_id = ?2 AND state = 'committed'")
-      .bind(accountId, migrationId, at)
-      .run();
-    return (r.meta?.changes ?? 0) > 0;
+    // §33.5: in the same batch, every person of the account drops the seal for the epoch this rotation left.
+    const [, r] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE recovery_escrow_v4 SET prev_umk_seals = (
+             SELECT json_group_array(json(value)) FROM json_each(recovery_escrow_v4.prev_umk_seals)
+             WHERE json_extract(value, '$.umkEpoch') != (SELECT from_epoch FROM umk_rotations WHERE account_id = ?1 AND migration_id = ?2))
+           WHERE account_id = ?1 AND prev_umk_seals IS NOT NULL AND prev_umk_seals != '[]'
+             AND EXISTS (SELECT 1 FROM umk_rotations WHERE account_id = ?1 AND migration_id = ?2 AND state = 'committed')`,
+        )
+        .bind(accountId, migrationId),
+      this.db
+        .prepare("UPDATE umk_rotations SET state = 'done', deliveries_json = '[]', updated_at = ?3 WHERE account_id = ?1 AND migration_id = ?2 AND state = 'committed'")
+        .bind(accountId, migrationId, at),
+    ]);
+    return (r?.meta?.changes ?? 0) > 0;
   }
   async putGrant(row: GrantDeliveryRow): Promise<void> {
     await this.db

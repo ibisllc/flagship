@@ -3,7 +3,7 @@
  * INSERT-OR-IGNORE / idempotent-consume surface (OPS-A, wave 2).
  *
  * The companion `parity.test.ts` covers ~14 stores (usernames, authCodes,
- * routing, pendingRePairs, deviceCapabilityGrants, …). This file extends
+ * routing, deviceCapabilityGrants, …). This file extends
  * coverage to the highest-risk REMAINING stores: every store whose D1
  * adapter branches on `meta.changes`, a conditional `UPDATE … WHERE`, an
  * `INSERT OR IGNORE` / `ON CONFLICT`, or a delete-on-consume idempotency

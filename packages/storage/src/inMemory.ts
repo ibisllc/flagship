@@ -1,4 +1,3 @@
-import { InMemoryAdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import { InMemoryRecoveryTotpStorage } from "./recoveryTotp.js";
 import { InMemorySyncCrownStorage } from "./syncCrowns.js";
 import { InMemoryServerShareStorage } from "./serverShares.js";
@@ -62,8 +61,6 @@ import type {
   BoxSealedLeaseRecord,
   BoxSealedLeaseStorage,
   BootSuspensionStorage,
-  PendingRePairRecord,
-  PendingRePairStorage,
   WebauthnRecoveryRecord,
   WebauthnRecoveryStorage,
   EntitlementRevocationListRecord,
@@ -409,82 +406,6 @@ export class InMemoryUsernameAliasStorage implements UsernameAliasStorage {
       if (v.newUsername.toLowerCase() === norm) return true;
     }
     return false;
-  }
-}
-
-export class InMemoryPendingRePairStorage implements PendingRePairStorage {
-  private rows = new Map<string, PendingRePairRecord>();
-  async initiate(rec: PendingRePairRecord) {
-    const key = rec.username.toLowerCase();
-    if (this.rows.has(key)) return { ok: false as const, reason: "re-pair already pending" };
-    // v1.2 — capture defaults so callers that don't yet set the new
-    // fields land a 24h grace + no-TOTP row, matching the SQL DEFAULTs.
-    this.rows.set(key, {
-      ...rec,
-      username: key,
-      graceSeconds: rec.graceSeconds ?? 86_400,
-      totpRequired: rec.totpRequired ?? false,
-      totpProofConsumed: rec.totpProofConsumed ?? false,
-      alertsFiredBitmap: rec.alertsFiredBitmap ?? 0,
-    });
-    return { ok: true as const };
-  }
-  async get(username: string) {
-    const r = this.rows.get(username.toLowerCase());
-    return r ? { ...r } : undefined;
-  }
-  async object(username: string, at: number) {
-    const r = this.rows.get(username.toLowerCase());
-    if (!r) return false;
-    if (r.objectedAt !== undefined || r.completingAt !== undefined) return false;
-    r.objectedAt = at;
-    return true;
-  }
-  async veto(username: string, at: number, byHex: string, signatureHex: string) {
-    const r = this.rows.get(username.toLowerCase());
-    if (!r || r.objectedAt !== undefined || r.completingAt !== undefined) return false;
-    r.objectedAt = at;
-    r.vetoedByHex = byHex;
-    r.vetoSignatureHex = signatureHex;
-    return true;
-  }
-  async claimCompletion(username: string, at: number) {
-    const r = this.rows.get(username.toLowerCase());
-    if (!r || r.objectedAt !== undefined || r.completingAt !== undefined) return false;
-    r.completingAt = at;
-    return true;
-  }
-  async delete(username: string) {
-    return this.rows.delete(username.toLowerCase());
-  }
-  async listActive(limit = 100): Promise<PendingRePairRecord[]> {
-    const all = [...this.rows.values()]
-      .filter((r) => r.objectedAt === undefined)
-      .sort((a, b) => a.initiatedAt - b.initiatedAt)
-      .slice(0, Math.max(0, limit));
-    return all.map((r) => ({ ...r }));
-  }
-  async orInAlertsFiredBit(username: string, bit: number): Promise<number> {
-    const r = this.rows.get(username.toLowerCase());
-    if (!r) return 0;
-    r.alertsFiredBitmap = (r.alertsFiredBitmap ?? 0) | bit;
-    return r.alertsFiredBitmap;
-  }
-  private usedInitiates = new Map<string, number>();
-  async claimInitiate(digestHex: string, expiresAt: number, now: number): Promise<boolean> {
-    for (const [d, at] of this.usedInitiates) if (at < now) this.usedInitiates.delete(d);
-    const key = digestHex.toLowerCase();
-    if (this.usedInitiates.has(key)) return false;
-    this.usedInitiates.set(key, expiresAt);
-    return true;
-  }
-  private vetoedKeys = new Map<string, number>();
-  async blockVetoedKey(username: string, newIrkPubHex: string, until: number): Promise<void> {
-    this.vetoedKeys.set(`${username.toLowerCase()}|${newIrkPubHex.toLowerCase()}`, until);
-  }
-  async vetoedKeyBlockedUntil(username: string, newIrkPubHex: string, now: number): Promise<number | undefined> {
-    for (const [k, at] of this.vetoedKeys) if (at <= now) this.vetoedKeys.delete(k);
-    return this.vetoedKeys.get(`${username.toLowerCase()}|${newIrkPubHex.toLowerCase()}`);
   }
 }
 
@@ -2769,7 +2690,6 @@ export class InMemoryStorage implements Storage {
   bootSuspensions = new InMemoryBootSuspensionStorage();
   boxSealedLeases = new InMemoryBoxSealedLeaseStorage(this.bootSuspensions);
   watchBootKeys = new InMemoryWatchBootKeyStorage(this.bootSuspensions);
-  pendingRePairs = new InMemoryPendingRePairStorage();
   webauthnRecovery = new InMemoryWebauthnRecoveryStorage();
   marketplace = new InMemoryMarketplaceStorage();
   pushTokens = new InMemoryPushTokenStorage();
@@ -2805,7 +2725,6 @@ export class InMemoryStorage implements Storage {
   namespace = new InMemoryNamespaceStorage();
   peerBackupManifests = new InMemoryPeerBackupManifestStorage();
   serverShares = new InMemoryServerShareStorage();
-  adminRootRecoveries = new InMemoryAdminRootRecoveryStorage();
   recoveryTotp = new InMemoryRecoveryTotpStorage();
   serverOrders = new InMemoryServerOrderStorage();
   serverBootKeys = new InMemoryServerBootKeyStorage();
@@ -2819,7 +2738,6 @@ export class InMemoryStorage implements Storage {
     identities: this.deviceIdentities,
     grants: this.deviceCapabilityGrants,
     pushTokens: this.pushTokens,
-    pendingRePairs: this.pendingRePairs,
     webauthnRecovery: this.webauthnRecovery,
     accountProfiles: this.accountProfiles,
     selfProfiles: this.deviceSelfProfiles,

@@ -3,17 +3,10 @@
 // exactly what a browser sends. An account with three devices of its own (this admin device, a phone that stays, a
 // device that is lost): the hop with the lost one removed, `.com` swaps the keys and revokes it, a replay applies
 // nothing, the phone fetches its delivery with a device-signed request, opens the new account key and acknowledges,
-// and the lost device gets nothing. Before the hop, the admin key's recovery from the cloud escrow: a software passkey's
-// recovery record holding the wrapped admin root, the passkey-checked fetch's proof, a request, an admin's veto, a new
-// request, its release refused during the 3-day wait, the cancel. Offline twin: tests/keyRotation.test.ts.
+// and the lost device gets nothing. Offline twin: tests/keyRotation.test.ts.
 import { randomBytes } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
-  canonicalAdminRootRecoveryCancel,
-  canonicalAdminRootRecoveryRelease,
-  canonicalAdminRootRecoveryRequest,
-  canonicalAdminRootRecoveryVeto,
-  ciphertextDigestHex,
   signAccountDirectoryRequest,
   signDeviceCapabilityGrant,
   signRolloverKeyAttestationRequest,
@@ -21,7 +14,6 @@ import {
   type DeviceCapabilityGrant,
   type Keypair,
 } from "@flagship/protocol";
-import { strictPqFlow } from "./strictPqFlow.js";
 
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 const kp = (seed: Uint8Array): Keypair => ({ privateKey: seed, publicKey: ed25519.getPublicKey(seed) });
@@ -47,7 +39,6 @@ export interface KeyRotationFlowOptions {
   adminRoot: Keypair;
   /** Read headers minted with a given account key (the key changes during the flow). */
   readHeaders: (irk: Keypair) => Promise<Record<string, string>>;
-  expectedRecoveryWaitMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -100,9 +91,6 @@ export function keyRotationFlow(o: KeyRotationFlowOptions) {
   let hopBody: unknown = null;
   let toEpoch = 0;
   // The escrow the admin-key recovery put on file, and how to ask again with the passkey's proof.
-  let escrowB64: string | null = null;
-  let askWith: ((key: Keypair) => Promise<Json>) | null = null;
-  const pq = strictPqFlow({ control: o.control, controlApex: o.controlApex, username: u, irkSeed: o.irk.privateKey, adminRootSeed: o.adminRoot.privateKey, fetchImpl: f, now });
 
   async function addDevice(name: "self" | "phone" | "lost", scopes: string[], signer: "admin-root" | "membership"): Promise<Device> {
     const at = now();
@@ -130,88 +118,6 @@ export function keyRotationFlow(o: KeyRotationFlowOptions) {
       await addDevice("phone", ["view-directory", "browse"], "membership");
       await addDevice("lost", ["view-directory", "browse"], "membership");
       return "three devices granted";
-    },
-
-    /**
-     * The cloud escrow of the admin root and the 3-day request: a passkey-carrying record that holds the wrapped admin
-     * root, the passkey-checked fetch's proof, a request, a veto by the admin root (that key may not ask again for a
-     * day), a new request whose release is refused while it waits, and its cancel.
-     */
-    async adminRootRecovery(): Promise<string> {
-      const wrapped = randomBytes(80);
-      await pq.recoveryWithPasskey(
-        { adminRoot: { change: "replace", digestHex: ciphertextDigestHex(wrapped) } } as never,
-        { wrappedAdminRoot: wrapped.toString("base64") },
-      );
-      const proof = async () => {
-        const ch = want(await call("POST", `/api/recovery/by-username/${u}/challenge`, {}), 200, "the recovery challenge");
-        const assertion = pq.passkey.assert(ch.body.challenge, `https://${o.controlApex}`);
-        const r = want(await call("POST", `/api/recovery/by-username/${u}/fetch`, { issuedAt: now(), passkey: { challenge: ch.body.challenge, assertion } }), 200, "the passkey-checked fetch");
-        if (r.body?.adminRootHeldBack !== true || r.body?.wrappedAdminRoot) throw new Error("the fetch handed out the admin root (it must hold it back on an account that pins one)");
-        if (!r.body?.recoveryProof) throw new Error("the fetch minted no recovery proof");
-        return r.body.recoveryProof;
-      };
-      const rootPub = hex(o.adminRoot.publicKey);
-      const ask = async (key: Keypair) => {
-        const request = { username: u, requestPubHex: hex(key.publicKey), adminRootPubHex: rootPub, issuedAt: now() };
-        return call("POST", `/api/users/${u}/admin-root-recovery`, { request, signature: hex(ed25519.sign(canonicalAdminRootRecoveryRequest(request), key.privateKey)), recoveryProof: await proof() });
-      };
-      const first = kp(new Uint8Array(randomBytes(32)));
-      const noProof = await call("POST", `/api/users/${u}/admin-root-recovery`, (() => {
-        const request = { username: u, requestPubHex: hex(first.publicKey), adminRootPubHex: rootPub, issuedAt: now() };
-        return { request, signature: hex(ed25519.sign(canonicalAdminRootRecoveryRequest(request), first.privateKey)) };
-      })());
-      if (noProof.status !== 401) throw new Error(`a request without the passkey's proof: HTTP ${noProof.status} ${JSON.stringify(noProof.body).slice(0, 120)}`);
-      escrowB64 = wrapped.toString("base64");
-      askWith = ask;
-      const r1 = want(await ask(first), 200, "the request");
-      const rec = r1.body.recovery as { initiatedAt: number; completesAt: number; state: string };
-      if (rec.state !== "waiting" || rec.completesAt - rec.initiatedAt !== (o.expectedRecoveryWaitMs ?? 3 * 86_400_000)) throw new Error(`the request: ${JSON.stringify(rec)}`);
-      const veto = { username: u, requestPubHex: hex(first.publicKey), initiatedAt: rec.initiatedAt, completesAt: rec.completesAt, vetoerPubHex: rootPub, issuedAt: now() };
-      want(await call("POST", `/api/users/${u}/admin-root-recovery/veto`, { veto, signature: hex(ed25519.sign(canonicalAdminRootRecoveryVeto(veto), o.adminRoot.privateKey)) }), 200, "the admin's veto");
-      const again = await ask(first);
-      if (again.status !== 429) throw new Error(`the vetoed key asking again: HTTP ${again.status}`);
-      const second = kp(new Uint8Array(randomBytes(32)));
-      const r2 = want(await ask(second), 200, "a new request after the veto");
-      const release = { username: u, requestPubHex: hex(second.publicKey), initiatedAt: r2.body.recovery.initiatedAt as number, issuedAt: now() };
-      const early = await call("POST", `/api/users/${u}/admin-root-recovery/release`, { release, signature: hex(ed25519.sign(canonicalAdminRootRecoveryRelease(release), second.privateKey)) });
-      if (early.status === 200) throw new Error("the admin root was released before the wait");
-      const cancel = { username: u, requestPubHex: hex(second.publicKey), issuedAt: now() };
-      want(await call("POST", `/api/users/${u}/admin-root-recovery/cancel`, { cancel, signature: hex(ed25519.sign(canonicalAdminRootRecoveryCancel(cancel), second.privateKey)) }), 200, "the cancel");
-      const st = want(await call("GET", `/api/users/${u}/admin-root-recovery`, undefined, await o.readHeaders(o.irk)), 200, "the recovery's state");
-      return `no proof 401; requested (waits ${Math.round((rec.completesAt - rec.initiatedAt) / 3_600_000)} h); vetoed, the same key 429; a new request ${r2.body.recovery.state}, release early ${early.status}; cancelled (${st.body?.recovery?.state ?? st.body?.state ?? "?"})`;
-    },
-
-    /**
-     * The admin key's release after the wait (after adminRootRecovery): a new request, the wait (`.com` says how long:
-     * 3 days in production, shortened only on the gym Worker), then the release hands the escrowed admin root to the
-     * request key, and a second release for another key is refused. Throws `{ longWait: true }` when the wait is
-     * longer than `maxWaitMs` (the gym seam is not set); `waitUntil` sleeps until `completesAt` (a test moves a clock).
-     */
-    async adminRootRelease(opts: { maxWaitMs: number; waitUntil?: (completesAt: number) => Promise<void> }): Promise<string> {
-      if (!askWith || !escrowB64) throw new Error("run adminRootRecovery first");
-      const key = kp(new Uint8Array(randomBytes(32)));
-      const r = want(await askWith(key), 200, "a request to release");
-      const rec = r.body.recovery as { initiatedAt: number; completesAt: number; state: string };
-      const wait = rec.completesAt - rec.initiatedAt;
-      if (wait > opts.maxWaitMs) {
-        // Not sat through: the request is cancelled, so the account is left as it was.
-        const cancel = { username: u, requestPubHex: hex(key.publicKey), issuedAt: now() };
-        await call("POST", `/api/users/${u}/admin-root-recovery/cancel`, { cancel, signature: hex(ed25519.sign(canonicalAdminRootRecoveryCancel(cancel), key.privateKey)) });
-        throw Object.assign(new Error(`.com asks for a ${Math.round(wait / 60_000)} min wait`), { longWait: true });
-      }
-      await (opts.waitUntil ?? (async (t: number) => {
-        while (Date.now() < t + 2_000) await new Promise((res) => setTimeout(res, Math.min(10_000, Math.max(500, t + 2_000 - Date.now()))));
-      }))(rec.completesAt);
-      const release = { username: u, requestPubHex: hex(key.publicKey), initiatedAt: rec.initiatedAt, issuedAt: now() };
-      const got = want(await call("POST", `/api/users/${u}/admin-root-recovery/release`, { release, signature: hex(ed25519.sign(canonicalAdminRootRecoveryRelease(release), key.privateKey)) }), 200, "the release after the wait");
-      if (got.body?.wrappedAdminRoot !== escrowB64) throw new Error("the release handed out another escrow than the one on file");
-      if (String(got.body?.adminRootPubHex).toLowerCase() !== hex(o.adminRoot.publicKey)) throw new Error(`the release names admin root ${got.body?.adminRootPubHex}`);
-      const other = kp(new Uint8Array(randomBytes(32)));
-      const stranger = { username: u, requestPubHex: hex(other.publicKey), initiatedAt: rec.initiatedAt, issuedAt: now() };
-      const refused = await call("POST", `/api/users/${u}/admin-root-recovery/release`, { release: stranger, signature: hex(ed25519.sign(canonicalAdminRootRecoveryRelease(stranger), other.privateKey)) });
-      if (refused.status === 200) throw new Error("another key got the escrow");
-      return `waited ${Math.round(wait / 1000)} s; released the escrowed admin root to the asking key; another key ${refused.status}`;
     },
 
     /** `.com`'s word on a rollover key, asked by the kept phone (current after the change), as a device signs it. */

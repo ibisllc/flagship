@@ -18540,5 +18540,13 @@
   "This server isn't in the account yet. Try again in a minute.": {
     "en": "This server isn't in the account yet. Try again in a minute.",
     "ctx": "webapp/lib/serverUpdate.js:40"
+  },
+  "This browser is still on your account": {
+    "en": "This browser is still on your account",
+    "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
+  },
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": {
+    "en": "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.",
+    "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
   }
 }

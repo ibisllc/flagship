@@ -18,7 +18,7 @@ public enum CommandV1 {
         "app.access-list": "F", "app.api-key-create": "F", "app.api-key-revoke": "-", "app.db-write": "F",
         "app.chat-approval": "F", "app.gpu-approval": "F", "members.invite": "com", "members.invite-withdraw": "com",
         "members.rank": "F", "members.access-mode": "F", "members.remove": "F", "keys.swk-deliver": "F",
-        "keys.cgk-deliver": "F", "share.update": "F", "server.op-ack": "F", "com.read-token": "com", "com.server-create": "com",
+        "keys.cgk-deliver": "F", "share.update": "F", "server.op-ack": "F", "server.equivocation-ack": "-", "com.read-token": "com", "com.server-create": "com",
         "com.rck-register": "com", "com.lock-clear": "com", "com.voici-name": "com", "com.recovery-totp": "com",
         "com.assurance-connector": "com", "com.lease-deposit": "com", "com.unlock-wraps-read": "com",
         "com.account-rename": "com", "wallet.reissue": "com", "com.op-ack": "com", "com.profile-write": "com",
@@ -49,7 +49,7 @@ public enum CommandV1 {
             "app.gpu-approval": ("order:apps", R), "members.invite": ("order:members (rank member) / admin (higher)", R),
             "members.invite-withdraw": ("order:members (own invites) / admin", R), "members.rank": ("admin", R),
             "members.access-mode": ("admin", R), "members.remove": ("admin", R), "keys.swk-deliver": ("admin", D),
-            "keys.cgk-deliver": ("admin", D), "share.update": ("order:lifecycle (share credential)", R), "server.op-ack": ("admin", R),
+            "keys.cgk-deliver": ("admin", D), "share.update": ("order:lifecycle (share credential)", R), "server.op-ack": ("admin", R), "server.equivocation-ack": ("admin", R),
             "com.read-token": ("any unexpired credential", R), "com.server-create": ("admin", R), "com.rck-register": ("admin", R),
             "com.lock-clear": ("admin", R), "com.voici-name": ("order:apps", R), "com.recovery-totp": ("admin", R),
             "com.assurance-connector": ("admin", R), "com.lease-deposit": ("lease:<server>", R),
@@ -90,10 +90,11 @@ public enum CommandV1 {
         return need.contains { permissionMatches(permissions, $0) }
     }
 
-    /// The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member).
-    static let comSensitiveOps: Set<String> = [
+    /// The ops sensitive without column F: the `com` ops judged as sensitive on `.com`'s head (`members.invite` only
+    /// above Member) and `server.equivocation-ack` (column "-": a held proof refuses every F op).
+    static let sensitiveNonFOps: Set<String> = [
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
-        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write",
+        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write", "server.equivocation-ack",
     ]
 
     /// The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive.
@@ -119,11 +120,11 @@ public enum CommandV1 {
         freshClass(op, payload: payload) == "F"
     }
 
-    /// §28.4 R2 "Sensitive operation": column F (payload rows applied), or a `com` op judged as sensitive.
+    /// §28.4 R2 "Sensitive operation": column F (payload rows applied), or an op the table marks sensitive.
     public static func isSensitive(_ op: String, payload: [String: JSONValue]) -> Bool {
         guard let f = freshClasses[op] else { return false }
         if routine(op, payload) { return false }
-        return f == "F" || (f == "com" && comSensitiveOps.contains(op))
+        return f == "F" || sensitiveNonFOps.contains(op)
     }
 
     /// A fresh `opId` (§26.2, §29.4): u64be(intentAt) ‖ 8 random bytes, chosen once per intent and reused by its retries.

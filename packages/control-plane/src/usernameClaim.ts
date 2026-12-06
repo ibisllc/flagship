@@ -166,7 +166,7 @@ export async function handleUsernameLookup(
   // authenticate — that is the "login never 404s" design in
   // docs/login-and-account-redesign.md. Posture is deliberately public;
   // what must not be public is the ability to ACT on it, which is why
-  // `handleInitiateRePair` demands an enrolled credential rather than
+  // every recovery path demands an enrolled credential rather than
   // relying on any of this being secret.
   //
   // `irkPub` / `adminRootPub` are verification keys that clients and

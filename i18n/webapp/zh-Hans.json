@@ -4561,5 +4561,7 @@
   "The server refused this ({0}).": "服务器拒绝了此操作（{0}）。",
   "A server in this order isn't in the account yet. Try again in a minute.": "此顺序中的某台服务器尚未加入账户。请一分钟后重试。",
   "This server didn't list that release. Update the release list and try again.": "此服务器未列出该版本。请更新版本列表后重试。",
-  "This server isn't in the account yet. Try again in a minute.": "此服务器尚未加入账户。请一分钟后重试。"
+  "This server isn't in the account yet. Try again in a minute.": "此服务器尚未加入账户。请一分钟后重试。",
+  "This browser is still on your account": "此浏览器仍在你的账户中",
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "它的密钥已删除，但无法连接 Flagship 将其移除。请在管理员设备上移除它：设置、受信任的设备。"
 }

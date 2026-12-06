@@ -19,6 +19,7 @@ function setup(opts: { safetyMs?: number; freshMs?: number } = {}) {
     const url = String(input);
     calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
     if (url.endsWith("/apps/aliases")) return new Response(aliasBody, { status: 200, headers: { "content-type": "application/json" } });
+    if (url.includes("/api/box-commands/")) return new Response(JSON.stringify({ commands: [] }), { status: 200 });
     if (url.includes("/update")) return new Response(JSON.stringify({ sealed: "ab" }), { status: 200 });
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
@@ -198,5 +199,28 @@ describe("lists", () => {
     await bell.fetch(aliases);
     await bell.fetch(aliases);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("the command lane", () => {
+  const url = `${BASE}/api/box-commands/${"ab".repeat(16)}/${"cd".repeat(32)}`;
+
+  it("reads the lane once per change of its stamp, and replays it meanwhile", async () => {
+    const { bell, calls, advance } = setup();
+    const rung = (commands: string) => bell.update({ v: 1, lanes: [], stamps: { ...stamps, commands } });
+    const rang = vi.fn();
+    bell.onRing("commands", rang);
+    rung("c1");
+    for (let i = 0; i < 3; i++) await bell.fetch(url);
+    expect(calls).toHaveLength(1);
+    rung("c2");
+    expect(rang).toHaveBeenCalledTimes(1);
+    await bell.fetch(url);
+    expect(calls).toHaveLength(2);
+    // The slow fallback: a real read at least hourly, whatever the stamp says.
+    advance(61 * 60_000);
+    rung("c2");
+    await bell.fetch(url);
+    expect(calls).toHaveLength(3);
   });
 });

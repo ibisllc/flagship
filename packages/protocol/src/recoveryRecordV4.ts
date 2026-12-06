@@ -283,6 +283,35 @@ export function openEscrowUmk(escrowKemSeed: Bytes, accountId: string, personId:
   return out;
 }
 
+/** What the per-person download returns for the UMK: the current seal and, mid-migration, earlier epochs' (§33.5). */
+export interface EscrowUmkSeals {
+  umkEpoch: number;
+  umkSeal: string;
+  previousUmkSeals?: readonly { umkEpoch: number; umkSeal: string }[];
+}
+
+/**
+ * §33.5 (finding 7): opens every UMK the download carries, the current seal first, then each previous one newest
+ * first. A seal that does not open is skipped; none opening is `decrypt-failed`. The current epoch's UMK is the one
+ * the state's proof key must match; the others only open disk backups not yet resealed to it. The caller wipes all.
+ */
+export function openEscrowUmks(escrowKemSeed: Bytes, accountId: string, personId: string, rec: EscrowUmkSeals): { umkEpoch: number; umk: Bytes; srk: Bytes }[] {
+  const tries = [{ umkEpoch: rec.umkEpoch, umkSeal: rec.umkSeal }, ...[...(rec.previousUmkSeals ?? [])].sort((a, b) => b.umkEpoch - a.umkEpoch)];
+  const out: { umkEpoch: number; umk: Bytes; srk: Bytes }[] = [];
+  const seen = new Set<number>();
+  for (const t of tries) {
+    if (!Number.isSafeInteger(t.umkEpoch) || t.umkEpoch < 1 || seen.has(t.umkEpoch)) continue;
+    seen.add(t.umkEpoch);
+    try {
+      out.push({ umkEpoch: t.umkEpoch, ...openEscrowUmk(escrowKemSeed, accountId, personId, t.umkEpoch, t.umkSeal) });
+    } catch {
+      // A damaged or foreign seal costs only that epoch.
+    }
+  }
+  if (out.length === 0) throw new RecoveryRecordError("decrypt-failed");
+  return out;
+}
+
 // ── derive and compare (§32.1 "before recovery ready", finding 7) ─────────
 
 const umkDerive = (umk: Bytes, info: string) => hkdf(sha256, umk, new Uint8Array(32), te.encode(info), 32);

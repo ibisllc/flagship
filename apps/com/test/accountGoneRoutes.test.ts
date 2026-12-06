@@ -69,7 +69,6 @@ const OWN_ROUTES: [string, string][] = [
   ["GET", "/api/accounts/{u}/devices/aa/directory-key-grant"],
   ["POST", "/api/users/{u}/outstanding-orders"],
   ["GET", "/api/users/{u}"],
-  ["GET", "/api/users/{u}/re-pair"],
   ["GET", "/api/users/{u}/trust-exceptions"],
   ["GET", "/api/users/{u}/service-invites"],
   ["POST", "/api/users/{u}/server-shares/list"],
@@ -120,12 +119,10 @@ describe("account-not-found", () => {
       expect(minted!.status).toBe(403);
       const token = await credentialToken(env, "alice");
       const auth = { authorization: `Bearer ${token}` };
-      for (const p of ["pods", "stream", "audit", "re-pair"]) {
+      for (const p of ["pods", "stream", "audit"]) {
         const r = await call(env, "GET", `/api/users/alice/${p}`, auth);
         expect(r!.status, p).toBe(200);
       }
-      // An account read since security report F3.
-      expect((await call(env, "GET", "/api/users/alice/re-pair"))!.status).toBe(401);
       expect((await call(env, "GET", "/api/users/alice/trust-exceptions"))!.status).toBe(200);
     } finally {
       close();

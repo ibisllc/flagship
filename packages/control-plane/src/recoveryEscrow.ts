@@ -19,7 +19,7 @@ import { challengeNonce, checkRecoveryChallenge, issueRecoveryChallenge, verifyP
 import type { HandlerResponseWithHeaders } from "./types.js";
 import { mintRecoveryProof } from "./recoveryProofV3.js";
 import { recordVerifyAttempt, validateTotpCode } from "./totp.js";
-import { passkeyFromAttestation } from "./webauthnRecovery.js";
+import { passkeyFromAttestation } from "./recoveryPasskey.js";
 
 export interface RecoveryEscrowDeps {
   records: RecoveryRecordV4Storage;
@@ -107,6 +107,7 @@ export async function stageFor(
     blob: item.blob,
     umkSeal: item.umkSeal,
     umkEpoch,
+    previousUmkSeals: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -150,21 +151,21 @@ export async function syncEscrow(records: RecoveryRecordV4Storage, accountId: st
   for (const { personId, set } of changedRecoverySets(prev, next)) await records.activate(accountId, personId, set.escrowDigest, now);
 }
 
-// ── the gated download (§32.7 steps 1-3; P25 adds rp3 and the TOTP) ───────
+// ── the gated download (§32.7 steps 1-3) ───────
 
 const challengeKey = (accountId: string, personId: string) => `escrow-v4|${accountId}|${personId}`;
 
 export interface EscrowDownloadDeps {
   records: RecoveryRecordV4Storage;
   passkeyPolicy: PasskeyPolicy;
-  /** `.com`'s challenge secret (FLAGSHIP_RECOVERY_PROOF_SECRET until P25 gives recovery its own). */
+  /** `.com`'s passkey challenge secret (`FLAGSHIP_RECOVERY_PROOF_SECRET`). */
   challengeSecret?: string;
   /** Spends a challenge once (the v3 table, shared). */
   challenges: Pick<WebauthnRecoveryStorage, "consumeChallenge">;
-  /** The rp3 secret (§32.2); unset ⇒ the download answers without a grant. */
+  /** The rp3 secret (§32.2, `FLAGSHIP_RECOVERY_GRANT_SECRET`, never the challenge's); unset ⇒ the download answers without a grant. */
   grantSecret?: string;
-  /** The code check: the encrypted authenticator secret when it is on for the account, and the KEK that opens it. */
-  totp?: { secretFor: (accountId: string) => Promise<string | undefined>; kekHex?: string };
+  /** The code check: the person's encrypted authenticator secret while it is on, and the KEK that opens it. */
+  totp?: { secretFor: (accountId: string, personId: string) => Promise<string | undefined>; kekHex?: string };
   now?: () => number;
 }
 
@@ -202,7 +203,7 @@ export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: str
   });
   if (!verdict.ok) return refuse(403, "passkey-invalid");
   // The code before the challenge is spent: a mistyped code costs a retry of the fetch, not another passkey sheet.
-  const totpSecret = deps.totp ? await deps.totp.secretFor(accountId) : undefined;
+  const totpSecret = deps.totp ? await deps.totp.secretFor(accountId, personId) : undefined;
   if (totpSecret) {
     if (!deps.totp?.kekHex) return refuse(503, "recovery-totp-unavailable");
     const code = isObj(body) && typeof body.totpCode === "string" ? body.totpCode.replace(/\s+/g, "") : "";
@@ -224,6 +225,8 @@ export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: str
       escrowDigest: row.escrowDigest,
       umkSeal: row.umkSeal,
       umkEpoch: row.umkEpoch,
+      // §33.5: the recovering device tries `umkSeal` first, then these (newest first) while a UMK migration is open.
+      previousUmkSeals: row.previousUmkSeals,
       ...(deps.grantSecret
         ? { rp3: await mintRecoveryProof(deps.grantSecret, accountId, personId, { recipientKeyId: row.recipientKeyId, totpRequired: !!totpSecret }, now) }
         : {}),

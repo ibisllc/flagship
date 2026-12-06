@@ -12,7 +12,9 @@
  */
 import {
   cancelDigest,
+  crossCheck,
   receiptKeysFrom,
+  verifyHeadReceipt,
   signHeadReceipt,
   signRecoveryDecision,
   verifyEquivocationProof,
@@ -131,4 +133,42 @@ export async function handleListEquivocation(deps: Pick<TransparencyDeps, "proof
   if (!accountId || !/^[0-9a-f]{32}$/.test(accountId)) return { status: 400, body: { error: "bad-encoding", code: "bad-encoding" }, headers: { ...NO_STORE } };
   const rows = await deps.proofs.listForAccount(accountId, EQUIVOCATION_LIST_LIMIT);
   return ok({ accountId, proofs: rows.map((r) => ({ id: r.id, reason: r.reason, receivedAt: r.receivedAt, proof: JSON.parse(r.proofJson) as unknown })) }, { ...NO_STORE });
+}
+
+export interface BoxReceiptDeps extends HeadReceiptDeps, TransparencyDeps {}
+
+/**
+ * The newest receipt a box verified, as its heartbeat carries it (`headReceipt`, §26.7.2; P05R left it unread): it must
+ * verify under a certified receipt key and name the box's own account, then it is cross-checked against the receipt
+ * `.com` would issue now. A conflict (`.com` showed this box another head, or its receipt key signed something its
+ * chain does not hold) is kept in the transparency inbox like a proof a holder posts, and logged. A receipt naming a
+ * version `.com` holds with another stateHash is logged too: that alone is not a two-statement proof.
+ * Never refuses the heartbeat. Returns what it found (for tests and logs).
+ */
+export async function consumeBoxHeadReceipt(
+  deps: BoxReceiptDeps,
+  accountId: string,
+  raw: unknown,
+): Promise<"ok" | "ignored" | "equivocation" | "history-mismatch"> {
+  if (raw === undefined || raw === null) return "ignored";
+  const now = nowOf(deps);
+  const keys = receiptKeysFrom(deps.certs, deps.caPin, now);
+  const v = verifyHeadReceipt(raw, keys);
+  if (!v.ok || v.receipt.accountId !== accountId) return "ignored";
+  const mine = await issueHeadReceipt(deps, accountId);
+  if (mine) {
+    const c = crossCheck(raw, mine, keys);
+    if (!c.ok && c.code === "equivocation") {
+      const id = equivocationProofId(c.proof);
+      await deps.proofs.put({ id, accountId, reason: c.proof.reason, proofJson: JSON.stringify(c.proof), receivedAt: now }).catch(() => false);
+      console.error(`head-receipt: a box of account ${accountId.slice(0, 8)} holds a receipt that conflicts with .com's head (${c.proof.reason}, proof ${id.slice(0, 12)})`);
+      return "equivocation";
+    }
+  }
+  const held = await deps.store.stateAt(accountId, v.receipt.version);
+  if (held && held.stateHash !== v.receipt.stateHash) {
+    console.error(`head-receipt: a box of account ${accountId.slice(0, 8)} holds a receipt for version ${v.receipt.version} that .com's chain does not hold`);
+    return "history-mismatch";
+  }
+  return "ok";
 }

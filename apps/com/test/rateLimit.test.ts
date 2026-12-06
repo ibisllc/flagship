@@ -39,15 +39,13 @@ describe("rateLimit — endpoint detection", () => {
     expect(endpointFor("POST", "/api/app-sync/crown")).toBe("app-sync-crown");
     expect(endpointFor("POST", "/api/account/name-change")).toBe("name-dibs");
     expect(endpointFor("POST", "/api/account/name-change/quote")).toBe("name-change-quote");
-    // The metadata GET has its own budget; the passphrase-gated fetch and the DELETE share the guessing budget.
-    expect(endpointFor("GET", "/api/recovery/by-username/abc123")).toBe("recovery-meta");
-    expect(endpointFor("DELETE", "/api/recovery/by-username/abc123")).toBe("recovery-by-username");
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123/fetch")).toBe("recovery-by-username");
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123")).toBeNull();
-    expect(extractUsernameHash("/api/recovery/by-username/abc123")).toBe("abc123");
-    // SEC-REPAIR-001: the passkey challenge has its own budget, keyed by the same account.
-    expect(endpointFor("POST", "/api/recovery/by-username/abc123/challenge")).toBe("recovery-challenge");
-    expect(extractUsernameHash("/api/recovery/by-username/Alice/challenge")).toBe("alice");
+    // A person's gated recovery download shares the guessing budget per account; the challenge has its own.
+    const acct = "ab".repeat(16);
+    const person = "cd".repeat(16);
+    expect(endpointFor("POST", `/api/recovery/accounts/${acct}/people/${person}/fetch`)).toBe("recovery-by-username");
+    expect(endpointFor("POST", `/api/recovery/accounts/${acct}/people/${person}/challenge`)).toBe("recovery-challenge");
+    expect(extractUsernameHash(`/api/recovery/accounts/${acct}/people/${person}/fetch`)).toBe(acct);
+    expect(endpointFor("POST", "/api/recovery/by-username/abc123/fetch")).toBeNull();
   });
 
   it("maps the #28 seal-to-box ACME delivery endpoints by method", () => {
@@ -292,30 +290,6 @@ describe("rateLimit — checkRateLimit", () => {
     }
   });
 
-  it("lets the metadata GETs of an app's Home through without spending the recovery attempts", async () => {
-    const c = clock();
-    const { ns } = memoryRateLimits({ now: c.now });
-    const env: RateLimitEnv = { RATE_LIMITS: ns };
-    const ip = "203.0.113.7";
-    for (let i = 0; i < 6; i++) {
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip, usernameHash: "owner" })).limited).toBe(false);
-      c.advance(60);
-    }
-    expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "owner" })).limited).toBe(false);
-  });
-
-  it("keeps the recovery-meta budget generous but bounded (30 an hour per account)", async () => {
-    const c = clock();
-    const { ns } = memoryRateLimits({ now: c.now });
-    const env: RateLimitEnv = { RATE_LIMITS: ns };
-    for (let i = 0; i < 30; i++) {
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: `10.9.0.${i}`, usernameHash: "m" })).limited).toBe(false);
-    }
-    const r = await checkRateLimit(env, { endpoint: "recovery-meta", ip: "10.9.1.1", usernameHash: "m" });
-    expect(r.limited).toBe(true);
-    if (r.limited) expect(r.axis).toBe("usernameHash");
-  });
-
   it("still refuses the 4th recovery fetch for one account in 15 minutes", async () => {
     const c = clock();
     const { ns } = memoryRateLimits({ now: c.now });
@@ -368,13 +342,11 @@ describe("rateLimit — checkRateLimit", () => {
     const env: RateLimitEnv = { RATE_LIMITS: ns };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      for (const endpoint of ["recovery-by-username", "recovery-challenge", "re-pair-initiate", "totp-verify"] as const) {
+      for (const endpoint of ["recovery-by-username", "recovery-challenge", "totp-verify"] as const) {
         const r = await checkRateLimit(env, { endpoint, ip: "1.2.3.4", usernameHash: "u" });
         expect(r.limited, endpoint).toBe(true);
       }
       expect((await checkRateLimit(env, { endpoint: "username-claim", ip: "1.2.3.4" })).limited).toBe(false);
-      // The metadata GET gates no secret: a counter outage must not lock an owner out of Home.
-      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: "1.2.3.4", usernameHash: "u" })).limited).toBe(false);
     } finally {
       err.mockRestore();
     }
@@ -432,11 +404,11 @@ describe("rateLimit — IRK + usernameHash + IP extraction", () => {
     expect(upper).toBe(lower);
   });
 
-  it("pulls usernameHash from /api/recovery/by-username/<hash>", () => {
-    expect(extractUsernameHash("/api/recovery/by-username/deadbeef")).toBe("deadbeef");
-    expect(extractUsernameHash("/api/recovery/by-username/hash%2Dx")).toBe("hash-x");
+  it("pulls the account id from the per-person recovery fetch and challenge paths", () => {
+    expect(extractUsernameHash("/api/recovery/accounts/deadbeef/people/p1/fetch")).toBe("deadbeef");
+    expect(extractUsernameHash("/api/recovery/accounts/hash%2Dx/people/p1/challenge")).toBe("hash-x");
     expect(extractUsernameHash("/api/recovery")).toBeUndefined();
-    expect(extractUsernameHash("/api/recovery/by-username/")).toBeUndefined();
+    expect(extractUsernameHash("/api/recovery/by-username/deadbeef")).toBeUndefined();
   });
 
   it("reads CF-Connecting-IP preferentially over X-Forwarded-For", () => {
@@ -637,53 +609,23 @@ describe("rateLimit — wired into route()", () => {
     expect(calls).toContain("voici-name-set|usernameHash|alice");
   });
 
-  it("rate-limits the re-pair veto per source and per (source, account), never per account alone (B2 #12)", async () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair/veto")).toBe("re-pair-veto");
+  it("classifies the account-key routes; the deleted re-pair and admin-root-recovery routes have no budget (B2 #12)", () => {
     expect(endpointFor("POST", "/api/users/alice/account-key-rotation")).toBe("account-key-rotation");
     expect(bindingSubject("account-key-rotation", "/api/users/Alice/account-key-rotation")).toBe("users:alice");
     expect(LIMITS["account-key-rotation"]?.map((a) => a.axis).sort()).toEqual(["ip", "ip", "ipSubject"]);
     expect(endpointFor("PUT", "/api/accounts/alice/devices/" + "a".repeat(32) + "/receive-key")).toBe("account-key-device");
     expect(endpointFor("GET", "/api/accounts/alice/devices/" + "a".repeat(32) + "/umk-rotation")).toBe("account-key-device");
     expect(endpointFor("PUT", "/api/users/alice/admin-root-attestation")).toBe("account-key-device");
-    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBe("re-pair-initiate");
-    expect(bindingSubject("re-pair-veto", "/api/users/Alice/re-pair/veto")).toBe("users:alice");
-    // A budget counted per account alone would let anyone spend it and keep the owner from vetoing a hostile recovery.
-    expect(LIMITS["re-pair-veto"]?.map((a) => a.axis).sort()).toEqual(["ip", "ip", "ipSubject"]);
-    const { ns, calls } = makeCounters((key) => !key.startsWith("re-pair-veto|ipSubject|"));
-    const r = await route(
-      new Request("https://flagshipserver.com/api/users/Alice/re-pair/veto", {
-        method: "POST",
-        body: JSON.stringify({ request: { username: "alice", issuedAt: 1 }, signature: "bb".repeat(64) }),
-        headers: { "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" },
-      }),
-      makeEnv(ns),
-    );
-    expect(r.status).toBe(429);
-    const body = JSON.parse(await r.text());
-    expect([body.endpoint, body.limit]).toEqual(["re-pair-veto", "ipSubject"]);
-    expect(calls).toContain("re-pair-veto|ip|1.2.3.4");
-    expect(calls).toContain("re-pair-veto|ipSubject|1.2.3.4|users:alice");
+    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBeNull();
+    expect(endpointFor("POST", "/api/users/alice/re-pair/veto")).toBeNull();
+    expect(endpointFor("POST", "/api/users/alice/admin-root-recovery")).toBeNull();
   });
 
-  it("rate-limits the recovery metadata GET on its own budget", async () => {
-    const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-meta|usernameHash|"));
-    const r = await route(
-      new Request("https://flagshipserver.com/api/recovery/by-username/abc", {
-        headers: { "cf-connecting-ip": "1.2.3.4" },
-      }),
-      makeEnv(ns),
-    );
-    expect(r.status).toBe(429);
-    const body = JSON.parse(await r.text());
-    expect([body.endpoint, body.limit]).toEqual(["recovery-meta", "usernameHash"]);
-    expect(calls.some((k) => k.startsWith("recovery-by-username|"))).toBe(false);
-  });
-
-  it("rate-limits the recovery fetch (POST, pre-auth path with usernameHash axis)", async () => {
+  it("rate-limits the per-person recovery fetch (POST, account axis)", async () => {
     const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-by-username|usernameHash|"));
     const env = makeEnv(ns);
     const r = await route(
-      new Request("https://flagshipserver.com/api/recovery/by-username/abc/fetch", {
+      new Request("https://flagshipserver.com/api/recovery/accounts/abc/people/p1/fetch", {
         method: "POST",
         body: "{}",
         headers: { "cf-connecting-ip": "1.2.3.4", "content-type": "application/json" },
@@ -781,28 +723,9 @@ describe("TOTP verify budget", () => {
 
 describe("username keys", () => {
   it("count one account however the path spells it", () => {
-    expect(extractUsernameHash("/api/users/Alice/re-pair")).toBe("alice");
+    expect(extractUsernameHash("/api/users/Alice/totp/verify")).toBe("alice");
     expect(extractUsernameHash("/api/users/%41lice/totp/verify")).toBe("alice");
-    expect(extractUsernameHash("/api/users/%E0%A4%A/re-pair")).toBe("%e0%a4%a");
-  });
-});
-
-describe("re-pair initiate budget", () => {
-  it("routes POST /api/users/:u/re-pair to its own endpoint, keyed by target", () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBe("re-pair-initiate");
-    expect(extractUsernameHash("/api/users/alice/re-pair")).toBe("alice");
-  });
-
-  it("does NOT limit /object or /complete — both are bounded by the pending row", () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair/object")).toBeNull();
-    expect(endpointFor("POST", "/api/users/alice/re-pair/complete")).toBeNull();
-  });
-
-  it("budgets the target account tighter than the source IP", () => {
-    const axes = LIMITS["re-pair-initiate"];
-    const perUser = axes.find((a) => a.axis === "usernameHash");
-    expect(perUser).toBeDefined();
-    expect(perUser!.limit).toBeLessThanOrEqual(3);
+    expect(extractUsernameHash("/api/users/%E0%A4%A/totp/verify")).toBe("%e0%a4%a");
   });
 });
 

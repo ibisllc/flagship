@@ -4,8 +4,7 @@
  *   POST   /api/username/claim                 5/h per-IP, 1/min per-IRK
  *   POST   /api/auth-code/issue                20/h per-IP, 10/h per-IRK
  *   POST   /api/server/register                10/h per-IP, 5/h per-IRK
- *   GET    /api/recovery/by-username/<hash>    10/h per-IP, 3 per 15min per usernameHash
- *   DELETE /api/recovery/by-username/<hash>    same as GET (pre-auth)
+ *   POST   /api/recovery/accounts/<id>/people/<pid>/fetch   3 per 15min per account (the person's gated download)
  *   … and the rest of the LIMITS table below.
  *
  * Each endpoint is checked along independent axes (IP, IRK, or the
@@ -89,21 +88,9 @@ export type RateLimitEndpoint =
   | "recovery-by-username"
   // The record's metadata GET (no secret, no passphrase check): the apps' Home reads it on every open, so it has its
   // own generous budget and never spends the recovery attempts above.
-  | "recovery-meta"
   // SEC-REPAIR-001: the challenge a recovery passkey signs. Its own budget, so asking for one never
   // spends the 3-per-15-minutes passphrase attempts; tight enough that it is no free oracle.
   | "recovery-challenge"
-  // Recovery re-pair INITIATE — the account-key-rotation schedule.
-  // Keyed per-target-username (the path carries it) plus per-IP. The
-  // handler requires a recovery credential, so a flood can only ever
-  // be 401s; this keeps that flood off the escrow + audit stores and
-  // off the owner's push channel. The per-username budget is the
-  // tight one: a legitimate recovery initiates ONCE.
-  | "re-pair-initiate"
-  // The owner's veto of a recovery re-pair (POST /api/users/<u>/re-pair/veto): signed, verified, and on success pushed
-  // to the account's devices. Per source and per (source, account), never per account alone: a budget anyone could
-  // spend for an account would let them keep its owner from vetoing a hostile recovery.
-  | "re-pair-veto"
   // Account master-key rotation (POST /api/users/<u>/account-key-rotation): admin-root-signed, verified, and on
   // success one transaction that revokes devices. Per source and per (source, account), never per account alone,
   // like the veto: a budget anyone could spend for an account would let them keep its admin from rotating.
@@ -345,7 +332,6 @@ export type RateLimitEndpoint =
 const FAIL_CLOSED: ReadonlySet<RateLimitEndpoint> = new Set<RateLimitEndpoint>([
   "recovery-by-username",
   "recovery-challenge",
-  "re-pair-initiate",
   "totp-verify",
 ]);
 
@@ -425,18 +411,9 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
     { axis: "ip", limit: 10, windowSec: 3600 },
     { axis: "usernameHash", limit: 3, windowSec: 900 },
   ],
-  // Fail-open (not in FAIL_CLOSED): it gates no secret, and a counter outage must not lock owners out of Home.
-  "recovery-meta": [
-    { axis: "ip", limit: 60, windowSec: 3600 },
-    { axis: "usernameHash", limit: 30, windowSec: 3600 },
-  ],
   "recovery-challenge": [
     { axis: "ip", limit: 20, windowSec: 3600 },
     { axis: "usernameHash", limit: 6, windowSec: 900 },
-  ],
-  "re-pair-initiate": [
-    { axis: "ip", limit: 10, windowSec: 3600 },
-    { axis: "usernameHash", limit: 3, windowSec: 900 },
   ],
   "account-key-rotation": [
     { axis: "ip", limit: 10, windowSec: 60 },
@@ -446,11 +423,6 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "account-key-device": [
     { axis: "ip", limit: 60, windowSec: 60 },
     { axis: "ip", limit: 600, windowSec: 3600 },
-  ],
-  "re-pair-veto": [
-    { axis: "ip", limit: 10, windowSec: 60 },
-    { axis: "ip", limit: 60, windowSec: 3600 },
-    { axis: "ipSubject", limit: 20, windowSec: 3600 },
   ],
   // Each /qr-pipe or /builder-pipe upgrade materialises a relay Durable
   // Object; see checkPipeUpgrade.
@@ -967,7 +939,7 @@ export function retryAfterPhrase(sec: number): string {
  * Returns `null` for anything that isn't one of the four protected
  * routes — the caller passes those straight through.
  */
-/** The server or account a PQ binding or policy write (or a re-pair veto) is about (its rate-limit subject). */
+/** The server or account a PQ binding or policy write is about (its rate-limit subject). */
 export function bindingSubject(endpoint: RateLimitEndpoint, pathname: string): string | undefined {
   if (endpoint === "security-report") return SECURITY_REPORT_SUBJECT;
   if (endpoint === "account-key-rotation") {
@@ -982,15 +954,6 @@ export function bindingSubject(endpoint: RateLimitEndpoint, pathname: string): s
   if (endpoint === "org-read-token") {
     const o = /^\/api\/orgs\/([0-9a-f]{32})\/read-token$/.exec(pathname);
     return o ? `orgs:${o[1]}` : undefined;
-  }
-  if (endpoint === "re-pair-veto") {
-    const v = /^\/api\/users\/([^/]+)\/(?:re-pair|admin-root-recovery)\/veto$/.exec(pathname);
-    if (!v) return undefined;
-    try {
-      return `users:${decodeURIComponent(v[1]!).trim().toLowerCase()}`;
-    } catch {
-      return `users:${v[1]!.toLowerCase()}`;
-    }
   }
   if (endpoint !== "pq-binding-put" && endpoint !== "assurance-policy-post" && endpoint !== "serving-lease" && endpoint !== "serving-signed") return undefined;
   const m = /^\/api\/(server|accounts)\/([^/]+)\//.exec(pathname);
@@ -1040,18 +1003,6 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
     if (m === "POST") return "box-claim-mailbox-post";
     if (m === "GET") return "box-claim-mailbox-read";
   }
-  // Recovery re-pair initiate. NOT /re-pair/object or /re-pair/complete:
-  // both are bounded by the single pending row they act on, and rate-
-  // limiting a finalization would strand a legitimate recovery.
-  if (m === "POST" && /^\/api\/users\/[^/]+\/re-pair$/.test(pathname)) {
-    return "re-pair-initiate";
-  }
-  if (m === "POST" && /^\/api\/users\/[^/]+\/re-pair\/veto$/.test(pathname)) return "re-pair-veto";
-  // Recovering the admin key (docs/account-key-rotation.md): asking is a recovery initiate, a veto a recovery veto;
-  // the wait screen's read, the asker's cancel and the release are bounded by the one request they act on.
-  if (m === "POST" && /^\/api\/users\/[^/]+\/admin-root-recovery$/.test(pathname)) return "re-pair-initiate";
-  if (m === "POST" && /^\/api\/users\/[^/]+\/admin-root-recovery\/veto$/.test(pathname)) return "re-pair-veto";
-  if (/^\/api\/users\/[^/]+\/admin-root-recovery(?:\/(?:cancel|release))?$/.test(pathname) && m !== "OPTIONS") return "account-key-device";
   if (m === "POST" && /^\/api\/users\/[^/]+\/account-key-rotation$/.test(pathname)) return "account-key-rotation";
   if (/^\/api\/accounts\/[^/]+\/devices\/[^/]+\/(?:key|receive-key|umk-rotation(?:\/ack)?)$/.test(pathname) && m !== "OPTIONS") return "account-key-device";
   if (m === "PUT" && /^\/api\/users\/[^/]+\/admin-root-attestation$/.test(pathname)) return "account-key-device";
@@ -1061,25 +1012,12 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   }
   // The admin's code check on the recovery download: turning it on carries a code (the same 5 per 15 min per
   // account as every other code check); a begin mints a secret and stores nothing, so it rides the challenge budget.
-  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp$/.test(pathname)) return "totp-verify";
-  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp\/begin$/.test(pathname)) return "recovery-challenge";
-  if (/^\/api\/recovery\/by-username\/[^/]+$/.test(pathname)) {
-    if (m === "GET") return "recovery-meta";
-    if (m === "DELETE") return "recovery-by-username";
-  }
-  if (m === "POST" && /^\/api\/recovery\/by-username\/[^/]+\/challenge$/.test(pathname)) {
-    return "recovery-challenge";
-  }
-  // The passkey-gated wrappedUmk fetch shares its budget (3 per 15 min per usernameHash) with the record's DELETE,
-  // so a guesser can't rotate between them to double their attempts (a fetch that carries a code also spends the
-  // `totp-verify` budget, route.ts). The metadata GET checks nothing and returns no secret, so it is on `recovery-meta` instead: the apps' Home reads it on every open and
-  // used to empty this budget before the owner ever tried to recover.
-  if (
-    m === "POST" &&
-    /^\/api\/recovery\/by-username\/[^/]+\/fetch$/.test(pathname)
-  ) {
-    return "recovery-by-username";
-  }
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/recovery-totp$/.test(pathname)) return "totp-verify";
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/recovery-totp\/begin$/.test(pathname)) return "recovery-challenge";
+  // A person's recovery download (pq-suites.md §32.7): the challenge mints and stores nothing; the passkey-gated fetch
+  // gets 3 per 15 min per account (a fetch that carries a code also spends the `totp-verify` budget, route.ts).
+  if (m === "POST" && /^\/api\/recovery\/accounts\/[^/]+\/people\/[^/]+\/challenge$/.test(pathname)) return "recovery-challenge";
+  if (m === "POST" && /^\/api\/recovery\/accounts\/[^/]+\/people\/[^/]+\/fetch$/.test(pathname)) return "recovery-by-username";
   // Watch delegate keys (Phase 2c). Same ordering: `/revoke` before the bare.
   if (
     m === "POST" &&
@@ -1287,19 +1225,13 @@ export async function chargeAccountGone(
   );
 }
 
-/** Pull the username hash out of the recovery path (`/api/recovery/by-username/<hash>[/fetch]`). */
+/** The account a per-account budget is keyed on (`/api/recovery/accounts/<id>/people/<pid>/…`, a username elsewhere). */
 export function extractUsernameHash(pathname: string): string | undefined {
   const m =
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)$/) ??
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)\/fetch$/) ??
-    pathname.match(/^\/api\/recovery\/by-username\/([^/]+)\/challenge$/) ??
+    pathname.match(/^\/api\/recovery\/accounts\/([^/]+)\/people\/[^/]+\/(?:fetch|challenge)$/) ??
     pathname.match(/^\/api\/account\/resolve\/([^/]+)$/) ??
-    // Re-pair initiate is keyed by its TARGET account, so one handle
-    // can't be hammered from a rotating source address.
-    pathname.match(/^\/api\/users\/([^/]+)\/re-pair$/) ??
-    pathname.match(/^\/api\/users\/([^/]+)\/admin-root-recovery$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/totp\/verify$/) ??
-    pathname.match(/^\/api\/users\/([^/]+)\/recovery-totp(?:\/begin)?$/) ??
+    pathname.match(/^\/api\/accounts\/([^/]+)\/recovery-totp(?:\/begin)?$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/share-key-attestation$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/devices\/[^/]+\/rollover-key-attestation$/) ??

@@ -38,6 +38,7 @@ export const COMMAND_OP_RULES = Object.freeze({
   "members.rank": ["server", "admin", R, "F"], "members.access-mode": ["server", "admin", R, "F"], "members.remove": ["server", "admin", R, "F"],
   "keys.swk-deliver": ["server", "admin", D, "F"], "keys.cgk-deliver": ["account", "admin", D, "F"],
   "share.update": ["server", "order:lifecycle (share credential)", R, "F"], "server.op-ack": ["server", "admin", R, "F"],
+  "server.equivocation-ack": ["server", "admin", R, "-"],
   "com.read-token": ["com", "any unexpired credential", R, "com"], "com.server-create": ["com", "admin", R, "com"],
   "com.rck-register": ["com", "admin", R, "com"], "com.lock-clear": ["com", "admin", R, "com"], "com.voici-name": ["com", "order:apps", R, "com"],
   "com.recovery-totp": ["com", "admin", R, "com"], "com.assurance-connector": ["com", "admin", R, "com"],

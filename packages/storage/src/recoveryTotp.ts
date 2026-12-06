@@ -1,92 +1,96 @@
 /**
- * The admin's optional code check on the cloud-recovery download (migration 0183, docs/recovery-passkey-gate.md).
- * One row per account: the authenticator secret, encrypted under `FLAGSHIP_TOTP_KEK` (null while the check is off),
- * the `issuedAt` of the admin-signed change that set it (a later change must be newer, so an old "off" can't be
- * replayed) and that signed change itself. The secret only gates the download; it never decrypts anything.
+ * Each admin person's optional code check on their own recovery download (migration 0196, pq-suites.md §32.1 R2).
+ * One row per (account, person): the authenticator secret, encrypted under `FLAGSHIP_TOTP_KEK` (null while the check
+ * is off), the `issuedAt` of the `com.recovery-totp` command that set it (a later change must be newer, so an old "off"
+ * can't be replayed) and that command. The secret only gates the download; it never decrypts anything.
  */
 import type { D1Database } from "./d1.js";
 
 export interface RecoveryTotpRecord {
-  username: string;
+  accountId: string;
+  personId: string;
   /** Present while the check is on. */
   secretEncrypted?: string;
-  /** The signed change's `issuedAt`. */
+  /** The command's `issuedAt`. */
   changedAt: number;
-  /** `{ change, signature, pqSignature? }` as the admin sent it. */
-  orderJson: string;
+  /** The `com.recovery-totp` command as the person's device sent it. */
+  commandJson: string;
 }
 
 export interface RecoveryTotpStorage {
-  get(username: string): Promise<RecoveryTotpRecord | undefined>;
+  get(accountId: string, personId: string): Promise<RecoveryTotpRecord | undefined>;
   /** Writes `rec` only while the stored row's `changedAt` is still `expectChangedAt` (null: no row yet). */
   put(rec: RecoveryTotpRecord, expectChangedAt: number | null): Promise<boolean>;
-  delete(username: string): Promise<boolean>;
+  /** Drops every person's row of the account (account deletion). */
+  deleteAccount(accountId: string): Promise<number>;
 }
 
 interface Row {
-  username: string;
+  account_id: string;
+  person_id: string;
   secret_encrypted: string | null;
   changed_at: number;
-  order_json: string;
+  command_json: string;
 }
+
+const changes = (r: unknown) => (r as { meta?: { changes?: number } }).meta?.changes ?? 0;
 
 export class D1RecoveryTotpStorage implements RecoveryTotpStorage {
   constructor(private readonly db: D1Database) {}
 
-  async get(username: string): Promise<RecoveryTotpRecord | undefined> {
-    const r = await this.db.prepare("SELECT * FROM recovery_totp WHERE username = ?1").bind(username.toLowerCase()).first<Row>();
+  async get(accountId: string, personId: string): Promise<RecoveryTotpRecord | undefined> {
+    const r = await this.db.prepare("SELECT * FROM recovery_totp WHERE account_id = ?1 AND person_id = ?2").bind(accountId, personId).first<Row>();
     if (!r) return undefined;
     return {
-      username: r.username,
+      accountId: r.account_id,
+      personId: r.person_id,
       ...(r.secret_encrypted ? { secretEncrypted: r.secret_encrypted } : {}),
       changedAt: r.changed_at,
-      orderJson: r.order_json,
+      commandJson: r.command_json,
     };
   }
 
   async put(rec: RecoveryTotpRecord, expectChangedAt: number | null): Promise<boolean> {
-    const u = rec.username.toLowerCase();
-    const changes = (r: unknown) => (r as { meta?: { changes?: number } }).meta?.changes ?? 0;
     if (expectChangedAt === null) {
       const r = await this.db
         .prepare(
-          `INSERT INTO recovery_totp (username, secret_encrypted, changed_at, order_json) VALUES (?1, ?2, ?3, ?4)
-           ON CONFLICT(username) DO NOTHING`,
+          `INSERT INTO recovery_totp (account_id, person_id, secret_encrypted, changed_at, command_json) VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(account_id, person_id) DO NOTHING`,
         )
-        .bind(u, rec.secretEncrypted ?? null, rec.changedAt, rec.orderJson)
+        .bind(rec.accountId, rec.personId, rec.secretEncrypted ?? null, rec.changedAt, rec.commandJson)
         .run();
       return changes(r) > 0;
     }
     const r = await this.db
-      .prepare("UPDATE recovery_totp SET secret_encrypted = ?2, changed_at = ?3, order_json = ?4 WHERE username = ?1 AND changed_at = ?5")
-      .bind(u, rec.secretEncrypted ?? null, rec.changedAt, rec.orderJson, expectChangedAt)
+      .prepare("UPDATE recovery_totp SET secret_encrypted = ?3, changed_at = ?4, command_json = ?5 WHERE account_id = ?1 AND person_id = ?2 AND changed_at = ?6")
+      .bind(rec.accountId, rec.personId, rec.secretEncrypted ?? null, rec.changedAt, rec.commandJson, expectChangedAt)
       .run();
     return changes(r) > 0;
   }
 
-  async delete(username: string): Promise<boolean> {
-    const r = await this.db.prepare("DELETE FROM recovery_totp WHERE username = ?1").bind(username.toLowerCase()).run();
-    return ((r as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0;
+  async deleteAccount(accountId: string): Promise<number> {
+    return changes(await this.db.prepare("DELETE FROM recovery_totp WHERE account_id = ?1").bind(accountId).run());
   }
 }
 
 export class InMemoryRecoveryTotpStorage implements RecoveryTotpStorage {
   private rows = new Map<string, RecoveryTotpRecord>();
 
-  async get(username: string): Promise<RecoveryTotpRecord | undefined> {
-    const r = this.rows.get(username.toLowerCase());
+  async get(accountId: string, personId: string): Promise<RecoveryTotpRecord | undefined> {
+    const r = this.rows.get(`${accountId}|${personId}`);
     return r ? { ...r } : undefined;
   }
 
   async put(rec: RecoveryTotpRecord, expectChangedAt: number | null): Promise<boolean> {
-    const u = rec.username.toLowerCase();
-    const cur = this.rows.get(u);
-    if ((cur?.changedAt ?? null) !== expectChangedAt) return false;
-    this.rows.set(u, { ...rec, username: u });
+    const k = `${rec.accountId}|${rec.personId}`;
+    if ((this.rows.get(k)?.changedAt ?? null) !== expectChangedAt) return false;
+    this.rows.set(k, { ...rec });
     return true;
   }
 
-  async delete(username: string): Promise<boolean> {
-    return this.rows.delete(username.toLowerCase());
+  async deleteAccount(accountId: string): Promise<number> {
+    let n = 0;
+    for (const k of [...this.rows.keys()]) if (k.startsWith(`${accountId}|`) && this.rows.delete(k)) n++;
+    return n;
   }
 }

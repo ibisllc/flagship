@@ -306,7 +306,7 @@
    "pq": "classical-only",
    "owner": "unassigned (native/web)",
    "evidence": [
-    "packages/control-plane/src/recoveryProof.ts:20"
+    "packages/control-plane/src/recoveryProofV3.ts:49"
    ],
    "inferred": true,
    "notes": ".com does not verify the passkey; the PRF secret is as safe as the sync fabric. Inferred."
@@ -794,7 +794,7 @@
    "pq": "n/a",
    "owner": "unassigned (Rust/platform)",
    "evidence": [
-    "installer/unseal-helper/internal/unseal/unseal.go:63",
+    "installer/unseal-helper/main.go:253",
     "packages/boot-chain/src/unlockPremount.ts:60"
    ],
    "notes": "No Secure Boot/UKI measurement covers it; replaceable with physical access."
@@ -1903,7 +1903,7 @@
    "to": "key.passkey-prf",
    "type": "unwraps",
    "evidence": [
-    "packages/control-plane/src/recoveryProof.ts:20"
+    "packages/control-plane/src/recoveryProofV3.ts:49"
    ],
    "inferred": true
   },

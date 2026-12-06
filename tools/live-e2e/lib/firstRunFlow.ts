@@ -14,8 +14,6 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync }
 import { bytesToHex } from "@noble/hashes/utils";
 import type { SoftPasskey } from "./softPasskey.js";
 import {
-  canonicalAdminRootRecoveryRelease,
-  canonicalAdminRootRecoveryRequest,
   ciphertextDigestHex,
   deriveServerArchiveKey,
   ed,
@@ -141,45 +139,18 @@ export interface RecoveredDevice {
   acct: Account;
   /** `.com`'s IRK for the account matched the one derived from the recovered key (no re-pair needed). */
   samePair: boolean;
-  /** How the admin root came back: in the fetch (an account that pins none), or after the admin-key recovery wait. */
-  adminRoot: "in-fetch" | `after ${number} s wait`;
+  /** How the admin root came back: in the fetch (the only way since Q01 P25 deleted the admin-key recovery wait). */
+  adminRoot: "in-fetch";
 }
 
 const keypair = (seed: Uint8Array): Keypair => ({ privateKey: seed, publicKey: ed.getPublicKey(seed) });
 
 /**
- * The admin key's way back on an account that pins one (adminRootRecovery.ts): a fresh request key asks with the
- * fetch's recovery proof, waits out `.com`'s wait (3 days in production; the gym Worker shortens it), and the release
- * hands that key the escrowed ciphertext. Refuses a wait longer than `maxWaitMs`.
- */
-export async function releaseAdminRoot(username: string, adminRootPubHex: string, recoveryProof: unknown, maxWaitMs: number): Promise<{ wrappedAdminRoot: string; waitedMs: number }> {
-  const key = keypair(new Uint8Array(randomBytes(32)));
-  const request = { username, requestPubHex: bytesToHex(key.publicKey), adminRootPubHex, issuedAt: Date.now() };
-  const r = await postJson(`https://${CONTROL}/api/users/${encodeURIComponent(username)}/admin-root-recovery`, {
-    request,
-    signature: bytesToHex(ed.sign(canonicalAdminRootRecoveryRequest(request), key.privateKey)),
-    recoveryProof,
-  });
-  assert(r.status === 200 && r.json?.recovery, `admin-key recovery request ${r.status}: ${short(r.text)}`);
-  const { initiatedAt, completesAt } = r.json.recovery as { initiatedAt: number; completesAt: number };
-  const wait = completesAt - initiatedAt;
-  if (wait > maxWaitMs) throw new SkipError(`.com asks for a ${Math.round(wait / 60_000)} min admin-key wait (the gym's shortened wait is not set)`);
-  while (Date.now() < completesAt + 2_000) await sleep(Math.min(10_000, Math.max(500, completesAt + 2_000 - Date.now())));
-  const release = { username, requestPubHex: bytesToHex(key.publicKey), initiatedAt, issuedAt: Date.now() };
-  const got = await postJson(`https://${CONTROL}/api/users/${encodeURIComponent(username)}/admin-root-recovery/release`, {
-    release,
-    signature: bytesToHex(ed.sign(canonicalAdminRootRecoveryRelease(release), key.privateKey)),
-  });
-  assert(got.status === 200 && typeof got.json?.wrappedAdminRoot === "string", `admin-key release ${got.status}: ${short(got.text)}`);
-  return { wrappedAdminRoot: got.json.wrappedAdminRoot, waitedMs: wait };
-}
-
-/**
  * Second device: only the account name and the passphrase. Fetches the record, unwraps the account key, gets the
- * admin root back (in the fetch, or through the admin-key recovery wait), derives the IRK and AID as the webapp does,
+ * admin root back in the fetch (a held-back admin root is a skip: its recovery is the recovery authority's now), derives the IRK and AID as the webapp does,
  * and makes fresh device-local keys (its own delegated and routing keys).
  */
-export async function recoverOnSecondDevice(username: string, passphrase: string, passkey: SoftPasskey, opts: { maxAdminWaitMs?: number } = {}): Promise<RecoveredDevice> {
+export async function recoverOnSecondDevice(username: string, passphrase: string, passkey: SoftPasskey): Promise<RecoveredDevice> {
   const { wrapKey } = passphraseSecrets(passphrase);
   const ch = await postJson(`https://${CONTROL}/api/recovery/by-username/${encodeURIComponent(username)}/challenge`, {});
   if (ch.status === 429) throw new SkipError(`recovery challenge rate-limited (${short(ch.text, 80)})`);
@@ -190,20 +161,11 @@ export async function recoverOnSecondDevice(username: string, passphrase: string
   assert(r.status === 200 && typeof r.json?.wrappedUmk === "string", `recovery fetch ${r.status}: ${short(r.text)}`);
   const umk = unwrapSecret(wrapKey, Buffer.from(r.json.wrappedUmk, "base64"), "umk");
   assert(umk.length === 32, "the recovered account key is not 32 bytes");
-  let wrappedAdmin: string;
-  let how: RecoveredDevice["adminRoot"];
-  if (typeof r.json.wrappedAdminRoot === "string") {
-    wrappedAdmin = r.json.wrappedAdminRoot;
-    how = "in-fetch";
-  } else {
-    assert(r.json.adminRootHeldBack === true, `the fetch neither released nor held back an admin root: ${short(r.json)}`);
-    const user = await http(`https://${CONTROL}/api/username/${encodeURIComponent(username)}`);
-    const pinned = String(user.json?.adminRootPub ?? "").toLowerCase();
-    assert(/^[0-9a-f]{64}$/.test(pinned), `no pinned admin root for ${username}`);
-    const rel = await releaseAdminRoot(username, pinned, r.json.recoveryProof, opts.maxAdminWaitMs ?? 10 * 60_000);
-    wrappedAdmin = rel.wrappedAdminRoot;
-    how = `after ${Math.round(rel.waitedMs / 1000)} s wait`;
+  if (typeof r.json.wrappedAdminRoot !== "string") {
+    throw new SkipError("the fetch held the admin root back; the admin-key recovery wait was deleted in Q01 P25 (recovery authority replaces it)");
   }
+  const wrappedAdmin: string = r.json.wrappedAdminRoot;
+  const how: RecoveredDevice["adminRoot"] = "in-fetch";
   const adminSeed = unwrapSecret(wrapKey, Buffer.from(wrappedAdmin, "base64"), "admin-root");
   const { irk, aid } = appAccountKeys(umk);
   const acct = new Account(

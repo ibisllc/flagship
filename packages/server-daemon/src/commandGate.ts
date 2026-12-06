@@ -43,6 +43,8 @@ import { keepCorruptAside, readStateFile, withFileLock } from "./durableFile.js"
 import { trustedNow } from "./trustedClock.js";
 
 const FAMILY_RE = /^[a-z][a-z0-9-]{0,31}$/;
+/** §26.7.2 R2: its effect is the holder's, never the caller's executor. */
+export const EQUIVOCATION_ACK_OP = "server.equivocation-ack";
 
 class CorruptTable extends Error {
   constructor(readonly reason: unknown) {
@@ -158,6 +160,11 @@ export interface BoxCommandGateOptions {
    * and offers it to the holder. Unset: receipts beside commands are ignored (the box uses the ones it fetched).
    */
   acceptReceipt?: (receipt: unknown) => Promise<unknown>;
+  /**
+   * The holder's effect for a verified `server.equivocation-ack` (§26.7.2 R2): clears the named proof. Unset: the op
+   * fails (nothing clears a proof the gate cannot reach).
+   */
+  acknowledgeEquivocation?: (cmd: Command) => Promise<unknown>;
   /** Settles an `unknown` operation from its effect's own record (§29.4 "Reconciliation"); unset: it stays unknown. */
   reconcile?: CommandReconciler;
   now?: () => number;
@@ -188,7 +195,8 @@ export class BoxCommandGate {
   /**
    * Verifies `input` (§29.3) and runs `execute` at most once per operation (§29.4). `execute` sees only a verified
    * command; it passes `cmd.payload.opId` to the effect where the effect can record it (for reconciliation). A
-   * `server.op-ack` never reaches `execute`: its effect is the gate's own acknowledgement of the operation it names.
+   * `server.op-ack` never reaches `execute`: its effect is the gate's own acknowledgement of the operation it names;
+   * nor does a `server.equivocation-ack`, whose effect is the holder's (`acknowledgeEquivocation`).
    */
   async submit(input: unknown, execute: CommandExecutor, beside: { receipt?: unknown } = {}): Promise<BoxCommandResult> {
     if (beside.receipt !== undefined && this.opts.acceptReceipt) {
@@ -200,7 +208,11 @@ export class BoxCommandGate {
     }
     if (!v.ok) return v.got !== undefined ? { ok: false, code: v.code, got: v.got } : { ok: false, code: v.code };
     const cmd = v.cmd;
-    const effect = OP_ACK_OPS.has(cmd.op) ? () => this.acknowledgeUnknown(cmd) : () => execute(cmd);
+    const effect = OP_ACK_OPS.has(cmd.op)
+      ? () => this.acknowledgeUnknown(cmd)
+      : cmd.op === EQUIVOCATION_ACK_OP
+        ? () => this.acknowledgeEquivocation(cmd)
+        : () => execute(cmd);
     const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), effect, this.opts.reconcile ? { reconcile: this.opts.reconcile } : {});
     return r.ok ? { ok: true, op: cmd.op, alreadyDone: r.alreadyDone, state: r.state, outcome: r.outcome, ...(r.reason !== undefined ? { reason: r.reason } : {}) } : r;
   }
@@ -229,5 +241,10 @@ export class BoxCommandGate {
    */
   private acknowledgeUnknown(cmd: Command): Promise<unknown> {
     return acknowledgeUnknownOp(this.store, cmd, this.now());
+  }
+
+  private acknowledgeEquivocation(cmd: Command): Promise<unknown> {
+    if (!this.opts.acknowledgeEquivocation) return Promise.reject(new Error("equivocation-ack-unavailable"));
+    return this.opts.acknowledgeEquivocation(cmd);
   }
 }

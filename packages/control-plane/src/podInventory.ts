@@ -63,6 +63,8 @@ import {
 } from "./types.js";
 
 export interface PodInventoryDeps {
+  /** The box's newest verified head receipt on the heartbeat (`consumeBoxHeadReceipt`, bound by the route). */
+  headReceipt?: (reg: { serverDomain: string; username: string }, receipt: unknown) => Promise<unknown>;
   /** keyd's disk-keyslot report on the heartbeat (luksKeys.ts `handleDiskKeyslotReport`, bound by the route). */
   diskKeyslot?: (reg: { serverDomain: string; username: string }, report: unknown) => Promise<unknown>;
   /** The feature-rights policy: its active revision rides back on the heartbeat as a hint to fetch fresh rights. */
@@ -682,6 +684,8 @@ interface DaemonStatusBody {
   trustStatus?: { report: BoxTrustStatusReport; signatureHex: string };
   /** SIBLING signed report: keyd's `flagship/disk-keyslot/v1` (pq-suites.md §31.2 R2), verified by `deps.diskKeyslot`. */
   diskKeyslot?: unknown;
+  /** UNSIGNED by the box: the newest head receipt it verified (§26.7.2), signed by `.com`'s receipt key. */
+  headReceipt?: unknown;
 }
 
 /**
@@ -794,6 +798,12 @@ export async function handlePostDaemonStatus(
   // one is dropped, never the heartbeat.
   if (deps.diskKeyslot && body.diskKeyslot !== undefined) {
     await deps.diskKeyslot({ serverDomain: r.serverDomain, username: server.username }, body.diskKeyslot).catch(() => false);
+  }
+
+  // The box's newest head receipt (§26.7.2): cross-checked against `.com`'s own head; a conflict becomes a proof in the
+  // transparency inbox. Never refuses the heartbeat.
+  if (deps.headReceipt && body.headReceipt !== undefined) {
+    await deps.headReceipt({ serverDomain: r.serverDomain, username: server.username }, body.headReceipt).catch(() => false);
   }
 
   // SIBLING box-trust-status envelope — verify its OWN signature against the

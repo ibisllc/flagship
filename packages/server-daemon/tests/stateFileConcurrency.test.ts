@@ -26,7 +26,6 @@ import { FileMcpKeyStore } from "../src/buildmodes/mcpKeyStore.js";
 import { FileSubscriberRegistry } from "../src/subscriberRegistry.js";
 import { FileAppPullStateStore, type AppPullState } from "../src/updateClient.js";
 import { FileJournalStore } from "../src/postRecovery/fileJournalStore.js";
-import { RePairWatcher } from "../src/postRecovery/rePairWatcher.js";
 import { loadEntitlementBundle, writeEntitlementBundle } from "../src/entitlementBundleStore.js";
 import { PersistentAcmeStore } from "../src/acme/persistentStore.js";
 import { fileUsedNonceStore } from "../src/updateConsumer.js";
@@ -223,27 +222,6 @@ describe("stores survive twenty overlapping writes", () => {
     ]);
     const all = await s.listAll();
     expect(all.map((r) => r.serviceId).sort()).toEqual(range().map((i) => `new-${i}`).sort());
-  });
-
-  it("re-pair watcher: overlapping polls leave a readable state file", async () => {
-    const statePath = join(dir, "repair-watcher.json");
-    const fetchImpl = (async () =>
-      new Response(JSON.stringify({ pending: null }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
-    const w = new RePairWatcher({
-      rotationAppliedSince: async () => true,
-      username: "alice",
-      currentIrkPubHex: "aa".repeat(32),
-      comBaseUrl: "https://flagshipserver.com",
-      readToken: { fetch: fetchImpl },
-      statePath,
-      now: () => 5,
-      pollIntervalMs: 60_000,
-      clearPairedSessions: async () => 0,
-      reissuerDeps: null,
-    });
-    await Promise.all(range().map(() => w.pollOnce()));
-    expect((JSON.parse(await readFile(statePath, "utf8")) as { lastPolledAt: number }).lastPolledAt).toBe(5);
-    await noTempLeft(dir);
   });
 
   it("entitlement bundle: overlapping writes leave one whole, verifiable bundle", async () => {

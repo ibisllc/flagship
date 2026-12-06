@@ -41,7 +41,7 @@ export type DoorbellLane =
   | "decommission"
   | "rekey";
 
-type StampKey = "aliases" | "rotations" | "grants" | "keyRotations";
+type StampKey = "aliases" | "rotations" | "grants" | "keyRotations" | "commands";
 
 interface Rung {
   receivedAt: number;
@@ -97,7 +97,7 @@ function parseRung(raw: unknown, now: number): Rung | null {
     receivedAt: now,
     lanes: new Set(r.lanes as string[]),
     // An older `.com` sends no key-rotation stamp: the lane is then polled for real every time.
-    stamps: { aliases: s.aliases, rotations: s.rotations, grants: s.grants, keyRotations: typeof s.keyRotations === "string" ? s.keyRotations : "" },
+    stamps: { aliases: s.aliases, rotations: s.rotations, grants: s.grants, keyRotations: typeof s.keyRotations === "string" ? s.keyRotations : "", commands: typeof s.commands === "string" ? s.commands : "" },
     ...(typeof r.keyEpoch === "number" && Number.isSafeInteger(r.keyEpoch) && r.keyEpoch >= 0 ? { keyEpoch: r.keyEpoch } : {}),
   };
 }
@@ -145,7 +145,7 @@ export class Doorbell {
         }
       }
     }
-    for (const key of ["aliases", "rotations", "grants", "keyRotations"] as const) {
+    for (const key of ["aliases", "rotations", "grants", "keyRotations", "commands"] as const) {
       if (before && before.stamps[key] !== next.stamps[key]) rang.push(key);
     }
     for (const name of rang) {
@@ -235,9 +235,13 @@ export class Doorbell {
     }
 
     const userPrefix = `/api/users/${this.user}/`;
-    if (lowerPath.startsWith(userPrefix)) {
-      const key = STAMP_PATHS.find(([p]) => p === lowerPath.slice(userPrefix.length))?.[1];
-      if (key) {
+    // The command lane is the box's own list, stamped like the account's lists.
+    const key = lowerPath.startsWith("/api/box-commands/")
+      ? ("commands" as const)
+      : lowerPath.startsWith(userPrefix)
+        ? STAMP_PATHS.find(([p]) => p === lowerPath.slice(userPrefix.length))?.[1]
+        : undefined;
+    if (key) {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         const held = this.replay.get(url);
         if (held && rung.stamps[key] !== "" && held.stamp === rung.stamps[key] && !this.safetyDue(key)) {
@@ -269,7 +273,6 @@ export class Doorbell {
           this.replay.delete(url);
         }
         return res;
-      }
     }
     return this.real(input, init);
   };

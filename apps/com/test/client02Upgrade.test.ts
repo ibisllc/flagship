@@ -9,7 +9,7 @@ import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes
 import { D1Storage, type D1Database, type DemoUserRecord } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { deriveIRK, ed } from "@flagship/protocol";
-import { APP_UPDATE_REQUIRED, handleGatedRecoveryFetch, UPDATE_APP_SENTENCES } from "@flagship/control-plane";
+import { APP_UPDATE_REQUIRED, UPDATE_APP_SENTENCES } from "@flagship/control-plane";
 import { STUDIO_OUTDATED_REASON } from "../src/builderRelay.js";
 
 // ---- the 0.2 apps' rule (main, 2026-10-20 release) ----
@@ -81,11 +81,6 @@ const call = async (env: ControlPlaneEnv, method: string, path: string, body?: u
     { stream: { sleep: async () => {} } },
   ))!;
 
-const V02_RECOVERY_REQUEST = {
-  request: { username: "alice", credentialId: "aa".repeat(16), wrappedUmk: "bb".repeat(40), wrappedUmkHash: "cc".repeat(32), issuedAt: Date.now() },
-  signature: "dd".repeat(64),
-};
-
 describe("0.2 app requests 0.3 refuses get an update sentence", () => {
   it("share accept: the retired account-key-attestation read answers 410 with the sentence", async () => {
     const { env, close } = await setup();
@@ -95,19 +90,6 @@ describe("0.2 app requests 0.3 refuses get an update sentence", () => {
       const b = (await r.json()) as { error: string; code: string };
       expect(b.code).toBe(APP_UPDATE_REQUIRED);
       expect(shownBy02Phone(b)).toBe(UPDATE_APP_SENTENCES.shareAccept);
-    } finally {
-      close();
-    }
-  });
-
-  it("cloud recovery: a 0.2 delete ({request, signature}) is told to update", async () => {
-    const { env, close } = await setup();
-    try {
-      const r = await call(env, "DELETE", "/api/recovery/by-username/alice", V02_RECOVERY_REQUEST);
-      expect(r.status).toBe(400);
-      const b = (await r.json()) as { error: string; code: string };
-      expect(b.code).toBe(APP_UPDATE_REQUIRED);
-      expect(shownBy02Phone(b)).toBe(UPDATE_APP_SENTENCES.recoverySave);
     } finally {
       close();
     }
@@ -131,19 +113,5 @@ describe("0.2 app requests 0.3 refuses get an update sentence", () => {
     } finally {
       close();
     }
-  });
-
-  it("recovery fetch from a 0.2 app (no passkey) on a 0.3 passkey record says to update, code unchanged for 0.3 apps", async () => {
-    const r = await handleGatedRecoveryFetch(
-      {
-        webauthnRecovery: { get: async () => ({ passkey: { coseHex: "00", alg: -7 }, credentialIdHex: "aa" }) },
-        recoveryProofSecret: "s".repeat(32),
-      } as never,
-      "alice",
-      { issuedAt: Date.now() },
-    );
-    expect(r.status).toBe(403);
-    expect((r.body as { code: string }).code).toBe("passkey-required");
-    expect(shownBy02Phone(r.body)).toBe(UPDATE_APP_SENTENCES.recoveryPasskey);
   });
 });

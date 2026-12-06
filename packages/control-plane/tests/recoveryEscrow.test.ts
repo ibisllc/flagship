@@ -23,7 +23,7 @@ import { handleEscrowChallenge, handleEscrowFetch } from "../src/recoveryEscrow.
 import { handleRecoverySignup } from "../src/recoverySignup.js";
 import { verifyRecoveryProof } from "../src/recoveryProofV3.js";
 import { encryptTotpSecret } from "../src/totp.js";
-import { passkeyFromAttestation } from "../src/webauthnRecovery.js";
+import { passkeyFromAttestation } from "../src/recoveryPasskey.js";
 import * as OTPAuth from "otpauth";
 import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
 import { SIGNUP_PASSKEY, signupBody } from "./support/signupBody.js";
@@ -129,7 +129,7 @@ describe("recovery records v4 per person on .com", () => {
 describe("the gated download's factor grant (pq-suites.md §32.2 R2)", () => {
   const KEK = "11".repeat(32);
   const SECRET = "rp3-secret";
-  async function held(totp: Uint8Array | null) {
+  async function held(totp: Uint8Array | null, previousUmkSeals: { umkEpoch: number; umkSeal: string }[] = []) {
     const pk = softPasskey("recovery.flagshipserver.com");
     const read = await passkeyFromAttestation(pk.attestationObject, pk.credentialIdHex, recoveryPasskeyPolicy("flagshipserver.com"));
     if (!("passkey" in read)) throw new Error("attestation");
@@ -138,7 +138,7 @@ describe("the gated download's factor grant (pq-suites.md §32.2 R2)", () => {
     const personId = hex(rnd(16));
     await records.stage({
       accountId, personId, escrowDigest: "dd".repeat(32), state: "staged", recipientKeyId: "ee".repeat(32), passkeyCredentialId: pk.credentialIdHex,
-      passkeyCoseHex: read.passkey.coseHex, passkeyAlg: read.passkey.alg, blob: "blob", umkSeal: "seal", umkEpoch: 1, createdAt: 1, updatedAt: 1,
+      passkeyCoseHex: read.passkey.coseHex, passkeyAlg: read.passkey.alg, blob: "blob", umkSeal: "seal", umkEpoch: 1 + previousUmkSeals.length, previousUmkSeals, createdAt: 1, updatedAt: 1,
     });
     await records.activate(accountId, personId, "dd".repeat(32), 1);
     const enc = totp ? await encryptTotpSecret(totp, KEK) : undefined;
@@ -162,6 +162,13 @@ describe("the gated download's factor grant (pq-suites.md §32.2 R2)", () => {
     const rp3 = (r.body as { rp3: string }).rp3;
     expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, h.personId, { recipientKeyId: "ee".repeat(32), totpRequired: false }, NOW)).toMatchObject({ personId: h.personId });
     expect(await verifyRecoveryProof(SECRET, rp3, h.accountId, hex(rnd(16)), { recipientKeyId: "ee".repeat(32), totpRequired: false }, NOW)).toBeNull();
+  });
+
+  it("mid-migration the download carries the person's earlier-epoch seals beside the current one (§33.5)", async () => {
+    const none = (await (await held(null)).fetch()).body as Record<string, unknown>;
+    expect([none.umkEpoch, none.previousUmkSeals]).toEqual([1, []]);
+    const mid = (await (await held(null, [{ umkEpoch: 1, umkSeal: "seal1" }])).fetch()).body as Record<string, unknown>;
+    expect([mid.umkSeal, mid.umkEpoch, mid.previousUmkSeals]).toEqual(["seal", 2, [{ umkEpoch: 1, umkSeal: "seal1" }]]);
   });
 
   it("needs the code too while TOTP is on, and the grant says so", async () => {

@@ -1,9 +1,6 @@
 // key-rotation: changing the account key (docs/account-key-rotation.md). Two accounts:
-//   - a throwaway real account, no box (lib/keyRotationFlow.ts, offline twin tests/keyRotation.test.ts): the admin
-//     key's recovery from the cloud escrow (a software passkey's record holding the wrapped admin root, the
-//     passkey-checked fetch's proof, a request, an admin's veto, a new request whose release is refused during the
-//     wait, its cancel), the release after the wait (the gym Worker shortens the 3-day wait with its gym-only
-//     GYM_ADMIN_ROOT_RECOVERY_WAIT_MS; without it, a SKIP naming that), then the hop built by the webapp's own rotator
+//   - a throwaway real account, no box (lib/keyRotationFlow.ts, offline twin tests/keyRotation.test.ts): the hop built
+//     by the webapp's own rotator
 //     with one device removed: `.com` swaps the keys, a replay applies nothing, the kept phone fetches its delivery
 //     device-signed, opens the new key and acknowledges, the lost device gets nothing and holds no grant;
 //   - the real account R and its box R1, with a share of A's home and a member id on an app there: the same hop, after
@@ -29,7 +26,7 @@ import {
   type Keypair,
 } from "@flagship/protocol";
 import { createRealAccount, pair, pods, rememberRealAccount, type Account, type Box } from "../../lib/fleet.js";
-import { CONTROL, SkipError, assert, http, postJson, short, sleep } from "../../lib/harness.js";
+import { CONTROL, assert, http, postJson, short, sleep } from "../../lib/harness.js";
 import { keyRotationFlow } from "../../lib/keyRotationFlow.js";
 import { appAidRolloverFor, appRolloverKeyPub, sendServerRekeys, shareRolloverFor, shareRolloverKeyPub, webappRekeyBuilders } from "../../lib/rekeyClient.js";
 import { openShareSession, shareServerWith } from "../../lib/shareWith.js";
@@ -38,8 +35,6 @@ import { installWhoami, waitServing } from "../gating.js";
 import { uninstall } from "../release03/util.js";
 import type { Group } from "../types.js";
 
-/** The longest admin-key wait the group sits through (the gym Worker's seam makes it about a minute). */
-export const MAX_RELEASE_WAIT_MS = 15 * 60_000;
 const APP_SLUG = "rollo";
 
 /** `member` joins `owner`'s app on `b` through an invite the owner's admin root signed, under its per-app id. */
@@ -81,20 +76,8 @@ export const keyRotation: Group = {
       aid: T.keys.aid,
       adminRoot: T.keys.adminRoot,
       readHeaders: (k) => accountReadHeaders(CONTROL, T.username, k),
-      expectedRecoveryWaitMs: 60_000,
     });
     if (!(await rec.check(`a throwaway real account (${T.username}): this admin device, a phone, a device to lose`, () => flow.addDevices()))) return;
-    const escrow = await rec.check("the admin key's escrow: no proof 401, a request waits, an admin vetoes, a new request can't be released early, cancel", () => flow.adminRootRecovery());
-    if (escrow) {
-      await rec.check("the admin root's release after the wait (the gym Worker's shortened wait); another key refused", async () => {
-        try {
-          return await flow.adminRootRelease({ maxWaitMs: MAX_RELEASE_WAIT_MS });
-        } catch (e) {
-          if ((e as { longWait?: boolean }).longWait) throw new SkipError(`${(e as Error).message}: the gym Worker needs GYM_ADMIN_ROOT_RECOVERY_WAIT_MS (the gym-0.5 branch's wrangler.gym.toml sets it)`);
-          throw e;
-        }
-      });
-    }
     if (await rec.check("the hop with the lost device removed, from the webapp's rotator: keys swapped, a replay applies nothing", () => flow.rotate())) {
       await rec.check("the kept phone fetches its delivery (device-signed), opens the new account key, acknowledges", () => flow.keptFollows());
       await rec.check("the lost device gets no delivery and holds no live grant", () => flow.lostCutOut());

@@ -90,8 +90,8 @@ export interface AccountDeletionDeps {
   acmeAccountKeyDelivery?: Pick<AcmeAccountKeyDeliveryStorage, "deleteByDomain">;
   serverHealth?: Pick<ServerHealthStorage, "delete">;
   webauthnRecovery?: WebauthnRecoveryStorage;
-  /** The admin's code check on the recovery download (recoveryTotp.ts), dropped with the record. */
-  recoveryTotp?: Pick<RecoveryTotpStorage, "delete">;
+  /** Every admin person's code check on their recovery download (recoveryTotp.ts), dropped with the account. */
+  recoveryTotp?: Pick<RecoveryTotpStorage, "deleteAccount">;
   pushTokens?: PushTokenStorage;
   serverOrders?: ServerOrderStorage;
   /** voi.ci: the account's custom names enter their wait and its codes are retired (docs/named-links.md). */
@@ -321,13 +321,6 @@ async function commitAccountHardDelete(
       /* swallow */
     }
   }
-  if (deps.recoveryTotp) {
-    try {
-      await deps.recoveryTotp.delete(username);
-    } catch {
-      /* swallow */
-    }
-  }
   if (deps.pushTokens) {
     try {
       const tokens = await deps.pushTokens.listByUser(username);
@@ -389,6 +382,7 @@ async function commitAccountHardDelete(
   if (authId !== undefined) {
     await deps.recoveryRecordsV4?.delete(authId);
     await deps.bootUnlockV3?.deleteAccount(authId);
+    await deps.recoveryTotp?.deleteAccount(authId);
     await deps.authStates!.deleteAccount(authId);
   }
   return { serversTornDown };

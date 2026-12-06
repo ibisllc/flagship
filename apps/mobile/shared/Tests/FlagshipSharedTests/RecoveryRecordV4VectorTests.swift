@@ -72,6 +72,8 @@ final class RecoveryRecordV4VectorTests: XCTestCase {
                     XCTAssertEqual(PqBin.hex(got.umk), out!["umk"]!.string, name)
                     XCTAssertEqual(PqBin.hex(got.srk), out!["srk"]!.string, name)
                 }
+            case "umk-open-any":
+                continue // the previous-epoch seals (§33.5): TS and the recovery surface now; the phones' recovery is P26.
             case "compare":
                 continue // derive-and-compare: TS and the recovery surface now; the phones' "Check my recovery" is P26.
             default:
