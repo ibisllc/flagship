@@ -268,35 +268,42 @@ describe("confirm-ready / abort control deposits", () => {
   });
 });
 
-describe("freezeMigration — the decommission deposit, session-validated", () => {
-  it("reuses the ServerDecommission order: session STK, final backup forced, matching disposition", async () => {
+describe("freezeMigration — the server.decommission command, session-validated", () => {
+  const account = { accountId: "acct", authState: { body: { servers: [{ serverId: "ab".repeat(16), domain: SERVER, stkEd: "aa".repeat(32) }] } } };
+
+  it("signs an after-migrate server.decommission command for the migrating server and posts { command }", async () => {
     const { calls, fetchImpl } = captureFetch();
-    const session = {
-      oldStkPubHex: "AA".repeat(32),
-      disposition: "wipe-after-handoff",
-    };
-    await freezeMigration(
-      { ...baseArgs(), session },
-      { fetch: fetchImpl, origin: "https://c.example", now: () => 1900 },
+    const signed: any[] = [];
+    const out = await freezeMigration(
+      { ...baseArgs(), session: { oldStkPubHex: "AA".repeat(32), disposition: "wipe-after-handoff" } },
+      {
+        fetch: fetchImpl, origin: "https://c.example", accountSession: account,
+        sign: async (p: any) => { signed.push(p); return { op: "server.decommission", serverId: "ab".repeat(16), payload: { ...p, opId: "x" } }; },
+      },
     );
     expect(calls[0]!.url).toBe(`https://c.example/api/server/${SERVER}/migration/freeze`);
-    const body = calls[0]!.body;
-    expect(body.order.podCanonical).toBe(SERVER);
-    expect(body.order.retiredStkPubHex).toBe("aa".repeat(32));
-    expect(body.order.finalBackup).toBe(true); // the final delta IS the point
-    expect(body.order.diskDisposition).toBe("wipe-after-handoff");
-    expect(body.auth.username).toBe("alice");
-    expect(body.signature).toMatch(/^[0-9a-f]{128}$/);
+    expect(signed).toEqual([{ mode: "after-migrate" }]);
+    expect(Object.keys(calls[0]!.body)).toEqual(["command"]);
+    expect(calls[0]!.body.command.op).toBe("server.decommission");
+    expect(calls[0]!.body.command.serverId).toBe("ab".repeat(16));
+    expect(out.command.payload.mode).toBe("after-migrate");
   });
 
-  it("keep-disposition session freezes with finalBackup still true", async () => {
+  it("refuses a server the account's state does not list, and a disposition that keeps the old box", async () => {
     const { calls, fetchImpl } = captureFetch();
-    await freezeMigration(
-      { ...baseArgs(), session: { oldStkPubHex: "bb".repeat(32), disposition: "keep" } },
-      { fetch: fetchImpl, origin: "https://c.example" },
-    );
-    expect(calls[0]!.body.order.finalBackup).toBe(true);
-    expect(calls[0]!.body.order.diskDisposition).toBe("keep");
+    await expect(
+      freezeMigration(
+        { ...baseArgs(), session: { oldStkPubHex: "aa".repeat(32), disposition: "wipe-after-handoff" } },
+        { fetch: fetchImpl, origin: "https://c.example", accountSession: { accountId: "acct", authState: { body: { servers: [] } } } },
+      ),
+    ).rejects.toThrow(/isn't in the account/);
+    await expect(
+      freezeMigration(
+        { ...baseArgs(), session: { oldStkPubHex: "bb".repeat(32), disposition: "keep" } },
+        { fetch: fetchImpl, origin: "https://c.example", accountSession: account },
+      ),
+    ).rejects.toThrow(/disposition/);
+    expect(calls.length).toBe(0);
   });
 });
 

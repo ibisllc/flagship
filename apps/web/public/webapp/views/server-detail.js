@@ -2394,7 +2394,7 @@ async function openMigrateDialog(body) {
     actionBtn.textContent = tr("Signing…");
     try {
       if (confirmFirst) await confirmMigrationReady(signerArgs());
-      // Freeze = the graceful-decommission deposit, session-validated. If this
+      // Freeze = the `server.decommission` command (after-migrate), session-validated. If this
       // half fails after confirm-ready landed, the next poll renders the
       // `ready` phase and the button retries the freeze alone.
       await freezeMigration({ ...signerArgs(), session: s });
