@@ -13,6 +13,10 @@ describe("boot unlock private relay settings", () => {
       `relay=https://a.example/ohttp\nrelay=https://b.example/\nrelay=https://c.example/\nkey=${KEY}\n`,
     );
   });
+  it("accepts an X-Wing key configuration (about 2.5k hex digits) and refuses an absurd one", () => {
+    expect(bootOhttpFile(cfg(["https://a.example/"], "a".repeat(2460)))).toContain("key=" + "a".repeat(2460));
+    expect(bootOhttpFile(cfg(["https://a.example/"], "a".repeat(4100)))).toBeNull();
+  });
   it("gives nothing without a key or a usable relay", () => {
     expect(bootOhttpFile(cfg(["https://a.example/"], null))).toBeNull();
     expect(bootOhttpFile(cfg(["https://a.example/ x"]))).toBeNull();

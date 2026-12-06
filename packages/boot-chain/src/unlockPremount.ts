@@ -302,7 +302,7 @@ relay_down() {
 }
 if _of="$(boot_file flagship-ohttp)"; then
     OHTTP_KEY="$(sed -n 's/^key=\\([0-9a-f]*\\)$/\\1/p' "$_of" | head -n1)"
-    if [ "\${#OHTTP_KEY}" -lt 16 ] || [ "\${#OHTTP_KEY}" -gt 1024 ]; then OHTTP_KEY=""; fi
+    if [ "\${#OHTTP_KEY}" -lt 16 ] || [ "\${#OHTTP_KEY}" -gt 4096 ]; then OHTTP_KEY=""; fi
     for _u in $(sed -n 's/^relay=\\(https:\\/\\/[A-Za-z0-9.:_~\\/-]*\\)$/\\1/p' "$_of" | head -n 3); do
         OHTTP_RELAYS="$OHTTP_RELAYS $_u"
     done
