@@ -156,14 +156,13 @@ export class AccessWrites {
 
   // ── the journal ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  async journalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts): Promise<boolean> {
-    const r = await this.ask<{ result: string }>("journal-add", { serviceRef, entry, ...facts, compact: true });
-    if (r.result === "kept") return true;
-    if (r.result === "held") return false;
+  async journalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts): Promise<{ kept: boolean; peers: string[] }> {
+    const r = await this.ask<{ result: string; app: { peers: string[] } }>("journal-add", { serviceRef, entry, ...facts, compact: true });
+    if (r.result === "kept" || r.result === "held") return { kept: r.result === "kept", peers: r.app.peers };
     if (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") {
       throw new Error("the access authority did not verify the recorded order");
     }
-    return false;
+    return { kept: false, peers: r.app.peers };
   }
 
   shadowJournalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts, preJournal: string, state: string, tsKept: boolean): void {

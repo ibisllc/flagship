@@ -41,6 +41,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/rollover-key-attestation-request/v1": "vectors: test-vectors/identity-rollover request (wrong key named; .com rolloverKeyAttestation.test.ts: removed device, other device id, never-rotated account, stale)",
   "flagship/identity-rollover-key/v1": "kdf: the per-relationship rollover key under the new account key (test-vectors/identity-rollover)",
   // ---- head receipts (pq-suites.md §26.7, §32.3; test-vectors/head-receipt, Q01 P46)
+  "flagship/access-execution/v1": "vectors: commandV1Vectors.test.ts and commandGateWiring.test.ts (different command, wrong signing box, changed timestamp, missing receipt)",
   "flagship/head-receipt/v1": "vectors: test-vectors/head-receipt receipt + freshness + crosscheck (tampered hash/version, uncertified key, issued outside the key's certificate, decision role, future, before restart, no trusted time)",
   "flagship/recovery-decision/v1": "vectors: test-vectors/head-receipt decision + crosscheck (outcome flipped, cancelBy tampered, unsigned, receipt role, uncertified key, conflicting outcomes)",
   "flagship/head-receipt-key/v1": "vectors: test-vectors/head-receipt cert (unpinned CA, CA key swapped, key id mismatch, key swapped, Ed25519 half only, over 90 days, expired, not yet valid)",
@@ -84,6 +85,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/device-revocation-list/v1": "bespoke: test-vectors/device-revocation-list (tampered ids, other account, unpinned key, window, future); keyd tests (TS + Rust)",
   "flagship/auth-time/v1": "bespoke AT-ENV-25; authTime.test.ts",
   "flagship/account-key-attestation/v1": "bespoke AT-ENV-26; serverShareAcceptAdmin.test.ts",
+  "flagship/account-key-attestation/v2": "vectors: serverShareAcceptAdmin.test.ts (altered proof, missing ML-DSA half, missing CA binding)",
   "flagship/service-blessing/v1": "bespoke AT-ENV-26; serviceBlessing.test.ts",
   "flagship/order/noop/v1": "bespoke AT-ENV-27 (every phone order type, cross-type replay)",
   "flagship/order/set-backup-policy/v1": "bespoke AT-ENV-27",

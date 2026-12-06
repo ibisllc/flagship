@@ -268,8 +268,10 @@ export class AccessJournal {
     if (w?.writes.mode === "rust") {
       // Rust verifies the entry's proof against the box's own people before it keeps it, and writes the file.
       return withFileLock(this.path, async () => {
-        const kept = await w.writes.journalAdd(serviceRef, e, w.facts(serviceRef));
-        if (kept) this.app(serviceRef).entries[entryKey(e)] = e;
+        const { kept, peers } = await w.writes.journalAdd(serviceRef, e, w.facts(serviceRef));
+        const app = this.app(serviceRef);
+        app.peers = peers;
+        if (kept) app.entries[entryKey(e)] = e;
         return kept;
       });
     }
