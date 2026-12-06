@@ -15,19 +15,7 @@ const fromHex = (s) => Uint8Array.from(Buffer.from(s, "hex"));
 const seq = (n, start, step) => Uint8Array.from({ length: n }, (_, i) => (start + i * step) & 0xff);
 const te = new TextEncoder();
 
-// RFC 9458 Appendix A, verbatim (the key configuration offers two AEADs; clients use the first suite we support).
-const rfc9458 = {
-  gatewaySecretHex: "3c168975674b2fa8e465970b79c8dcf09f1c741626480bd4c6162fc5b6a98e1a",
-  keyConfigHex: "01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003",
-  bhttpRequestHex: "00034745540568747470730b6578616d706c652e636f6d012f",
-  ephemeralSecretHex: "bc51d5e930bda26589890ac7032f70ad12e4ecb37abb1b65b1256c9c48999c73",
-  encapsulatedRequestHex:
-    "010020000100014b28f881333e7c164ffc499ad9796f877f4e1051ee6d31bad19dec96c208b4726374e469135906992e1268c594d2a10c695d858c40a026e7965e7d86b83dd440b2c0185204b4d63525",
-  bhttpResponseHex: "0140c8",
-  responseNonceHex: "c789e7151fcba46158ca84b04464910d",
-  encapsulatedResponseHex: "c789e7151fcba46158ca84b04464910d86f9013e404feea014e7be4a441f234f857fbd",
-};
-
+// The gateway key is an X-Wing seed (32 bytes); its public key is 1216 bytes, an encapsulation 1120 (pq-suites section 4).
 const gatewaySecret = seq(32, 0x11, 3);
 const keyId = 7;
 const gw = P.ohttpGatewayKey(keyId, gatewaySecret);
@@ -36,7 +24,7 @@ const keyConfigHex = hex(P.encodeOhttpKeyConfig(gw));
 const mkCase = (name, request, response, n) => {
   const reqBody = te.encode(request.bodyText ?? "");
   const bhttpReq = P.encodeBhttpRequest({ ...request, headers: request.headers, body: reqBody });
-  const eph = seq(32, 0x40 + n, 5);
+  const eph = seq(64, 0x40 + n, 5);
   const { encapsulated, context } = P.encapsulateOhttpRequest(gw, bhttpReq, eph);
   const bhttpRes = P.encodeBhttpResponse({ status: response.status, headers: response.headers, body: te.encode(response.bodyText ?? "") });
   const nonce = seq(16, 0x90 + n, 7);
@@ -50,7 +38,7 @@ const mkCase = (name, request, response, n) => {
     name,
     request: { ...reqRest, bodyText: request.bodyText ?? "" },
     bhttpRequestHex: hex(bhttpReq),
-    ephemeralSecretHex: hex(eph),
+    eseedHex: hex(eph),
     encapsulatedRequestHex: hex(encapsulated),
     response: { status: response.status, headers: response.headers, bodyText: response.bodyText ?? "" },
     bhttpResponseHex: hex(bhttpRes),
@@ -101,6 +89,26 @@ const cases = [
   ),
 ];
 
+function smallOrderConfig() {
+  const c = fromHex(keyConfigHex);
+  // The X25519 half is the last 32 bytes of the 1216-byte key: all zeros is a small-order point.
+  const out = Uint8Array.from(c);
+  out.fill(0, 3 + 1184, 3 + 1216);
+  return out;
+}
+function gatewayNegatives() {
+  const c0 = cases[0];
+  const good = fromHex(c0.encapsulatedRequestHex);
+  const flip = (b, i) => Uint8Array.from(b, (v, j) => (j === i ? v ^ 1 : v));
+  return [
+    { name: "unknown-key-id", code: "key", encapsulatedRequestHex: hex(Uint8Array.from([keyId + 1, ...good.subarray(1)])) },
+    { name: "x25519-kem-id", code: "key", encapsulatedRequestHex: hex(Uint8Array.from([...good.subarray(0, 1), 0x00, 0x20, ...good.subarray(3)])) },
+    { name: "too-short", code: "format", encapsulatedRequestHex: hex(good.subarray(0, 100)) },
+    { name: "tampered-encapsulation", code: "decrypt", encapsulatedRequestHex: hex(flip(good, 7 + 5)) },
+    { name: "tampered-ciphertext", code: "decrypt", encapsulatedRequestHex: hex(flip(good, good.length - 1)) },
+  ];
+}
+
 const encRes0 = fromHex(cases[0].encapsulatedResponseHex);
 const tampered = Uint8Array.from(encRes0);
 tampered[tampered.length - 1] ^= 0x01;
@@ -111,12 +119,17 @@ const negatives = {
     { name: "too-short", encapsulatedResponseHex: hex(encRes0.subarray(0, 20)) },
     { name: "wrong-nonce", encapsulatedResponseHex: hex(Uint8Array.from([...encRes0.subarray(0, 15), encRes0[15] ^ 0xff, ...encRes0.subarray(16)])) },
   ],
-  // Key configurations a client must refuse (no suite it supports, truncated).
+  // Key configurations a client must refuse: the classical suite (DHKEM X25519, id 0x0020), a P-256 KEM, an X-Wing key
+  // that is not a valid public key (small-order X25519 half), a suite we do not use, truncated.
   keyConfigs: [
+    { name: "x25519-kem", hex: "070020" + hex(seq(32, 3, 1)) + "000400010001" },
     { name: "p256-kem", hex: "07001000" + "04".padEnd(130, "a") + "000400010001" },
-    { name: "chacha-only", hex: hex(Uint8Array.from([...fromHex(keyConfigHex).subarray(0, 35), 0x00, 0x04, 0x00, 0x01, 0x00, 0x03])) },
+    { name: "small-order-x25519-half", hex: hex(smallOrderConfig()) },
+    { name: "chacha-only", hex: hex(Uint8Array.from([...fromHex(keyConfigHex).subarray(0, 1219), 0x00, 0x04, 0x00, 0x01, 0x00, 0x03])) },
     { name: "truncated", hex: keyConfigHex.slice(0, 40) },
   ],
+  // Encapsulated requests the gateway must refuse (error code in `code`).
+  requests: gatewayNegatives(),
 };
 for (const k of negatives.keyConfigs) {
   if (P.parseOhttpKeyConfig(fromHex(k.hex)) !== null) throw new Error(`negative key config ${k.name} parsed`);
@@ -124,8 +137,7 @@ for (const k of negatives.keyConfigs) {
 
 const vectors = {
   description:
-    "OHTTP (RFC 9458) with Binary HTTP (RFC 9292), suite X25519/HKDF-SHA256/AES-128-GCM. Generated by scripts/gen-ohttp-vectors.mjs; docs/outbound-proxy.md.",
-  rfc9458,
+    "OHTTP (RFC 9458) with Binary HTTP (RFC 9292), suite X-Wing (HPKE KEM 0x647a) / HKDF-SHA256 / AES-128-GCM; the classical X25519 suite is refused. Gateway key = a 32-byte X-Wing seed. Generated by scripts/gen-ohttp-vectors.mjs; docs/outbound-proxy.md.",
   gateway: { keyId, secretHex: hex(gatewaySecret), publicKeyHex: hex(gw.publicKey), keyConfigHex },
   cases,
   negatives,

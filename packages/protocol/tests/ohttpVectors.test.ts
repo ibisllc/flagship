@@ -32,18 +32,16 @@ describe("OHTTP shared vectors", () => {
   const cfg = ohttpKeyConfigFromHex(V.gateway.keyConfigHex)!;
   const gw = ohttpGatewayKey(V.gateway.keyId, h(V.gateway.secretHex));
 
-  it("the RFC 9458 example still reproduces", () => {
-    const c = parseOhttpKeyConfig(h(V.rfc9458.keyConfigHex))!;
-    const { encapsulated, context } = encapsulateOhttpRequest(c, h(V.rfc9458.bhttpRequestHex), h(V.rfc9458.ephemeralSecretHex));
-    expect(x(encapsulated)).toBe(V.rfc9458.encapsulatedRequestHex);
-    expect(x(decapsulateOhttpResponse(context, h(V.rfc9458.encapsulatedResponseHex)))).toBe(V.rfc9458.bhttpResponseHex);
+  it("the key config is an X-Wing key (1216 bytes), the seed derives it", () => {
+    expect(cfg.publicKey.length).toBe(1216);
+    expect(x(gw.publicKey)).toBe(V.gateway.publicKeyHex);
   });
 
   for (const c of V.cases) {
     it(`case ${c.name}: client bytes, gateway and response`, () => {
       const bhttp = encodeBhttpRequest({ ...c.request, body: te.encode(c.request.bodyText) });
       expect(x(bhttp)).toBe(c.bhttpRequestHex);
-      const { encapsulated, context } = encapsulateOhttpRequest(cfg, bhttp, h(c.ephemeralSecretHex));
+      const { encapsulated, context } = encapsulateOhttpRequest(cfg, bhttp, h(c.eseedHex));
       expect(x(encapsulated)).toBe(c.encapsulatedRequestHex);
       const g = decapsulateOhttpRequest([gw], encapsulated);
       expect(x(encapsulateOhttpResponse(g.context, h(c.bhttpResponseHex), h(c.responseNonceHex)))).toBe(c.encapsulatedResponseHex);
@@ -56,9 +54,15 @@ describe("OHTTP shared vectors", () => {
 
   it("refuses the negative responses and key configurations", () => {
     const c0 = V.cases[0];
-    const { context } = encapsulateOhttpRequest(cfg, h(c0.bhttpRequestHex), h(c0.ephemeralSecretHex));
+    const { context } = encapsulateOhttpRequest(cfg, h(c0.bhttpRequestHex), h(c0.eseedHex));
     for (const n of V.negatives.responses) expect(() => decapsulateOhttpResponse(context, h(n.encapsulatedResponseHex))).toThrow();
     for (const k of V.negatives.keyConfigs) expect(parseOhttpKeyConfig(h(k.hex))).toBeNull();
+  });
+
+  it("the gateway refuses the negative requests with their codes (the classical suite among them)", () => {
+    for (const n of V.negatives.requests) {
+      expect(() => decapsulateOhttpRequest([gw], h(n.encapsulatedRequestHex)), n.name).toThrow(expect.objectContaining({ code: n.code }));
+    }
   });
 });
 

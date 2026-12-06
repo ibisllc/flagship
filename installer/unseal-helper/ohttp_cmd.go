@@ -94,14 +94,14 @@ func runOhttpOpen(args []string, stdout io.Writer) error {
 		return err
 	}
 	ctxRaw, err := hex.DecodeString(strings.TrimSpace(string(ctxHex)))
-	if err != nil || len(ctxRaw) != 48 {
+	if err != nil || len(ctxRaw) != ohttp.ContextLen {
 		return fmt.Errorf("malformed context file")
 	}
 	enc, err := os.ReadFile(*responseFile)
 	if err != nil {
 		return err
 	}
-	res, err := ohttp.DecapsulateResponse(ohttp.Context{Enc: ctxRaw[:32], Secret: ctxRaw[32:]}, enc)
+	res, err := ohttp.DecapsulateResponse(ohttp.Context{Enc: ctxRaw[:ohttp.EncLen], Secret: ctxRaw[ohttp.EncLen:]}, enc)
 	if err != nil {
 		return err
 	}

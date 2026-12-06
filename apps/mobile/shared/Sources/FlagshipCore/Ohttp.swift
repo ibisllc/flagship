@@ -3,17 +3,18 @@ import CryptoKit
 import Security
 
 /// Oblivious HTTP (RFC 9458) with Binary HTTP (RFC 9292), the Swift twin of packages/protocol/src/ohttp.ts.
-/// One suite: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM. HPKE base mode is built from CryptoKit's
-/// primitives (not `HPKE.Sender`) so the ephemeral key and the response nonce can be fixed for the shared vectors;
-/// a test checks CryptoKit's own `HPKE.Recipient` opens what this seals.
+/// One suite: the X-Wing KEM (ML-KEM-768 + X25519, HPKE id 0x647a), HKDF-SHA256, AES-128-GCM; the classical
+/// DHKEM(X25519) suite is refused (pq-inventory B-14). X-Wing is `PqPrim` (CFlagshipPQ, any OS version), so HPKE base
+/// mode is built by hand: X-Wing's 32-byte shared secret feeds the key schedule directly. The encapsulation seed and
+/// the response nonce can be fixed for the shared vectors.
 public enum Ohttp {
     public static let requestMediaType = "message/ohttp-req"
     public static let responseMediaType = "message/ohttp-res"
-    public static let kemX25519 = 0x0020
+    public static let kemXWing = 0x647a
     public static let kdfHkdfSha256 = 0x0001
     public static let aeadAes128Gcm = 0x0001
 
-    static let nk = 16, nn = 12, nh = 32, nenc = 32
+    static let nk = 16, nn = 12, nh = 32, nenc = 1120, npk = 1216, neseed = 64
     static let secretLen = max(nn, nk)
 
     public enum Failure: Error, Equatable { case key, format, decrypt }
@@ -23,8 +24,7 @@ public enum Ohttp {
     static func u16(_ n: Int) -> [UInt8] { [UInt8((n >> 8) & 0xff), UInt8(n & 0xff)] }
     static func utf8(_ s: String) -> [UInt8] { Array(s.utf8) }
 
-    static let kemSuite = utf8("KEM") + u16(kemX25519)
-    static let hpkeSuite = utf8("HPKE") + u16(kemX25519) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm)
+    static let hpkeSuite = utf8("HPKE") + u16(kemXWing) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm)
     static let hpkeV1 = utf8("HPKE-v1")
 
     static func hmac(_ key: [UInt8], _ data: [UInt8]) -> [UInt8] {
@@ -51,11 +51,6 @@ public enum Ohttp {
         hkdfExpand(prk: prk, info: u16(length) + hpkeV1 + suite + utf8(label) + info, length: length)
     }
 
-    static func kemSharedSecret(dh: [UInt8], enc: [UInt8], pkR: [UInt8]) -> [UInt8] {
-        let eaePrk = labeledExtract(kemSuite, salt: [], label: "eae_prk", ikm: dh)
-        return labeledExpand(kemSuite, prk: eaePrk, label: "shared_secret", info: enc + pkR, length: 32)
-    }
-
     struct Context { var key: [UInt8]; var baseNonce: [UInt8]; var exporterSecret: [UInt8] }
 
     static func keySchedule(sharedSecret: [UInt8], info: [UInt8]) -> Context {
@@ -70,12 +65,6 @@ public enum Ohttp {
 
     static func export(_ c: Context, _ exporterContext: [UInt8], _ length: Int) -> [UInt8] {
         labeledExpand(hpkeSuite, prk: c.exporterSecret, label: "sec", info: exporterContext, length: length)
-    }
-
-    static func dh(_ priv: [UInt8], _ pub: [UInt8]) throws -> [UInt8] {
-        let sk = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: priv)
-        let pk = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: pub)
-        return try sk.sharedSecretFromKeyAgreement(with: pk).withUnsafeBytes { Array($0) }
     }
 
     static func seal(key: [UInt8], nonce: [UInt8], _ plaintext: [UInt8]) throws -> [UInt8] {
@@ -93,7 +82,7 @@ public enum Ohttp {
 
     public struct KeyConfig: Equatable, Sendable {
         public var keyId: UInt8
-        /// X25519 public key, 32 bytes.
+        /// X-Wing public key, 1216 bytes.
         public var publicKey: [UInt8]
         public init(keyId: UInt8, publicKey: [UInt8]) { self.keyId = keyId; self.publicKey = publicKey }
     }
@@ -101,23 +90,25 @@ public enum Ohttp {
     public struct GatewayKey: Sendable {
         public var config: KeyConfig
         public var privateKey: [UInt8]
+        /// `privateKey` is the 32-byte X-Wing seed.
         public init(keyId: UInt8, privateKey: [UInt8]) throws {
-            let sk = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateKey)
+            let kp = try PqHybrid.hybridSealKeygen(seed: privateKey)
             self.privateKey = privateKey
-            self.config = KeyConfig(keyId: keyId, publicKey: Array(sk.publicKey.rawRepresentation))
+            self.config = KeyConfig(keyId: keyId, publicKey: kp.publicKey)
         }
     }
 
     public static func encodeKeyConfig(_ c: KeyConfig) -> [UInt8] {
-        [c.keyId] + u16(kemX25519) + c.publicKey + u16(4) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm)
+        [c.keyId] + u16(kemXWing) + c.publicKey + u16(4) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm)
     }
 
-    /// One key configuration; nil unless it offers our KEM and suite.
+    /// One key configuration; nil unless it offers the X-Wing KEM (a valid public key) and our suite.
     public static func parseKeyConfig(_ b: [UInt8]) -> KeyConfig? {
-        guard b.count >= 1 + 2 + nenc + 2 else { return nil }
-        guard (Int(b[1]) << 8 | Int(b[2])) == kemX25519 else { return nil }
-        let pk = Array(b[3..<(3 + nenc)])
-        var o = 3 + nenc
+        guard b.count >= 1 + 2 + npk + 2 else { return nil }
+        guard (Int(b[1]) << 8 | Int(b[2])) == kemXWing else { return nil }
+        let pk = Array(b[3..<(3 + npk)])
+        guard (try? PqHybrid.parseHybridSealPublicKey(pk)) != nil else { return nil }
+        var o = 3 + npk
         let len = Int(b[o]) << 8 | Int(b[o + 1])
         o += 2
         guard len % 4 == 0, o + len == b.count else { return nil }
@@ -140,19 +131,22 @@ public enum Ohttp {
     static let requestLabel = utf8("message/bhttp request")
     static let responseLabel = utf8("message/bhttp response")
 
-    static func header(_ keyId: UInt8) -> [UInt8] { [keyId] + u16(kemX25519) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm) }
+    static func header(_ keyId: UInt8) -> [UInt8] { [keyId] + u16(kemXWing) + u16(kdfHkdfSha256) + u16(aeadAes128Gcm) }
 
     /// What a side keeps to seal or open the response.
     public struct ResponseContext: Sendable { public var enc: [UInt8]; public var secret: [UInt8] }
 
-    /// Client: encrypt a Binary HTTP request for the gateway. `ephemeralPrivateKey` is a test seam.
-    public static func encapsulateRequest(_ config: KeyConfig, _ request: [UInt8], ephemeralPrivateKey: [UInt8]? = nil) throws
+    /// Client: encrypt a Binary HTTP request for the gateway. `eseed` (64 bytes) is a test seam.
+    public static func encapsulateRequest(_ config: KeyConfig, _ request: [UInt8], eseed: [UInt8]? = nil) throws
         -> (encapsulated: [UInt8], context: ResponseContext) {
-        let skE = try ephemeralPrivateKey.map { try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) } ?? Curve25519.KeyAgreement.PrivateKey()
-        let enc = Array(skE.publicKey.rawRepresentation)
-        let shared = try dh(Array(skE.rawRepresentation), config.publicKey)
+        let seed = eseed ?? PqBin.random(neseed)
+        guard seed.count == neseed else { throw Failure.format }
+        guard (try? PqHybrid.parseHybridSealPublicKey(config.publicKey)) != nil,
+              var kem = PqPrim.xwingEncapsulate(config.publicKey, seed) else { throw Failure.key }
+        defer { PqBin.zero(&kem.ss) }
+        let enc = kem.ct
         let hdr = header(config.keyId)
-        let ctx = keySchedule(sharedSecret: kemSharedSecret(dh: shared, enc: enc, pkR: config.publicKey), info: requestLabel + [0] + hdr)
+        let ctx = keySchedule(sharedSecret: kem.ss, info: requestLabel + [0] + hdr)
         let ct = try seal(key: ctx.key, nonce: ctx.baseNonce, request)
         return (hdr + enc + ct, ResponseContext(enc: enc, secret: export(ctx, responseLabel, secretLen)))
     }
@@ -161,13 +155,14 @@ public enum Ohttp {
     public static func decapsulateRequest(_ keys: [GatewayKey], _ e: [UInt8]) throws -> (request: [UInt8], context: ResponseContext) {
         guard e.count >= 7 + nenc + 16 else { throw Failure.format }
         let kem = Int(e[1]) << 8 | Int(e[2]), kdf = Int(e[3]) << 8 | Int(e[4]), aead = Int(e[5]) << 8 | Int(e[6])
-        guard let key = keys.first(where: { $0.config.keyId == e[0] }), kem == kemX25519, kdf == kdfHkdfSha256, aead == aeadAes128Gcm else {
+        guard let key = keys.first(where: { $0.config.keyId == e[0] }), kem == kemXWing, kdf == kdfHkdfSha256, aead == aeadAes128Gcm else {
             throw Failure.key
         }
         let hdr = Array(e[0..<7]), enc = Array(e[7..<(7 + nenc)]), ct = Array(e[(7 + nenc)...])
         do {
-            let shared = try dh(key.privateKey, enc)
-            let ctx = keySchedule(sharedSecret: kemSharedSecret(dh: shared, enc: enc, pkR: key.config.publicKey), info: requestLabel + [0] + hdr)
+            guard var ss = PqPrim.xwingDecapsulate(enc, key.privateKey) else { throw Failure.decrypt }
+            defer { PqBin.zero(&ss) }
+            let ctx = keySchedule(sharedSecret: ss, info: requestLabel + [0] + hdr)
             let request = try open(key: ctx.key, nonce: ctx.baseNonce, ct)
             return (request, ResponseContext(enc: enc, secret: export(ctx, responseLabel, secretLen)))
         } catch {
