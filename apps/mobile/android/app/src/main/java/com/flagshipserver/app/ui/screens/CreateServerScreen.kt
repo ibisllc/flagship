@@ -1449,9 +1449,10 @@ internal suspend fun mintRecipeBundle(
     // The recipe goes to Studio: also make the Studio confirm key sent beside it.
     forStudio: Boolean = false,
     proxySigner: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
-    // The recipe's signed account pin; a seam because the credential needs the AndroidKeyStore.
-    authPinFor: suspend (serverDomain: String, serial: String) -> kotlinx.serialization.json.JsonObject? = { d, s ->
-        com.flagshipserver.app.core.pq.RecipeAuthPin.forThisPhone(d, s, FSStrings.get(R.string.authorize_flagship))
+    // Reserves the server's join slot and signs the recipe's account pin over the head that holds it (§28.12); a seam
+    // because the credential needs the AndroidKeyStore.
+    authPinFor: suspend (serverDomain: String, serial: String, join: com.flagshipserver.app.core.pq.ServerJoinRequest) -> kotlinx.serialization.json.JsonObject? = { d, s, j ->
+        com.flagshipserver.app.core.pq.RecipeAuthPin.forThisPhone(d, s, j, FSStrings.get(R.string.authorize_flagship))
     },
 ): MintedBundle {
     // Only an admin device of the account adds servers, and only opening the
@@ -1665,7 +1666,11 @@ internal suspend fun mintRecipeBundle(
         },
         debugGrant = debugGrantSibling,
         enrollmentKeyHex = enrollment.secretHex,
-        authPin = authPinFor(serverDomain, serial),
+        authPin = authPinFor(serverDomain, serial, com.flagshipserver.app.core.pq.ServerJoinRequest(
+            enrolmentSecret = requireNotNull(HexUtil.decode(enrollment.secretHex)),
+            expiresAt = expiresAt,
+            unlockMode = if (bootUnlockMode == "approve") "approve" else "lease",
+        )),
         outboundProxy = proxySibling,
         outboundProxyCredentials = proxySibling?.let { outboundProxy?.credentials() },
     )

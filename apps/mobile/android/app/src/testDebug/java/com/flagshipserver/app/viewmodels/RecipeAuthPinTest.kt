@@ -24,12 +24,19 @@ class RecipeAuthPinTest {
         val pin = v["pin"]!!.jsonObject
         fun s(k: String) = pin[k]!!.jsonPrimitive.content
         fun n(k: String) = pin[k]!!.jsonPrimitive.long
-        val body = RecipeAuthPin.body(s("accountId"), s("genesisHash"), n("headVersion"), s("headHash"), s("serverDomain"), s("serial"), n("issuedAt"))
+        val body = RecipeAuthPin.body(s("accountId"), s("genesisHash"), n("headVersion"), s("headHash"), s("serverDomain"), s("serial"), s("joinKeyId"), n("issuedAt"))
         val record = v["record"]!!.jsonObject
         val result = AuthState.verifyCredentialSignature(
             record["edPub"]!!.jsonPrimitive.content, record["mldsaPub"]!!.jsonPrimitive.content, RecipeAuthPin.TAG,
             AuthState.canonicalJson(body).toByteArray(Charsets.UTF_8), pin["sig"]!!.jsonObject,
         )
         assertEquals("ok", result)
+        // The reserved slot's key derives from the recipe's enrolment secret as in the box's TypeScript (§28.12).
+        val joinKey = v["joinKey"]!!.jsonObject
+        fun k(o: JsonObject, name: String) = o[name]!!.jsonPrimitive.content
+        val secret = requireNotNull(com.flagshipserver.app.core.HexUtil.decode(k(joinKey, "enrolmentSecretHex")))
+        val key = com.flagshipserver.app.core.pq.ServerSlot.joinKey(secret)
+        for (name in listOf("id", "edPub", "mldsaPub")) assertEquals(k(joinKey, name), k(key, name))
+        assertEquals(s("joinKeyId"), k(key, "id"))
     }
 }

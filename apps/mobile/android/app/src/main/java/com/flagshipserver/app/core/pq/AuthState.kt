@@ -19,6 +19,9 @@ object AuthState {
     const val TAG_AUTH_STATE = "flagship/auth-state/v1"
     const val TAG_RECOVERY_PROPOSAL = "flagship/recovery-proposal/v1"
     const val TAG_RECOVERY_CANCEL = "flagship/recovery-cancel/v1"
+    const val TAG_SERVER_JOIN = "flagship/server-join/v1"
+    /** §28.12: a join slot lives no longer than the longest recipe (24 h). */
+    const val JOIN_SLOT_MAX_MS = 86_400_000L
     const val TAG_CREDENTIAL_ID = "flagship/credential-id/v1"
     const val TAG_CREDENTIAL_RECORD = "flagship/credential-record/v1"
     const val SKEW_MS = 300_000L
@@ -26,8 +29,8 @@ object AuthState {
     const val RECOVERY_DELAY_SEC = 259_200L
     const val MAX_SAFE = 9_007_199_254_740_991L
     private val ZERO_HASH = "0".repeat(64)
-    private val TRANSITIONS = listOf("genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire")
-    private val ROLES = listOf("credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new")
+    private val TRANSITIONS = listOf("genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire", "server-join")
+    private val ROLES = listOf("credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new", "join-slot", "server")
     private val LEVELS = listOf("admin", "member")
     private val KINDS = listOf("phone", "watch", "browser", "key-surface", "share")
     private val CUSTODY = listOf("software", "hardware-wrapped", "hardware")
@@ -43,6 +46,7 @@ object AuthState {
     private const val CAP_PERMISSIONS = 64
     private const val CAP_RECORDS = 16
     private const val CAP_SIGS = 3
+    private const val CAP_SLOTS = 16
     private const val CAP_BODY_BYTES = 262_144
     private val HEX_DIGITS = Regex("^[0-9a-f]*$")
     /** `rp3` is `.com`'s own factor grant (§32.2); verifiers only bound its shape. */
@@ -261,12 +265,26 @@ object AuthState {
         ensure(sorted(creds.map { s(it, "id") }))
         return creds.map { obj(it) }
     }
+    /** §28.12 reserved join slots, sorted by domain. */
+    private fun parseSlots(v: JsonElement?) {
+        val slots = v as? JsonArray ?: no("bad-encoding")
+        ensure(slots.isNotEmpty() && slots.size <= CAP_SLOTS)
+        for (e in slots) {
+            val m = obj(e)
+            exactKeys(m, listOf("domain", "enrolKey", "expiresAt", "unlockMode", "by"), listOf("replaces"))
+            ensure(isDnsName(s(m, "domain")) && m["expiresAt"].time() && s(m, "unlockMode") in listOf("approve", "lease") &&
+                hex(m["by"], 32) && (m["replaces"]?.let { hex(it, 32) } ?: true))
+            parseSignerKey(m["enrolKey"])
+        }
+        ensure(sorted(slots.map { s(it, "domain") }))
+    }
+
     private fun parseBody(b: JsonElement?, gym: Boolean) {
         val o = obj(b)
         if (o["v"].safeInt() != 1L || o["v"].str() != null) throw Refusal("unsupported-version", gotString(o["v"]))
         if (s(o, "transition") !in TRANSITIONS) throw Refusal("unsupported-version", gotString(o["transition"]))
         exactKeys(o, listOf("v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-            "people", "recoveryDelaySec", "servers", "credentials"), listOf("policy"))
+            "people", "recoveryDelaySec", "servers", "credentials"), listOf("policy", "slots"))
         ensure(hex(o["accountId"], 16) && o["version"].pos() && hex(o["prevHash"], 32) && o["issuedAt"].time() && o["umkEpoch"].pos())
         parseSignerKey(o["umkProofKey"])
         val r = obj(o["accountBackupRecipient"])
@@ -288,6 +306,7 @@ object AuthState {
         }
         ensure(sorted(servers.map { s(it, "serverId") }))
         parseEntries(o["credentials"], CAP_CREDENTIALS)
+        o["slots"]?.let { parseSlots(it) }
         ensure(canonBytes(o).size <= CAP_BODY_BYTES)
         o["policy"]?.let { p ->
             val pm = obj(p)
@@ -423,7 +442,8 @@ object AuthState {
         val body = obj(hop["body"])
         val (merged, fresh) = resolveRecords(arr(body, "credentials"), arr(prev?.body, "credentials"), arr(hop, "records"), store)
         if (!sigKeyOk(s(body["umkProofKey"], "edPub"), s(body["umkProofKey"], "mldsaPub")) ||
-            !arr(body, "servers").all { sigKeyOk(s(it, "stkEd"), s(it, "stkMldsa")) }
+            !arr(body, "servers").all { sigKeyOk(s(it, "stkEd"), s(it, "stkMldsa")) } ||
+            !arr(body, "slots").all { sigKeyOk(s(it["enrolKey"], "edPub"), s(it["enrolKey"], "mldsaPub")) }
         ) {
             no("bad-public-key")
         }
@@ -441,6 +461,12 @@ object AuthState {
         }
         if (n(body, "issuedAt") > now + SKEW_MS) no("not-yet-valid")
         val sigs = arr(hop, "sigs")
+        if (prev != null && transition == "server-join") {
+            checkServerJoin(prev, body, sigs)
+            checkKindsAndPeople(body)
+            checkInvariants(body)
+            return State(body, stateHash(body), merged)
+        }
         checkSigners(prev, body, sigs, merged)
         checkScope(prev?.body, body, sigs)
         checkInvariants(body)
@@ -530,6 +556,81 @@ object AuthState {
         }
     }
 
+    /** The bytes a `server-join` signer signs (§28.12): [role] is `slot` or `server`. */
+    fun serverJoinMessage(role: String, accountId: String, joinStateHash: String): ByteArray =
+        "$TAG_SERVER_JOIN|$role|$accountId|$joinStateHash".toByteArray(Charsets.UTF_8)
+
+    /** §28.12: the state a `server-join` makes from [prev], computed the same by every verifier. */
+    fun applyServerJoin(prev: JsonObject, entry: JsonObject, issuedAt: Long): JsonObject {
+        val domain = s(entry, "domain")
+        val slot = arr(prev, "slots").firstOrNull { s(it, "domain") == domain } ?: no("slot-unavailable")
+        val gone = slot["replaces"].str()
+        val servers = (arr(prev, "servers").filter { s(it, "domain") != domain && s(it, "serverId") != gone } + entry).sortedBy { s(it, "serverId") }
+        val lease = if (s(entry, "unlockMode") == "lease") "lease:${s(entry, "serverId")}" else null
+        val credentials = arr(prev, "credentials").mapNotNull { c ->
+            var permissions = perms(c).filter { gone == null || parsePermission(it)?.second != gone }
+            if (lease != null && s(c, "id") == s(slot, "by") && lease !in permissions) permissions = (permissions + lease).sorted()
+            val shared = (c["servers"] as? JsonArray)?.filter { gone == null || it.str() != gone }
+            if (permissions.isEmpty() || shared?.isEmpty() == true) return@mapNotNull null
+            val next = with(c, mapOf("permissions" to JsonArray(permissions.map { JsonPrimitive(it) })))
+            if (shared != null) with(next, mapOf("servers" to JsonArray(shared))) else next
+        }
+        val slots = arr(prev, "slots").filter { s(it, "domain") != domain }
+        val body = with(prev, mapOf(
+            "version" to JsonPrimitive(n(prev, "version") + 1), "prevHash" to JsonPrimitive(stateHash(prev)),
+            "transition" to JsonPrimitive("server-join"), "issuedAt" to JsonPrimitive(issuedAt),
+            "servers" to JsonArray(servers), "credentials" to JsonArray(credentials),
+        ))
+        return if (slots.isEmpty()) without(body, "slots") else with(body, mapOf("slots" to JsonArray(slots)))
+    }
+
+    /** §28.12: exactly one slot filled, unexpired, its reserver still `admin`; signed by the slot key and the new STK. */
+    private fun checkServerJoin(prev: State, body: JsonObject, sigs: List<JsonObject>) {
+        val left = arr(body, "slots").map { s(it, "domain") }.toSet()
+        val filled = arr(prev.body, "slots").filter { s(it, "domain") !in left }
+        if (filled.size != 1) no("slot-unavailable")
+        val slot = filled[0]
+        val issued = n(body, "issuedAt")
+        if (issued > n(slot, "expiresAt")) no("expired")
+        if (credentialIn(prev.body, s(slot, "by"), issued)?.let { "admin" in perms(it) } != true) no("permission-denied")
+        val domain = s(slot, "domain")
+        val entry = arr(body, "servers").firstOrNull { s(it, "domain") == domain } ?: no("auth-state-scope")
+        val held = arr(prev.body, "servers").firstOrNull { s(it, "domain") == domain }
+        val roles = sigs.map { s(it, "role") }
+        if (roles.size != 2 || "join-slot" !in roles || "server" !in roles) no("auth-state-signers")
+        val hash = stateHash(body)
+        val stk = JsonObject(mapOf("edPub" to JsonPrimitive(s(entry, "stkEd")), "mldsaPub" to JsonPrimitive(s(entry, "stkMldsa"))))
+        for (sg in sigs) {
+            requireHalves(sg)
+            val server = s(sg, "role") == "server"
+            val r = verifySig(if (server) stk else slot["enrolKey"], TAG_SERVER_JOIN,
+                serverJoinMessage(if (server) "server" else "slot", s(body, "accountId"), hash), sg)
+            if (r != "ok") no(r)
+        }
+        if (held?.get("serverId").str() != slot["replaces"].str() || s(entry, "unlockMode") != s(slot, "unlockMode") ||
+            arr(prev.body, "servers").any { s(it, "serverId") == s(entry, "serverId") && s(it, "domain") != domain }
+        ) {
+            no("auth-state-scope")
+        }
+        if (!same(applyServerJoin(prev.body, entry, issued), body)) no("auth-state-scope")
+    }
+
+    /** §28.12: the slots a `change` adds or alters. */
+    private fun checkNewSlots(prev: JsonObject, next: JsonObject, signer: String) {
+        val issued = n(next, "issuedAt")
+        for (slot in arr(next, "slots")) {
+            val domain = s(slot, "domain")
+            val before = arr(prev, "slots").firstOrNull { s(it, "domain") == domain }
+            if (before != null && same(before, slot)) continue
+            val held = arr(next, "servers").firstOrNull { s(it, "domain") == domain }
+            if (s(slot, "by") != signer || held?.get("serverId").str() != slot["replaces"].str() || n(slot, "expiresAt") <= issued ||
+                n(slot, "expiresAt") > issued + JOIN_SLOT_MAX_MS + SKEW_MS
+            ) {
+                no("auth-state-scope")
+            }
+        }
+    }
+
     /** §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state. */
     private fun checkKindsAndPeople(b: JsonObject) {
         val ids = arr(b, "servers").map { s(it, "serverId") }.toSet()
@@ -574,7 +675,7 @@ object AuthState {
         checkKindsAndPeople(b)
         val credCred = s(sigs.firstOrNull { s(it, "role") == "credential" }, "cred")
         if (prev == null) {
-            if (n(b, "umkEpoch") != 1L) no("auth-state-scope")
+            if (n(b, "umkEpoch") != 1L || b["slots"] != null) no("auth-state-scope")
             // Only the founder's own person may carry a factor set at genesis.
             val founderPerson = arr(b, "credentials").firstOrNull { s(it, "id") == credCred }?.get("person").str()
             for (q in arr(b, "people")) if (q["recovery"] != null && q["id"].str() != founderPerson) no("auth-state-scope")
@@ -591,9 +692,10 @@ object AuthState {
                     if (q["id"].str() == signerPerson) continue
                     if (!same(prevPeople[s(q, "id")]?.get("recovery"), q["recovery"])) no("auth-state-scope")
                 }
+                checkNewSlots(prev, b, credCred)
             }
             "umk-rotate" -> {
-                keep("servers", "policy", "recoveryDelaySec", "people")
+                keep("servers", "slots", "policy", "recoveryDelaySec", "people")
                 if (n(b, "umkEpoch") != n(prev, "umkEpoch") + 1 || s(b["umkProofKey"], "id") == s(prev["umkProofKey"], "id") ||
                     s(b["accountBackupRecipient"], "keyId") == s(prev["accountBackupRecipient"], "keyId")
                 ) {
