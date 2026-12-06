@@ -3,15 +3,17 @@
 // phone's address but only ciphertext, and `.com` sees the spend but only the relay's address
 // (docs/outbound-proxy.md "OHTTP", docs/payments-privacy-and-rails.md §5.4).
 //
-// One suite: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM (RFC 9180 ids 0x0020 / 0x0001 / 0x0001).
-// The ephemeral key and the response nonce can be injected so test-vectors/ohttp/vectors.json pins every byte.
+// One suite: the X-Wing KEM (ML-KEM-768 + X25519, HPKE id 0x647a), HKDF-SHA256, AES-128-GCM (RFC 9180 ids
+// 0x647a / 0x0001 / 0x0001); the classical DHKEM(X25519) suite is refused (pq-inventory B-14). X-Wing is core/pq's
+// PqHybrid; its 32-byte shared secret feeds the HPKE key schedule directly. The encapsulation seed and the response
+// nonce can be injected so test-vectors/ohttp/vectors.json pins every byte.
 
 package com.flagshipserver.app.core.ohttp
 
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.macs.HMac
 import org.bouncycastle.crypto.params.KeyParameter
-import org.bouncycastle.math.ec.rfc7748.X25519
+import com.flagshipserver.app.core.pq.PqHybrid
 import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -46,14 +48,16 @@ data class BhttpResponse(val status: Int, val headers: List<Pair<String, String>
 object Ohttp {
     const val REQUEST_MEDIA_TYPE = "message/ohttp-req"
     const val RESPONSE_MEDIA_TYPE = "message/ohttp-res"
-    const val KEM_X25519_HKDF_SHA256 = 0x0020
+    const val KEM_XWING = 0x647a
     const val KDF_HKDF_SHA256 = 0x0001
     const val AEAD_AES_128_GCM = 0x0001
 
     private const val NK = 16
     private const val NN = 12
     private const val NH = 32
-    private const val NENC = 32
+    private const val NENC = 1120
+    private const val NPK = 1216
+    private const val NESEED = 64
     private val SECRET_LEN = maxOf(NN, NK)
     private val rng = SecureRandom()
 
@@ -92,8 +96,7 @@ object Ohttp {
 
     // ------------------------------------------------------------ HPKE (RFC 9180, base mode)
 
-    private val KEM_SUITE = cat(te("KEM"), u16(KEM_X25519_HKDF_SHA256))
-    private val HPKE_SUITE = cat(te("HPKE"), u16(KEM_X25519_HKDF_SHA256), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
+    private val HPKE_SUITE = cat(te("HPKE"), u16(KEM_XWING), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
     private val HPKE_V1 = te("HPKE-v1")
 
     private fun labeledExtract(suite: ByteArray, salt: ByteArray, label: String, ikm: ByteArray) =
@@ -101,11 +104,6 @@ object Ohttp {
 
     private fun labeledExpand(suite: ByteArray, prk: ByteArray, label: String, info: ByteArray, len: Int) =
         hkdfExpand(prk, cat(u16(len), HPKE_V1, suite, te(label), info), len)
-
-    private fun kemSharedSecret(dh: ByteArray, enc: ByteArray, pkR: ByteArray): ByteArray {
-        val eaePrk = labeledExtract(KEM_SUITE, ByteArray(0), "eae_prk", dh)
-        return labeledExpand(KEM_SUITE, eaePrk, "shared_secret", cat(enc, pkR), 32)
-    }
 
     private class HpkeContext(val key: ByteArray, val baseNonce: ByteArray, val exporterSecret: ByteArray)
 
@@ -125,16 +123,7 @@ object Ohttp {
     private fun hpkeExport(ctx: HpkeContext, exporterContext: ByteArray, len: Int) =
         labeledExpand(HPKE_SUITE, ctx.exporterSecret, "sec", exporterContext, len)
 
-    // ------------------------------------------------------------ X25519 and AES-GCM
-
-    fun x25519Public(privateKey: ByteArray): ByteArray = ByteArray(32).also { X25519.scalarMultBase(privateKey, 0, it, 0) }
-
-    private fun x25519(privateKey: ByteArray, publicKey: ByteArray): ByteArray {
-        val out = ByteArray(32)
-        X25519.scalarMult(privateKey, 0, publicKey, 0, out, 0)
-        if (out.all { it == 0.toByte() }) throw OhttpException("decrypt", "low-order public key")
-        return out
-    }
+    // ------------------------------------------------------------ AES-GCM
 
     private fun gcm(mode: Int, key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -146,19 +135,24 @@ object Ohttp {
 
     fun gatewayKey(keyId: Int, privateKey: ByteArray): OhttpGatewayKey {
         require(keyId in 0..255) { "keyId must be 0..255" }
-        require(privateKey.size == 32) { "privateKey must be 32 bytes" }
-        return OhttpGatewayKey(keyId, privateKey.copyOf(), x25519Public(privateKey))
+        require(privateKey.size == 32) { "privateKey must be a 32-byte X-Wing seed" }
+        return OhttpGatewayKey(keyId, privateKey.copyOf(), PqHybrid.hybridSealKeygen(privateKey).publicKey)
     }
 
     fun encodeKeyConfig(c: OhttpKeyConfig): ByteArray =
-        cat(byteArrayOf(c.keyId.toByte()), u16(KEM_X25519_HKDF_SHA256), c.publicKey, u16(4), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
+        cat(byteArrayOf(c.keyId.toByte()), u16(KEM_XWING), c.publicKey, u16(4), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
 
-    /** One key configuration; null unless it offers our KEM and suite. */
+    /** One key configuration; null unless it offers the X-Wing KEM (a valid public key) and our suite. */
     fun parseKeyConfig(b: ByteArray): OhttpKeyConfig? {
-        if (b.size < 1 + 2 + NENC + 2) return null
-        if (b.u16At(1) != KEM_X25519_HKDF_SHA256) return null
-        val publicKey = b.copyOfRange(3, 3 + NENC)
-        var o = 3 + NENC
+        if (b.size < 1 + 2 + NPK + 2) return null
+        if (b.u16At(1) != KEM_XWING) return null
+        val publicKey = b.copyOfRange(3, 3 + NPK)
+        try {
+            PqHybrid.parseHybridSealPublicKey(publicKey)
+        } catch (e: Exception) {
+            return null
+        }
+        var o = 3 + NPK
         val len = b.u16At(o)
         o += 2
         if (len % 4 != 0 || o + len != b.size) return null
@@ -181,15 +175,20 @@ object Ohttp {
     private val RESPONSE_LABEL = te("message/bhttp response")
 
     private fun header(keyId: Int) =
-        cat(byteArrayOf(keyId.toByte()), u16(KEM_X25519_HKDF_SHA256), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
+        cat(byteArrayOf(keyId.toByte()), u16(KEM_XWING), u16(KDF_HKDF_SHA256), u16(AEAD_AES_128_GCM))
 
-    /** Client: encrypt [request] (Binary HTTP) for the gateway. [ephemeralPrivateKey] is a test seam. */
-    fun encapsulateRequest(config: OhttpKeyConfig, request: ByteArray, ephemeralPrivateKey: ByteArray? = null): OhttpEncapsulated {
-        val skE = ephemeralPrivateKey?.copyOf() ?: ByteArray(32).also(rng::nextBytes)
-        val enc = x25519Public(skE)
-        val dh = x25519(skE, config.publicKey)
+    /** Client: encrypt [request] (Binary HTTP) for the gateway. [eseed] (64 bytes) is a test seam. */
+    fun encapsulateRequest(config: OhttpKeyConfig, request: ByteArray, eseed: ByteArray? = null): OhttpEncapsulated {
+        val seed = eseed?.copyOf() ?: ByteArray(NESEED).also(rng::nextBytes)
+        if (seed.size != NESEED) throw OhttpException("format", "eseed must be 64 bytes")
+        val (enc, shared) = try {
+            PqHybrid.parseHybridSealPublicKey(config.publicKey)
+            PqHybrid.xwingEncapsulate(config.publicKey, seed)
+        } catch (e: Exception) {
+            throw OhttpException("key", "bad gateway key")
+        }
         val hdr = header(config.keyId)
-        val ctx = keySchedule(kemSharedSecret(dh, enc, config.publicKey), cat(REQUEST_LABEL, byteArrayOf(0), hdr))
+        val ctx = keySchedule(shared, cat(REQUEST_LABEL, byteArrayOf(0), hdr))
         val ct = gcm(Cipher.ENCRYPT_MODE, ctx.key, ctx.baseNonce, request)
         return OhttpEncapsulated(cat(hdr, enc, ct), OhttpResponseContext(enc, hpkeExport(ctx, RESPONSE_LABEL, SECRET_LEN)))
     }
@@ -198,15 +197,14 @@ object Ohttp {
     fun decapsulateRequest(keys: List<OhttpGatewayKey>, encapsulated: ByteArray): Pair<ByteArray, OhttpResponseContext> {
         if (encapsulated.size < 7 + NENC + 16) throw OhttpException("format", "encapsulated request too short")
         val key = keys.firstOrNull { it.keyId == encapsulated.u8(0) }
-        if (key == null || encapsulated.u16At(1) != KEM_X25519_HKDF_SHA256 || encapsulated.u16At(3) != KDF_HKDF_SHA256 ||
+        if (key == null || encapsulated.u16At(1) != KEM_XWING || encapsulated.u16At(3) != KDF_HKDF_SHA256 ||
             encapsulated.u16At(5) != AEAD_AES_128_GCM
         ) throw OhttpException("key", "unknown key or suite")
         val hdr = encapsulated.copyOfRange(0, 7)
         val enc = encapsulated.copyOfRange(7, 7 + NENC)
         val ct = encapsulated.copyOfRange(7 + NENC, encapsulated.size)
         return try {
-            val dh = x25519(key.privateKey, enc)
-            val ctx = keySchedule(kemSharedSecret(dh, enc, key.publicKey), cat(REQUEST_LABEL, byteArrayOf(0), hdr))
+            val ctx = keySchedule(PqHybrid.xwingDecapsulate(enc, key.privateKey), cat(REQUEST_LABEL, byteArrayOf(0), hdr))
             gcm(Cipher.DECRYPT_MODE, ctx.key, ctx.baseNonce, ct) to OhttpResponseContext(enc, hpkeExport(ctx, RESPONSE_LABEL, SECRET_LEN))
         } catch (e: Exception) {
             throw OhttpException("decrypt", "could not decrypt the request")

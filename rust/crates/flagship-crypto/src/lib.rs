@@ -30,6 +30,7 @@ pub mod serving;
 pub mod session;
 pub mod sig;
 pub mod trust;
+pub mod tunnel_hello;
 
 pub use error::CryptoError;
 pub use key_id::key_id;

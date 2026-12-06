@@ -103,7 +103,7 @@ const sig = rsaFinalize(sk, prepared, blindSig, blinded.inv);
 const mailboxId = pbMailboxId(pikPubHex, 2961);
 const mailPlain = encodePbMailPlaintext({ header: { op: "brick.get", leaseId: "cd".repeat(16) }, body: te.encode("hi") });
 const mailReq = sealPbMailRequest(fromHex(xPubHex), mailboxId, mailPlain, {
-  ephSecret: fromHex("55".repeat(32)),
+  eseed: fromHex("55".repeat(64)),
   nonce: fromHex("aabbccddeeff001122334455"),
 });
 const mailResp = sealPbMailResponse(mailReq.keys, mailboxId, te.encode("ok"), fromHex("665544332211ffeeddccbbaa"));
@@ -145,7 +145,7 @@ const out = {
   mail: {
     xSecretHex,
     xPubHex,
-    ephSecretHex: "55".repeat(32),
+    eseedHex: "55".repeat(64),
     plaintextHex: hex(mailPlain),
     requestHex: hex(mailReq.envelope),
     responsePlainHex: hex(te.encode("ok")),

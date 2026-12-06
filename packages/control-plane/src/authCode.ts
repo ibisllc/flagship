@@ -1,11 +1,16 @@
 import {
+  authCodeCanonicalBytes,
   verifyAuthCode,
   verifyAuthCodeAdmin,
   verifyAuthCodeRevocation,
   type AuthCode,
   type AuthCodeRevocation,
 } from "@flagship/protocol";
-import type { AuthCodeStorage, DeviceCapabilityGrantStorage, UsernameStorage } from "@flagship/storage";
+import { sha256 } from "@noble/hashes/sha256";
+import type { CommandReplayStore } from "@flagship/protocol";
+import type { AuthCodeStorage, AuthStateStorage, DeviceCapabilityGrantStorage, UsernameStorage } from "@flagship/storage";
+import { comAccountCommandState } from "./authStateService.js";
+import { submitComCommand } from "./commandGate.js";
 import { userZoneOf } from "@flagship/services-zone";
 import { clearLegacyAccountDns, type AccountDnsDeps } from "./accountDns.js";
 import { addServerRefused, authorizeAddServer } from "./adminAuthorityGate.js";
@@ -40,7 +45,18 @@ export interface AuthCodeDeps {
   freshnessMs?: number;
   maxExpiryMs?: number;
   now?: () => number;
+  /** The account's authorization state, for `com.server-create` commands (pq-suites.md §36.3). */
+  authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
+  /** Refuse the IRK-signed issue on a real account (a demo account keeps it). */
+  requireCommand?: boolean;
 }
+
+/**
+ * The signature field of an AuthCode that `.com` admitted on a `com.server-create` command: there is no IRK signature to
+ * keep, so the stored record and the recipe carry 64 zero bytes. The box presents it unchanged; `/api/server/register`
+ * accepts it only when the stored record holds the same marker, i.e. only for a code a command authorized.
+ */
+export const COMMAND_AUTH_CODE_SIGNATURE = "00".repeat(64);
 
 export const SERIAL_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -66,6 +82,8 @@ interface IssueBody {
     adminRootPubKey?: string;
   };
   signature?: string;
+  /** The 0.5 form: a `com.server-create` command whose `authCodeDigest` is sha256 of the code's canonical bytes. */
+  command?: unknown;
   /**
    * The admin approval: on an admin-pinned account, the admin root (or an
    * admin-granted device) signs `flagship/auth-code-admin/v1|<AuthCode>`
@@ -97,8 +115,7 @@ export async function handleAuthCodeIssue(
     !HEX64.test(c.userPubKey) ||
     typeof c.issuedAt !== "number" ||
     typeof c.expiresAt !== "number" ||
-    typeof body?.signature !== "string" ||
-    !HEX128.test(body.signature)
+    (body?.command === undefined && (typeof body?.signature !== "string" || !HEX128.test(body.signature)))
   ) {
     return malformed("malformed body");
   }
@@ -148,7 +165,9 @@ export async function handleAuthCodeIssue(
     expiresAt: c.expiresAt,
     ...(adminRootPubKeyHex ? { adminRootPubKey: hexToBytes(adminRootPubKeyHex) } : {}),
   };
-  const sig = hexToBytes(body.signature);
+  if (body?.command !== undefined) return issueByCommand(deps, body.command, code, registered, now);
+  if (!registered.isDemo && deps.requireCommand) return addServerRefused();
+  const sig = hexToBytes(body.signature as string);
   if (!verifyAuthCode(code, sig, userPubKey)) return forbidden("invalid signature");
 
   // Adding a server is admin-only (owner rule 2026-10-16). On a real account
@@ -181,7 +200,7 @@ export async function handleAuthCodeIssue(
     serverDomain: expectedDomain,
     delegatedPubKeyHex: c.delegatedPubKey,
     userPubKeyHex: c.userPubKey,
-    userSignatureHex: body.signature,
+    userSignatureHex: body.signature as string,
     issuedAt: c.issuedAt,
     expiresAt: c.expiresAt,
     status: "active",
@@ -194,6 +213,71 @@ export async function handleAuthCodeIssue(
     if (userZone) await clearLegacyAccountDns(deps.dns, userZone);
   }
   return ok({ ok: true, serial: code.serial, expiresAt: code.expiresAt });
+}
+
+/**
+ * `com.server-create` (admin, sensitive; Q01 P34): the credential's authority replaces the IRK signature and the admin
+ * root's approval. The command names the server label and commits to the exact AuthCode (`authCodeDigest`); the account
+ * is the command's `accountId` and must own the code's username. The record is stored with the command marker.
+ */
+async function issueByCommand(
+  deps: AuthCodeDeps,
+  input: unknown,
+  code: AuthCode,
+  registered: { isDemo?: boolean },
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
+  if (!deps.authState) return { status: 503, body: { error: "authorization state isn't configured" } };
+  const command = input as { op?: unknown; accountId?: unknown; payload?: { name?: unknown; authCodeDigest?: unknown } } | null;
+  if (!command || typeof command !== "object" || command.op !== "com.server-create") {
+    return { status: 400, body: { error: "unsupported-version", code: "unsupported-version", got: String(command?.op) } };
+  }
+  const accountId = command.accountId;
+  if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return { status: 400, body: { error: "bad-encoding", code: "bad-encoding" } };
+  if (registered.isDemo) return forbidden("a demo account issues with its own key");
+  if (command.payload?.name !== code.serverName || command.payload?.authCodeDigest !== bytesToHex(sha256(authCodeCanonicalBytes(code)))) {
+    return malformed("the command names another code");
+  }
+  const store = deps.authState.store;
+  const state = await comAccountCommandState({ store, replay: deps.authState.replay, now: () => now }, accountId);
+  let reply: HandlerResponseWithHeaders | null = null;
+  const r = await submitComCommand({ store: deps.authState.replay, now: () => now }, state, command, async () => {
+    if ((await store.accountIdFor(code.username)) !== accountId) {
+      reply = forbidden("the request isn't bound to this account");
+    } else {
+      const out = await deps.storage.put({
+        serial: code.serial,
+        username: code.username,
+        serverName: code.serverName,
+        serverDomain: code.serverDomain,
+        delegatedPubKeyHex: bytesToHex(code.delegatedPubKey),
+        userPubKeyHex: bytesToHex(code.userPubKey),
+        userSignatureHex: COMMAND_AUTH_CODE_SIGNATURE,
+        issuedAt: code.issuedAt,
+        expiresAt: code.expiresAt,
+        status: "active",
+        recordedAt: now,
+        ...(code.adminRootPubKey ? { adminRootPubKeyHex: bytesToHex(code.adminRootPubKey) } : {}),
+      });
+      if (!out.ok) {
+        reply = conflict(out.reason);
+      } else {
+        if (deps.dns) {
+          const userZone = userZoneOf(code.serverDomain, deps.apex ?? "flagship.services");
+          if (userZone) await clearLegacyAccountDns(deps.dns, userZone);
+        }
+        reply = ok({ ok: true, serial: code.serial, expiresAt: code.expiresAt });
+      }
+    }
+    return { status: reply.status, body: reply.body };
+  });
+  if (!r.ok) {
+    const status = r.code === "auth-state-unknown" ? 404 : r.code === "bad-encoding" || r.code === "unsupported-version" ? 400 : r.code === "nonce-store-failed" ? 503 : 403;
+    return { status, body: { error: r.code, code: r.code, ...(r.got !== undefined ? { got: r.got } : {}) } };
+  }
+  if (reply) return reply;
+  const prior = r.outcome as { status: number; body: unknown } | undefined;
+  return prior ? { status: prior.status, body: prior.body } : { status: 409, body: { error: "in-progress", code: "in-progress" } };
 }
 
 export async function handleAuthCodeLookup(

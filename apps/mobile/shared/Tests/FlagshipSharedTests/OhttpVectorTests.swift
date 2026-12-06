@@ -1,5 +1,4 @@
 import XCTest
-import CryptoKit
 @testable import FlagshipCore
 
 /// Pins `Ohttp`, `Bhttp`, `OhttpPrivacy` and `OhttpClient` to packages/protocol/test-vectors/ohttp/{vectors,spend-route}.json.
@@ -22,22 +21,12 @@ final class OhttpVectorTests: XCTestCase {
         (v?.array ?? []).compactMap { p in p.array.flatMap { a in a.count == 2 ? (a[0].string ?? "", a[1].string ?? "") : nil } }
     }
 
-    func testRfc9458AppendixA() throws {
-        let r = try XCTUnwrap(try load("vectors.json")["rfc9458"])
-        let config = try XCTUnwrap(Ohttp.parseKeyConfig(try hex(r["keyConfigHex"])))
-        let gw = try Ohttp.GatewayKey(keyId: config.keyId, privateKey: try hex(r["gatewaySecretHex"]))
-        XCTAssertEqual(gw.config, config)
-        let (enc, ctx) = try Ohttp.encapsulateRequest(config, try hex(r["bhttpRequestHex"]), ephemeralPrivateKey: try hex(r["ephemeralSecretHex"]))
-        XCTAssertEqual(hx(enc), r["encapsulatedRequestHex"]?.string)
-        let opened = try Ohttp.decapsulateRequest([gw], enc)
-        XCTAssertEqual(hx(opened.request), r["bhttpRequestHex"]?.string)
-        let res = try Ohttp.encapsulateResponse(opened.context, try hex(r["bhttpResponseHex"]), responseNonce: try hex(r["responseNonceHex"]))
-        XCTAssertEqual(hx(res), r["encapsulatedResponseHex"]?.string)
-        XCTAssertEqual(hx(try Ohttp.decapsulateResponse(ctx, res)), r["bhttpResponseHex"]?.string)
-        let decoded = try Bhttp.decodeRequest(try hex(r["bhttpRequestHex"]))
-        XCTAssertEqual(decoded.method, "GET")
-        XCTAssertEqual(decoded.authority, "example.com")
-        XCTAssertEqual(try Bhttp.decodeResponse(try hex(r["bhttpResponseHex"])).status, 200)
+    func testClassicalSuiteRefused() throws {
+        // RFC 9458 Appendix A's key configuration (DHKEM X25519): not usable.
+        let classical = "01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003"
+        XCTAssertNil(Ohttp.keyConfig(hex: classical))
+        let g = try XCTUnwrap(try load("vectors.json")["gateway"])
+        XCTAssertEqual(Ohttp.keyConfig(hex: try XCTUnwrap(g["keyConfigHex"]?.string))?.publicKey.count, 1216)
     }
 
     func testEveryFlagshipCase() throws {
@@ -57,7 +46,7 @@ final class OhttpVectorTests: XCTestCase {
             let bReq = try Bhttp.encode(req)
             XCTAssertEqual(hx(bReq), c["bhttpRequestHex"]?.string, name)
             XCTAssertEqual(try Bhttp.decodeRequest(bReq), req, name)
-            let (enc, ctx) = try Ohttp.encapsulateRequest(gw.config, bReq, ephemeralPrivateKey: try hex(c["ephemeralSecretHex"]))
+            let (enc, ctx) = try Ohttp.encapsulateRequest(gw.config, bReq, eseed: try hex(c["eseedHex"]))
             XCTAssertEqual(hx(enc), c["encapsulatedRequestHex"]?.string, name)
             let opened = try Ohttp.decapsulateRequest([gw], enc)
             XCTAssertEqual(opened.request, bReq, name)
@@ -77,7 +66,7 @@ final class OhttpVectorTests: XCTestCase {
         let g = try XCTUnwrap(v["gateway"])
         let gw = try Ohttp.GatewayKey(keyId: UInt8(try XCTUnwrap(g["keyId"]?.safeInt)), privateKey: try hex(g["secretHex"]))
         let first = try XCTUnwrap(v["cases"]?.array?.first)
-        let (_, ctx) = try Ohttp.encapsulateRequest(gw.config, try hex(first["bhttpRequestHex"]), ephemeralPrivateKey: try hex(first["ephemeralSecretHex"]))
+        let (_, ctx) = try Ohttp.encapsulateRequest(gw.config, try hex(first["bhttpRequestHex"]), eseed: try hex(first["eseedHex"]))
         XCTAssertNoThrow(try Ohttp.decapsulateResponse(ctx, try hex(first["encapsulatedResponseHex"])))
         let responses = try XCTUnwrap(v["negatives"]?["responses"]?.array)
         XCTAssertEqual(responses.count, 3)
@@ -85,7 +74,7 @@ final class OhttpVectorTests: XCTestCase {
             XCTAssertThrowsError(try Ohttp.decapsulateResponse(ctx, try hex(n["encapsulatedResponseHex"])), n["name"]?.string ?? "")
         }
         let configs = try XCTUnwrap(v["negatives"]?["keyConfigs"]?.array)
-        XCTAssertEqual(configs.count, 3)
+        XCTAssertEqual(configs.count, 5)
         for n in configs {
             XCTAssertNil(Ohttp.keyConfig(hex: try XCTUnwrap(n["hex"]?.string)), n["name"]?.string ?? "")
         }
@@ -99,19 +88,19 @@ final class OhttpVectorTests: XCTestCase {
         XCTAssertThrowsError(try Bhttp.decodeRequest([0, 0x44]))
     }
 
-    /// CryptoKit's own HPKE opens what we seal, and exports the same response secret.
-    func testCryptoKitHpkeOpensOurRequest() throws {
-        let sk = Curve25519.KeyAgreement.PrivateKey()
-        let config = Ohttp.KeyConfig(keyId: 3, publicKey: Array(sk.publicKey.rawRepresentation))
-        let message = Array("POST /api/vouchers/redeem".utf8)
-        let (enc, ctx) = try Ohttp.encapsulateRequest(config, message)
-        let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .AES_GCM_128)
-        let hdr = Array(enc[0..<7])
-        var recipient = try HPKE.Recipient(privateKey: sk, ciphersuite: suite, info: Data(Ohttp.requestLabel + [0] + hdr),
-                                           encapsulatedKey: Data(enc[7..<39]))
-        XCTAssertEqual(Array(try recipient.open(Data(enc[39...]))), message)
-        let secret = try recipient.exportSecret(context: Data(Ohttp.responseLabel), outputByteCount: Ohttp.secretLen)
-        XCTAssertEqual(secret.withUnsafeBytes { Array($0) }, ctx.secret)
+    /// The gateway refuses every negative request of the shared vectors with the code they name.
+    func testGatewayNegativeRequests() throws {
+        let v = try load("vectors.json")
+        let g = try XCTUnwrap(v["gateway"])
+        let gw = try Ohttp.GatewayKey(keyId: UInt8(try XCTUnwrap(g["keyId"]?.safeInt)), privateKey: try hex(g["secretHex"]))
+        let negatives = try XCTUnwrap(v["negatives"]?["requests"]?.array)
+        XCTAssertEqual(negatives.count, 5)
+        for n in negatives {
+            let want: Ohttp.Failure = { switch n["code"]?.string { case "key": return .key; case "format": return .format; default: return .decrypt } }()
+            XCTAssertThrowsError(try Ohttp.decapsulateRequest([gw], try hex(n["encapsulatedRequestHex"])), n["name"]?.string ?? "") {
+                XCTAssertEqual($0 as? Ohttp.Failure, want, n["name"]?.string ?? "")
+            }
+        }
     }
 
     // MARK: spend-route.json

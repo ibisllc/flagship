@@ -714,7 +714,9 @@
 //  v328: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
 //        the chain verifier refuses a change that adds a server or alters its keys (a server's unlockMode may be switched);
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
-const SHELL_VERSION = "v328";
+//  v328: Q01 P35: the private setup relay (OHTTP) uses HPKE with the X-Wing KEM (lib/ohttp.js).
+//  v329: Q01 P30: app install, uninstall, env, access mode, rank, removal, journal and front-page orders are commands (lib/appCommands.js).
+const SHELL_VERSION = "v329";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

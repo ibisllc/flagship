@@ -18,7 +18,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import {
-  ed,
+  HYBRID_SIG_LEN,
+  hybridVerify,
   APP_SYNC_CROWN_PATH,
   appSyncCrownRequestBytes,
   appSyncOrderCanonicalBytes,
@@ -43,7 +44,7 @@ import { dedicatedKey } from "../dataLayer/dedicated.js";
 import { createPgSyncOps, parsePairInfo, type LocalStore, type PairInfo, type StandbyGrant } from "./postgresOps.js";
 import { afterRound, archiveArgs, manifestArgs, parseManifest, parseManifestJson, parsePathsBody, pathsBody, planRound, removeArgs, unpackArgs, type FilesManifest } from "./filesMirror.js";
 import { acceptStreamUpgrade, openStreamListener } from "./tunnel.js";
-import { APP_SYNC_PEER_PREFIX, APP_SYNC_STREAM_PATH, HELLO_MAX_SKEW_MS, syncHelloBytes, parseHello, replicationRoleFor, replicationSlotFor, type HelloChannel, type SyncHello } from "./wire.js";
+import { TAG_APP_SYNC_HELLO, APP_SYNC_PEER_PREFIX, APP_SYNC_STREAM_PATH, HELLO_MAX_SKEW_MS, syncHelloBytes, parseHello, replicationRoleFor, replicationSlotFor, type HelloChannel, type SyncHello } from "./wire.js";
 
 export const APP_SYNC_SCREENS_PREFIX = "/api/screens/app-sync";
 export const TICK_MS = 20_000;
@@ -62,8 +63,13 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   dataDir: string;
   /** The relay name an app is served under (`<slug>.<user>.<apex>`) and whether this server holds it. */
   holdsRoute(serviceId: string): boolean;
-  signAsBox(msg: Uint8Array): Uint8Array | Promise<Uint8Array>;
-  resolveCallerKey(serverId: string): Promise<Bytes | null>;
+  /**
+   * The box's hybrid signature (Ed25519 + ML-DSA-65, keyd `sign.hybrid`, purpose `flagship/app-sync-hello/v1`) over a
+   * hello; null on a box without the ML-DSA key (it then cannot sync: Q01 P36, B-19).
+   */
+  signHybridAsBox: ((msg: Uint8Array) => Uint8Array | Promise<Uint8Array>) | null;
+  /** A sibling's hybrid public key (Ed25519 ‖ ML-DSA-65) as the account's own head lists it, never `.com`'s word. */
+  resolveCallerHybridKey(serverId: string): Promise<Bytes | null>;
   fetch(url: string, init: { method: string; headers: Record<string, string>; body?: string | Uint8Array }): Promise<Response>;
   /** The app's own instance; null when it has none (then it can't sync). */
   instance(serviceId: string): Promise<{ key: string; adminPassword: string; diskBytes: number; host: string; port: number } | null>;
@@ -184,7 +190,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
 
   async function hello(to: string, s: AppSyncState, channel: HelloChannel, digest?: string): Promise<{ hello: SyncHello; signature: string }> {
     const h: SyncHello = { from: opts.self, to, serviceId: s.serviceId, channel, orderIssuedAt: s.order?.issuedAt ?? 0, term: s.term, ...(digest ? { digest } : {}), issuedAt: now() };
-    return { hello: h, signature: toHex(await opts.signAsBox(syncHelloBytes(h))) };
+    if (!opts.signHybridAsBox) throw new Error("this server has no quantum-safe key, so it can't sync");
+    return { hello: h, signature: toHex(await opts.signHybridAsBox(syncHelloBytes(h))) };
   }
 
   async function peerCall(to: string, s: AppSyncState, channel: Exclude<HelloChannel, "stream">, extra: Record<string, unknown> = {}, digest?: string): Promise<Response> {
@@ -401,18 +408,18 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   /** Admit a peer's hello: same account, directory-held key, fresh, same order, both named. */
   async function admit(raw: unknown, channel: HelloChannel, signatureHex: unknown): Promise<{ ok: true; h: SyncHello; s: AppSyncState } | { ok: false; status: number; reason: string }> {
     const h = parseHello(raw);
-    if (!h || h.channel !== channel || typeof signatureHex !== "string" || !/^[0-9a-f]{128}$/i.test(signatureHex)) return { ok: false, status: 400, reason: "bad hello" };
+    if (!h || h.channel !== channel || typeof signatureHex !== "string" || !new RegExp(`^[0-9a-f]{${HYBRID_SIG_LEN * 2}}$`, "i").test(signatureHex)) return { ok: false, status: 400, reason: "bad hello" };
     if (h.to !== opts.self) return { ok: false, status: 403, reason: "the hello names another server" };
     if (!sameAccount(h.from, opts.self)) return { ok: false, status: 403, reason: "not one of this account's servers" };
     if (Math.abs(now() - h.issuedAt) > HELLO_MAX_SKEW_MS) return { ok: false, status: 403, reason: "stale hello" };
     const s = manager.states.get(h.serviceId);
     if (!s) return { ok: false, status: 404, reason: "not synced" };
     if (!opts.members(h.serviceId).includes(h.from)) return { ok: false, status: 403, reason: "that server doesn't have the app (as far as this server knows)" };
-    const key = await opts.resolveCallerKey(h.from);
+    const key = await opts.resolveCallerHybridKey(h.from);
     if (!key) return { ok: false, status: 403, reason: "unknown caller" };
-    let ok = false;
+    let ok = true;
     try {
-      ok = ed.verify(Buffer.from(signatureHex, "hex"), syncHelloBytes(h), key);
+      hybridVerify(key, TAG_APP_SYNC_HELLO, syncHelloBytes(h), Buffer.from(signatureHex, "hex"));
     } catch {
       ok = false;
     }

@@ -44,6 +44,7 @@ import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js"
 import { StrangerDirectController } from "./transport/strangerDirect.js";
 import { fetchUdpEchoEndpoints, pinnedOverlayBinary } from "./transport/overlayUdp.js";
 import { buildRescue } from "./rescue/rescue.js";
+import { CredentialFirstSeen } from "./rescue/firstSeen.js";
 import { exportNotice } from "./rescue/exportNotice.js";
 import { DeviceRevocations, type SignedRevocation } from "./deviceRevocations.js";
 import { makeRelayTrustExceptionResolver } from "./relayTrustExceptions.js";
@@ -337,7 +338,7 @@ import { buildRestoreMergeService, restoringPage } from "./serverArchive/merge/s
 import { SAVED_DATA_FILE, SavedBackups } from "./serverArchive/saved.js";
 import { legacyOrigin } from "./appLineage.js";
 import { authorizeRestoreOrder } from "./serverArchive/merge/authorize.js";
-import { parseServiceId as parseServiceIdForMerge } from "@flagship/protocol";
+import { parseServiceId as parseServiceIdForMerge, TAG_RESCUE_HISTORY, verifyCredentialSignature } from "@flagship/protocol";
 import { orgNewestRingFor, type OrgKeyRings } from "@flagship/protocol";
 import { verifyNameChange, type NameChange } from "@flagship/protocol";
 import { buildRestoreWait, type RestoreWait } from "./serverArchive/restoreWait.js";
@@ -499,6 +500,8 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
 const doorbellRef: { current: Doorbell | null } = { current: null };
 /** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
 const authStateRef: { current: RunningAuthState | null } = { current: null };
+/** When this box first saw each credential (rescue's 24-hour cooling of a newly enrolled admin). */
+const rescueFirstSeenRef: { current: CredentialFirstSeen | null } = { current: null };
 /** Set once the box's keys are loaded; until then no entry in the state is recognised as this box. */
 const ownStkRef: { current: OwnServerKeys | null } = { current: null };
 /** The `server.restore` commands the box gate has verified, waiting for their key envelopes (Q01 P24). */
@@ -1630,6 +1633,8 @@ async function main(): Promise<void> {
   const stkHybridRef: { current: ((msg: Uint8Array) => Uint8Array) | null } = { current: null };
   // The box's side of the PQ session (pqChannel.ts): its verified STK binding and keyd's signer.
   const stkPqIdentityRef: { current: PqSessionIdentity | null } = { current: null };
+  // The same binding as it travels: the hybrid tunnel hello carries it (pq-suites.md §36).
+  const stkBindingWireRef: { current: unknown } = { current: null };
   if (env.controlPlaneBaseUrl) {
     const base = env.controlPlaneBaseUrl;
     const serverDomain = env.serverFqdn;
@@ -1656,6 +1661,7 @@ async function main(): Promise<void> {
           } else {
             console.warn("[pq] keyd holds no receive key: the owner's SWK, CGK and re-keys cannot reach this box");
           }
+          stkBindingWireRef.current = r.wire;
           stkPqIdentityRef.current = { binding: r.binding, sign: (_purpose, payload) => stkHybrid(payload) };
         } catch (e) {
           console.warn(`[pq] STK key binding not checked: ${(e as Error).message}`);
@@ -2304,6 +2310,8 @@ async function main(): Promise<void> {
   // Loads (or relays-then-loads) the IRK-signed entitlement; on any failure
   // it reports the terminal `error` phase and exits — same behavior as the
   // inline try/catch it replaces.
+  // With the hybrid hello (pq-suites.md §36) the box needs no IRK-signed entitlement: one on disk is kept only as the
+  // version 2 fallback for a relay that predates version 3, and none is requested from the phone.
   const entitlementBundle = await loadEntitlementsOrExit({
     env: env as RuntimeEnv,
     cfg,
@@ -2311,6 +2319,7 @@ async function main(): Promise<void> {
     identityKeypair,
     custodian,
     reportStatus,
+    optional: Boolean(keyd?.pqPublicKeyHex()) && process.env.FLAGSHIP_HYBRID_HELLO !== "0",
   });
 
   // Signed daemon-status heartbeat — populates `daemon_status` with REAL cert
@@ -2649,7 +2658,18 @@ async function main(): Promise<void> {
       acmeEnvironment: env.acmeEnvironment!,
       wildcard: env.wildcard,
       dataDir,
-      entitlements: () => entitlementBundle,
+      ...(entitlementBundle ? { entitlements: () => entitlementBundle } : {}),
+      ...(keyd?.pqPublicKeyHex() && process.env.FLAGSHIP_HYBRID_HELLO !== "0"
+        ? {
+            hybridHello: {
+              serverId: env.serverFqdn,
+              stkPubHex: Buffer.from(identityKeypair.publicKey).toString("hex"),
+              signHybrid: (m: Uint8Array) => keyd.signHybridAsBox(m),
+              binding: () => stkBindingWireRef.current,
+              ready: () => stkPqIdentityRef.current !== null && stkBindingWireRef.current !== null,
+            },
+          }
+        : {}),
       ...(peerEngine
         ? { peerMail: { announcements: (relayId?: string) => peerEngine.mailboxAnnouncements(relayId), onMail: (id: string, e: Uint8Array) => peerEngine.handleMail(id, e) } }
         : {}),
@@ -3856,8 +3876,10 @@ async function loadEntitlementsOrExit(deps: {
   identityKeypair: Keypair;
   custodian: KeyCustodianLike;
   reportStatus: StatusReporter;
-}): Promise<EntitlementBundle> {
-  const { env, cfg, dataDir, identityKeypair, custodian, reportStatus } = deps;
+  /** No bundle is not an error: return null (never ask the phone for one, never exit). */
+  optional?: boolean;
+}): Promise<EntitlementBundle | null> {
+  const { env, cfg, dataDir, identityKeypair, custodian, reportStatus, optional = false } = deps;
   const entitlementBundlePath =
     process.env.FLAGSHIP_ENTITLEMENTS_PATH ?? defaultEntitlementBundlePath(dataDir);
   try {
@@ -3909,7 +3931,7 @@ async function loadEntitlementsOrExit(deps: {
     // can't verify the relay reply, so we skip straight to the fallback.
     // ANY relay failure (timeout, no reply, forged/mismatched carrier) falls
     // through to whatever already exists on disk — never a brick.
-    if (!loaded && cfg) {
+    if (!loaded && cfg && !optional) {
       // FIRST, claim a phone-DEPOSITED entitlement. The phone pre-deposits an
       // IRK-signed entitlement for this box's STK at the moment it approves the
       // first-boot unlock, so an encrypted box comes online with a SINGLE owner
@@ -3965,6 +3987,11 @@ async function loadEntitlementsOrExit(deps: {
       }
     }
 
+    if (!loaded && optional) {
+      console.log("[daemon] no entitlement bundle; the box speaks the hybrid hello only");
+      void reportStatus("pairing");
+      return null;
+    }
     if (!loaded) {
       throw new Error(
         `entitlement bundle not found at ${entitlementBundlePath}; ` +
@@ -4008,6 +4035,11 @@ async function loadEntitlementsOrExit(deps: {
     return loaded;
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
+    if (optional) {
+      console.warn(`[daemon] entitlement bundle unusable (${msg}); the box speaks the hybrid hello only`);
+      void reportStatus("pairing");
+      return null;
+    }
     console.error(`[daemon] entitlement bundle load failed: ${msg}`);
     await reportStatus("error", `entitlements: ${msg}`.slice(0, 280));
     process.exit(1);
@@ -4964,8 +4996,12 @@ async function wireRuntimeSurfaces(deps: {
         const n = mainName(id);
         return !!n && runtime.urlController.list().some((f) => f.toLowerCase() === n);
       },
-      signAsBox: (msg) => custodian.signAsBox(msg),
-      resolveCallerKey: buildComStkResolver({ controlPlaneBaseUrl: env.controlPlaneBaseUrl }),
+      signHybridAsBox: deps.stkHybridSigner,
+      // The caller's keys come from the account's own head (both halves, bound by the serverId), never from `.com`.
+      resolveCallerHybridKey: async (serverId) => {
+        const s = authStateRef.current?.holder.head()?.body.servers.find((x) => x.domain.toLowerCase() === serverId.toLowerCase());
+        return s ? Buffer.from(s.stkEd + s.stkMldsa, "hex") : null;
+      },
       fetch: (u, i) => (deps.siblingFetchRef.current?.fetch ?? fetch)(u, i as never) as Promise<Response>,
       instance: async (id) => {
         const a = platform.byServiceId(id);
@@ -5601,6 +5637,9 @@ async function wireRuntimeSurfaces(deps: {
   runtime.setDownloadTracker((req, cancel, label) => trackWork(req, label, () => cancel("session ended")));
   // The owner's way in when `.com` is gone (docs/data-sovereignty.md): a `server.rescue` command checked by the box's own
   // gate on its last confirmed head, bound to this box's own certificate, no call to anyone (Q01 P29c).
+  const rescueFirstSeen = new CredentialFirstSeen({ dataDir: process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship", now: () => trustedNow(), log: (m) => console.warn(m) });
+  await rescueFirstSeen.load();
+  rescueFirstSeenRef.current = rescueFirstSeen;
   const rescue =
     cfg && env.serverFqdn
       ? buildRescue({
@@ -5609,6 +5648,26 @@ async function wireRuntimeSurfaces(deps: {
         signHybridAsBox: deps.stkHybridSigner,
         certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
         submit: (command) => commandRouterRef.current?.submit(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
+        firstSeenAt: (id) => {
+          const h = authStateRef.current?.holder.head();
+          if (h) void rescueFirstSeen.observe(h);
+          return rescueFirstSeen.firstSeenAt(id);
+        },
+        history: (after, limit) => {
+          const h = authStateRef.current?.holder;
+          const chain = h?.chain();
+          const head = h?.head();
+          if (!chain || !head) return null;
+          return { headVersion: head.body.version, after, entries: chain.slice(after, after + limit), more: chain.length > after + limit };
+        },
+        verifyRequester: (payload, sig) => {
+          const st = authStateRef.current?.holder.commandState();
+          if (!st) return false;
+          const id = (sig as { cred?: unknown } | null)?.cred;
+          const entry = st.head.body.credentials.find((c) => c.id === id && (c.expiresAt === undefined || trustedNow() <= c.expiresAt));
+          const keys = entry ? st.records[entry.recordHash] : undefined;
+          return keys !== undefined && verifyCredentialSignature(keys, TAG_RESCUE_HISTORY, payload, sig) === "ok";
+        },
         archive: serverArchiveService,
         apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
         appStates: (ids) => rescueAppStatus.statuses(ids),
@@ -6414,6 +6473,7 @@ async function wireOwnerHandlers(deps: {
         readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
         repoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship",
         keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
+        onAcceptedHead: (st) => void rescueFirstSeenRef.current?.observe(st),
         stkHybridPub: () => {
           if (!(deps.custodian instanceof KeydCustodian)) return null;
           const ml = deps.custodian.pqPublicKeyHex();

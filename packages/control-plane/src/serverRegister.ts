@@ -1,5 +1,6 @@
 import {
   authCodeCanonicalBytes,
+  tunnelBindingDigestHex,
   verifyAuthCode,
   verifyServerRegister,
   type AuthCode,
@@ -10,6 +11,7 @@ import type {
   AuthCodeStorage,
   BoxClaimStorage,
   InstallPolicyFanoutStorage,
+  PqTrustStorage,
   PushTokenStorage,
   RoutingStorage,
   ServerStorage,
@@ -17,11 +19,12 @@ import type {
 } from "@flagship/storage";
 import { HEX64, HEX128, equalBytes, hexToBytes, bytesToHex } from "./hex.js";
 import { addServerRefused } from "./adminAuthorityGate.js";
-import { SERIAL_RE, validateAndUseAuthCode } from "./authCode.js";
+import { COMMAND_AUTH_CODE_SIGNATURE, SERIAL_RE, validateAndUseAuthCode } from "./authCode.js";
 import { clearLegacyAccountDns, type AccountDnsDeps } from "./accountDns.js";
 import { userZoneOf } from "@flagship/services-zone";
 import { setRoutingTargetFromRegistration } from "./routing.js";
 import { boxClaimRegisterGate } from "./boxClaim.js";
+import { verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import {
   conflict, forbidden, malformed, notFound, ok,
   type HandlerResponseWithHeaders,
@@ -165,7 +168,13 @@ export async function handleServerRegister(
     ...(ac.adminRootPubKey ? { adminRootPubKey: hexToBytes(ac.adminRootPubKey) } : {}),
   };
   const userSig = hexToBytes(r.authCodeUserSignature);
-  if (!verifyAuthCode(authCode, userSig, authCode.userPubKey)) {
+  // A code `.com` admitted on a `com.server-create` command carries the zero marker; the stored record must hold the
+  // same marker (checked below, before the code is used). Anything else is verified under the IRK as before.
+  const byCommand = r.authCodeUserSignature === COMMAND_AUTH_CODE_SIGNATURE;
+  if (!byCommand && !verifyAuthCode(authCode, userSig, authCode.userPubKey)) {
+    return forbidden("invalid auth-code signature");
+  }
+  if (byCommand && (await deps.authCodes.get(authCode.serial))?.userSignatureHex !== COMMAND_AUTH_CODE_SIGNATURE) {
     return forbidden("invalid auth-code signature");
   }
   if (now > authCode.expiresAt) return forbidden("auth-code expired");
@@ -221,7 +230,7 @@ export async function handleServerRegister(
     const owner = await deps.usernames.get(authCode.username);
     const pinned = owner?.adminRootPubHex?.toLowerCase();
     const codeRoot = useResult.code.adminRootPubKey ? bytesToHex(useResult.code.adminRootPubKey) : undefined;
-    if (owner && !owner.isDemo && (!pinned || codeRoot !== pinned)) {
+    if (owner && !owner.isDemo && !byCommand && (!pinned || codeRoot !== pinned)) {
       return addServerRefused();
     }
   }
@@ -324,12 +333,22 @@ export async function handleServerRegister(
 }
 
 export async function handleServerLookup(
-  deps: ServerRegisterDeps,
+  deps: Pick<ServerRegisterDeps, "servers" | "authCodes"> & { pqTrust?: Pick<PqTrustStorage, "getBinding">; now?: () => number },
   serverDomain: string,
 ): Promise<HandlerResponseWithHeaders> {
   const reg = await deps.servers.get(serverDomain);
   if (!reg) return notFound("unknown server");
+  // What `.com` commits to for the server's hybrid STK key: the SHA-256 of the ML-DSA key of its verified `box-stk`
+  // binding (pq-suites.md §36). The hello carries the binding; the relay accepts it only for this key.
+  let stkBindingDigest: string | null = null;
+  if (deps.pqTrust && !reg.revokedAt) {
+    const rec = await deps.pqTrust.getBinding("box-stk", reg.serverDomain.toLowerCase());
+    if (rec && verifiedStoredStkBinding(rec, reg.serverDomain, reg.identityPubKeyHex, (deps.now ?? Date.now)())) {
+      stkBindingDigest = tunnelBindingDigestHex(rec.mldsaPubHex);
+    }
+  }
   return ok({
+    stkBindingDigest,
     serverDomain: reg.serverDomain,
     username: reg.username,
     identityPubKey: reg.identityPubKeyHex,

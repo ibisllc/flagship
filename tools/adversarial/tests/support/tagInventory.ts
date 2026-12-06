@@ -14,6 +14,8 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  // ---- rescue (Q01 P29c follow-up)
+  "flagship/rescue-history/v1": "vectors: server-daemon tests/rescue.test.ts (a signature for another `after`, a stranger's credential and no signature are each refused; the request spends no hello)",
   // ---- live app sync (docs/app-sync-and-failover.md)
   "flagship/app-sync/v1": "vectors: test-vectors/app-sync (field change, bad servers, separator); verified with authorizeSensitiveOrder like the app-copy order",
   // ---- marketplace (docs/marketplace.md)
@@ -123,6 +125,8 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/disk-backup/x-wing/v1": "HKDF info for the account backup recipient's X-Wing seed (not a signature); accountBackupV3Vectors.test.ts pins the derivation (pq-suites.md §31.1)",
   "flagship/disk-backup/v3": "hybrid-seal purpose of the account's disk-key backup; accountBackupV3Vectors.test.ts (another server, another account, an old UMK, a swapped recipient, a tampered copy refused)",
   "flagship/server-join/v1": "vectors: test-vectors/auth-state server-join cases (twin, second fill, revoked, wrong slot key, not the STK, missing or swapped roles, extra grants, mode, expiry, reserver not admin); serverJoin.test.ts, installJoin.test.ts",
+  "flagship/rck-server/v1": "not a signature: the hash prefix of a com.rck-register command's server field (rckRegisterServerRef); rckRegisterCommand.test.ts",
+  "flagship/tunnel-hello/v3": "vectors: test-vectors/tunnel-hello-v3 (stale, future, another nonce, another server, Ed25519-only, tampered, another STK, claimed key, other server's binding, other purpose); tunnelHelloV3.test.ts, keyd tunnelHelloPolicy.test.ts",
   "flagship/server-join-key/ed25519/v1": "kdf: the join slot's Ed25519 seed from the recipe's enrolment secret (serverJoin.ts; recipe-auth-pin vector joinKey)",
   "flagship/server-join-key/mldsa65/v1": "kdf: the join slot's ML-DSA seed from the recipe's enrolment secret (serverJoin.ts; recipe-auth-pin vector joinKey)",
   "flagship/recipe-auth-pin/v1": "credential signature over the account pin a recipe carries; recipeAuthPin.test.ts (another order, another account, a changed or extended body, an unknown signer refused)",
@@ -229,7 +233,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/pb-brick-id/v1": "hash peer-backup brick id",
   "flagship/pb-brick/v1": "kdf peer-backup brick key",
   "flagship/pb-filler/v1": "kdf peer-backup filler",
-  "flagship/pb-mail/v1": "kdf peer-backup mailbox request/response keys",
+  "flagship/pb-mail/v2": "kdf peer-backup mailbox request/response keys (X-Wing)",
   "flagship/pb-mailbox/v1": "kdf peer-backup mailbox id",
   "flagship/pb-root/v1": "kdf peer-backup root",
   "flagship/pb-token/v1": "hash peer-backup token serial",

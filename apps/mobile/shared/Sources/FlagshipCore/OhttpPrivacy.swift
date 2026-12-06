@@ -134,7 +134,7 @@ public enum OhttpClient {
         url: URL, method: String = "POST", headers: [(String, String)] = [], body: [UInt8] = [],
         config: OhttpPublicConfig, timeout: TimeInterval = 15,
         mayGoDirect: (String) -> Bool, transport: PrivateTransport,
-        skipRelaysReason: String? = nil, ephemeralPrivateKey: [UInt8]? = nil
+        skipRelaysReason: String? = nil, eseed: [UInt8]? = nil
     ) async throws -> PrivateResponse {
         var reason = skipRelaysReason ?? "unconfigured"
         if skipRelaysReason == nil, let key = config.keyConfig, !config.relayUrls.isEmpty {
@@ -145,7 +145,7 @@ public enum OhttpClient {
                                                        path: path + query, headers: headers, body: body))
             for relay in config.relayUrls {
                 guard let relayUrl = URL(string: relay) else { reason = "relay-unreachable"; continue }
-                let (encapsulated, context) = try Ohttp.encapsulateRequest(key, inner, ephemeralPrivateKey: ephemeralPrivateKey)
+                let (encapsulated, context) = try Ohttp.encapsulateRequest(key, inner, eseed: eseed)
                 var r = URLRequest(url: relayUrl, timeoutInterval: timeout)
                 r.httpMethod = "POST"
                 r.httpShouldHandleCookies = false

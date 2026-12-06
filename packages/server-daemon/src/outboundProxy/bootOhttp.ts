@@ -11,7 +11,7 @@ import type { OhttpPublicConfig } from "@flagship/protocol";
 
 /** The same shapes the unlock script accepts; anything else would only make it fall back. */
 const RELAY_URL = /^https:\/\/[A-Za-z0-9.:_~/-]+$/;
-const KEY_HEX = /^[0-9a-f]{16,1024}$/;
+const KEY_HEX = /^[0-9a-f]{16,4096}$/;
 const REASON = /^[a-z0-9-]{1,40}$/;
 export const BOOT_OHTTP_MAX_RELAYS = 3;
 

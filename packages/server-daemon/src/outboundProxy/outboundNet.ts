@@ -14,9 +14,16 @@ import { Agent as HttpsAgent } from "node:https";
 import { connect, isIP, type Socket } from "node:net";
 import { connect as tlsConnect, type ConnectionOptions, type TLSSocket } from "node:tls";
 import type { Duplex } from "node:stream";
-import { Agent as UndiciAgent, buildConnector, setGlobalDispatcher, type Dispatcher } from "undici";
+import { Agent as UndiciAgent, buildConnector, fetch as undiciFetch, setGlobalDispatcher, type Dispatcher } from "undici";
 import { isPublicAddress } from "../egress/policy.js";
 import { openProxiedSocket, ProxyError, type ProxyErrorCode, type ProxyUpstream } from "./connect.js";
+
+/**
+ * The only key exchange a box offers another Flagship machine (a sibling, the relay, a copy source, a sync peer): the
+ * post-quantum hybrid. A peer that cannot do it fails the handshake; there is no fall back to a classical group (Q01
+ * P36, B-19). Servers that are not Flagship's (AI providers, registries) keep Node's defaults.
+ */
+export const PEER_ECDH_CURVE = "X25519MLKEM768";
 
 export interface OutboundProxySetting {
   upstream: ProxyUpstream;
@@ -67,6 +74,7 @@ export class OutboundNet {
   private stat: OutboundStatus;
   private hooked = false;
   private undici: UndiciAgent | null = null;
+  private peerUndici: UndiciAgent | null = null;
   private https: HttpsAgent | null = null;
   private http: HttpAgent | null = null;
   private bridgeUrl: string | null = null;
@@ -75,6 +83,7 @@ export class OutboundNet {
   private readonly open: typeof openProxiedSocket;
   private readonly timeoutMs: number;
   private readonly directTls = buildConnector({});
+  private readonly peerDirectTls = buildConnector({ ecdhCurve: PEER_ECDH_CURVE } as never);
   private criticalHosts = new Set<string>();
   private readonly stateListeners: Array<(s: OutboundStatus, prev: OutboundStatus, how: { configured: boolean }) => void> = [];
 
@@ -110,6 +119,11 @@ export class OutboundNet {
     this.setState(setting ? "ok" : "direct", undefined, undefined, true);
     // Pooled connections were opened under the old setting; drop them so the
     // next request uses the new path.
+    const oldPeer = this.peerUndici;
+    if (oldPeer) {
+      this.peerUndici = null;
+      void oldPeer.close().catch(() => {});
+    }
     const old = this.undici;
     if (old) {
       this.undici = null;
@@ -229,6 +243,37 @@ export class OutboundNet {
     return this.undici;
   }
 
+  /** The dispatcher for calls to other Flagship machines: the same routing, the hybrid key exchange only. */
+  peerDispatcher(): Dispatcher {
+    if (!this.peerUndici) {
+      this.peerUndici = new UndiciAgent({
+        connect: (o, cb) => {
+          const host = o.hostname;
+          const port = Number(o.port) || (o.protocol === "https:" ? 443 : 80);
+          if (!this.setting || isDirectHost(host)) return this.peerDirectTls(o, cb);
+          this.connectTcp(host, port)
+            .then((raw): Promise<Socket> =>
+              o.protocol === "https:"
+                ? wrapTls(raw, { servername: o.servername || (isIP(host) ? undefined : host), ALPNProtocols: ["http/1.1"], ecdhCurve: PEER_ECDH_CURVE })
+                : Promise.resolve(raw),
+            )
+            .then((s) => cb(null, s), (e: Error) => cb(e, null));
+        },
+      });
+    }
+    return this.peerUndici;
+  }
+
+  /** `fetch` for a call to another Flagship machine. */
+  peerFetch: typeof fetch = ((input: unknown, init?: unknown) =>
+    undiciFetch(input as never, { ...((init as object) ?? {}), dispatcher: this.peerDispatcher() } as never)) as unknown as typeof fetch;
+
+  /** `ws` client options for a connection to another Flagship machine (the proxy agent, when one is set, and the curve). */
+  peerWsOptions(url: string): { agent?: HttpAgent; ecdhCurve: string } {
+    const agent = this.agentFor(url);
+    return { ...(agent ? { agent } : {}), ecdhCurve: PEER_ECDH_CURVE };
+  }
+
   /** An `http.Agent` for `ws` and axios, or undefined when no proxy was ever set. */
   agentFor(url: string): HttpAgent | undefined {
     if (!this.hooked) return undefined;
@@ -326,7 +371,7 @@ function targetOf(o: AgentConnectOpts, defPort: number): { host: string; port: n
 
 const TLS_KEYS = [
   "servername", "ALPNProtocols", "ca", "cert", "key", "pfx", "passphrase",
-  "rejectUnauthorized", "checkServerIdentity", "minVersion", "maxVersion", "session",
+  "rejectUnauthorized", "checkServerIdentity", "minVersion", "maxVersion", "session", "ecdhCurve",
 ] as const satisfies readonly (keyof ConnectionOptions)[];
 
 class ProxyHttpsAgent extends HttpsAgent {

@@ -1318,6 +1318,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
     expect(s).toContain('[ -n "$CRYPT_NAME" ] || CRYPT_NAME=flagship_root');
     expect(s).toContain('cryptsetup luksOpen --key-file - "$ROOT_LUKS_PART" "$CRYPT_NAME"');
     expect(createHash("sha256").update(s).digest("hex")).toBe(
+      // Re-pinned 2026-12-06: the premount accepts an X-Wing OHTTP key configuration (up to 4096 hex digits).
       // Re-pinned 2026-12-05 (Q01 P18): the premount is unlock v3 (projection, request v3, reply v3, lease v4).
       // Re-pinned 2026-11-15: a retail box (FLAGSHIP_BOX_KEY_IN_KEYD=1) keeps keyd's key and signs through keyd.
       // Re-pinned 2026-11-03 (second): daemon.env names the recipe's .com (FLAGSHIP_CONTROL_PLANE_BASE_URL)
@@ -1348,7 +1349,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // the org registration route and writes an org config (orgId + genesis, no IRK).
       // Re-pinned 2026-12-05 (Q01 P17, P23, then P18): step C2 hands keyd the disk passphrase and puts the first boot
       // share on /boot; step B seals the disk-key backup; the initramfs carries the unlock v3 files.
-      "19bab2289feb1fd38113ab37649e2081b309e15b840de5ff2f6182aed4ba5790",
+      "f6ed888dd579eb53eaf427499d97da564cbfb319d37b5c6007d82914c494baac",
     );
   });
 

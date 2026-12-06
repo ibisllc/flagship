@@ -1141,6 +1141,26 @@
     },
     {
       "check": "test-vectors",
+      "key": "kotlin:server-backup-v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
       "key": "swift:unlock-mode",
       "reason": "The unattended-start switch (Q01 P29c, pq-suites §28.13) is built for the webapp and the recovery window; the native screens come with P21/P26, with these vectors."
     },

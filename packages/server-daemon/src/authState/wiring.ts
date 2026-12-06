@@ -29,6 +29,8 @@ export interface StartAuthStateOptions {
   /** POSTs to `.com` (the deposit is authenticated by its STK signature, not by this fetch). */
   postFetch?: (url: string, init: RequestInit) => Promise<Response>;
   note: (kind: string, detail: string, ok: boolean) => void;
+  /** Called with every head the box accepts, and once with the head it holds at start (the rescue first-seen record). */
+  onAcceptedHead?: (s: AuthState) => void;
   /** O-11: a committed boot-share rotation (unattended leases need re-depositing by the apps). */
   onShareRotated?: (shareGen: number) => void;
   gym?: boolean;
@@ -74,6 +76,11 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
   let writer: UnlockProjectionWriter | null = null;
   let shares: BootShareCoordinator | null = null;
   const onHead = (s: AuthState): void => {
+    try {
+      o.onAcceptedHead?.(s);
+    } catch (e) {
+      console.warn(`[auth-state] head observer failed: ${(e as Error).message}`);
+    }
     const run = shares ? shares.onHead(s) : writer?.refresh(s);
     void run?.catch((e: Error) => console.warn(`[unlock-authority] ${e.message}`));
   };
