@@ -3,6 +3,16 @@
   "entries": [
     {
       "check": "test-vectors",
+      "key": "web:recipe-auth-pin",
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME \u00a710 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recipe-auth-pin/v1",
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME \u00a710 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+    },
+    {
+      "check": "test-vectors",
       "key": "web:server-order",
       "reason": "Q01 P29: the webapp sends the server order as a `server.order` command v1 (lib/serverOrder.js, lib/boxCommand.js), verified by the command-v1 vectors; the classical server-order/v1 envelope is gone from the webapp, the box and .com. Remove with the native ports (P31/P32) and the vectors."
     },

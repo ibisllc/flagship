@@ -1449,6 +1449,10 @@ internal suspend fun mintRecipeBundle(
     // The recipe goes to Studio: also make the Studio confirm key sent beside it.
     forStudio: Boolean = false,
     proxySigner: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
+    // The recipe's signed account pin; a seam because the credential needs the AndroidKeyStore.
+    authPinFor: suspend (serverDomain: String, serial: String) -> kotlinx.serialization.json.JsonObject? = { d, s ->
+        com.flagshipserver.app.core.pq.RecipeAuthPin.forThisPhone(d, s, FSStrings.get(R.string.authorize_flagship))
+    },
 ): MintedBundle {
     // Only an admin device of the account adds servers, and only opening the
     // account mints an admin root: refuse here, before any prompt or `.com`
@@ -1661,6 +1665,7 @@ internal suspend fun mintRecipeBundle(
         },
         debugGrant = debugGrantSibling,
         enrollmentKeyHex = enrollment.secretHex,
+        authPin = authPinFor(serverDomain, serial),
         outboundProxy = proxySibling,
         outboundProxyCredentials = proxySibling?.let { outboundProxy?.credentials() },
     )
