@@ -2656,6 +2656,16 @@ async function main(): Promise<void> {
       wildcard: env.wildcard,
       dataDir,
       entitlements: () => entitlementBundle,
+      ...(keyd?.pqPublicKeyHex() && process.env.FLAGSHIP_HYBRID_HELLO !== "0"
+        ? {
+            hybridHello: {
+              serverId: env.serverFqdn,
+              stkPubHex: Buffer.from(identityKeypair.publicKey).toString("hex"),
+              signHybrid: (m: Uint8Array) => keyd.signHybridAsBox(m),
+              ready: () => stkPqIdentityRef.current !== null,
+            },
+          }
+        : {}),
       ...(peerEngine
         ? { peerMail: { announcements: (relayId?: string) => peerEngine.mailboxAnnouncements(relayId), onMail: (id: string, e: Uint8Array) => peerEngine.handleMail(id, e) } }
         : {}),

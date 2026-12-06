@@ -3,6 +3,7 @@ import {
   verifyAuthCode,
   verifyServerRegister,
   type AuthCode,
+  type PqKeyBindingWire,
   type ServerRegisterRequest,
 } from "@flagship/protocol";
 import type {
@@ -10,6 +11,7 @@ import type {
   AuthCodeStorage,
   BoxClaimStorage,
   InstallPolicyFanoutStorage,
+  PqTrustStorage,
   PushTokenStorage,
   RoutingStorage,
   ServerStorage,
@@ -22,6 +24,7 @@ import { clearLegacyAccountDns, type AccountDnsDeps } from "./accountDns.js";
 import { userZoneOf } from "@flagship/services-zone";
 import { setRoutingTargetFromRegistration } from "./routing.js";
 import { boxClaimRegisterGate } from "./boxClaim.js";
+import { verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import {
   conflict, forbidden, malformed, notFound, ok,
   type HandlerResponseWithHeaders,
@@ -324,12 +327,22 @@ export async function handleServerRegister(
 }
 
 export async function handleServerLookup(
-  deps: ServerRegisterDeps,
+  deps: Pick<ServerRegisterDeps, "servers" | "authCodes"> & { pqTrust?: Pick<PqTrustStorage, "getBinding">; now?: () => number },
   serverDomain: string,
 ): Promise<HandlerResponseWithHeaders> {
   const reg = await deps.servers.get(serverDomain);
   if (!reg) return notFound("unknown server");
+  // The box's verified `box-stk` binding, so the relay can check a hybrid tunnel hello (pq-suites.md §35). Only a
+  // binding that verifies under the registered STK is served; a relay verifies it again, `.com` is not its root.
+  let stkBinding: PqKeyBindingWire | null = null;
+  if (deps.pqTrust && !reg.revokedAt) {
+    const rec = await deps.pqTrust.getBinding("box-stk", reg.serverDomain.toLowerCase());
+    if (rec && verifiedStoredStkBinding(rec, reg.serverDomain, reg.identityPubKeyHex, (deps.now ?? Date.now)())) {
+      stkBinding = { v: 1, role: "box-stk", subjectId: rec.subjectId, ed25519PubHex: rec.ed25519PubHex, mldsaPubHex: rec.mldsaPubHex, issuedAt: rec.issuedAt, signature: rec.signatureHex };
+    }
+  }
   return ok({
+    stkBinding,
     serverDomain: reg.serverDomain,
     username: reg.username,
     identityPubKey: reg.identityPubKeyHex,

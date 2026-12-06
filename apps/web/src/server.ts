@@ -87,7 +87,7 @@ import {
 } from "./routes/controlRedirections.js";
 import { registerGossipFanout } from "./routes/gossipFanout.js";
 import { comServingFetcher, meshServingFetcher, ServingGate } from "./tunnel/servingGate.js";
-import { comStkLookup } from "./tunnel/stkLookup.js";
+import { comBindingLookup, comStkLookup } from "./tunnel/stkLookup.js";
 import { ServingFeedClient } from "./tunnel/servingFeedClient.js";
 import { comPhoneEligibility, comPhoneRouteLedger, PhoneRoutes } from "./tunnel/phoneRoute.js";
 import { startPhoneTunnel, type PhoneTunnelHandle } from "./tunnel/phoneTunnel.js";
@@ -438,6 +438,7 @@ export async function start(opts: {
   // (best-effort + 5s-bounded; push backfills anything missed).
   await coldStartRedirections({ registry, comBaseUrl, secret: servicesControlSecret });
   const remoteAuthLookup = comStkLookup({ comBaseUrl, local: authLookupFromRegistry(serverRegistry) });
+  const remoteBindingLookup = comBindingLookup({ comBaseUrl });
   // Resolve username → IRK pubkey from .com so the hub can verify the
   // Ed25519 signatures on each root/service entitlement (and on the
   // signed revocation list). Without this the hub would accept any
@@ -556,6 +557,7 @@ export async function start(opts: {
     ...(outboundRelay ? { outboundRelay } : {}),
     ...(mailboxes ? { mailboxes } : {}),
     authLookup: remoteAuthLookup,
+    bindingLookup: remoteBindingLookup,
     irkLookup,
     authorityLookup,
     revocationLookup,
@@ -712,6 +714,7 @@ async function startMeshRelay(o: {
     log: (m) => console.log(m),
   });
   const r = await wireMeshRelay({
+    bindingLookup: comBindingLookup({ comBaseUrl: o.comBaseUrl }),
     httpServer: o.app.server,
     registry: o.registry,
     node,
@@ -803,6 +806,8 @@ export async function wireMeshRelay(o: {
   blessing: RelayBlessingProvider;
   servicesApex: string;
   mailboxes?: MailboxRegistry | undefined;
+  /** The `box-stk` binding source for the hybrid hello (`comBindingLookup`); without it a version 3 hello is refused. */
+  bindingLookup?: (serverId: string) => Promise<import("@flagship/protocol").PqKeyBindingWire | null>;
   tunnelTcpPort?: number;
   host?: string;
   meter?: UsageMeter | undefined;
@@ -851,6 +856,7 @@ export async function wireMeshRelay(o: {
     ...(o.outboundRelay ? { outboundRelay: o.outboundRelay } : {}),
     ...(o.mailboxes ? { mailboxes: o.mailboxes } : {}),
     authLookup: lookups.authLookup,
+    ...(o.bindingLookup ? { bindingLookup: o.bindingLookup } : {}),
     irkLookup: lookups.irkLookup,
     authorityLookup: lookups.authorityLookup,
     revocationLookup: lookups.revocationLookup,

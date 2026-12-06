@@ -1979,7 +1979,7 @@ export async function tryControlPlane(
   if (method === "GET" && (m = path.match(ROUTE_RE.SERVER_LOOKUP))) {
     return finish(
       await handleServerLookup(
-        { authCodes: storage.authCodes, servers: storage.servers },
+        { authCodes: storage.authCodes, servers: storage.servers, ...(storage.pqTrust ? { pqTrust: storage.pqTrust } : {}) },
         decodeURIComponent(m[1]!),
       ),
     );

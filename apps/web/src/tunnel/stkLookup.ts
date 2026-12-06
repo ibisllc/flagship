@@ -4,6 +4,7 @@
  * registered again with a new key) is answered from a fresh read, which then replaces the cached key. A HELLO that
  * matches a stale cached key still meets `.com`'s live serving record in the serving gate on every HELLO.
  */
+import type { PqKeyBindingWire } from "@flagship/protocol";
 import type { TunnelAuthLookup } from "./tunnelHub.js";
 
 export interface StkLookupOptions {
@@ -50,5 +51,35 @@ export function comStkLookup(opts: StkLookupOptions): TunnelAuthLookup {
     } catch {
       return null;
     }
+  };
+}
+
+/**
+ * The server's `box-stk` hybrid binding from `.com`'s lookup (`stkBinding`, pq-suites.md §35), for the hybrid tunnel
+ * hello and its downgrade rule. A binding is cached for `ttlMs`; "none on file" only for a few seconds, so a box that has
+ * just published its binding is not turned away for minutes. A `.com` that cannot be reached answers `null` too: a v3
+ * hello then fails closed, and a v2 hello keeps its old behaviour.
+ */
+export function comBindingLookup(opts: StkLookupOptions & { missTtlMs?: number }): (serverId: string) => Promise<PqKeyBindingWire | null> {
+  const base = opts.comBaseUrl.replace(/\/+$/, "");
+  const ttlMs = opts.ttlMs ?? 5 * 60_000;
+  const missTtlMs = opts.missTtlMs ?? 15_000;
+  const now = opts.now ?? (() => Date.now());
+  const cache = new Map<string, { wire: PqKeyBindingWire | null; expiresAt: number }>();
+  return async (serverId) => {
+    const hit = cache.get(serverId);
+    if (hit && hit.expiresAt > now()) return hit.wire;
+    let wire: PqKeyBindingWire | null = null;
+    try {
+      const resp = await (opts.fetchImpl ?? fetch)(`${base}/api/server/by-domain/${encodeURIComponent(serverId)}`);
+      if (resp.ok) {
+        const body = (await resp.json()) as { stkBinding?: unknown; revoked?: unknown };
+        if (!body.revoked && body.stkBinding && typeof body.stkBinding === "object") wire = body.stkBinding as PqKeyBindingWire;
+      }
+    } catch {
+      wire = null;
+    }
+    cache.set(serverId, { wire, expiresAt: now() + (wire ? ttlMs : missTtlMs) });
+    return wire;
   };
 }

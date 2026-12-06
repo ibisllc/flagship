@@ -286,6 +286,11 @@ export interface DaemonRuntimeOptions {
    */
   entitlements?: () => import("./tunnel/tunnelClient.js").EntitlementBundle | Promise<import("./tunnel/tunnelClient.js").EntitlementBundle>;
   /**
+   * The hybrid tunnel hello (pq-suites.md §35): sent instead of the certificates while `ready()` holds. With it
+   * `entitlements` is only the fallback for a relay that predates version 3.
+   */
+  hybridHello?: import("./tunnel/tunnelClient.js").TunnelClientOptions["hybridHello"];
+  /**
    * Optional supervisor overrides for the tunnel client. Production
    * uses the defaults (30s initial jitter, 1s→60s full-jitter
    * exponential backoff, 30s keep-alive, 3 missed pongs); tests pass
@@ -1389,7 +1394,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   const { InMemorySiblingRouter } = await import("./sibling/router.js");
   const siblingRouter = new InMemorySiblingRouter();
 
-  if (!opts.entitlements) {
+  if (!opts.entitlements && !opts.hybridHello) {
     throw new Error(
       "[runtime] DaemonRuntimeOptions.entitlements is required " +
         "(N12b: tunnel client now sends IRK-signed entitlement certs, not controlledDomains). " +
@@ -1451,7 +1456,8 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   const tunnel: SupervisedTunnelClient = superviseTunnelClient({
     hubUrl: opts.tunnelHubUrl,
     sign: (msg) => opts.custodian.signAsBox(msg),
-    getEntitlements: opts.entitlements,
+    ...(opts.entitlements ? { getEntitlements: opts.entitlements } : {}),
+    ...(opts.hybridHello ? { hybridHello: opts.hybridHello } : {}),
     // Under ENFORCE a locked-down box refuses NEW streams (returns null →
     // the hub gets FRAME_CLOSE_REMOTE) while the WS itself stays up for
     // recovery. Under OBSERVE isRelayAllowed() is always true.
