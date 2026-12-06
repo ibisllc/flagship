@@ -224,7 +224,7 @@ final class WatchBootKeyFlowsTests: XCTestCase {
 final class WatchApprovalResponderCopyTests: XCTestCase {
     private struct NoSource: WatchApprovalSource {
         func fetchVerifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest] { [] }
-        func confirmAndRespond(_ verified: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String? { nil }
+        func confirmAndRespond(_ verified: SecretRequestCoordinator.VerifiedRequest) async throws {}
     }
 
     private func responder(session: Bool, outcome: WatchBootApprover.Outcome) -> WatchApprovalResponder {

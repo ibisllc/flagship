@@ -1,19 +1,21 @@
 // Migrate's data path (docs/server-migration.md, "Data path"): the old
-// server's apps are paused and it makes a backup; the new server takes a
-// restore order for it, pulls the one .flagship file straight from the old
-// server (an approved download link), and this device hands it the content
-// key. Every step uses the backup primitives; nothing goes through peers.
+// server's apps are paused and it makes a backup; the new server takes the
+// owner's `server.restore` command for it (pq-suites.md §31.8), pulls the one
+// .flagship file straight from the old server (an approved download link), and
+// this device hands it the content key. Every step uses the backup primitives;
+// nothing goes through peers. A browser cannot seal the key for the new server
+// (it never learns the server's receive key), so the move runs from the phone app
+// until the browser can (Q01 P24 follow-up); it says so before pausing anything.
 
 import { retiredUmksFor } from "../keystore.js";
 import { getActiveProfile } from "./profiles.js";
 import { userError } from "./humanError.js";
 import { approveArchiveDownload, commitRestore, newArchiveId, waitForRestore } from "./serverArchive.js";
-import { openWithAccountKeys, parseBackupFile, serverRestoreCanonicalBytes } from "./serverBackupFormat.js";
+import { openWithAccountKeys, parseBackupFile } from "./serverBackupFormat.js";
 import { SAVED_PATH, savedView } from "./savedBackups.js";
 
 import { tr } from "./i18n.js";
 const RESTORE_PATH = "/api/screens/server-restore";
-const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Rough rates for the estimate: making a backup and restoring one, on the box's own disk. */
 const BACKUP_BYTES_PER_SEC = 60 * 1024 * 1024;
@@ -45,13 +47,14 @@ export async function estimateMove({ oldClient, newClient, oldFqdn }) {
 }
 
 /**
- * Move the data: pause + back up the old server, send the new one its
- * restore order, let it pull the file, hand it the key, wait for its apps.
+ * Move the data: pause + back up the old server, send the new one the
+ * `server.restore` command, let it pull the file, hand it the key, wait for its apps.
  * `onProgress({ step: "backup"|"transfer"|"restore", pct, text })`.
  */
-export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, sign, canSignAdmin, onProgress = () => {}, pollMs = 2000, rng }) {
+export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, sign, canSignAdmin, sendRestoreCommand, onProgress = () => {}, pollMs = 2000, rng }) {
   if (!umk) throw userError(tr("Unlock the webapp first."));
   if (!canSignAdmin) throw userError(tr("Only an admin device of this account can move a server."));
+  if (typeof sendRestoreCommand !== "function") throw userError(tr("Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now."));
   let view = await savedView({ client: oldClient });
   // 2. Pause the apps and make the backup.
   const started = await oldClient.fetch(`${SAVED_PATH}/run`, { method: "POST", body: JSON.stringify({ purpose: "migrate" }) });
@@ -75,10 +78,8 @@ export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, si
   const opened = openWithAccountKeys(file, [umk, ...retiredUmksFor(umk)], getActiveProfile()?.accountId);
   if (!opened) throw userError(tr("This device couldn't open the move's backup."));
   const data = opened.body.data;
-  // 4. The new server waits for exactly that backup.
-  const order = { serverDomain: newFqdn.toLowerCase(), archiveId, bytes: data.bytes, sha256: data.sha256, issuedAt: Date.now() };
-  const signatureHex = toHex(await sign(serverRestoreCanonicalBytes(order)));
-  await newClient.fetch(`${RESTORE_PATH}/order`, { method: "POST", body: JSON.stringify({ order, signatureHex }) });
+  // 4. The new server waits for exactly that backup: the owner's `server.restore` command (the caller seals the key).
+  await sendRestoreCommand({ serverDomain: newFqdn.toLowerCase(), archiveId, bytes: data.bytes, sha256: data.sha256 });
   // 5. An approved download link on the old server, pulled by the new one.
   const link = await oldClient.fetch(`${SAVED_PATH}/${archiveId}/link`, { method: "POST" });
   const requestId = newArchiveId(rng);

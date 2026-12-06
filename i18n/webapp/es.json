@@ -4571,5 +4571,9 @@
   "This server's start-up key changed. Wait a moment and try again.": "La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo.",
   "Can open this server's backups": "Puede abrir las copias de seguridad de este servidor",
   "Can restore onto this server": "Puede restaurar en este servidor",
-  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "Restaurar una copia de seguridad necesita la clave del servidor de destino. Por ahora, usa la app de Flagship en tu teléfono."
+  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "Restaurar una copia de seguridad necesita la clave del servidor de destino. Por ahora, usa la app de Flagship en tu teléfono.",
+  "Waiting for the new server to pick this up and attach itself.": "Esperando a que el nuevo servidor lo recoja y se conecte por sí mismo.",
+  "Move it to": "Mover a",
+  "Add the new server first with Add a server. It shows up here once it is online.": "Primero añade el nuevo servidor con «Añadir un servidor». Aparece aquí en cuanto esté en línea.",
+  "Migration started": "Migración iniciada"
 }

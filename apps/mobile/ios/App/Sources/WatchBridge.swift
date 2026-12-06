@@ -69,18 +69,7 @@ final class WatchBridge: NSObject {
                     return SecretRequestCoordinator(
                         mailbox: mailbox,
                         username: username,
-                        irkProvider: { try await Keystore.deriveIRK(reason: String(localized: "Approve your box's boot unlock")) },
-                        unsealSeedProvider: { serverDomain in
-                            var seeds: [Data] = []
-                            if let bak = try? await Keystore.deriveBAK(serverId: serverDomain, reason: String(localized: "Unseal the disk key")) {
-                                seeds.append(bak.rawRepresentation)
-                            }
-                            if let irk = try? await Keystore.deriveIRK(reason: String(localized: "Unseal the disk key")) {
-                                seeds.append(irk.rawRepresentation)
-                            }
-                            return seeds
-                        },
-                        watchDelegateKeyProvider: { Keystore.watchDelegateKey() }
+                        irkProvider: { try await Keystore.deriveIRK(reason: String(localized: "Approve your box's boot unlock")) }
                     )
                 },
                 // Option (a): this watch's own copy of the server's disk key answers without the

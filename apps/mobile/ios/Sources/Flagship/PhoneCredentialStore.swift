@@ -229,7 +229,13 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         return try? session.openEnrolSecrets(kemBackupSeed: c.kemBackup, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
 
-    /// The KEM unlock seed (opens disk-unlock wraps, P20).
+    /// Whether the credential's keys open now without a prompt (this session already opened them).
+    public func isOpen() -> Bool {
+        guard let s = load() else { return false }
+        return cached(s.accountId) != nil
+    }
+
+    /// The KEM unlock seed (opens this credential's own start-up wrap, pq-suites.md §30.2; Q01 P19).
     public func kemUnlockSeed(reason: String) async throws -> [UInt8] { try await open(reason: reason).kemUnlock }
 
     // MARK: the chain (public; a file, since a long chain outgrows a keychain item)

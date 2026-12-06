@@ -1375,25 +1375,25 @@
   {
    "id": "eff.rescue-session",
    "kind": "effect",
-   "label": "Offline rescue session opens (status, apps, backup download over the LAN, .com unreachable)",
+   "label": "Offline rescue session opens by a server.rescue command (status, apps, backup download over the LAN, .com unreachable, no fresh receipt)",
    "algorithms": [],
    "location": "box",
    "pq": "n/a",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/server-daemon/src/rescue/rescue.ts:259"
+    "packages/server-daemon/src/rescue/rescue.ts:260"
    ]
   },
   {
    "id": "eff.offline-control",
    "kind": "effect",
-   "label": "Offline control order runs (start/stop/restart an app, restart or shut down the server)",
+   "label": "Offline control command runs (server.offline-control: start/stop/restart an app, restart or shut down the server)",
    "algorithms": [],
    "location": "box",
    "pq": "n/a",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/server-daemon/src/rescue/rescue.ts:359"
+    "packages/server-daemon/src/rescue/rescue.ts:316"
    ]
   },
   {
@@ -2676,44 +2676,6 @@
    "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
   },
   {
-   "from": "key.admin-root",
-   "to": "eff.rescue-session",
-   "type": "authorizes",
-   "evidence": [
-    "packages/server-daemon/src/rescue/authority.ts:44"
-   ]
-  },
-  {
-   "from": "key.irk",
-   "to": "eff.rescue-session",
-   "type": "authorizes",
-   "evidence": [
-    "packages/server-daemon/src/rescue/authority.ts:46",
-    "packages/server-daemon/src/rescue/authority.ts:34-44"
-   ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
-   "profile": "compatibility"
-  },
-  {
-   "from": "key.admin-root",
-   "to": "eff.offline-control",
-   "type": "authorizes",
-   "evidence": [
-    "packages/server-daemon/src/rescue/authority.ts:44"
-   ]
-  },
-  {
-   "from": "key.irk",
-   "to": "eff.offline-control",
-   "type": "authorizes",
-   "evidence": [
-    "packages/server-daemon/src/rescue/authority.ts:46",
-    "packages/server-daemon/src/rescue/authority.ts:34-44"
-   ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
-   "profile": "compatibility"
-  },
-  {
    "from": "key.ca-pq",
    "to": "art.feature-rights",
    "type": "authorizes",
@@ -3000,6 +2962,28 @@
     "packages/protocol/src/headReceipt.ts:1"
    ],
    "notes": "freshness() gates F operations (wired by P04R/P05R)"
+  },
+  {
+   "from": "key.device-credential",
+   "to": "eff.rescue-session",
+   "type": "authorizes",
+   "evidence": [
+    "packages/server-daemon/src/commandRoute.ts:157",
+    "packages/server-daemon/src/rescue/rescue.ts:260"
+   ],
+   "notes": "An admin credential's hybrid signature over a command (pq-suites.md 29), judged on the box's last confirmed head with no fresh receipt (owner, 2026-12-05).",
+   "group": "owner"
+  },
+  {
+   "from": "key.device-credential",
+   "to": "eff.offline-control",
+   "type": "authorizes",
+   "evidence": [
+    "packages/server-daemon/src/commandRoute.ts:157",
+    "packages/server-daemon/src/rescue/rescue.ts:316"
+   ],
+   "notes": "An admin credential's hybrid signature over a command (pq-suites.md 29), judged on the box's last confirmed head with no fresh receipt (owner, 2026-12-05).",
+   "group": "owner"
   }
  ],
  "targets": [

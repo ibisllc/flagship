@@ -50,6 +50,7 @@ describe("the CA's hybrid signer from the Worker's secrets", () => {
     expect(rightsAudienceOf("s:home.alice.flagship.services")).toBe(BOX);
     expect(rightsAudienceOf("box:office.acme.flagship.services")).toBe("s:office.acme.flagship.services");
     expect(rightsAudienceOf(`seat:${"ab".repeat(16)}`)).toBe(`o:${"ab".repeat(16)}`);
+    expect(rightsAudienceOf(`c:${"cd".repeat(32)}`)).toBe(`d:${"cd".repeat(16)}`);
     expect(rightsAudienceOf(undefined)).toBe("demo");
   });
 });

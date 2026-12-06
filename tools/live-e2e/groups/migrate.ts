@@ -1,15 +1,14 @@
 // Migrate a server (docs/server-backup-and-clone.md "Migrate"), on the real
 // account R: `home` moves onto `home2`, which holds the same sealing key a
 // phone derives for `home`. home backs itself up to its peer (home2), the
-// owner starts the migration (admin-root signed), home2 attaches and restores
+// owner starts the migration (a `server.migrate` command naming home2, which has
+// joined the account), home2 attaches and restores
 // on its own, the owner confirms and freezes, home flushes its last delta,
 // home2 takes over the name, restarts as `home` and asks the phone (the
 // harness) for a new entitlement, and home wipes itself after the hand-off.
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
-  canonicalServerDecommission,
-  canonicalServerMigrationOrder,
   archiveKeysDigest,
   deriveServerArchiveKey,
   mintArchiveKeys,
@@ -17,26 +16,18 @@ import {
   parseBackupFile,
   signArchiveDownloadApproval,
   signArchiveKeysDeposit,
-  signServerRestoreOrder,
   type ArchiveDownloadApproval,
   type ArchiveKeysDeposit,
   type Keypair,
-  type ServerRestoreOrder,
   signRootEntitlement,
-  signServerDecommission,
-  signServerMigrationControl,
-  signServerMigrationOrder,
   type RootEntitlement,
-  type ServerDecommission,
-  type ServerMigrationControl,
-  type ServerMigrationOrder,
 } from "@flagship/protocol";
 import { pair, pods, type Account, type Box } from "../lib/fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { installWhoami, waitServing } from "./gating.js";
 import { mailboxAuth } from "./update.js";
 import type { Group } from "./types.js";
-import { depositPq } from "../lib/hybridOrders.js";
+import { readHistory, sendCommand, signOwnerCommand } from "../lib/accountHistory.js";
 
 const SLUG = "moved";
 
@@ -122,16 +113,12 @@ export const migrate: Group = {
     });
     if (!ready) return;
 
-    const order = async (signer = acct.keys.adminRoot) => {
-      const o: ServerMigrationOrder = { serverDomain: x.fqdn, oldStkPubHex: oldStk, diskDisposition: "wipe-after-handoff", nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      // Strict from genesis (B-1): the admin root's order carries its hybrid half.
-      const pq = signer === acct.keys.adminRoot ? await depositPq(acct, canonicalServerMigrationOrder(o)) : {};
-      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { ...(await mailboxAuth(acct)), order: o, signature: bytesToHex(signServerMigrationOrder(o, signer)), ...pq });
-    };
-    const started = await rec.check("the owner starts the migration (admin-root signed; the IRK is refused) and home2 attaches", async () => {
-      const byIrk = await order(acct.keys.irk);
-      assert(byIrk.status === 403, `IRK-signed order ${byIrk.status}: ${short(byIrk.text)}`);
-      const r = await order();
+    const started = await rec.check("the owner starts the migration (a server.migrate command naming home2) and home2 attaches", async () => {
+      const h = await readHistory(acct);
+      const target = h.head.body.servers.find((e) => e.domain === y.fqdn);
+      assert(target, `${y.fqdn} has not joined the account`);
+      const command = await signOwnerCommand(acct, x, "server.migrate", { target: target.serverId });
+      const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { command });
       assert(r.status === 200 && r.json?.phase === "initiated", `${r.status}: ${short(r.text)}`);
       const m = await waitPhase(x.fqdn, /^provisioned$/, 8, (t) => rec.log(t));
       assert(m.newServerDomain === y.fqdn && String(m.newStkPubHex).toLowerCase() === newStk, `attached by ${m.newServerDomain}`);
@@ -141,9 +128,14 @@ export const migrate: Group = {
 
     let saved: { archiveId: string; bytes: number; sha256: string } | null = null;
     const paused = await rec.check("home pauses its apps (a calm moving page) and makes the move's backup", async () => {
-      const run = await postJson(`https://${x.fqdn}/api/screens/server-archive/backups/run`, { purpose: "migrate" }, xs);
-      assert(run.status === 202 && /^[0-9a-f]{32}$/.test(run.json?.archiveId), `run ${run.status}: ${short(run.text)}`);
-      const id = run.json.archiveId as string;
+      // server.migrate (above) told home to pause its apps and make the move's backup; the pause pins that archive.
+      let id = "";
+      for (let i = 0; i < 30 && !id; i++) {
+        const l = await http(`https://${x.fqdn}/api/screens/server-archive/backups`, { headers: xs });
+        id = String(l.json?.migratePause?.archiveId ?? "");
+        if (!id) await sleep(5_000);
+      }
+      assert(/^[0-9a-f]{32}$/.test(id), "home never began the move's backup");
       const page = await tryHttp(`https://${SLUG}.${x.fqdn}/`, { headers: { accept: "text/html" } });
       assert(page.status === 503 && /moving/i.test(page.text), `app during the move ${page.status}: ${short(page.text, 120)}`);
       for (let i = 0; i < 60; i++) {
@@ -166,9 +158,10 @@ export const migrate: Group = {
       const bf = await http(`https://${x.fqdn}/api/screens/server-archive/backups/${sv.archiveId}/backup-file`, { headers: xs });
       const opened = openBackupWithAccountKey(parseBackupFile(bf.text), deriveServerArchiveKey({ seed: acct.keys.umk }, sv.archiveId));
       assert(opened, "the move's backup doesn't open with the account key");
-      const restore: ServerRestoreOrder = { serverDomain: y.fqdn, archiveId: sv.archiveId, bytes: sv.bytes, sha256: sv.sha256, issuedAt: Date.now() };
-      const ro = await postJson(`https://${y.fqdn}/api/screens/server-restore/order`, { order: restore, signatureHex: bytesToHex(signServerRestoreOrder(restore, acct.keys.adminRoot)) }, ys);
-      assert(ro.status === 200 && ro.json?.waiting?.archiveId === sv.archiveId, `restore order ${ro.status}: ${short(ro.text)}`);
+      // home2 waits for exactly this archive on the owner's server.restore command (pq-suites §31.8). Left for P24's gym work:
+      // the key envelope the digest names, and the commit below that still sends the pre-v3 `key`.
+      const ro = await sendCommand(acct, y, "server.restore", { archiveId: sv.archiveId, archiveDigest: sv.sha256, bytes: sv.bytes, keyEnvelopeDigest: "00".repeat(32), into: "new-server" });
+      assert(ro.status === 200, `server.restore ${ro.status}: ${short(ro.text)}`);
       const link = await postJson(`https://${x.fqdn}/api/screens/server-archive/backups/${sv.archiveId}/link`, {}, xs);
       assert(link.status === 200 && link.json?.path, `link ${link.status}: ${short(link.text)}`);
       const requestId = randomBytes(16).toString("hex");
@@ -193,14 +186,17 @@ export const migrate: Group = {
     if (!seeded) return;
 
     const control = async (action: "confirm-ready" | "abort") => {
-      const c: ServerMigrationControl = { serverDomain: x.fqdn, action, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/${action}`, { ...(await mailboxAuth(acct)), control: c, signature: bytesToHex(signServerMigrationControl(c, acct.keys.adminRoot)) });
+      const h = await readHistory(acct);
+      const me = h.head.body.servers.find((e) => e.domain === x.fqdn);
+      assert(me, `${x.fqdn} is not in the account`);
+      const command = await signOwnerCommand(acct, x, "com.migration-control", { server: me.serverId, action }, acct, { serverId: "*" });
+      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/${action}`, { command });
     };
-    const frozen = await rec.check("the owner confirms and freezes home (final backup, wipe after hand-off)", async () => {
+    const frozen = await rec.check("the owner confirms and freezes home (a server.decommission command, after-migrate)", async () => {
       const ok = await control("confirm-ready");
       assert(ok.status === 200, `confirm-ready ${ok.status}: ${short(ok.text)}`);
-      const d: ServerDecommission = { podCanonical: x.fqdn, retiredStkPubHex: oldStk, finalBackup: true, diskDisposition: "wipe-after-handoff", backupEpoch: Date.now(), nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { ...(await mailboxAuth(acct)), order: d, signature: bytesToHex(signServerDecommission(d, acct.keys.adminRoot)), ...(await depositPq(acct, canonicalServerDecommission(d))) });
+      const command = await signOwnerCommand(acct, x, "server.decommission", { mode: "after-migrate" });
+      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { command });
       assert(f.status === 200, `freeze ${f.status}: ${short(f.text)}`);
       return "freezing";
     });

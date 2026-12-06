@@ -2633,6 +2633,31 @@ removes the entry (or cancels the order) to take it back. **What it cannot:** en
 credential is removed; enrol under another name or account, or with another unlock mode; replace a server the owner did
 not name; or give itself any permission.
 
+### 28.13 What a `change` may do to the server list; the unattended-start switch **[P29c amendment, 2026-12-06; for the reviewer]**
+
+§28.3 left the server list free in a `change`. A server enters the state only by a `server-join` (§28.12), so a
+`change` must not add one or touch the keys of one (a hostile admin credential could otherwise name a machine of its
+own as the account's server). **Rule (`auth-state-scope`):** in a `change`, every entry of `servers` is an entry of the
+previous state with every field equal except `unlockMode`; entries may be dropped (a removed server's grants go with it,
+as before). A change of `unlockMode` is allowed only as follows:
+
+- **to `approve`** (the owner's kill switch, "Require my phone each boot"): no credential of the new state holds
+  `lease:<serverId>` (a credential left with no permission is dropped, as a join does);
+- **to `lease`** (an admin's signed consent to unattended starts, §30.7): no credential other than the signer's own
+  gains `lease:<serverId>`.
+
+`unlockModeEdit` (TS, webapp, recovery window; vectors `unlock-mode`, plus the `server-mode-*` cases of `auth-state`) builds
+the next `servers` and `credentials`; `verifyHop` enforces the rule in TS, Rust (`check_servers_change`), the webapp and the
+recovery window. **Swift and Kotlin hold the old, laxer `change` check until their next port** (they accept more; `.com`
+and the box refuse it first).
+
+**Effects after an accepted switch to `approve`.** `.com` drops every stored lease of that server (`dropLeases`); the box and
+`.com` refuse a lease while the effective head says `approve` (§30.9), and the next projection carries `approve`, so a
+lease that was already deposited can no longer open the disk. A lease holder that holds nothing else loses its unlock
+wrap by the existing rule (§30.1: the holder set shrank, `K_boot` rotates). A credential that also holds `unlock:<id>`
+keeps its wrap, as its right to approve a start is unchanged. The switch is an `F`-class change in the sense of §28.7
+(a state change, signed by an admin credential, judged on `.com`'s head); it needs no command and no receipt.
+
 ## 29. Commands (`flagship/command/v1`)
 
 ### 29.1 Canonical bytes
@@ -2758,8 +2783,9 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.power` | server | `order:lifecycle` | F | R | `{ action: "restart" \| "power-off" \| "shut-down", opId }` (R2: two restarts are observable) |
 | `server.backup-policy` | server | `order:lifecycle` | F | R | `{ policy: "phone" \| "peer" \| "cluster" \| "none", limitBytes: int, vault: bool, opId }` (P29b: `limitBytes` is the space a phone reserves, nonzero exactly for `phone`; `vault` is the off-site copy switch) |
 | `server.backup-now` | server | `order:lifecycle` | — (a backup of the box's own data; credential wraps are added only under a fresh receipt, §31.3) | R | `{ opId }` |
-| `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32, opId }` (R2: §31.4 binding) |
-| `server.rescue` | server | `order:lifecycle` | F | R | `{ rescueKeyId: h32, opId }` |
+| `server.restore` | server | `restore-to:<this sid>` | F | R | `{ archiveId: id16, archiveDigest: h32, bytes: uint, keyEnvelopeDigest: h32, into: "new-server" \| "running-server", opId }` (R2: §31.4 binding; **[P29c]** `bytes` and `into`, §31.8) |
+| `server.rescue` **[P29c]** | server | `admin` | `-` (sensitive; owner decision 2026-12-05: rescue exists for when `.com` is gone, so it runs on the box's last confirmed head with no fresh receipt, only over the local network, only from an admin credential) | R | `{ helloDigest: h32, opId }` (`rescueKeyId` was defined nowhere and is gone: `helloDigest` = SHA-256 of the box's hello canonical bytes, below) |
+| `server.offline-control` **[P29c]** | server | `admin` | `-` (sensitive; same reason) | R | `{ helloDigest: h32, action: "app-start" \| "app-stop" \| "app-restart" \| "server-restart" \| "server-shutdown", target: string ≤ 253, opId }` |
 | `server.disk-backup-verified` **[R2]** | server | `admin` or `restore-unlock` | F | R | `{ keyslotGen: int, manifestDigest: h32, opId }` (§31.2) |
 | `debug.grant` | server | `order:debug` | F | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
 | `debug.revoke` | server | `order:debug` | — (withdraws access) | R | `{ grantId: id16, opId }` |
@@ -2785,6 +2811,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.op-ack` **[R2, P06R]** | server | `admin` | F (settles an operation's record) | R | `{ family: "app" \| "debug" \| "keys" \| "members" \| "server" \| "share", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 | `server.equivocation-ack` **[R2, P25]** | server | `admin` | `-`, but sensitive (a held proof refuses every `F` op) | R | `{ proofId: h32, headVersion: uint, headHash: h32, opId }` (§26.7.2 "Acknowledgement") |
 | ~~`recovery.cancel`~~ | — | **[R2] removed:** a cancel is a factor-proved recovery action at `.com`, not a credential command (§32.6) | — | — | — |
+| `com.migration-control` **[P29c]** | com | `order:lifecycle` (never a share) | com (sensitive) | R | `{ server: sid, action: "confirm-ready" \| "abort", opId }` (the migration session's two admin controls, below) |
 | `com.read-token` | com | any unexpired credential | com | R | `{ scope: "account", opId }` |
 | `com.server-create` | com | `admin` | com | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
 | `com.rck-register` | com | `admin` | com | R | `{ server: sid, rckPub: hex 32 B, opId }` |
@@ -2804,9 +2831,54 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 ~~\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive.~~ (R2: column F above.)
 
 **Share credentials** (§28.4 "Share coverage"): refused `server.decommission`, `server.migrate`, `server.self-delete`,
-`server.order`, `server.rescue`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
+`server.order`, `server.rescue`, `server.offline-control`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
 `lease`; **[R2]** a share holding `unlock:<id>` may send `com.unlock-wraps-read` for that covered server (its own wrap,
 §30.2); every other op is allowed to a share holding its permission, on a covered server.
+
+**[P29c, migrate as built (2026-12-06; for the reviewer)]** The migration start is `server.migrate {target}` addressed to the
+**migrating server** (`serverId` = the old box), and `target` is a server the effective head already lists, so the flow is
+now **add the new server first** (the ordinary add-a-server flow: its join, §28.12, puts its keys in the history), then
+migrate to it. The product keeps its steps (start, the new server attaches and takes the data, hand off, the old server
+retires); only their order at the start changed, as the owner decided on 2026-12-05 (RESUME §7, P29b (a)).
+- **`.com`** judges the command on its own head (`POST /api/server/<old>/migration {command}`: signer holds
+  `order:lifecycle`, `serverId` is the registered old server, `target` another running server of the account that is
+  registered under the account's name), keeps it in the box command lane for the old box, and opens its session with the
+  target already named (so no other box can claim the assignment). Disposition is always `wipe-after-handoff`; a
+  migration never authorizes `wipe-now`.
+- **The old box** runs the command through its gate (an `F` op: a fresh receipt): it pauses its apps and makes the move's
+  backup (what `POST .../backups/run {purpose: "migrate"}` did, which is deleted). The resume of an aborted move stays the
+  session-gated `.../backups/resume` until P30 replaces the paired session.
+- **The new box** checks the same command as a **witness** (`BoxCommandGate.witness`): §29.3 steps 1-9 judged **as the
+  named server** (the command's own `serverId`), run once, without reserving anything; then `target` must be itself. It
+  does this once, when it attaches, and records the SHA-256 of the session's order in its marker: later polls compare the
+  digest (the head moves on, so `signer-stale-state` would refuse a re-judgement). `.com` is never the trust anchor.
+- **The two controls** (`confirm-ready`, `abort`) are `com.migration-control`: `.com`'s own session state, judged on its
+  head and run once. `abort` is refused after take-over (the point of no return), as before. The freeze is the owner's
+  `server.decommission {mode: "after-migrate"}` command (P29).
+- **Left (P30/P24):** the new box's SWK for the migrating name (peer-backup shards, `keys.swk-deliver`); the data move
+  through `server.restore` needs the restore envelope sealed to the new box, which only the phones can make (the webapp
+  says so and stops before pausing anything).
+
+**[P29c, rescue as built (2026-12-06; for the reviewer)]** The rescue session of docs/data-sovereignty.md is a `server.rescue`
+command. `flagship/rescue-hello/v1` (signed by the box's STK, bound to the TLS leaf it is presented on, carrying a nonce
+the box issued: unchanged) stays the box's half; the owner's `flagship/rescue-session/v1` order and the
+`flagship/offline-control/v1` orders are gone. `helloDigest = SHA-256(rescue-hello canonical bytes)` of the hello being
+answered (so a command names one connection, one certificate, one box nonce, one phone nonce, one time); the box checks
+that it issued the nonce (its own MAC), that the hello is under two minutes old and unspent, that the certificate is its
+current leaf, and that the digest matches, then submits the command to its gate. The gate judges it on the **last effective
+head** with no receipt (`-`): `.com` may be down and no receipt can be had. The credential must hold `admin` (not a
+share, not a member phone, not a browser, which never holds `admin`); a credential the box's head does not list is
+`signer-unknown`. The command must be signed against the box's head version (`signer-stale-state` otherwise): a phone
+whose copy of the account is older than the box's cannot rescue until it has caught up. Rescue is refused off the local
+network before the gate (`refuseRescueOffLan`). Every open session is an Activity entry (`server.rescue.opened`, naming the
+signing credential's id prefix) and an alert to the admin devices, so the owner sees it at reconnect; so is every
+offline control, and refusals (throttled to one a ten seconds). `server.offline-control` binds to the open session by the
+same `helloDigest` and is run once by the gate; `target` is the app's service id for an app action and the server's own
+domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the 24-hour cooling of
+a newly granted admin device (the account history records no time a credential became an admin, and the order is `-`),
+the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
+`/api/rescue/admin-root-rotation` (a box adopts account-history hops only under a head receipt, §28.5, so a phone cannot
+hand one over without `.com`). Both are listed for the reviewer in the P29c report.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`
@@ -3265,6 +3337,41 @@ payload carries `keyEnvelopeDigest = SHA-256(envelope)`. The destination box ope
 verifies (§29.3, an `F` op), names this server, `archiveId` and `archiveDigest` match the archive it received (the
 digest over the whole `.flagship` file), and `SHA-256(envelope)` equals `keyEnvelopeDigest`. A swapped archive,
 envelope or destination fails before any data is decrypted.
+
+### 31.8 Restoring onto a server that has not joined yet **[P29c amendment, 2026-12-06; for the reviewer]**
+
+The create-time restore order (`flagship/server-restore/v1`, signed by the admin root or the IRK, riding beside the pairing
+order) is gone. A command lives ten minutes and is judged on the box's head, and a box that is only being created is in
+neither the history nor the command's reach, so no command can be signed for it at create time. What replaces it, using
+only what the join already provides (§28.12, §31.6):
+
+1. **Create.** The phone makes the server as for any other: the reserved slot and the recipe `authPin`. The recipe and the
+   pairing order carry **no restore field**; a stolen recipe says nothing about a backup. The phone keeps its own record
+   that this pending server is for a restore (it knows the archive and its data file).
+2. **Join.** The box registers, joins (§28.12), and adopts the head that lists its keys. Until then it takes no command.
+3. **The command.** The phone, now holding the box's `serverId` from the head, sends `server.restore` with `into:
+   "new-server"` and `{ archiveId, archiveDigest = SHA-256 of the data file, bytes = its size, keyEnvelopeDigest }` (§31.4:
+   the envelope sealed to the box's `boxKemId`, made after the join). The box's gate checks it as any `F` command
+   (`restore-to:<this serverId>`, a fresh receipt). Its executor puts the box in the **waiting state** (`restore-wait.json`):
+   one archive, its size and digest, the signing credential; refused if the box already runs apps
+   (`has-apps`), if it already waits for another archive, or if it already restored this one. Home reads the heartbeat's
+   `awaitingBackup`. The state replaces what the order bound; nothing about it is trusted from the recipe.
+4. **The data.** The upload, the box-to-box pull and the peer fetch are unchanged: each takes exactly `bytes` bytes of the
+   waiting archive, and the commit checks the SHA-256 against `archiveDigest` before anything is opened.
+5. **The commit.** The key envelope arrives with the commit; the box opens it only for the authorization the command
+   noted (`RestoreAuthorizations.take`: the archive, the data digest and `SHA-256(envelope)` must equal the command's, the
+   envelope's sender must be the signing credential). **The authorization outlives the command's ten minutes** (24 hours;
+   the upload comes after the command and a backup takes longer than ten minutes to send), is single use, and is
+   **re-checked against the box's head when taken**: the signing credential must still hold `restore-to:<this server>` (a
+   credential revoked or narrowed since signing authorizes nothing). A restart loses the authorization (it is memory
+   only), not the wait: the phone sends the command again and the same wait continues.
+6. **A restore into a running server** (`into: "running-server"`, a restore-merge, §31.4) is the same command with no wait:
+   the box keeps only the authorization for the envelope; the merge plan is its own signed message (P30).
+
+What this loses against the old order: nothing a recipe carried was authority that a command does not carry better (it was
+signed under the IRK or admin root, which are gone); what it adds is one phone step after the join (the phone is present
+for the whole create anyway). Browser-only owners create servers through the recovery window (P34); the same command is
+signed there once the join is done.
 
 ### 31.7 Server backups v3, as built **[P24, as built (2026-12-06)]**
 

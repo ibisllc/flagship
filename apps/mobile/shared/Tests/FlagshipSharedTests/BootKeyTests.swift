@@ -113,15 +113,12 @@ final class BootKeyCoordinatorTests: XCTestCase {
     private func world(_ f: Fixture) throws -> (MockSecretMailboxClient, SecretRequestCoordinator) {
         let mailbox = MockSecretMailboxClient()
         mailbox.directory = [PodDirectoryEntry(serverDomain: f.domain, identityPubKey: HexUtil.encode(f.stk.publicKey.rawRepresentation))]
-        let luks = self.luks
         let coord = SecretRequestCoordinator(
             mailbox: mailbox, username: user,
             irkProvider: { try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x07, count: 32)) },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
             now: { 1_700_000_000_500 },
             firstContactSecrets: InMemoryFirstContactSecrets(),
-            pins: BoxKeyPins(defaults: nil),
-            diskKeyProvider: { _ in luks })
+            pins: BoxKeyPins(defaults: nil))
         return (mailbox, coord)
     }
 
@@ -131,7 +128,7 @@ final class BootKeyCoordinatorTests: XCTestCase {
         return opened.subdata(in: (4 + len)..<opened.count)
     }
 
-    func testABootKeySignedUnlockIsSealedToTheBootKey() async throws {
+    func testABootKeySignedUnlockIsListedWithTheBootKeyAsItsSigner() async throws {
         let f = try fixture()
         let (mailbox, coord) = try world(f)
         mailbox.bootKeyBindings[f.domain] = f.wire
@@ -142,18 +139,8 @@ final class BootKeyCoordinatorTests: XCTestCase {
         let bootHex = HexUtil.encode(f.boot.publicKey.rawRepresentation)
         XCTAssertEqual(verified.first?.recipientPubHex, bootHex)
 
-        let leaseId = try await coord.confirmAndRespond(try XCTUnwrap(verified.first), depositAutoLease: true)
-        XCTAssertNotNil(leaseId)
-        let reply = try XCTUnwrap(mailbox.postedResponses.first?.response)
-        XCTAssertEqual(try openedSecret(reply.sealed, seed: f.boot.rawRepresentation), luks)
-        XCTAssertThrowsError(try openedSecret(reply.sealed, seed: f.stk.rawRepresentation))
-
-        let lease = try XCTUnwrap(mailbox.deposited.first?.lease)
-        XCTAssertEqual(lease.stkPub, bootHex)
-        XCTAssertEqual(try SecretSeal.openWithEd25519Seed(blob: XCTUnwrap(HexUtil.decode(lease.sealedKey)),
-                                                         recipientEd25519Seed: f.boot.rawRepresentation), luks)
-        XCTAssertEqual(mailbox.entitlementDeposits.first?.body.deposit.stkPub,
-                       HexUtil.encode(f.stk.publicKey.rawRepresentation), "the entitlement still names the STK")
+        // The start-up reply itself is the credential's now (BootUnlockV3FlowTests); the coordinator only lists the request.
+        XCTAssertTrue(mailbox.postedResponses.isEmpty)
     }
 
     func testABindingSignedByAnotherKeyIsIgnored() async throws {
@@ -169,10 +156,6 @@ final class BootKeyCoordinatorTests: XCTestCase {
         let verified = try await coord.fetchVerifiedRequests()
         XCTAssertEqual(verified.count, 1, "the boot-key request is dropped")
         XCTAssertNil(verified.first?.recipientPubHex)
-        try await coord.confirmAndRespond(try XCTUnwrap(verified.first), depositAutoLease: true)
-        let reply = try XCTUnwrap(mailbox.postedResponses.first?.response)
-        XCTAssertEqual(try openedSecret(reply.sealed, seed: f.stk.rawRepresentation), luks)
-        XCTAssertEqual(mailbox.deposited.first?.lease.stkPub, HexUtil.encode(f.stk.publicKey.rawRepresentation))
     }
 
     func testOnlyADiskUnlockMayComeFromTheBootKey() async throws {

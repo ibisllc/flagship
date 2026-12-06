@@ -963,11 +963,6 @@
     },
     {
       "check": "test-vectors",
-      "key": "swift:disk-unlock-wrap",
-      "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P19 (iOS SecretRequestCoordinator); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
       "key": "kotlin:disk-unlock-wrap",
       "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P20 (Android); that change removes this entry."
     },
@@ -1031,11 +1026,6 @@
     },
     {
       "check": "test-vectors",
-      "key": "swift:boot-unlock-v3",
-      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The iOS client builds replies and leases against these vectors in P19 (SecretRequestCoordinator); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
       "key": "swift:boot-ca-time",
       "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
     },
@@ -1048,21 +1038,6 @@
       "check": "test-vectors",
       "key": "web:boot-ca-time",
       "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/auto-unlock-lease/v4",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/boot-reply/v3",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/disk-unlock-wrap/v1",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
     },
     {
       "check": "signed-tags",
@@ -1121,17 +1096,7 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/server-backup-body/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/server-backup-body/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/server-backup-data/v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
@@ -1141,17 +1106,7 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/server-backup-slot/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/server-backup-slot/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/server-backup-wrap/v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
@@ -1161,8 +1116,28 @@
     },
     {
       "check": "test-vectors",
-      "key": "swift:server-backup-v3",
+      "key": "kotlin:server-backup-v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/auto-unlock-lease/v3",
+      "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/boot-reply/v2",
+      "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/rescue-session/v1",
+      "reason": "The webapp's rescue port keeps only the box's hello: the owner's answer is a server.rescue command now (Q01 P29c, pq-suites §29.5). iOS and Android still sign the old session order until P31/P32 port their rescue screens; then these tags go."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/offline-control/v1",
+      "reason": "The offline controls are server.offline-control commands now (Q01 P29c). iOS and Android still sign the old orders until P31/P32; then this tag goes."
     },
     {
       "check": "test-vectors",
@@ -1183,6 +1158,21 @@
       "check": "test-vectors",
       "key": "web:tunnel-hello-v3",
       "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:unlock-mode",
+      "reason": "The unattended-start switch (Q01 P29c, pq-suites §28.13) is built for the webapp and the recovery window; the native screens come with P21/P26, with these vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:unlock-mode",
+      "reason": "The unattended-start switch (Q01 P29c, pq-suites §28.13) is built for the webapp and the recovery window; the native screens come with P21/P26, with these vectors."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/server-restore/v1",
+      "reason": "A server waits for its backup on a server.restore command now (Q01 P29c, pq-suites §31.8); the webapp deleted the create-time order. iOS and Android still sign it until P31/P32 and the backups v3 port; then the tag goes."
     }
   ]
 }

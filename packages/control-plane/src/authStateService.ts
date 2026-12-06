@@ -97,6 +97,8 @@ export interface AuthStateServiceDeps {
    * refuses a credential the head no longer names) and a later head retries nothing, so it is called once.
    */
   dropRevoked?: (accountId: string, credIds: readonly string[]) => Promise<void>;
+  /** §28.13 (P29c): a server went to `approve`: drop every unattended lease `.com` holds for it. */
+  dropLeases?: (accountId: string, serverIds: readonly string[]) => Promise<void>;
 }
 
 const NO_STORE = { "cache-control": "private, no-store" } as const;
@@ -440,8 +442,21 @@ async function joinIsRegistered(deps: AuthStateServiceDeps, accountId: string, p
   return !!reg && !reg.revokedAt && reg.username === username && reg.identityPubKeyHex.toLowerCase() === entry.stkEd;
 }
 
+/** The servers `next` switched from unattended to attended starts (§28.13): their stored leases are dead. */
+async function afterAttendedSwitch(deps: AuthStateServiceDeps, accountId: string, prev: AuthState["body"], next: AuthState["body"]): Promise<void> {
+  const was = new Map(prev.servers.map((s) => [s.serverId, s.unlockMode]));
+  const ids = next.servers.filter((s) => s.unlockMode === "approve" && was.get(s.serverId) === "lease").map((s) => s.serverId);
+  if (ids.length === 0 || !deps.dropLeases) return;
+  try {
+    await deps.dropLeases(accountId, ids);
+  } catch {
+    // Not authority: the box and `.com` refuse a lease while the head says `approve` (§30.9).
+  }
+}
+
 /** §33.1 (P28): wake every device (the removed ones included), then drop what `.com` keeps for removed credentials. */
 async function afterRevocation(deps: AuthStateServiceDeps, accountId: string, prev: AuthState["body"], next: AuthState["body"]): Promise<void> {
+  await afterAttendedSwitch(deps, accountId, prev, next);
   const credIds = revokedCredentials(prev, next);
   if (credIds.length === 0) return;
   await notify(deps, accountId, { kind: "credentials-revoked", version: next.version, credIds });

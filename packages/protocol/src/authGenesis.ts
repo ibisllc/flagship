@@ -14,6 +14,7 @@ import {
   type CredentialSecrets,
 } from "./credential.js";
 import { RECOVERY_DELAY_SEC, signAuthStateBody, ZERO_HASH, type AuthHop, type AuthStateBody } from "./authState.js";
+import { unlockModeEdit } from "./unlockMode.js";
 import type { Bytes } from "./types.js";
 
 const hex = (b: Bytes): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -93,6 +94,31 @@ export function slotsChange(
     transition: "change",
     issuedAt: Math.max(now, prev.body.issuedAt + 1),
     ...(slots?.length ? { slots } : {}),
+  };
+  const secret = new Uint8Array([...signer.secrets.edSeed, ...signer.secrets.mldsaSeed]);
+  const sig = signAuthStateBody(body, "credential", secret, { cred: signer.credId, ...(opts.deterministic ? { deterministic: true } : {}) });
+  secret.fill(0);
+  return { body, sigs: [sig], records: [] };
+}
+
+/** A `change` on `prev` (the signer's admin credential) that sets one server's `unlockMode` (§28.13, `unlockModeEdit`). */
+export function unlockModeChange(
+  prev: { body: AuthStateBody; stateHash: string },
+  serverId: string,
+  mode: "approve" | "lease",
+  signer: { credId: string; secrets: Pick<CredentialSecrets, "edSeed" | "mldsaSeed"> },
+  now: number,
+  opts: { deterministic?: boolean } = {},
+): AuthHop {
+  const edit = unlockModeEdit(prev.body, serverId, mode, signer.credId);
+  const body: AuthStateBody = {
+    ...prev.body,
+    version: prev.body.version + 1,
+    prevHash: prev.stateHash,
+    transition: "change",
+    issuedAt: Math.max(now, prev.body.issuedAt + 1),
+    servers: edit.servers,
+    credentials: edit.credentials,
   };
   const secret = new Uint8Array([...signer.secrets.edSeed, ...signer.secrets.mldsaSeed]);
   const sig = signAuthStateBody(body, "credential", secret, { cred: signer.credId, ...(opts.deterministic ? { deterministic: true } : {}) });

@@ -477,6 +477,51 @@ export async function generate({ fixtures: F, now }) {
       hopCase("genesis-with-a-join-slot", [], hopOf(gen, [credSig(gen, "admin-phone"), roleSig(gen, "recovery-authority", RA.ra, PA)], new Set()), "auth-state-scope");
     }
   }
+  // ── §28.13 (P29c): what a `change` may do to the server list ──
+  {
+    const flip = (body, id, unlockMode) => ({ ...body, servers: body.servers.map((x) => (x.serverId === id ? { ...x, unlockMode } : x)) });
+    const dropLease = (body, id) => ({
+      ...body,
+      credentials: body.credentials.map((c) => ({ ...c, permissions: c.permissions.filter((p) => p !== `lease:${id}`) })),
+    });
+    const addLease = (body, credId, id) => ({
+      ...body,
+      credentials: sortCreds(body.credentials.map((c) => (c.id === credId ? { ...c, permissions: [...c.permissions, `lease:${id}`].sort() } : c))),
+    });
+    // work is unattended; nobody holds a lease for it in g1: the kill switch needs nothing else.
+    const toApprove = flip(next(g1Body, {}), work, "approve");
+    hopCase("server-mode-to-approve", ["g1"], resign(toApprove, [byAdmin], k1), "ok");
+    // A lease holder left behind would keep a way to start the server unattended.
+    const heldBody = addLease(next(g1Body, {}), C["admin-phone"].id, work);
+    hops.m0 = hopOf(heldBody, [byAdmin(heldBody)], k1);
+    H.m0 = stateHash(heldBody);
+    const keepsLease = flip(next(heldBody, {}), work, "approve");
+    hopCase("server-mode-to-approve-keeps-a-lease-holder", ["g1", "m0"], resign(keepsLease, [byAdmin], knownOf(heldBody)), "auth-state-scope");
+    hopCase("server-mode-to-approve-drops-the-lease-holder", ["g1", "m0"], resign(dropLease(flip(next(heldBody, {}), work, "approve"), work), [byAdmin], knownOf(heldBody)), "ok");
+    // The admin's consent to unattended starts: only the signer's own credential gains the lease.
+    const toLease = flip(next(g1Body, {}), home, "lease");
+    hopCase("server-mode-to-lease", ["g1"], resign(addLease(toLease, C["admin-phone"].id, home), [byAdmin], k1), "ok");
+    hopCase("server-mode-to-lease-for-another-credential", ["g1"], resign(addLease(toLease, C.browser.id, home), [byAdmin], k1), "auth-state-scope");
+    hopCase("server-mode-to-lease-for-an-existing-holder", ["g1"], resign(toLease, [byAdmin], k1), "ok");
+    // A change never adds a server or alters one's keys.
+    const swapKeys = next(g1Body, {});
+    swapKeys.servers = swapKeys.servers.map((x) => (x.serverId === work ? { ...x, stkEd: S.home.entry.stkEd } : x));
+    hopCase("server-keys-changed-by-a-change", ["g1"], resign(swapKeys, [byAdmin], k1), "bad-encoding");
+    const swapBoot = next(g1Body, {});
+    swapBoot.servers = swapBoot.servers.map((x) => (x.serverId === work ? { ...x, bootKeyId: S.home.entry.bootKeyId } : x));
+    hopCase("server-boot-key-changed-by-a-change", ["g1"], resign(swapBoot, [byAdmin], k1), "auth-state-scope");
+    const sd = (l) => sha256(new TextEncoder().encode(`flagship/q01-fixture/v1|added-by-change/${l}`));
+    const stk = hybridSigKeygen(sd("ed"), sd("mldsa"));
+    const stranger = {
+      ...S.work.entry,
+      serverId: hex(pqKeyId(0x0002, stk.publicKey)),
+      domain: "added.q01-fixture.flagship.services",
+      stkEd: hex(stk.publicKey.subarray(0, 32)),
+      stkMldsa: hex(stk.publicKey.subarray(32)),
+    };
+    const added = next(g1Body, { servers: [...g1Body.servers, stranger].sort((a, b) => (a.serverId < b.serverId ? -1 : 1)) });
+    hopCase("server-added-by-a-change", ["g1"], resign(added, [byAdmin], k1), "auth-state-scope");
+  }
   hopCase("custody-below-policy", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { admin: "hardware" } } }, [byAdmin], k1), "custody-below-policy");
   hopCase("policy-met", ["g1"], resign({ ...clone(g2Body), policy: { minCustody: { "order:members": "hardware-wrapped" } } }, [byAdmin], k1), "ok");
   {

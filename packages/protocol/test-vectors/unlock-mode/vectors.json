@@ -1,0 +1,798 @@
+{
+  "about": "A server's unattended-start switch as a `change` (P29c): `unlockModeEdit` gives the next servers and credentials of the change that sets one server's unlockMode (approve = Require my phone each boot, lease = an admin's consent to unattended starts). The hop itself is checked by auth-state vectors `server-mode-*`.",
+  "cases": [
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "approve",
+        "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+        "signer": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+      },
+      "kind": "edit",
+      "name": "kill-switch-drops-every-lease",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "order:apps",
+              "unlock:*"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "order:lifecycle",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          }
+        ],
+        "servers": [
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "work.q01-fixture.flagship.services",
+            "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "approve"
+          },
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "home.q01-fixture.flagship.services",
+            "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "approve"
+          }
+        ]
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "lease",
+        "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+        "signer": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+      },
+      "kind": "edit",
+      "name": "consent-gives-the-signer-the-lease",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+            "kind": "browser",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "lease:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:lifecycle",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          }
+        ],
+        "servers": [
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "work.q01-fixture.flagship.services",
+            "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "lease"
+          },
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "home.q01-fixture.flagship.services",
+            "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "lease"
+          }
+        ]
+      }
+    },
+    {
+      "expect": "ok",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "lease",
+        "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+        "signer": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559"
+      },
+      "kind": "edit",
+      "name": "consent-by-a-credential-that-has-it",
+      "output": {
+        "credentials": [
+          {
+            "custody": "hardware-wrapped",
+            "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+            "kind": "phone",
+            "permissions": [
+              "lease:116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:apps",
+              "unlock:*"
+            ],
+            "person": "b5b97f08f80d6752031444f068881f8d",
+            "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+          },
+          {
+            "custody": "software",
+            "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+            "kind": "browser",
+            "permissions": [
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+          },
+          {
+            "custody": "software",
+            "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+            "kind": "browser",
+            "permissions": [
+              "order:apps",
+              "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+          },
+          {
+            "custody": "hardware-wrapped",
+            "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+            "kind": "phone",
+            "permissions": [
+              "admin",
+              "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "order:lifecycle",
+              "unlock:*"
+            ],
+            "person": "522d7d303b5dcd1650642892c7ac8ce7",
+            "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+          }
+        ],
+        "servers": [
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "work.q01-fixture.flagship.services",
+            "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "lease"
+          },
+          {
+            "bootKeyId": "11111111111111111111111111111111",
+            "boxKemId": "22222222222222222222222222222222",
+            "custody": "software",
+            "domain": "home.q01-fixture.flagship.services",
+            "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+            "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+            "stkMldsa": "0000000000",
+            "unlockMode": "lease"
+          }
+        ]
+      }
+    },
+    {
+      "expect": "no-change",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "approve",
+        "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+        "signer": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+      },
+      "kind": "edit",
+      "name": "already-attended",
+      "output": {}
+    },
+    {
+      "expect": "no-change",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "lease",
+        "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+        "signer": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+      },
+      "kind": "edit",
+      "name": "already-unattended",
+      "output": {}
+    },
+    {
+      "expect": "wrong-server",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "approve",
+        "serverId": "7f674e0d7757613f402e6513b502a749699665f1ea6c4b101a2a93774671ac7c",
+        "signer": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea"
+      },
+      "kind": "edit",
+      "name": "unknown-server"
+    },
+    {
+      "expect": "signer-unknown",
+      "input": {
+        "body": {
+          "credentials": [
+            {
+              "custody": "hardware-wrapped",
+              "id": "0ad06982cc746fb9cfe793355f5d484433dba25878166ea1101aad54e3800559",
+              "kind": "phone",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:apps",
+                "unlock:*"
+              ],
+              "person": "b5b97f08f80d6752031444f068881f8d",
+              "recordHash": "5626e9747a2dae1c97b5ac905e7b33bf637ec8c99e49686c163f77a080899457"
+            },
+            {
+              "custody": "software",
+              "id": "1062a538c190fbe386f096e9c2f46ec9fbc9c76975d4da6cf6d8d6d2438c414e",
+              "kind": "browser",
+              "permissions": [
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "14919d73a1d5cb60a07e423156177542c9329b5c7a629830b7e47af4e0df0790"
+            },
+            {
+              "custody": "software",
+              "id": "677a7748646aaa6a9b1aa4266b43ff1d727cffb4af116ace5c8f566741e16765",
+              "kind": "browser",
+              "permissions": [
+                "order:apps",
+                "unlock:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "a0f0e14db6fd02e9f5f26bb3f5b2535c52c25be5e435d4c5ddbfb1975c8b0c7b"
+            },
+            {
+              "custody": "hardware-wrapped",
+              "id": "a6a0fd04bc0c2e0ae1b92796f14eac8cd9a431e1267e10d2e96b027c688b57ea",
+              "kind": "phone",
+              "permissions": [
+                "admin",
+                "lease:4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+                "order:lifecycle",
+                "unlock:*"
+              ],
+              "person": "522d7d303b5dcd1650642892c7ac8ce7",
+              "recordHash": "979c6de850feff67cea7ec384ca556eca9dd3e29d11d6d88d8c1aeb3aa88dfe9"
+            }
+          ],
+          "servers": [
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "work.q01-fixture.flagship.services",
+              "serverId": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "approve"
+            },
+            {
+              "bootKeyId": "11111111111111111111111111111111",
+              "boxKemId": "22222222222222222222222222222222",
+              "custody": "software",
+              "domain": "home.q01-fixture.flagship.services",
+              "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+              "stkEd": "0000000000000000000000000000000000000000000000000000000000000000",
+              "stkMldsa": "0000000000",
+              "unlockMode": "lease"
+            }
+          ]
+        },
+        "mode": "approve",
+        "serverId": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+        "signer": "de07898f0d20240dc1144e743e39d4dcbbe342e03f0d3caa68a3c084a13b5c5f"
+      },
+      "kind": "edit",
+      "name": "unknown-signer"
+    }
+  ],
+  "fixtures": {
+    "home": "4b6973cc84af00b31afce4b044cbea96efa2cc11f8c5c425bdd5abf5726824d5",
+    "work": "116c3a9b2bf2d0f8d03de3b83d3f3dfc94727291c610639e1f4134d5ba7412b7"
+  },
+  "generator": "scripts/q01-vectors/unlock-mode.mjs",
+  "now": 1790000000000,
+  "set": "unlock-mode",
+  "spec": "pq-suites.md §28.13, §30.7",
+  "statuses": [
+    "no-change"
+  ]
+}

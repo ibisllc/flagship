@@ -1,57 +1,50 @@
 /**
- * Rescue session (docs/data-sovereignty.md): the owner's phone proves itself
- * to its own box and takes a backup off it with no call to `.com` or
- * `.services`, on the LAN or through the relay.
+ * Rescue session (docs/data-sovereignty.md): the owner's phone proves itself to its own box and takes a backup off it
+ * with no call to `.com` or `.services`, over the local network (runtime.ts `refuseRescueOffLan`).
  *
  *   POST /api/rescue/hello    {clientNonce}                         -> the box's STK-signed hello (+ its hybrid half), without
  *                                                                     the server's name: the phone knows it and puts it back
- *   POST /api/rescue/session  {order, signatureHex, pqSignature?}   -> {token, expiresAt}
+ *   POST /api/rescue/session  {command, exchange}                   -> {token, expiresAt}
  *   GET  /api/rescue/server                                         -> status and the apps, with their state
- *   POST /api/rescue/control  {order, signatureHex, pqSignature?}   -> start/stop/restart an app, restart/shut down
+ *   POST /api/rescue/control  {command}                             -> start/stop/restart an app, restart/shut down
  *   ...  /api/rescue/archive/<route>                                -> the backup routes below
  *
- * The session order is signed by the sensitive-order key (the pinned admin
- * root, else the IRK on a box that pins none), names a nonce this box issued
- * a moment ago, and names this box's own certificate, so it opens exactly one
- * session and cannot be replayed or relayed to another connection. Nothing
- * here reads a clock or a record from anywhere but this machine.
+ * The session is a `server.rescue` command (pq-suites.md §29.5, Q01 P29c) from a credential that holds `admin`, checked
+ * by the box's command gate on its last confirmed head with NO fresh receipt (owner decision, 2026-12-05: rescue exists
+ * for when `.com` is gone). Its payload names the hello it answers (`helloDigest`, the SHA-256 of the hello's canonical
+ * bytes), the hello names a nonce this box issued a moment ago and this box's own certificate, so a command opens
+ * exactly one session and cannot be replayed or relayed to another connection. Nothing here reads a clock or a record
+ * from anywhere but this machine. Every open session is an Activity entry and an alert to the admin devices, so the
+ * owner sees it at reconnect.
  *
- * The token it returns opens ONLY the routes listed in `ARCHIVE_ROUTES`: make
- * a backup, watch it, download it, delete it; plus the server's status and the
- * offline controls. It is not a paired session, so it reaches no other screens
+ * The token it returns opens ONLY the routes listed in `ARCHIVE_ROUTES`: make a backup, watch it, download it, delete
+ * it; plus the server's status and the offline controls. It is not a paired session, so it reaches no other screens
  * route, and it lives in memory (a restart ends it, and so does an hour).
  *
- * Offline control ("basic offline control", owner 2026-10-25): every action is
- * its own owner-signed `flagship/offline-control/v1` order, checked here like
- * the session order (same authority, same post-quantum gate), bound to this
- * session's box nonce, fresh and spent once. The token alone starts nothing.
+ * Offline control ("basic offline control", owner 2026-10-25): every action is its own `server.offline-control`
+ * command from an admin credential, bound to this session's hello (`helloDigest`), run once by the gate. The token
+ * alone starts nothing.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   RESCUE_HELLO_TTL_MS,
-  offlineControlCanonicalBytes,
-  parseOfflineControl,
-  parseRescueExchange,
   rescueHelloCanonicalBytes,
-  rescueSessionCanonicalBytes,
+  rescueHelloDigest,
   signRescueHello,
   type Bytes,
-  type OfflineControlAction,
-  type OfflineControlOrder,
+  type Command,
   type RescueExchange,
-  type RevokeDeviceCapabilityGrant,
 } from "@flagship/protocol";
 import type { AppRunState } from "../appStatus.js";
+import { CommandEffectError, commandStatus, type CommandExecution } from "../commandRoute.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { ARCHIVE_PATH } from "../serverArchive/service.js";
 
 export const RESCUE_PATH = "/api/rescue";
 export const RESCUE_SESSION_TTL_MS = 60 * 60_000;
-/** A device that became an admin by a grant (not by holding the admin root) may not open a rescue session until its grant is this old. */
-export const RESCUE_NEW_ADMIN_COOLING_MS = 24 * 60 * 60_000;
+/** The offline actions of `server.offline-control` (pq-suites.md §29.5). */
+export type OfflineControlAction = "app-start" | "app-stop" | "app-restart" | "server-restart" | "server-shutdown";
 
-/** Who signed a rescue order: the admin root itself, or an admin device by its own key and grant. */
-export type RescueSigner = { kind: "root" } | { kind: "device"; grantId: string; deviceId: string; grantIssuedAt: number };
 /**
  * Everything on the local network (and the relay) reaches the app as one loopback source, so there is no per-caller
  * limit to be had, and a shared cap would let a stranger's flood refuse the owner. So a hello holds nothing: the box
@@ -86,20 +79,10 @@ export interface RescueDeps {
   /** SHA-256 of the leaf certificate this box is presenting, or null if it has none. */
   certSha256: () => string | null;
   /**
-   * Who signed these canonical bytes (a session or an offline-control order) under the box's
-   * pinned authority (the admin root, an admin device with a grant, or the IRK on a box that pins
-   * none) and passed the post-quantum gate with `pqSignature`, or null.
+   * The box's command gate (`BoxCommandRouter.submit`): verifies a `server.rescue` or `server.offline-control` command
+   * on the box's last confirmed head with no fresh receipt, and runs its executor (below) at most once.
    */
-  authorize: (canonical: Uint8Array, signature: Uint8Array, pqSignature?: unknown) => RescueSigner | null;
-  /** Default 24 h; 0 turns the cooling period off. Applies to device signers only. */
-  coolingMs?: number;
-  /** Root-signed device revocations delivered straight to this box (deviceRevocations.ts). */
-  revocations?: {
-    accept: (r: RevokeDeviceCapabilityGrant, sig: Uint8Array) => Promise<string | null>;
-    subscribe: (fn: (grantId: string) => void) => void;
-  } | null;
-  /** Rotation proofs delivered straight to this box (adminRootRotationConsumer.applyDeliveredRotations). */
-  rotations?: ((entries: RotationEntry[]) => Promise<{ rotated: boolean; reason?: string }>) | null;
+  submit: (command: unknown) => Promise<{ ok: true; alreadyDone: boolean; state: "done" | "failed"; reason?: string } | { ok: false; code: string; detail?: string }>;
   /** The backup routes (serverArchive.handle). */
   archive: {
     handle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
@@ -136,16 +119,6 @@ const CONTROL_NOTES: Record<OfflineControlAction, { kind: string; detail: (targe
   "server-shutdown": { kind: "server.offline.shutdown", detail: () => "The server was shut down from the owner's phone on the local network." },
 };
 
-/** How many spent offline-order nonces are remembered (they are only good for `RESCUE_HELLO_TTL_MS` anyway). */
-const MAX_SPENT_CONTROL_NONCES = 1024;
-
-export interface RotationEntry {
-  seq: number;
-  oldAdminRootPub: string;
-  newAdminRootPub: string;
-  issuedAt: number;
-  signatureHex: string;
-}
 
 const J = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" } as const;
 const json = (status: number, body: unknown): HttpResponse => ({ status, headers: { ...J }, body: JSON.stringify(body) });
@@ -191,21 +164,18 @@ export function buildRescue(deps: RescueDeps) {
   };
   /** Box nonces whose order opened a session, until they would be too old anyway. */
   const spentNonces = new Map<string, number>();
-  /** sha256(token) -> expiry, who opened it, and the box nonce its order answered (what offline orders name). */
-  const sessions = new Map<string, { exp: number; signer: RescueSigner; sessionNonce: string }>();
-  /** Offline-control nonces already spent, with when, so a signed order acts once. */
-  const spentControl = new Map<string, number>();
-  const cooling = deps.coolingMs ?? RESCUE_NEW_ADMIN_COOLING_MS;
-  deps.revocations?.subscribe((grantId) => {
-    for (const [k, v] of sessions) if (v.signer.kind === "device" && v.signer.grantId === grantId) sessions.delete(k);
-  });
+  /** sha256(token) -> expiry, the credential that opened it, and the hello it answered (what offline commands name). */
+  const sessions = new Map<string, { exp: number; signer: string; sessionNonce: string; helloDigest: string }>();
+  /** Hellos whose command is at the gate right now, by digest: the executor reads the exchange it answers from here. */
+  const pending = new Map<string, { exchange: RescueExchange }>();
+  /** What the executor opened, by hello digest, for the handler that submitted the command to collect. */
+  const opened = new Map<string, { token: string; expiresAt: number }>();
   let lastRefusalNote = -Infinity;
 
   const sweep = () => {
     const t = now();
     for (const [k, at] of spentNonces) if (t - at > RESCUE_HELLO_TTL_MS) spentNonces.delete(k);
     for (const [k, v] of sessions) if (v.exp <= t) sessions.delete(k);
-    for (const [k, at] of spentControl) if (t - at > 2 * RESCUE_HELLO_TTL_MS) spentControl.delete(k);
   };
 
   function hello(req: HttpRequest): HttpResponse {
@@ -233,148 +203,146 @@ export function buildRescue(deps: RescueDeps) {
     return json(200, { hello: body, signatureHex: Buffer.from(signRescueHello(h, deps.signAsBox)).toString("hex"), ...(pqSignature ? { pqSignature } : {}) });
   }
 
-  function refuse(why: string, status = 403, code = "rescue-refused"): HttpResponse {
+  function refuse(why: string, status = 403, code = "rescue-refused", reason?: string): HttpResponse {
     if (now() - lastRefusalNote >= NOTE_REFUSALS_EVERY_MS) {
       lastRefusalNote = now();
       note("server.rescue.refused", `A rescue session was refused: ${why}.`, false);
     }
-    return err(status, `the rescue session was refused: ${why}`, code);
+    return json(status, { error: `the rescue session was refused: ${why}`, code, ...(reason ? { reason } : {}) });
   }
 
-  function session(req: HttpRequest): HttpResponse {
-    let b: { order?: unknown; signatureHex?: unknown; pqSignature?: unknown };
+  /** The HTTP answer for a command the gate refused: its own status for the code, and the code itself. */
+  function gateRefusal(what: "session" | "control", r: { code: string; detail?: string }): HttpResponse {
+    const status = commandStatus({ ok: false, code: r.code });
+    if (what === "session") return refuse(`the command was refused (${r.code})`, status, "rescue-refused", r.code);
+    return refuseControl(`the command was refused (${r.code})`, status, r.code);
+  }
+
+  /** `POST /api/rescue/session`: the owner's `server.rescue` command and the hello exchange it answers. */
+  async function session(req: HttpRequest): Promise<HttpResponse> {
+    let b: { command?: unknown; exchange?: unknown };
     try {
       b = JSON.parse(req.body.toString("utf8")) as typeof b;
     } catch {
       return err(400, "invalid json");
     }
-    const order = parseRescueExchange(b.order);
-    if (!order || typeof b.signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(b.signatureHex)) return refuse("malformed order", 400);
-    const issuedAt = issuedAtOf(order.boxNonce, order.clientNonce);
+    const cmd = b.command as { op?: unknown; payload?: { helloDigest?: unknown } } | undefined;
+    const x = b.exchange as { clientNonce?: unknown; boxNonce?: unknown; issuedAt?: unknown } | undefined;
+    if (!cmd || typeof cmd !== "object" || cmd.op !== "server.rescue" || !x || typeof x.clientNonce !== "string" || typeof x.boxNonce !== "string" || typeof x.issuedAt !== "number") {
+      return refuse("malformed order", 400);
+    }
+    const issuedAt = /^[0-9a-f]{32}$/.test(x.clientNonce) && /^[0-9a-f]{32}$/.test(x.boxNonce) ? issuedAtOf(x.boxNonce, x.clientNonce) : null;
     if (issuedAt === null) return refuse("not a nonce this server issued for this hello");
     if (issuedAt > now() + NONCE_FUTURE_SLACK_MS || now() - issuedAt > RESCUE_HELLO_TTL_MS) return refuse("the hello is too old");
-    if (spentNonces.has(order.boxNonce)) return refuse("already used nonce");
-    if (order.serverDomain !== deps.serverFqdn) return refuse("another server");
+    if (spentNonces.has(x.boxNonce)) return refuse("already used nonce");
     const cert = deps.certSha256();
-    if (!cert || order.certSha256 !== cert) return refuse("another certificate");
-    if (Math.abs(now() - order.issuedAt) > RESCUE_HELLO_TTL_MS) return refuse("stale");
-    const signer = deps.authorize(rescueSessionCanonicalBytes(order), Buffer.from(b.signatureHex, "hex"), b.pqSignature);
-    if (!signer) return refuse("not signed by this server's owner key, or not with the post-quantum signature this server requires");
-    if (signer.kind === "device" && cooling > 0 && now() - signer.grantIssuedAt < cooling) {
-      const hours = Math.ceil((signer.grantIssuedAt + cooling - now()) / 3_600_000);
-      return refuse(
-        `this device became an admin less than ${Math.round(cooling / 3_600_000)} hours ago and may take a backup in about ${hours} more; the admin key itself can take one now`,
-        403,
-        "admin-too-new",
-      );
+    if (!cert) return refuse("another certificate");
+    if (!Number.isSafeInteger(x.issuedAt) || Math.abs(now() - x.issuedAt) > RESCUE_HELLO_TTL_MS) return refuse("stale");
+    const exchange: RescueExchange = { serverDomain: deps.serverFqdn, clientNonce: x.clientNonce, boxNonce: x.boxNonce, certSha256: cert, issuedAt: x.issuedAt };
+    const digest = rescueHelloDigest(exchange);
+    if (cmd.payload?.helloDigest !== digest) return refuse("the command names another hello, connection or certificate");
+    if (pending.has(digest)) return refuse("that hello is already being answered", 409, "rescue-refused");
+    pending.set(digest, { exchange });
+    let res;
+    try {
+      res = await deps.submit(b.command);
+    } finally {
+      pending.delete(digest);
     }
+    if (!res.ok) return gateRefusal("session", res);
+    const got = opened.get(digest);
+    opened.delete(digest);
+    if (res.state !== "done" || !got) return refuse(res.alreadyDone ? "that command already ran" : (res.reason ?? "the session was not opened"), 409);
+    return json(200, got);
+  }
+
+  /** The executor of `server.rescue`: opens the one session the verified command asks for. */
+  async function executeRescue(cmd: Command): Promise<CommandExecution> {
+    const digest = String(cmd.payload.helloDigest);
+    const p = pending.get(digest);
+    if (!p) throw new CommandEffectError("rescue-refused", "no hello of this server is waiting for that command");
+    const { exchange } = p;
+    if (spentNonces.has(exchange.boxNonce)) throw new CommandEffectError("rescue-refused", "already used nonce");
     if (sessions.size >= MAX_SESSIONS) {
       const oldest = [...sessions.entries()].sort((a, c) => a[1].exp - c[1].exp)[0];
       if (oldest) sessions.delete(oldest[0]);
     }
-    spentNonces.set(order.boxNonce, issuedAt);
+    spentNonces.set(exchange.boxNonce, issuedAtOf(exchange.boxNonce, exchange.clientNonce) ?? now());
     const token = random(32).toString("hex");
     const expiresAt = now() + RESCUE_SESSION_TTL_MS;
-    sessions.set(sha(token), { exp: expiresAt, signer, sessionNonce: order.boxNonce });
-    const who = signer.kind === "root" ? "the admin key" : `admin device ${signer.deviceId.slice(0, 8)}`;
+    sessions.set(sha(token), { exp: expiresAt, signer: cmd.signer, sessionNonce: exchange.boxNonce, helloDigest: digest });
+    opened.set(digest, { token, expiresAt });
+    const who = `admin device ${cmd.signer.slice(0, 8)}`;
     note("server.rescue.opened", `A rescue session was opened with ${who}: it can make and download a backup of this server.`);
     try {
-      deps.onExport?.({ stage: "rescue-opened", by: who, ref: order.clientNonce });
+      deps.onExport?.({ stage: "rescue-opened", by: who, ref: exchange.clientNonce });
     } catch {
       /* an alert never fails a rescue */
     }
     log("[rescue] session opened");
-    return json(200, { token, expiresAt });
+    return { outcome: { opened: true, expiresAt } };
   }
 
-  async function revoke(req: HttpRequest): Promise<HttpResponse> {
-    if (!deps.revocations) return err(404, "not available");
-    let b: { revoke?: Partial<RevokeDeviceCapabilityGrant>; signatureHex?: unknown };
-    try {
-      b = JSON.parse(req.body.toString("utf8")) as typeof b;
-    } catch {
-      return err(400, "invalid json");
-    }
-    const r = b.revoke;
-    if (!r || typeof r.grantId !== "string" || typeof r.username !== "string" || typeof r.reason !== "string" || typeof r.issuedAt !== "number" || typeof b.signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(b.signatureHex)) {
-      return err(400, "malformed revocation");
-    }
-    let why: string | null;
-    try {
-      why = await deps.revocations.accept(r as RevokeDeviceCapabilityGrant, Buffer.from(b.signatureHex, "hex"));
-    } catch {
-      why = "that revocation couldn't be read";
-    }
-    if (why) return err(403, why, "revocation-refused");
-    note("server.device.revoked", "A device of the account was revoked by the admin key, and this server stopped trusting it.");
-    return json(200, { ok: true });
-  }
-
-  async function rotate(req: HttpRequest): Promise<HttpResponse> {
-    if (!deps.rotations) return err(404, "not available");
-    let b: { rotations?: Array<Partial<RotationEntry>> };
-    try {
-      b = JSON.parse(req.body.toString("utf8")) as typeof b;
-    } catch {
-      return err(400, "invalid json");
-    }
-    if (!Array.isArray(b.rotations) || b.rotations.length === 0 || b.rotations.length > 16) return err(400, "malformed rotation");
-    const entries: RotationEntry[] = [];
-    for (const [i, r] of b.rotations.entries()) {
-      if (typeof r.oldAdminRootPub !== "string" || typeof r.newAdminRootPub !== "string" || typeof r.signatureHex !== "string" || typeof r.issuedAt !== "number") return err(400, "malformed rotation");
-      entries.push({ seq: typeof r.seq === "number" ? r.seq : i + 1, oldAdminRootPub: r.oldAdminRootPub, newAdminRootPub: r.newAdminRootPub, issuedAt: r.issuedAt, signatureHex: r.signatureHex });
-    }
-    const out = await deps.rotations(entries);
-    if (!out.rotated) return err(403, "that doesn't continue the admin key this server trusts", "rotation-refused");
-    note("server.admin.rotated", "The account's admin key was replaced, and this server now trusts the new one. The old key can no longer act here.");
-    return json(200, { ok: true, restarting: true });
-  }
-
-  async function control(req: HttpRequest, row: { signer: RescueSigner; sessionNonce: string }): Promise<HttpResponse> {
+  /** `POST /api/rescue/control`: one `server.offline-control` command on an open session. */
+  async function control(req: HttpRequest, row: { signer: string; sessionNonce: string; helloDigest: string }): Promise<HttpResponse> {
     if (!deps.control) return err(503, "this server can't be controlled offline", "offline-control-unavailable");
-    let b: { order?: unknown; signatureHex?: unknown; pqSignature?: unknown };
+    let b: { command?: unknown };
     try {
       b = JSON.parse(req.body.toString("utf8")) as typeof b;
     } catch {
       return err(400, "invalid json");
     }
-    const order: OfflineControlOrder | null = parseOfflineControl(b.order);
-    if (!order || typeof b.signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(b.signatureHex)) return refuseControl("malformed order", 400);
-    if (order.sessionNonce !== row.sessionNonce) return refuseControl("signed for another session");
-    if (order.serverDomain !== deps.serverFqdn) return refuseControl("another server");
-    if (Math.abs(now() - order.issuedAt) > RESCUE_HELLO_TTL_MS) return refuseControl("stale");
-    // Spent on first sight, right or wrong: a signature can act once.
-    if (spentControl.has(order.nonce)) return refuseControl("already used");
-    if (spentControl.size >= MAX_SPENT_CONTROL_NONCES) {
-      const oldest = spentControl.keys().next().value;
-      if (oldest !== undefined) spentControl.delete(oldest);
+    const cmd = b.command as { op?: unknown; payload?: { helloDigest?: unknown; action?: unknown } } | undefined;
+    if (!cmd || typeof cmd !== "object" || cmd.op !== "server.offline-control") return refuseControl("malformed order", 400);
+    if (cmd.payload?.helloDigest !== row.helloDigest) return refuseControl("signed for another session");
+    const res = await deps.submit(b.command);
+    if (!res.ok) {
+      // An executor's own refusal (`CommandEffectError`) keeps the codes the phone already reads.
+      if (res.code === "no-such-app") return err(404, "that app isn't on this server", "no-such-app");
+      if (res.code === "app-control-failed") return err(409, res.detail ?? "the app couldn't be controlled", "app-control-failed");
+      if (res.code === "offline-order-refused") return refuseControl(res.detail ?? "that order is for another server", 409);
+      return gateRefusal("control", res);
     }
-    spentControl.set(order.nonce, now());
-    const signer = deps.authorize(offlineControlCanonicalBytes(order), Buffer.from(b.signatureHex, "hex"), b.pqSignature);
-    if (!signer) return refuseControl("not signed by this server's owner key, or not with the post-quantum signature this server requires");
-    if (signer.kind === "device" && cooling > 0 && now() - signer.grantIssuedAt < cooling) return refuseControl("this device became an admin too recently");
-    const n = CONTROL_NOTES[order.action];
-    if (order.action === "server-restart" || order.action === "server-shutdown") {
-      note(n.kind, n.detail(order.target));
-      const mode = order.action === "server-restart" ? "restart" : "off";
-      // The reply goes out first; the machine goes down a moment later.
-      setTimeout(() => void deps.control!.power(mode).catch((e) => log(`[rescue] ${mode} failed: ${(e as Error).message}`)), 500).unref?.();
-      return json(202, { ok: true, action: order.action });
+    if (res.alreadyDone) return refuseControl("already used");
+    if (res.state !== "done") {
+      const why = res.reason ?? "the order did not run";
+      return /no-such-app/.test(why) ? err(404, "that app isn't on this server", "no-such-app") : err(409, why, "app-control-failed");
     }
-    const app = deps.apps().find((a) => a.serviceId === order.target);
-    if (!app) return err(404, "that app isn't on this server", "no-such-app");
-    const r = await deps.control.app(order.action, order.target);
-    if (!r.ok) return err(409, `${app.name} couldn't be ${order.action === "app-stop" ? "stopped" : order.action === "app-start" ? "started" : "restarted"}: ${r.reason}`, "app-control-failed");
-    note(n.kind, n.detail(app.name));
-    return json(200, { ok: true, action: order.action, serviceId: order.target });
+    const action = cmd.payload.action as OfflineControlAction;
+    return action === "server-restart" || action === "server-shutdown" ? json(202, { ok: true, action }) : json(200, { ok: true, action });
   }
 
-  function refuseControl(why: string, status = 403): HttpResponse {
+  /** The executor of `server.offline-control`. */
+  async function executeControl(cmd: Command): Promise<CommandExecution> {
+    const controls = deps.control;
+    if (!controls) throw new CommandEffectError("offline-control-unavailable", "this server can't be controlled offline");
+    const action = cmd.payload.action as OfflineControlAction;
+    const target = String(cmd.payload.target);
+    const n = CONTROL_NOTES[action];
+    if (action === "server-restart" || action === "server-shutdown") {
+      if (target !== deps.serverFqdn) throw new CommandEffectError("offline-order-refused", "that order is for another server");
+      note(n.kind, n.detail(target));
+      const mode = action === "server-restart" ? "restart" : "off";
+      // The reply goes out first; the machine goes down a moment later, once "done" is on disk.
+      return {
+        outcome: { action },
+        afterRecorded: () => void setTimeout(() => void controls.power(mode).catch((e) => log(`[rescue] ${mode} failed: ${(e as Error).message}`)), 500).unref?.(),
+      };
+    }
+    const app = deps.apps().find((a) => a.serviceId === target);
+    if (!app) throw new CommandEffectError("no-such-app", "that app isn't on this server");
+    const r = await controls.app(action, target);
+    if (!r.ok) throw new CommandEffectError("app-control-failed", `${app.name} couldn't be ${action === "app-stop" ? "stopped" : action === "app-start" ? "started" : "restarted"}: ${r.reason}`);
+    note(n.kind, n.detail(app.name));
+    return { outcome: { action, serviceId: target } };
+  }
+
+  function refuseControl(why: string, status = 403, reason?: string): HttpResponse {
     if (now() - lastRefusalNote >= NOTE_REFUSALS_EVERY_MS) {
       lastRefusalNote = now();
       note("server.offline.refused", `An offline order was refused: ${why}.`, false);
     }
-    return err(status, `the order was refused: ${why}`, "offline-order-refused");
+    return json(status, { error: `the order was refused: ${why}`, code: "offline-order-refused", ...(reason ? { reason } : {}) });
   }
 
   function tokenOf(req: HttpRequest): string | null {
@@ -382,7 +350,7 @@ export function buildRescue(deps: RescueDeps) {
     return typeof h === "string" && /^[0-9a-f]{64}$/.test(h) ? h : null;
   }
 
-  function authed(req: HttpRequest): { signer: RescueSigner; sessionNonce: string; exp: number } | null {
+  function authed(req: HttpRequest): { signer: string; sessionNonce: string; helloDigest: string; exp: number } | null {
     const t = tokenOf(req);
     if (!t) return null;
     const row = sessions.get(sha(t));
@@ -424,8 +392,6 @@ export function buildRescue(deps: RescueDeps) {
       const rest = path.slice(RESCUE_PATH.length).replace(/^\//, "");
       if (method === "POST" && rest === "hello") return hello(req);
       if (method === "POST" && rest === "session") return session(req);
-      if (method === "POST" && rest === "revoke") return revoke(req);
-      if (method === "POST" && rest === "admin-root-rotation") return rotate(req);
       const row = authed(req);
       if (!row) return err(401, "open a rescue session first", "rescue-session-required");
       if (method === "GET" && rest === "server") return server(row);
@@ -441,6 +407,9 @@ export function buildRescue(deps: RescueDeps) {
       }
       return err(404, "not found");
     },
+    /** Register these with the command router: `server.rescue` and `server.offline-control`. */
+    executeRescue,
+    executeControl,
     /** For tests and the heartbeat: how many sessions are open. */
     openSessions: (): number => {
       sweep();

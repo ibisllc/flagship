@@ -33,6 +33,7 @@ export const SETS = [
   { set: "share-credential", spec: "§27-§28", owner: "P22" },
   { set: "head-receipt", spec: "§26.7", owner: "P46" },
   { set: "revocation", spec: "§33.1", owner: "P28" },
+  { set: "unlock-mode", spec: "§28.13", owner: "P29c" },
 ];
 
 // pq-suites.md §26.5, plus the primitive codes of §4-§5 that Q01 cases may expect.

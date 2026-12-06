@@ -127,6 +127,17 @@ public protocol SecretMailboxClient: Sendable {
     /// (`flagship/box-kem-binding/v1`, pq-suites.md §23), as raw JSON, or nil when `.com` has none. Verified by
     /// the caller (`BoxKem.fetchVerified`) before anything is sealed to it.
     func fetchBoxKem(serverDomain: String) async throws -> Data?
+
+    /// GET {com}/api/users/:u/boot-requests (account read token): the account's pending unlock v3 requests as the raw
+    /// JSON body `{ requests: [{ serverDomain, serverId, request }] }`; the caller verifies every one (pq-suites.md §30.4).
+    func fetchBootRequestsV3(username: String, readToken: String) async throws -> Data
+    /// POST {com}/api/accounts/:id/unlock-wrap with a signed `com.unlock-wraps-read` command (`command` is its canonical
+    /// JSON): the raw body `{ wrap }` with this credential's own wrap (§30.2).
+    func readUnlockWrap(accountId: String, command: Data) async throws -> Data
+    /// POST {boot}/api/boot/unlock/reply: `body` is the canonical JSON `{ serverId, nonce, reply }` (self-authenticating, §30.5).
+    func postBootReplyV3(body: Data) async throws
+    /// PUT {boot}/api/boot/unlock/lease/:domain: `body` is the canonical JSON `{ lease }` (self-authenticating, §30.7, O-11).
+    func putBootLeaseV4(serverDomain: String, body: Data) async throws
 }
 
 public extension SecretMailboxClient {
@@ -145,6 +156,10 @@ public extension SecretMailboxClient {
     func fetchBootKeyBinding(serverDomain: String) async throws -> BootKeyBindingWire? { nil }
     func fetchBoxPqKeyBinding(serverDomain: String) async throws -> Data? { nil }
     func fetchBoxKem(serverDomain: String) async throws -> Data? { nil }
+    func fetchBootRequestsV3(username: String, readToken: String) async throws -> Data { throw ScreensClientError.notImplemented("unlock v3") }
+    func readUnlockWrap(accountId: String, command: Data) async throws -> Data { throw ScreensClientError.notImplemented("unlock v3") }
+    func postBootReplyV3(body: Data) async throws { throw ScreensClientError.notImplemented("unlock v3") }
+    func putBootLeaseV4(serverDomain: String, body: Data) async throws { throw ScreensClientError.notImplemented("unlock v3") }
     func fetchReleaseCatalog(currentCommit: String, refresh: Bool) async throws -> ReleaseCatalogResponse {
         throw ScreensClientError.notImplemented("release list")
     }
@@ -1138,6 +1153,54 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         return try JSONDecoder().decode(BootKeyBindingWire.self, from: data)
     }
 
+    public func fetchBootRequestsV3(username: String, readToken: String) async throws -> Data {
+        let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/users/\(encoded)/boot-requests"))
+        req.httpMethod = "GET"
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("Bearer \(readToken)", forHTTPHeaderField: "authorization")
+        let (data, resp) = try await urlSession.gatedData(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "") }
+        return data
+    }
+
+    public func readUnlockWrap(accountId: String, command: Data) async throws -> Data {
+        let encoded = accountId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? accountId
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/accounts/\(encoded)/unlock-wrap"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.httpBody = command
+        let (data, resp) = try await urlSession.gatedData(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "") }
+        return data
+    }
+
+    public func postBootReplyV3(body: Data) async throws {
+        try await sendSelfAuthenticatingBoot("POST", "/api/boot/unlock/reply", body: body)
+    }
+
+    public func putBootLeaseV4(serverDomain: String, body: Data) async throws {
+        let encoded = serverDomain.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
+        try await sendSelfAuthenticatingBoot("PUT", "/api/boot/unlock/lease/\(encoded)", body: body)
+    }
+
+    /// A boot-worker call that carries no header: the body authenticates itself (unlock v3 replies and leases are signed).
+    private func sendSelfAuthenticatingBoot(_ method: String, _ path: String, body: Data) async throws {
+        guard let url = URL(string: bootBaseUrl.absoluteString + path) else {
+            throw ScreensClientError.http(status: 0, message: String(localized: "bad boot URL"))
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.httpBody = body
+        let (data, resp) = try await urlSession.gatedData(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard [200, 201, 204].contains(status) else { throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "") }
+    }
+
     public func fetchBoxKem(serverDomain: String) async throws -> Data? {
         let encoded = serverDomain.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/server/\(encoded)/box-kem"))
@@ -1444,6 +1507,21 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
     public var boxPqKeyBindings: [String: Data] = [:]
     /// What `fetchBoxKem` returns (raw JSON), per lowercased domain.
     public var boxKems: [String: Data] = [:]
+    /// Scripted unlock v3 answers for tests and the mock gym: the pending-requests body, the wrap body per server id, and what was posted.
+    public var bootRequestsV3: Data = Data(#"{"requests":[]}"#.utf8)
+    public var unlockWraps: [String: Data] = [:]
+    public private(set) var postedBootRepliesV3: [Data] = []
+    public private(set) var putBootLeasesV4: [(serverDomain: String, body: Data)] = []
+    public private(set) var unlockWrapReads: [Data] = []
+    public func fetchBootRequestsV3(username: String, readToken: String) async throws -> Data { bootRequestsV3 }
+    public func readUnlockWrap(accountId: String, command: Data) async throws -> Data {
+        unlockWrapReads.append(command)
+        let server = (try? JSONSerialization.jsonObject(with: command)).flatMap { ($0 as? [String: Any])?["payload"] as? [String: Any] }?["server"] as? String ?? ""
+        guard let d = unlockWraps[server] else { throw ScreensClientError.http(status: 404, message: "no-unlock-wrap") }
+        return d
+    }
+    public func postBootReplyV3(body: Data) async throws { postedBootRepliesV3.append(body) }
+    public func putBootLeaseV4(serverDomain: String, body: Data) async throws { putBootLeasesV4.append((serverDomain, body)) }
     public func fetchBoxKem(serverDomain: String) async throws -> Data? {
         boxKems[serverDomain.lowercased()]
     }

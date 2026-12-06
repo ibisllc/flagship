@@ -13,7 +13,6 @@ import {
   authCodeCanonicalBytes,
   type AuthCode,
 } from "../src/installBlob.js";
-import { serverRestoreCanonicalBytes, type ServerRestoreOrder } from "../src/serverBackup.js";
 
 const fill = (b: number) => new Uint8Array(32).fill(b);
 const pubOf = (seed: Uint8Array) => ed.getPublicKey(seed);
@@ -63,23 +62,13 @@ export function buildAddServerVectors(): unknown {
   const wrong = code(pubOf(other));
   const wrongAdminBytes = authCodeAdminCanonicalBytes(wrong);
 
-  const restore: ServerRestoreOrder = {
-    serverDomain: "home2.harry.flagship.services",
-    archiveId: "00112233445566778899aabbccddeeff",
-    bytes: 123456789,
-    sha256: "ab".repeat(32),
-    issuedAt: 1792000000000,
-  };
-  const restoreBytes = serverRestoreCanonicalBytes(restore);
-
   return {
     about:
       "Adding a server to an account is admin-only (owner rule 2026-10-16; docs/service-access-gating.md \"Account members\"). " +
       "authCode: on an admin-pinned account, POST /api/auth-code/issue carries `adminSignature`, the admin root's (or an admin-granted device's) Ed25519 signature over " +
       "flagship/auth-code-admin/v1|<the AuthCode canonical string>; the AuthCode must carry ar=<the account's pinned admin root>, and an AuthCode without ar= has no admin form (refuse). " +
       "The IRK still signs the plain AuthCode (`signature`). reject: signatures that must NOT verify as the admin approval under keys.adminRootPubHex. " +
-      "wrongRoot: an AuthCode pinning another root, approved by that root: it verifies under that root, and .com refuses it because the root is not the account's. " +
-      "restore: flagship/server-restore/v1 (unchanged bytes) signed by the admin root, which an admin-pinned box now requires (IRK refused). Seeds are raw Ed25519 seeds.",
+      "wrongRoot: an AuthCode pinning another root, approved by that root: it verifies under that root, and .com refuses it because the root is not the account's. Seeds are raw Ed25519 seeds.",
     keys: {
       irkSeedHex: bytesToHex(irk),
       irkPubHex: bytesToHex(pubOf(irk)),
@@ -111,15 +100,6 @@ export function buildAddServerVectors(): unknown {
     refuse: [
       { why: "no admin root in the AuthCode", fields: fields(code(undefined)) },
     ],
-    restore: {
-      order: restore,
-      canonical: text(restoreBytes),
-      adminSignatureHex: sign(restoreBytes, admin),
-      reject: [
-        { why: "the IRK signed it (an admin-pinned box refuses)", signatureHex: sign(restoreBytes, irk) },
-        { why: "a non-admin device key signed it", signatureHex: sign(restoreBytes, device) },
-      ],
-    },
   };
 }
 

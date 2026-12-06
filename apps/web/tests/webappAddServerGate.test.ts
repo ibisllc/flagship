@@ -204,12 +204,9 @@ describe("what `.com` checks", () => {
     for (const r of V.refuse) expect(() => authCodeAdminCanonicalBytes(codeOf(r.fields), undefined), r.why).toThrow();
   });
 
-  it("the restore order and the RCK sign under the admin root", async () => {
+  it("the RCK signs under the admin root", async () => {
     const { SENSITIVE_TAGS } = await import("../public/webapp/lib/adminRoot.js");
-    expect(SENSITIVE_TAGS.has("flagship/server-restore/v1")).toBe(true);
     expect(SENSITIVE_TAGS.has("flagship/rck-register/v1")).toBe(true);
-    const { serverRestoreCanonicalBytes } = await import("../public/webapp/lib/serverBackupFormat.js");
-    expect(text(serverRestoreCanonicalBytes(V.restore.order))).toBe(V.restore.canonical);
   });
 
   describe("minting", () => {

@@ -147,6 +147,8 @@ export class Chain {
   constructor(
     readonly t0: number,
     server?: FixtureServer,
+    /** More servers of the account, in the genesis (a `change` cannot add one, §28.13). */
+    extraServers: FixtureServer[] = [],
   ) {
     this.admin = newCred("phone", "hardware", t0);
     this.member = newCred("phone", "hardware-wrapped", t0);
@@ -178,7 +180,7 @@ export class Chain {
         { id: this.personM, level: "member" as const },
       ]),
       recoveryDelaySec: 259200,
-      servers: [this.server.entry],
+      servers: [this.server.entry, ...extraServers.map((x) => x.entry)].sort((a, b) => (a.serverId < b.serverId ? -1 : 1)),
       credentials: sortById([this.entry(this.admin, ["admin", "unlock:*"])]),
     };
     this.push(body, [signAuthStateBody(body, "credential", this.admin.secret, { cred: this.admin.id }), signAuthStateBody(body, "recovery-authority", this.ra.secret, { person: this.personA })]);

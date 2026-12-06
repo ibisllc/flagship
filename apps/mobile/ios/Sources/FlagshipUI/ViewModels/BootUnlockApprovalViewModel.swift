@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Flagship
+import FlagshipAPI
 import FlagshipCore
 
 /// The narrow capability `BootUnlockApprovalViewModel` needs from the
@@ -15,35 +16,86 @@ public protocol ApprovalSource {
     /// Biometric (IRK) fires inside here, so it must NOT run on a timer.
     func verifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest]
     /// Approve one already-fetched request. (Used by the full approvals list.)
-    @discardableResult
-    func approve(_ request: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String?
+    func approve(_ request: SecretRequestCoordinator.VerifiedRequest) async throws
     /// One-tap approval for the directory-driven server card: fetch+verify the
-    /// live unlock-key request for `serverDomain` and respond, all under a
-    /// SINGLE biometric (the coordinator's key providers are memoized). No
-    /// separate "check" step — the directory's `awaitingUnlock` flag already
-    /// told the UI a request is pending. Throws `.noPendingRequest` if the box
-    /// gave up between the directory refresh and the tap.
-    @discardableResult
-    func approvePendingUnlock(serverDomain: String, depositAutoLease: Bool, expectedStkPubHex: String?) async throws -> String?
+    /// live unlock request for `serverDomain` and respond. No separate "check"
+    /// step: the directory's `awaitingUnlock` flag already told the UI a request
+    /// is pending. Throws when the box gave up between the directory refresh
+    /// and the tap.
+    func approvePendingUnlock(serverDomain: String, expectedStkPubHex: String?) async throws
     /// One-tap approval for the directory-driven ENTITLEMENT card (serve-auth) —
     /// fetch+verify the live `entitlement` request for `serverDomain` and respond
     /// under a single biometric. Satisfied directly by the coordinator's method.
-    @discardableResult
-    func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws -> String?
+    func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws
 }
 
-/// `SecretRequestCoordinator` already IS the production approval source —
-/// this thin conformance exposes it under the testable protocol.
+/// The serve authorization (entitlement) is still answered by `SecretRequestCoordinator`; a start-up unlock is not
+/// (Q01 P19): it is answered with the phone's own credential (`UnlockV3ApprovalSource`).
 extension SecretRequestCoordinator: ApprovalSource {
     public func verifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest] {
         try await fetchVerifiedRequests()
     }
-    @discardableResult
-    public func approve(_ request: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String? {
-        try await confirmAndRespond(request, depositAutoLease: depositAutoLease)
+    public func approve(_ request: SecretRequestCoordinator.VerifiedRequest) async throws {
+        try await confirmAndRespond(request)
     }
-    // `approvePendingUnlock(serverDomain:depositAutoLease:)` is satisfied
-    // directly by the coordinator's own method of the same name.
+    public func approvePendingUnlock(serverDomain: String, expectedStkPubHex: String?) async throws {
+        throw CoordinatorError.unlockUsesCredential
+    }
+}
+
+/// The approval source of this phone's own credential (Q01 P19): a start-up unlock is answered on unlock v3 (`flow`);
+/// the serve authorization (entitlement) request stays with `entitlement` until it moves onto a command.
+@MainActor
+public final class UnlockV3ApprovalSource: ApprovalSource {
+    private let flow: BootUnlockV3Flow
+    private let entitlement: any ApprovalSource
+
+    public init(flow: BootUnlockV3Flow, entitlement: any ApprovalSource) {
+        self.flow = flow
+        self.entitlement = entitlement
+    }
+
+    /// The source for this phone: its own credential answers start-up unlocks. The mock gym and a phone with no
+    /// credential (a demo account) keep the coordinator alone.
+    public static func forPhone(entitlement: SecretRequestCoordinator, mailbox: any SecretMailboxClient) -> any ApprovalSource {
+        #if DEBUG
+        if GymLaunch.usesMocks { return entitlement }
+        #endif
+        guard PhoneCredentialStore.shared.current() != nil else { return entitlement }
+        return UnlockV3ApprovalSource(flow: .phone(mailbox: mailbox), entitlement: entitlement)
+    }
+
+    /// Whether this phone answers start-up unlocks with its own credential (so the old first-contact code is not shown).
+    public static var phoneUsesCredential: Bool {
+        #if DEBUG
+        if GymLaunch.usesMocks { return false }
+        #endif
+        return PhoneCredentialStore.shared.current() != nil
+    }
+
+    public func verifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest] {
+        // Opening the list also keeps the unattended-start leases of `lease` servers deposited (O-11), quietly.
+        _ = try? await flow.tickLeaseDeposits()
+        let unlock = ((try? await flow.pendingRequests()) ?? []).map(SecretRequestCoordinator.VerifiedRequest.init(unlockV3:))
+        let rest = ((try? await entitlement.verifiedRequests()) ?? []).filter { $0.purpose != .unlockKey }
+        return unlock + rest
+    }
+
+    public func approve(_ request: SecretRequestCoordinator.VerifiedRequest) async throws {
+        if let pending = request.unlockV3 {
+            try await flow.respond(pending)
+        } else {
+            try await entitlement.approve(request)
+        }
+    }
+
+    public func approvePendingUnlock(serverDomain: String, expectedStkPubHex: String?) async throws {
+        try await flow.respond(serverDomain: serverDomain)
+    }
+
+    public func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws {
+        try await entitlement.approvePendingEntitlement(serverDomain: serverDomain, expectedStkPubHex: expectedStkPubHex)
+    }
 }
 
 /// Backs the per-server boot-unlock approval card. DIRECTORY-DRIVEN: the box's
@@ -119,10 +171,6 @@ public final class BootUnlockApprovalViewModel {
     /// lanes of the Box Request Inbox.
     private let purpose: SecretPurpose
     private let makeCoordinator: () -> ApprovalSource?
-    /// "auto" servers deposit a self-unlock lease on approve. Read from the
-    /// per-server `BootUnlockStore` so the approval matches the create-time
-    /// choice; nil-store ⇒ the product default ("auto").
-    private let store: BootUnlockStore
     /// Latches when the owner taps Deny, so the card doesn't immediately
     /// reappear while the directory flag is still set this session.
     private var denied = false
@@ -139,7 +187,6 @@ public final class BootUnlockApprovalViewModel {
         serverDomain: String,
         purpose: SecretPurpose = .unlockKey,
         makeCoordinator: @escaping () -> ApprovalSource?,
-        store: BootUnlockStore = BootUnlockStore(),
         initialAwaiting: Bool = false,
         listedStkPubHex: String? = nil,
         serverKeys: ServerKeyPins = ServerKeyPins(),
@@ -154,7 +201,6 @@ public final class BootUnlockApprovalViewModel {
         self.serverDomain = serverDomain
         self.purpose = purpose
         self.makeCoordinator = makeCoordinator
-        self.store = store
         // Seed the state from the directory flag so the FIRST body render is
         // already the request card (a non-empty view) when the box is waiting —
         // instead of an `EmptyView` (.idle) that depends on `.onAppear` firing to
@@ -189,8 +235,7 @@ public final class BootUnlockApprovalViewModel {
     }
 
     /// Owner tapped Approve. ONE biometric ceremony: fetch+verify the live
-    /// request, unseal the key, respond, and (auto mode) deposit the lease —
-    /// all under a single Face ID via the memoized coordinator.
+    /// request, read this credential's wrap, respond, and (lease mode) deposit the lease.
     public func approve() async {
         if keyNote == .keyChanged {
             state = .failed(FirstContact.keyChangedText)
@@ -204,12 +249,9 @@ public final class BootUnlockApprovalViewModel {
         do {
             switch purpose {
             case .unlockKey:
-                // "auto" servers also get a box-sealed self-unlock lease.
-                let depositLease = store.effectiveMode(for: serverDomain) == .auto
-                _ = try await coord.approvePendingUnlock(serverDomain: serverDomain, depositAutoLease: depositLease,
-                                                         expectedStkPubHex: expectedStkPubHex)
+                try await coord.approvePendingUnlock(serverDomain: serverDomain, expectedStkPubHex: expectedStkPubHex)
             case .entitlement:
-                _ = try await coord.approvePendingEntitlement(serverDomain: serverDomain, expectedStkPubHex: expectedStkPubHex)
+                try await coord.approvePendingEntitlement(serverDomain: serverDomain, expectedStkPubHex: expectedStkPubHex)
             }
             state = .approved
         } catch {

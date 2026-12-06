@@ -26,7 +26,6 @@ export const BACKUP_DATA_EXTENSION = ".flagship-data";
 export const BACKUP_FILE_MAX_BYTES = 256 * 1024;
 export const BACKUP_ARGON_PARAMS = { m: 65536, t: 3, p: 4 };
 export const BACKUP_PASSCODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
-export const TAG_SERVER_RESTORE = "flagship/server-restore/v1";
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -265,24 +264,3 @@ export async function checkDataFile(blob, data, { onProgress, sliceBytes = 8 * 1
   }
 }
 
-// ---------------------------------------------------------------------------
-// The restore order (rides beside the create-time pairing order)
-// ---------------------------------------------------------------------------
-
-export function serverRestoreCanonicalBytes(o) {
-  if (!o.serverDomain || /[|\r\n]/.test(o.serverDomain) || /[\u0000-\u001f\u007f]/.test(o.serverDomain)) throw new Error("server-restore: bad serverDomain");
-  if (!HEX32.test(o.archiveId)) throw new Error("server-restore: bad archiveId");
-  if (!Number.isSafeInteger(o.bytes) || o.bytes < 1) throw new Error("server-restore: bad bytes");
-  if (!HEX64.test(o.sha256)) throw new Error("server-restore: bad sha256");
-  if (!Number.isSafeInteger(o.issuedAt) || o.issuedAt < 0) throw new Error("server-restore: bad issuedAt");
-  return enc([TAG_SERVER_RESTORE, o.serverDomain, o.archiveId, String(o.bytes), o.sha256, String(o.issuedAt)].join("|"));
-}
-
-/** The pairing order JSON with the signed restore order beside it. */
-export async function attachRestoreOrder(pairingOrderJson, { serverDomain, archiveId, bytes, sha256: hash, issuedAt = Date.now(), sign }) {
-  const order = { serverDomain, archiveId, bytes, sha256: hash, issuedAt };
-  const signature = await sign(serverRestoreCanonicalBytes(order));
-  const o = JSON.parse(pairingOrderJson);
-  o.restore = { order, signatureHex: bytesToHex(signature) };
-  return JSON.stringify(o);
-}

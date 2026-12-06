@@ -1,20 +1,14 @@
-// Regenerates test-vectors/server-backup/vectors.json and
-// test-vectors/server-restore/vectors.json:
+// Regenerates test-vectors/server-backup/vectors.json:
 //   npx tsx packages/protocol/tests/genServerBackupVectors.ts
 // Every input is fixed, so the output is byte-stable.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bytesToHex } from "@noble/hashes/utils";
-import { hex } from "../src/canonicalBase.js";
-import { deriveIRK } from "../src/keys.js";
 import {
   backupPasscodeKek,
   generateBackupPasscode,
-  serverRestoreCanonicalBytes,
-  signServerRestoreOrder,
   type PasscodeSlot,
-  type ServerRestoreOrder,
 } from "../src/serverBackup.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,34 +46,8 @@ const backup = {
   wrongPasscode: "k7qm-2xhd-9twp-4frn-6cyc",
 };
 
-const irk = deriveIRK({ seed: fill(32, 0x2a) });
-const orders: ServerRestoreOrder[] = [
-  { serverDomain: "home2.harry.flagship.services", archiveId: "00112233445566778899aabbccddeeff", bytes: 123456789, sha256: "ab".repeat(32), issuedAt: 1792000000000 },
-  { serverDomain: "clone.harry.flagship.services", archiveId: "ffeeddccbbaa99887766554433221100", bytes: 24, sha256: "0f".repeat(32), issuedAt: 1700000000000 },
-];
-const restore = {
-  about:
-    "flagship/server-restore/v1 (docs/server-backup-and-clone.md): the owner's order that a new server waits for one backup. Canonical: tag|serverDomain|archiveId|bytes|sha256|issuedAt (archiveId 16 bytes, sha256 32 bytes, lowercase hex; bytes >= 1). Signed by the IRK derived from the UMK seed. It rides in the pairing order JSON as \"restore\": {\"order\": {...}, \"signatureHex\": \"...\"}.",
-  umkSeedHex: bytesToHex(fill(32, 0x2a)),
-  pub: hex(irk.publicKey),
-  cases: orders.map((o) => ({
-    order: o,
-    canonical: new TextDecoder().decode(serverRestoreCanonicalBytes(o)),
-    signature: hex(signServerRestoreOrder(o, irk)),
-  })),
-  invalid: [
-    { ...orders[0], serverDomain: "" },
-    { ...orders[0], serverDomain: "a|b" },
-    { ...orders[0], archiveId: "AB".repeat(16) },
-    { ...orders[0], bytes: 0 },
-    { ...orders[0], sha256: "ab" },
-    { ...orders[0], issuedAt: -1 },
-  ],
-};
-
 for (const [dir, v] of [
   ["server-backup", backup],
-  ["server-restore", restore],
 ] as const) {
   const p = join(here, "../test-vectors", dir, "vectors.json");
   mkdirSync(dirname(p), { recursive: true });

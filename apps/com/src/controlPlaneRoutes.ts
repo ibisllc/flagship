@@ -2784,8 +2784,7 @@ export async function tryControlPlane(
       usernames: storage.usernames,
       serverMigrations: storage.serverMigrations,
       serverEvictions: storage.serverEvictions,
-      mailbox: buildSecretMailboxDeps(),
-      grants: storage.deviceCapabilityGrants,
+      account: migrationAccount(storage, env),
       autoUnlockLeases: storage.autoUnlockLeases,
       boxSealedLeases: storage.boxSealedLeases,
       auditEvents: storage.auditEvents,
@@ -2820,7 +2819,7 @@ export async function tryControlPlane(
     if (method === "POST" && (m = path.match(ROUTE_RE.MIGRATION_FREEZE))) {
       return finishPlain(
         await handlePostMigrationFreeze(
-          { ...buildMigrationDeps(), decommission: migrationDecommission(storage, env) },
+          buildMigrationDeps(),
           decodeURIComponent(m[1]!),
           await readJson(request),
         ),
@@ -5374,20 +5373,16 @@ function boxCommandLaneDeps(storage: D1Storage, env: ControlPlaneEnv): BoxComman
   };
 }
 
-/** A migration's freeze hands its `server.decommission` to the box command lane of the host's account. */
-function migrationDecommission(storage: D1Storage, env: ControlPlaneEnv) {
+/** What a migration needs of the host's account: its state, its execute-once store and the box command lane (Q01 P29c). */
+function migrationAccount(storage: D1Storage, env: ControlPlaneEnv) {
   const authStates = new D1AuthStateStorage(env.DB as D1Database);
-  const accountOf = async (host: string) => {
-    const reg = await storage.servers.get(host.toLowerCase());
-    return reg ? ((await authStates.accountIdFor(reg.username)) ?? null) : null;
-  };
   return {
-    serverIdOf: async (host: string) => {
-      const accountId = await accountOf(host);
-      const head = accountId ? await comAccountCommandState(authStateDeps(storage, env), accountId) : null;
-      const servers = head?.head.body.servers as ReadonlyArray<{ serverId: string; domain: string }> | undefined;
-      return servers?.find((x) => x.domain === host.toLowerCase())?.serverId ?? null;
+    accountIdOf: async (host: string) => {
+      const reg = await storage.servers.get(host.toLowerCase());
+      return reg ? ((await authStates.accountIdFor(reg.username)) ?? null) : null;
     },
+    state: (accountId: string) => comAccountCommandState(authStateDeps(storage, env), accountId),
+    replay: (accountId: string) => new D1CommandReplayStore(env.DB as D1Database, accountId),
     deposit: async (body: unknown) => {
       const c = (body as { command?: { accountId?: unknown } }).command;
       return handlePostBoxCommand(boxCommandLaneDeps(storage, env), typeof c?.accountId === "string" ? c.accountId : "", body);
@@ -5416,6 +5411,10 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id, pid) => !!(await recoveryTotpSecretFor(storage.recoveryTotp, id, pid)), accountId, personId),
     umk: new D1UmkRotationStorage(env.DB as D1Database),
     registeredServer: async (domain) => (await storage.servers.get(domain)) ?? undefined,
+    dropLeases: async (_accountId, serverIds) => {
+      const mailbox = new D1BootUnlockV3Storage(env.DB as D1Database);
+      for (const id of serverIds) await mailbox.revokeLeases(id);
+    },
     dropRevoked: async (accountId, credIds) => {
       await new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
       await new D1UmkRotationStorage(env.DB as D1Database).dropCredentials(accountId, credIds);

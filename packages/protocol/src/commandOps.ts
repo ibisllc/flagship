@@ -51,6 +51,8 @@ const hosts: CommandField = { t: "hosts" };
 const R = COMMAND_WINDOW_R;
 const D = COMMAND_WINDOW_D;
 const RANKS = ["member", "manager", "master"] as const;
+/** The actions of `server.offline-control` (docs/data-sovereignty.md "Offline control"). */
+export const OFFLINE_ACTIONS = ["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"] as const;
 /** The families whose operations each verifier keeps (§29.4): the box's (targets `server`, `account`) and `.com`'s. */
 export const BOX_FAMILIES = ["app", "debug", "keys", "members", "server", "share"] as const;
 export const COM_FAMILIES = ["com", "members", "wallet"] as const;
@@ -58,7 +60,7 @@ export const COM_FAMILIES = ["com", "members", "wallet"] as const;
 const opAck = (families: readonly string[]) => ({ family: { t: "enum", v: families } as CommandField, ackOpId: id16, ackBinding: h32 });
 
 /** Ops a share credential never sends (§28.4 "co-manage, never destroy"); also every admin, debug, restore, lease op. */
-const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.restore"]);
+const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.offline-control", "server.restore", "com.migration-control"]);
 
 type Extra = Partial<Pick<CommandOpSpec, "routineWhen">> & { sensitive?: boolean };
 
@@ -90,8 +92,17 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.power": op("server", "order:lifecycle", R, "F", { action: { t: "enum", v: ["restart", "power-off", "shut-down"] } }),
   "server.backup-policy": op("server", "order:lifecycle", R, "F", { policy: { t: "enum", v: ["phone", "peer", "cluster", "none"] }, limitBytes: uint, vault: { t: "bool" } }),
   "server.backup-now": op("server", "order:lifecycle", R, "-", {}),
-  "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32 }),
-  "server.rescue": op("server", "order:lifecycle", R, "F", { rescueKeyId: h32 }),
+  // P29c: `bytes` is the data file's exact size (what the create-time `server-restore` order carried beside its SHA-256),
+  // so the box that waits for the backup knows how much to take and accepts that file and no other. `into` says whether the
+  // box is a new server made to take a whole server's backup (it waits, and refuses if it already has apps) or a running
+  // one a restore-merge plan (§31.4) restores apps into (it only authorizes the key envelope, once).
+  "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, bytes: uint, keyEnvelopeDigest: h32, into: { t: "enum", v: ["new-server", "running-server"] } }),
+  // §29.5 R2 (P29c, owner 2026-12-05): rescue is for when `.com` is gone, so it runs on the box's last confirmed head with
+  // no fresh receipt (`-`, but sensitive), from an admin device, on the local network. `helloDigest` binds it to one
+  // box hello (one connection, one certificate, one nonce).
+  "server.rescue": op("server", "admin", R, "-", { helloDigest: h32 }, { sensitive: true }),
+  // The basic offline controls of an open rescue session: each action is its own command, bound to that session's hello.
+  "server.offline-control": op("server", "admin", R, "-", { helloDigest: h32, action: { t: "enum", v: OFFLINE_ACTIONS }, target: { t: "str", max: 253 } }, { sensitive: true }),
   "server.disk-backup-verified": op("server", "admin or restore-unlock", R, "F", { keyslotGen: uint, manifestDigest: h32 }),
   // §33.2 step 4 (P27): start or resume this server's part of a UMK rotation; `keyDigest` binds the sealed current disk
   // passphrase riding beside the command (opened by keyd only in its fixed shape).
@@ -131,6 +142,9 @@ const TABLE: Record<string, CommandOpSpec> = {
   // equivocation proof. Sensitive and audited, but column `-`: a held proof makes every `F` op answer `equivocation`,
   // so the way out cannot need freshness. The box clears it only while its own head is `headVersion`/`headHash`.
   "server.equivocation-ack": op("server", "admin", R, "-", { proofId: h32, headVersion: uint, headHash: h32 }, { sensitive: true }),
+  // P29c: the two admin controls of a migration session at `.com` (`confirm-ready`: the new server holds everything;
+  // `abort`: the old server stays). Judged on `.com`'s head like every `com` op; the session is `.com`'s own state.
+  "com.migration-control": op("com", "order:lifecycle", R, "com", { server: sid, action: { t: "enum", v: ["confirm-ready", "abort"] } }, { sensitive: true }),
   "com.read-token": op("com", "any unexpired credential", R, "com", { scope: { t: "enum", v: ["account"] } }),
   "com.server-create": op("com", "admin", R, "com", { name: { t: "dns-label" }, authCodeDigest: h32 }, { sensitive: true }),
   "com.rck-register": op("com", "admin", R, "com", { server: sid, rckPub: { t: "hex32b" } }, { sensitive: true }),
@@ -196,6 +210,8 @@ export function commandPayloadServers(opName: string, payload: Record<string, un
       return one("successor");
     case "server.migrate":
       return one("target");
+    case "com.migration-control":
+      return one("server");
     case "server.order":
       return Array.isArray(payload.order) ? payload.order.filter((x): x is string => typeof x === "string") : [];
     case "members.invite":

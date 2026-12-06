@@ -13213,14 +13213,6 @@
     "en": "Your box stopped waiting. Power-cycle it (unplug, plug back in) and it'll ask again.",
     "ctx": "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift:59"
   },
-  "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).": {
-    "en": "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).",
-    "ctx": "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift:67"
-  },
-  "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.": {
-    "en": "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.",
-    "ctx": "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift:69"
-  },
   "Holds your apps' source, data and settings, never system images: the new server rebuilds each app, so any Flagship server can restore it. Not included: the server's keys and certificate, peer backups, and the Git host.": {
     "en": "Holds your apps' source, data and settings, never system images: the new server rebuilds each app, so any Flagship server can restore it. Not included: the server's keys and certificate, peer backups, and the Git host.",
     "ctx": "apps/mobile/shared/Sources/FlagshipCore/ServerArchive.swift:12"
@@ -19273,5 +19265,21 @@
   "This server didn't list that release. Update the release list and try again.": {
     "en": "This server didn't list that release. Update the release list and try again.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/UpdateServerViewModel.swift:128"
+  },
+  "This isn't one of your servers.": {
+    "en": "This isn't one of your servers.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BootUnlockV3Flow.swift"
+  },
+  "This server's start-up key changed. Wait a moment and try again.": {
+    "en": "This server's start-up key changed. Wait a moment and try again.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BootUnlockV3Flow.swift"
+  },
+  "This server hasn't published its start-up key yet.": {
+    "en": "This server hasn't published its start-up key yet.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BootUnlockV3Flow.swift"
+  },
+  "Approve this start-up from the server's page. It uses this phone's own key.": {
+    "en": "Approve this start-up from the server's page. It uses this phone's own key.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift"
   }
 }

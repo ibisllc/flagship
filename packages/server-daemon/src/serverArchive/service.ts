@@ -1065,17 +1065,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     const rest = path.slice(SAVED_PATH.length);
     if (rest === "" && method === "GET") return json(200, await savedView());
     if (rest === "/schedule" && method === "PUT") return putSchedule(req);
-    if (rest === "/run" && method === "POST") {
-      let purpose: unknown;
-      try {
-        purpose = req.body.length > 0 ? (JSON.parse(req.body.toString("utf8")) as { purpose?: unknown }).purpose : undefined;
-      } catch {
-        return err(400, "invalid json");
-      }
-      // "Back up now" is the `server.backup-now` command; this route only starts a move's final backup.
-      if (purpose !== "migrate") return err(400, "send the server.backup-now command for a backup", { code: "unsupported-version" });
-      return runSaved("now", "migrate");
-    }
     if (rest === "/resume" && method === "POST") {
       if (!opts.migrate) return err(404, "not found");
       await opts.migrate.pause.resume("The move was stopped, so this server's apps are running again.");
@@ -1189,7 +1178,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
 
   function waiting() {
     const w = opts.wait?.current();
-    return w ? { archiveId: w.order.archiveId, bytes: w.order.bytes, sha256: w.order.sha256 } : null;
+    return w ? { archiveId: w.archiveId, bytes: w.bytes, sha256: w.sha256 } : null;
   }
 
   async function uploadedBytes(): Promise<number> {
@@ -1373,23 +1362,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
   // -------------------------------------------------------------------------
   // Migrate on the archive path (docs/server-migration.md, "Data path")
   // -------------------------------------------------------------------------
-
-  /** `POST .../server-restore/order`: a restore order sent after pairing, on a server with no apps yet. */
-  async function lateOrder(req: HttpRequest): Promise<HttpResponse> {
-    if (!opts.wait) return err(404, "this server can't take a backup");
-    let b: { order?: unknown; signatureHex?: unknown };
-    try {
-      b = JSON.parse(req.body.toString("utf8")) as typeof b;
-    } catch {
-      return err(400, "invalid json");
-    }
-    if (opts.build.apps().length > 0 && !waiting()) {
-      return err(409, "this server already has apps, so it can't take a whole server's backup: use a new server", { code: "has-apps" });
-    }
-    const refused = await opts.wait.adoptOrder(b.order, b.signatureHex);
-    if (refused) return err(/admin device|different server/.test(refused) ? 403 : 409, refused);
-    return json(200, restoreView());
-  }
 
   /**
    * `POST .../server-restore/pull { url, requestId }`: fetch the backup this
@@ -1610,8 +1582,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
           backup = null;
           await dropBackupFiles();
           return json(200, { ok: true });
-        case `POST ${RESTORE_PATH}/order`:
-          return lateOrder(req);
         case `POST ${RESTORE_PATH}/pull`:
           return pull(req);
         case `POST ${RESTORE_PATH}/probe`:
@@ -1651,6 +1621,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     /** Another job that holds backups back while it runs (a restore into this server). */
     /** `server.backup-now` (pq-suites.md §29.5): start a saved backup now; the answer is the start route's. */
     backupNow: (): Promise<HttpResponse> => runSaved("now"),
+    /** The `server.migrate` command's effect on the old server: pause its apps and make the move's final backup (Q01 P29c). */
+    startMoveBackup: (): Promise<HttpResponse> => runSaved("now", "migrate"),
     setOtherJob(fn: () => boolean): void {
       otherJob = fn;
     },

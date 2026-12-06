@@ -140,13 +140,15 @@ pub struct OpSpec {
 }
 
 /// Ops a share credential never sends (§28.4 "co-manage, never destroy").
-const SHARE_DENIED: [&str; 6] = [
+const SHARE_DENIED: [&str; 8] = [
     "server.decommission",
     "server.migrate",
     "server.self-delete",
     "server.order",
     "server.rescue",
+    "server.offline-control",
     "server.restore",
+    "com.migration-control",
 ];
 
 impl OpSpec {
@@ -319,18 +321,40 @@ pub const OPS: &[OpSpec] = &[
         fields: &[
             ("archiveId", Id16, false),
             ("archiveDigest", H32, false),
+            ("bytes", Uint, false),
             ("keyEnvelopeDigest", H32, false),
+            ("into", Field::Enum(&["new-server", "running-server"]), false),
         ],
     },
+    // §29.5 R2 (P29c, owner 2026-12-05): rescue runs on the box's last confirmed head with no fresh receipt, from an
+    // admin device; `helloDigest` binds it to one box hello.
     OpSpec {
         op: "server.rescue",
         target: Target::Server,
-        permission: "order:lifecycle",
+        permission: "admin",
         window: WINDOW_R,
-        fresh: Fresh::F,
+        fresh: Fresh::Routine,
         sensitive: true,
         routine_when: None,
-        fields: &[("rescueKeyId", H32, false)],
+        fields: &[("helloDigest", H32, false)],
+    },
+    OpSpec {
+        op: "server.offline-control",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
+            ("helloDigest", H32, false),
+            (
+                "action",
+                Field::Enum(&["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"]),
+                false,
+            ),
+            ("target", Str(253), false),
+        ],
     },
     OpSpec {
         op: "server.disk-backup-verified",
@@ -637,6 +661,20 @@ pub const OPS: &[OpSpec] = &[
             ("proofId", H32, false),
             ("headVersion", Uint, false),
             ("headHash", H32, false),
+        ],
+    },
+    // P29c: the two admin controls of a migration session at `.com`.
+    OpSpec {
+        op: "com.migration-control",
+        target: Target::Com,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
+            ("server", Sid, false),
+            ("action", Field::Enum(&["confirm-ready", "abort"]), false),
         ],
     },
     OpSpec {
@@ -1408,6 +1446,7 @@ pub fn payload_servers(op: &str, payload: &Value) -> Vec<String> {
         "app.copy" => one("source"),
         "server.decommission" => one("successor"),
         "server.migrate" => one("target"),
+        "com.migration-control" => one("server"),
         "server.order" => payload
             .get("order")
             .and_then(Value::as_array)

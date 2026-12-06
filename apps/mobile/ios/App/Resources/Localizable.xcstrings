@@ -126104,88 +126104,6 @@
         }
       }
     },
-    "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este servidor tiene protección poscuántica. Apruébalo en un dispositivo que tenga la mitad poscuántica de la clave de tu cuenta (Ajustes, Protección poscuántica)."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce serveur est protégé contre l’ordinateur quantique. Approuvez-le sur un appareil qui détient la moitié post-quantique de la clé de votre compte (Réglages, Protection post-quantique)."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Server ist post-quantensicher. Genehmige ihn auf einem Gerät, das die Post-Quanten-Hälfte deines Kontoschlüssels hat (Einstellungen, Post-Quanten-Schutz)."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este servidor tem proteção pós-quântica. Aprove em um dispositivo que tenha a metade pós-quântica da chave da sua conta (Configurações, Proteção pós-quântica)."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このサーバーは耐量子保護されています。アカウント鍵の耐量子の半分を持つデバイスで承認してください（設定 > 耐量子保護）。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此服务器受抗量子保护。请在持有账户密钥抗量子部分的设备上批准它（设置 > 抗量子保护）。"
-          }
-        }
-      }
-    },
-    "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este servidor tiene protección poscuántica, pero no ha publicado su clave de desbloqueo poscuántica. Actualiza el servidor o desactiva su protección poscuántica."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce serveur est protégé contre l’ordinateur quantique, mais il n’a pas publié sa clé de déverrouillage post-quantique. Mettez le serveur à jour ou désactivez sa protection post-quantique."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Server ist post-quantensicher, hat seinen Post-Quanten-Entsperrschlüssel aber nicht veröffentlicht. Aktualisiere den Server oder schalte seinen Post-Quanten-Schutz aus."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este servidor tem proteção pós-quântica, mas não publicou a chave de desbloqueio pós-quântica. Atualize o servidor ou desligue a proteção pós-quântica dele."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このサーバーは耐量子保護されていますが、耐量子のロック解除鍵を公開していません。サーバーを更新するか、このサーバーの耐量子保護をオフにしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此服务器受抗量子保护，但尚未发布它的抗量子解锁密钥。请更新服务器，或为它关闭抗量子保护。"
-          }
-        }
-      }
-    },
     "Holds your apps' source, data and settings, never system images: the new server rebuilds each app, so any Flagship server can restore it. Not included: the server's keys and certificate, peer backups, and the Git host.": {
       "extractionState": "manual",
       "localizations": {
@@ -186739,6 +186657,170 @@
           "stringUnit": {
             "state": "translated",
             "value": "此服务器未列出该版本。请更新版本列表后重试。"
+          }
+        }
+      }
+    },
+    "This isn't one of your servers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este no es uno de tus servidores."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce n’est pas l’un de vos serveurs."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist keiner deiner Server."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este não é um dos seus servidores."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはあなたのサーバーではありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是你的服务器。"
+          }
+        }
+      }
+    },
+    "This server's start-up key changed. Wait a moment and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé de démarrage de ce serveur a changé. Patientez un instant et réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Startschlüssel dieses Servers hat sich geändert. Warte einen Moment und versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave de inicialização deste servidor mudou. Aguarde um momento e tente novamente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该服务器的启动密钥已更改。请稍候再试。"
+          }
+        }
+      }
+    },
+    "This server hasn't published its start-up key yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este servidor aún no ha publicado su clave de arranque."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce serveur n’a pas encore publié sa clé de démarrage."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Server hat seinen Startschlüssel noch nicht veröffentlicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este servidor ainda não publicou sua chave de inicialização."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサーバーはまだ起動キーを公開していません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该服务器尚未发布其启动密钥。"
+          }
+        }
+      }
+    },
+    "Approve this start-up from the server's page. It uses this phone's own key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprueba este arranque desde la página del servidor. Usa la clave propia de este teléfono."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approuvez ce démarrage depuis la page du serveur. Il utilise la clé propre à ce téléphone."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genehmige diesen Start auf der Seite des Servers. Dafür wird der eigene Schlüssel dieses Telefons verwendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprove esta inicialização na página do servidor. Ela usa a chave própria deste telefone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この起動はサーバーのページから承認してください。このスマートフォン自身のキーを使います。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在服务器页面批准此次启动。它使用这部手机自己的密钥。"
           }
         }
       }

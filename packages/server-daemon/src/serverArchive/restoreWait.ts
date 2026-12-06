@@ -1,30 +1,29 @@
 /**
  * A server created to restore a backup waits for it (docs/server-backup-and-
- * clone.md, "Restore a backup"). The owner's app signs a
- * `flagship/server-restore/v1` order naming this server and one data file (id,
- * size, SHA-256) when it creates the server; the order rides beside the
- * create-time pairing order, so the box learns it the moment it is paired.
+ * clone.md, "Restore a backup"; pq-suites.md §31.8). Once the new box has joined
+ * the account, the owner's phone sends it a `server.restore` command (§29.5) naming
+ * one data file (id, size, SHA-256) and the key envelope that opens it; the
+ * command's executor puts the box in the waiting state here. Nothing rides in the
+ * recipe or the pairing order any more: a command lives ten minutes and a box
+ * that has not joined is not in the account's history to verify it.
  *
- * Only a verified order naming this box puts the box in the waiting state.
- * Restoring a backup adds a server, which is admin-only (owner rule
- * 2026-10-16): on a box with an admin root pinned the order must be signed by
- * that root (the IRK, which every device holds, is refused), as for the
- * box's other sensitive orders; a box with none takes the owner IRK. The box
- * then accepts that data file and no other. The state is kept on disk until the backup is in: a failed or
+ * The box then accepts that data file and no other. The state is kept on disk until the backup is in: a failed or
  * abandoned upload leaves the box waiting (Home says so; the owner can send
  * the backup again or delete the server). Once the apps are restored it is
- * cleared for good (a done marker keeps a replayed order from re-arming it).
+ * cleared for good (a done marker keeps a replayed command from re-arming it).
  */
 import { readFile } from "node:fs/promises";
-import { hexToBytes } from "@noble/hashes/utils";
-import { openRestoreFromPairingJson, parseServerRestoreOrder, verifyServerRestoreOrder, type ServerRestoreOrder } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
+import type { Command } from "@flagship/protocol";
 import { removeDurable, writeFileDurable } from "../durableFile.js";
 import type { AwaitingBackup } from "../daemonStatusHeartbeat.js";
 
 export interface RestoreWaitState {
-  order: ServerRestoreOrder;
-  signatureHex: string;
+  archiveId: string;
+  /** The data file's exact size and SHA-256 (the command's `bytes` and `archiveDigest`). */
+  bytes: number;
+  sha256: string;
+  /** The credential whose `server.restore` command opened the wait. */
+  signer: string;
   adoptedAt: number;
 }
 
@@ -32,10 +31,11 @@ export interface RestoreWait {
   load(): Promise<void>;
   /** The order this box waits for, or null. */
   current(): RestoreWaitState | null;
-  /** Adopt the restore order riding in a verified pairing order's JSON. True when it took. */
-  adoptFromPairingJson(json: string): Promise<boolean>;
-  /** Adopt a restore order sent after pairing (Migrate): null when taken, else the sentence why not. */
-  adoptOrder(order: unknown, signatureHex: unknown): Promise<string | null>;
+  /**
+   * The effect of a verified `server.restore` command: wait for exactly this archive. Null when it took (or the same
+   * archive was already awaited), else the sentence why not.
+   */
+  adoptCommand(cmd: Command): Promise<string | null>;
   /** The import is running (Home says "Restoring its backup"). */
   setRestoring(on: boolean): void;
   /** The backup is in: stop waiting, for good. */
@@ -51,12 +51,8 @@ export function buildRestoreWait(opts: {
   path: string;
   /** `<dataDir>/restore-done.json` */
   donePath: string;
-  serverDomain: string;
-  ownerIrkPub: Uint8Array;
-  /** The pinned admin root; when set, only it authorizes a restore. */
-  adminRootPub?: Uint8Array;
-  /** The owning account (for the sensitive-order gate). */
-  username: string;
+  /** Whether this server already runs apps: a whole server's backup goes only to a server with none. */
+  hasApps?: () => boolean;
   onChange?: () => void;
   note?: (kind: string, detail: string) => void;
   now?: () => number;
@@ -67,17 +63,6 @@ export function buildRestoreWait(opts: {
   let state: RestoreWaitState | null = null;
   let restoring = false;
   const done = new Set<string>();
-  const authorized = (order: ServerRestoreOrder, sig: Uint8Array): boolean =>
-    authorizeSensitiveOrder<ServerRestoreOrder>({
-      order,
-      signature: sig,
-      verify: verifyServerRestoreOrder,
-      ownerIrkPub: opts.ownerIrkPub,
-      ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-      username: opts.username,
-      now: now(),
-    });
-
   const changed = () => {
     try {
       opts.onChange?.();
@@ -100,56 +85,32 @@ export function buildRestoreWait(opts: {
       if (Array.isArray(d?.archiveIds)) for (const id of d.archiveIds) if (typeof id === "string") done.add(id);
       const raw = (await readJson(opts.path)) as Partial<RestoreWaitState> | null;
       if (!raw) return;
-      const order = parseServerRestoreOrder(raw.order);
-      const sig = typeof raw.signatureHex === "string" && /^[0-9a-f]{128}$/.test(raw.signatureHex) ? raw.signatureHex : null;
       if (
-        order &&
-        sig &&
-        order.serverDomain.toLowerCase() === opts.serverDomain.toLowerCase() &&
-        !done.has(order.archiveId) &&
-        authorized(order, hexToBytes(sig))
+        typeof raw.archiveId === "string" && /^[0-9a-f]{32}$/.test(raw.archiveId) &&
+        typeof raw.sha256 === "string" && /^[0-9a-f]{64}$/.test(raw.sha256) &&
+        typeof raw.bytes === "number" && Number.isSafeInteger(raw.bytes) && raw.bytes >= 1 &&
+        typeof raw.signer === "string" && !done.has(raw.archiveId)
       ) {
-        state = { order, signatureHex: sig, adoptedAt: typeof raw.adoptedAt === "number" ? raw.adoptedAt : now() };
+        state = { archiveId: raw.archiveId, bytes: raw.bytes, sha256: raw.sha256, signer: raw.signer, adoptedAt: typeof raw.adoptedAt === "number" ? raw.adoptedAt : now() };
       } else {
-        log("[restore-wait] dropped a waiting state that no longer verifies");
+        log("[restore-wait] dropped a waiting state that no longer reads");
         await removeDurable(opts.path).catch(() => {});
       }
     },
     current: () => state,
-    async adoptOrder(rawOrder, signatureHex) {
-      const order = parseServerRestoreOrder(rawOrder);
-      if (!order) return "that restore order is malformed";
-      if (order.serverDomain.toLowerCase() !== opts.serverDomain.toLowerCase()) return "that restore order is for a different server";
-      if (typeof signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(signatureHex) || !authorized(order, hexToBytes(signatureHex))) {
-        return "only an admin device of this account can send this server a backup";
-      }
-      if (done.has(order.archiveId)) return "this server has already restored that backup";
-      if (state && state.order.archiveId === order.archiveId) return null;
+    async adoptCommand(cmd) {
+      const p = cmd.payload as { archiveId: string; archiveDigest: string; bytes: number };
+      if (done.has(p.archiveId)) return "this server has already restored that backup";
+      if (state && state.archiveId === p.archiveId) return null;
       if (state) return "this server is already waiting for another backup";
-      const next: RestoreWaitState = { order, signatureHex, adoptedAt: now() };
+      if (opts.hasApps?.()) return "this server already has apps, so it can't take a whole server's backup: use a new server";
+      const next: RestoreWaitState = { archiveId: p.archiveId, bytes: p.bytes, sha256: p.archiveDigest, signer: cmd.signer, adoptedAt: now() };
       await writeFileDurable(opts.path, JSON.stringify(next));
       state = next;
-      log(`[restore-wait] waiting for backup ${order.archiveId} (${order.bytes} bytes), ordered after pairing`);
+      log(`[restore-wait] waiting for backup ${p.archiveId} (${p.bytes} bytes)`);
       opts.note?.("server.restore.waiting", "This server is waiting for a backup to restore.");
       changed();
       return null;
-    },
-    async adoptFromPairingJson(json) {
-      const r = openRestoreFromPairingJson(json, authorized, opts.serverDomain);
-      if (!r) return false;
-      if (done.has(r.order.archiveId)) return false;
-      if (state && state.order.archiveId === r.order.archiveId) return true;
-      if (state) {
-        log("[restore-wait] already waiting for another backup; ignored");
-        return false;
-      }
-      const next: RestoreWaitState = { order: r.order, signatureHex: r.signatureHex, adoptedAt: now() };
-      await writeFileDurable(opts.path, JSON.stringify(next));
-      state = next;
-      log(`[restore-wait] waiting for backup ${r.order.archiveId} (${r.order.bytes} bytes)`);
-      opts.note?.("server.restore.waiting", "This server was created to restore a backup and is waiting for it.");
-      changed();
-      return true;
     },
     setRestoring(on) {
       if (restoring === on) return;
@@ -159,7 +120,7 @@ export function buildRestoreWait(opts: {
     async finish(archiveId) {
       done.add(archiveId);
       await writeFileDurable(opts.donePath, JSON.stringify({ archiveIds: [...done] }));
-      if (state?.order.archiveId === archiveId) {
+      if (state?.archiveId === archiveId) {
         await removeDurable(opts.path);
         state = null;
       }
@@ -168,7 +129,7 @@ export function buildRestoreWait(opts: {
     },
     restoredAny: () => done.size > 0,
     heartbeatView() {
-      return state ? { archiveId: state.order.archiveId, state: restoring ? "restoring" : "waiting" } : null;
+      return state ? { archiveId: state.archiveId, state: restoring ? "restoring" : "waiting" } : null;
     },
   };
 }

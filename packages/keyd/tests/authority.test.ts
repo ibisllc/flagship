@@ -126,7 +126,7 @@ describe("keyd authority projection", () => {
       try {
         const s2 = y.svc();
         y.ready(s2);
-        y.chain.change({ servers: [newServer("work").entry] });
+        y.chain.change({ servers: [] });
         expect(() => project(s2, y.chain.hops)).toThrow(/wrong-server/);
       } finally {
         y.cleanup();

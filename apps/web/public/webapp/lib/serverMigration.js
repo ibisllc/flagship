@@ -1,24 +1,13 @@
 // "Migrate to a new server" — webapp client for the server-migration
 // orchestration (docs/server-migration.md). Same owner, same
-// `<server>.<user>` name, NEW box: the phone initiates an admin-signed
-// migration session on `.com`, the owner provisions a provisional second pod
-// (a NORMAL add-server recipe — nothing migration-specific in it), the new
-// box attaches + pre-seeds from peer-backup, and the phone drives
-// confirm-ready → freeze (the owner's `server.decommission` command, after-migrate)
-// → the new box takes over the name.
-//
-// Canonical bytes here are built byte-identical to @flagship/protocol's
-// serverMigration.ts (pinned by packages/protocol/tests/
-// serverMigrationVectors.test.ts):
-//
-//   flagship/server-migration/v1|<serverDomain lc>|<oldStk lc>|<disposition>
-//     |<nonce lc>|<issuedAt>
-//   flagship/server-migration-control/v1|<serverDomain lc>|<action>
-//     |<nonce lc>|<issuedAt>
-//
-// Both tags are SENSITIVE (Slice D): the caller passes a `sensitiveSigner()`
-// so the order/control route to the admin master root while the co-signed
-// mailbox auth stays the membership IRK (tag-routed — see lib/adminRoot.js).
+// `<server>.<user>` name, NEW box: the new server is added first, through the
+// normal add-a-server flow (it joins the account's state); the phone then
+// signs a `server.migrate` command naming it (Q01 P29c, pq-suites.md §29.5),
+// `.com` keeps it for the old box (which pauses its apps and makes the move's
+// backup) and for the new box (which checks it on its own state), the new box
+// attaches + takes the data, and the phone drives confirm-ready (a
+// `com.migration-control` command) → freeze (the owner's `server.decommission`
+// command, after-migrate) → the new box takes over the name.
 //
 // SWK CONTRACT (invariant 4 — the restore hinges on this): the provisional
 // pod must be provisioned with the SWK of the MIGRATING serverDomain
@@ -39,30 +28,15 @@
 // SWK-derived status STK, which the migrated box re-derives identically).
 
 import { controlApex } from "./apex.js";
-import { signDepositedOrder } from "./adminSigning.js";
-import { buildMailboxAuth } from "./serverReplacement.js";
 import { serverIdOf, signBoxCommand } from "./boxCommand.js";
 import { getSession } from "./state.js";
 
 import { tr } from "./i18n.js";
-// ---- Canonical-bytes tags — MUST match @flagship/protocol ----
-export const TAG_SERVER_MIGRATION = "flagship/server-migration/v1";
-export const TAG_SERVER_MIGRATION_CONTROL = "flagship/server-migration-control/v1";
-
-/** Migration dispositions — deliberately EXCLUDES `wipe-now` (invariant 1:
- *  the old box is wiped only after the successor confirms take-over). MUST
- *  match @flagship/protocol MigrationDisposition. */
-export const MIGRATION_DISPOSITIONS = ["keep", "wipe-after-handoff"];
+/** A migration always wipes the old box once the new one took over (invariant 1: never before). */
 export const DEFAULT_MIGRATION_DISPOSITION = "wipe-after-handoff";
 export const MIGRATE_LABEL = tr("Migrate to a new server");
 export const MIGRATE_DATA_NOTE =
   tr("The move pauses this server's apps, backs it up and sends the backup straight to the new server, which restores it and then takes over the name. Until then your apps say they are moving.");
-
-function defaultBytesToHex(b) {
-  let s = "";
-  for (const x of b) s += x.toString(16).padStart(2, "0");
-  return s;
-}
 
 function err(message, status) {
   const e = new Error(message);
@@ -70,62 +44,8 @@ function err(message, status) {
   return e;
 }
 
-function randHex(n, getRandom) {
-  const b = new Uint8Array(n);
-  (getRandom || ((x) => crypto.getRandomValues(x)))(b);
-  return defaultBytesToHex(b);
-}
-
 // ---------------------------------------------------------------------------
-// Canonical bytes (pure — mirror @flagship/protocol exactly)
-// ---------------------------------------------------------------------------
-
-/** flagship/server-migration/v1|<serverDomain lc>|<oldStk lc>|<disposition>|<nonce lc>|<issuedAt> */
-export function canonicalMigrationOrderBytes(o) {
-  return new TextEncoder().encode(
-    [
-      TAG_SERVER_MIGRATION,
-      String(o.serverDomain).toLowerCase(),
-      String(o.oldStkPubHex).toLowerCase(),
-      o.diskDisposition,
-      String(o.nonce).toLowerCase(),
-      o.issuedAt,
-    ].join("|"),
-  );
-}
-
-/** flagship/server-migration-control/v1|<serverDomain lc>|<action>|<nonce lc>|<issuedAt> */
-export function canonicalMigrationControlBytes(c) {
-  return new TextEncoder().encode(
-    [
-      TAG_SERVER_MIGRATION_CONTROL,
-      String(c.serverDomain).toLowerCase(),
-      c.action,
-      String(c.nonce).toLowerCase(),
-      c.issuedAt,
-    ].join("|"),
-  );
-}
-
-/** Build the ServerMigrationOrder wire object (fresh 32-byte nonce). */
-export function buildMigrationOrder({
-  serverDomain,
-  oldStkPubHex,
-  disposition,
-  now,
-  getRandomValues,
-}) {
-  return {
-    serverDomain,
-    oldStkPubHex: String(oldStkPubHex).toLowerCase(),
-    diskDisposition: disposition,
-    nonce: randHex(32, getRandomValues),
-    issuedAt: (now || Date.now)(),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Deposits (admin-signed order/control + owner-IRK mailbox auth)
+// Deposits (the owner's commands, signed by this device's credential)
 // ---------------------------------------------------------------------------
 
 async function postDeposit(url, reqBody, f) {
@@ -150,50 +70,20 @@ async function postDeposit(url, reqBody, f) {
 }
 
 /**
- * Phase 1 — initiate: mint + admin-sign the ServerMigrationOrder and deposit
- * it. `signWithIrk` is the TAG-ROUTED sensitive signer (lib/adminRoot.js): the
- * order signs under the admin root, the mailbox auth under the IRK.
+ * Phase 1 — start: sign `server.migrate` for the migrating server, naming a server the account already lists (it joined
+ * through Add a server), and deposit it on `.com` (`POST /api/server/<host>/migration { command }`).
  */
-export async function startMigration(args, deps = {}) {
-  const {
-    serverDomain,
-    username,
-    oldStkPubHex,
-    disposition,
-    umk,
-    irkPubHex,
-    signWithIrk,
-  } = args;
-  if (!serverDomain) throw err("serverDomain required", 400);
-  if (!(umk instanceof Uint8Array) || typeof signWithIrk !== "function") {
-    throw err("unlock the webapp first", 400);
-  }
-  if (!irkPubHex) throw err("irkPubHex required", 400);
-  if (!oldStkPubHex || !/^[0-9a-f]{64}$/i.test(oldStkPubHex)) {
-    throw err("couldn't read the box's current key — is it online?", 400);
-  }
-  if (!MIGRATION_DISPOSITIONS.includes(disposition)) {
-    throw err("invalid disposition", 400);
-  }
+export async function startMigration({ serverDomain, targetDomain }, deps = {}) {
+  if (!serverDomain || !targetDomain) throw err("serverDomain and targetDomain required", 400);
   const f = deps.fetch || fetch;
-  const toHex = deps.bytesToHex || defaultBytesToHex;
   const origin = deps.origin || controlApex();
-
-  const order = buildMigrationOrder({
-    serverDomain,
-    oldStkPubHex,
-    disposition,
-    now: deps.now,
-    getRandomValues: deps.getRandomValues,
-  });
-  const { signature: sig, pqSignature } = await (deps.signDepositedOrder ?? signDepositedOrder)({ umk, bytes: canonicalMigrationOrderBytes(order), signWithIrk, username, serverDomain });
-  const mailboxAuth = await buildMailboxAuth({ username, umk, signWithIrk, irkPubHex }, deps);
-  const body = await postDeposit(
-    `${origin}/api/server/${encodeURIComponent(serverDomain)}/migration`,
-    { ...mailboxAuth, order, signature: toHex(sig), ...(pqSignature ? { pqSignature } : {}) },
-    f,
-  );
-  return { ok: true, order, body };
+  const account = deps.accountSession ?? getSession();
+  const serverId = serverIdOf(account, serverDomain);
+  const target = serverIdOf(account, targetDomain);
+  if (!serverId || !target) throw err(tr("This server isn't in the account yet. Try again in a minute."), 400);
+  const command = await (deps.sign ?? ((o) => signBoxCommand(account, o)))({ op: "server.migrate", serverId, payload: { target } });
+  const body = await postDeposit(`${origin}/api/server/${encodeURIComponent(serverDomain)}/migration`, { command }, f);
+  return { ok: true, command, body };
 }
 
 /** The public progress timeline — `null` when no session exists (404). */
@@ -213,38 +103,25 @@ export async function fetchMigration(serverDomain, deps = {}) {
 }
 
 async function depositControl(action, args, deps) {
-  const { serverDomain, username, umk, irkPubHex, signWithIrk } = args;
+  const { serverDomain } = args;
   if (!serverDomain) throw err("serverDomain required", 400);
-  if (!(umk instanceof Uint8Array) || typeof signWithIrk !== "function") {
-    throw err("unlock the webapp first", 400);
-  }
   const f = deps.fetch || fetch;
-  const toHex = deps.bytesToHex || defaultBytesToHex;
   const origin = deps.origin || controlApex();
-
-  const control = {
-    serverDomain,
-    action,
-    nonce: randHex(32, deps.getRandomValues),
-    issuedAt: (deps.now || Date.now)(),
-  };
-  const sig = await signWithIrk(umk, canonicalMigrationControlBytes(control));
-  const mailboxAuth = await buildMailboxAuth({ username, umk, signWithIrk, irkPubHex }, deps);
-  const body = await postDeposit(
-    `${origin}/api/server/${encodeURIComponent(serverDomain)}/migration/${action === "abort" ? "abort" : "confirm-ready"}`,
-    { ...mailboxAuth, control, signature: toHex(sig) },
-    f,
-  );
-  return { ok: true, control, body };
+  const account = deps.accountSession ?? getSession();
+  const serverId = serverIdOf(account, serverDomain);
+  if (!serverId) throw err(tr("This server isn't in the account yet. Try again in a minute."), 400);
+  const command = await (deps.sign ?? ((o) => signBoxCommand(account, o)))({ op: "com.migration-control", serverId: "*", payload: { server: serverId, action } });
+  const body = await postDeposit(`${origin}/api/server/${encodeURIComponent(serverDomain)}/migration/${action === "abort" ? "abort" : "confirm-ready"}`, { command }, f);
+  return { ok: true, command, body };
 }
 
-/** Phase 4 — admin-signed confirm-ready (409 unless the session is pre-seeded). */
+/** Phase 4 — the `com.migration-control` confirm-ready command (409 unless the session is pre-seeded). */
 export function confirmMigrationReady(args, deps = {}) {
   return depositControl("confirm-ready", args, deps);
 }
 
 /**
- * Abort — admin-signed, honest semantics: everything before take-over aborts
+ * Abort — a `com.migration-control` command, honest semantics: everything before take-over aborts
  * cleanly (the old box stays authoritative with all its data); `.com` rejects
  * it with a 409 once taken-over (the point of no return).
  */
@@ -411,7 +288,7 @@ export function migrationWaitCopy(s, nowMs) {
   if (s.done) return tr("Migration complete — the server now runs on the new box.");
   switch (s.phase) {
     case "initiated":
-      return tr("Waiting for the new box to come online. Apply the recipe on the new machine / VM; it will attach itself here.");
+      return tr("Waiting for the new server to pick this up and attach itself.");
     case "provisioned":
       return tr("New box attached. Move the data when you're ready: this server's apps pause until the new one takes over.");
     case "pre-seeded":

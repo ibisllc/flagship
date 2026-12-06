@@ -3074,8 +3074,6 @@
   "This box (%@) isn't registered to your account.": "このボックス（%@）はあなたのアカウントに登録されていません。",
   "Unsupported secret request type: %@.": "サポートされていないシークレットリクエストの種類：%@。",
   "Your box stopped waiting. Power-cycle it (unplug, plug back in) and it'll ask again.": "ボックスが待機をやめました。電源を入れ直す（プラグを抜いて挿し直す）と、もう一度要求してきます。",
-  "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).": "このサーバーは耐量子保護されています。アカウント鍵の耐量子の半分を持つデバイスで承認してください（設定 > 耐量子保護）。",
-  "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.": "このサーバーは耐量子保護されていますが、耐量子のロック解除鍵を公開していません。サーバーを更新するか、このサーバーの耐量子保護をオフにしてください。",
   "Holds your apps' source, data and settings, never system images: the new server rebuilds each app, so any Flagship server can restore it. Not included: the server's keys and certificate, peer backups, and the Git host.": "アプリのソース、データ、設定を含み、システムイメージは含みません。新しいサーバーが各アプリを再構築するため、どの Flagship サーバーでも復元できます。含まれないもの：サーバーの鍵と証明書、ピアバックアップ、Git ホスト。",
   "You'll need this passcode to import the backup into an account that isn't yours. Your own account opens it without the passcode.": "自分のものではないアカウントにバックアップを読み込むには、このパスコードが必要です。ご自身のアカウントなら、パスコードなしで開けます。",
   "Anyone with the file and this passcode can restore the backup, on any account, so keep it somewhere safe and apart from the file. It can't be reset.": "ファイルとこのパスコードがあれば、誰でも任意のアカウントにバックアップを復元できます。ファイルとは別の安全な場所に保管してください。リセットはできません。",
@@ -4553,5 +4551,9 @@
   "This server doesn't support that yet. Update the server first.": "このサーバーはまだそれに対応していません。先にサーバーを更新してください。",
   "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。",
   "The server refused this (%@).": "サーバーがこれを拒否しました（%@）。",
-  "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。"
+  "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。",
+  "This isn't one of your servers.": "これはあなたのサーバーではありません。",
+  "This server's start-up key changed. Wait a moment and try again.": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。",
+  "This server hasn't published its start-up key yet.": "このサーバーはまだ起動キーを公開していません。",
+  "Approve this start-up from the server's page. It uses this phone's own key.": "この起動はサーバーのページから承認してください。このスマートフォン自身のキーを使います。"
 }

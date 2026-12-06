@@ -76,8 +76,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         try! Curve25519.Signing.PrivateKey(rawRepresentation: stkSeed)
     }
     private let stkX25519Priv = HexUtil.decode("28ad39fefd7fa3e200a9c626eef599e61a2d055c48a8288a4e7e4c4bca392878")!
-    // The phone's LUKS-unseal key (the installer seals against THIS pub).
-    private let unsealSeed = Data(repeating: 0x0a, count: 32)
 
     private func makeBoxRequest(purpose: SecretPurpose, nonce: Data, domain: String) -> (PendingSecretRequest, SecretRequest) {
         let stk = boxStk()
@@ -100,19 +98,17 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    private func makeCoordinator(_ mailbox: MockMailbox, diskKey: Data? = nil) -> SecretRequestCoordinator {
+    private func makeCoordinator(_ mailbox: MockMailbox) -> SecretRequestCoordinator {
         SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
             irkProvider: { self.phoneIrk() },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
             now: { 999 },
             nonceGen: { Data(repeating: 0xaa, count: 32) },
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
-            diskKeyProvider: { _ in diskKey }
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
         )
     }
 
@@ -148,10 +144,10 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         let other = Curve25519.Signing.PrivateKey()
         let nonce = Data(repeating: 0x34, count: 32)
         let req = SecretRequest(serverDomain: "home.alice.flagship.services", stkPub: other.publicKey.rawRepresentation,
-                                purpose: .unlockKey, nonce: nonce, issuedAt: 1_700_000_000_000)
+                                purpose: .entitlement, nonce: nonce, issuedAt: 1_700_000_000_000)
         mailbox.pending = [PendingSecretRequest(
             serverDomain: "home.alice.flagship.services", requestNonceHex: HexUtil.encode(nonce),
-            stkPub: HexUtil.encode(other.publicKey.rawRepresentation), purpose: "unlock-key", issuedAt: req.issuedAt,
+            stkPub: HexUtil.encode(other.publicKey.rawRepresentation), purpose: "entitlement", issuedAt: req.issuedAt,
             requestSignature: HexUtil.encode(try other.signature(for: req.canonicalBytes())), deviceInfo: nil,
             postedAt: 1, expiresAt: 1_700_000_300_000)]
         let changed = try await coord.fetchVerifiedRequests()
@@ -185,198 +181,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     }
 
     // MARK: - unlock-key reply round-trip
-
-    @MainActor
-    func testUnlockKeyReplyRoundTripsAgainstBoxStk() async throws {
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, request) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        // The installer-sealed LUKS key: sealed FOR the phone's unseal pub.
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-
-        let coord = makeCoordinator(mailbox, diskKey: luksKey)
-        let verified = try await coord.fetchVerifiedRequests()
-        try await coord.confirmAndRespond(verified[0])
-
-        let reply = try XCTUnwrap(mailbox.lastPostedResponse)
-        XCTAssertEqual(reply.purpose, "unlock-key")
-        XCTAssertEqual(reply.serverDomain, "home.alice.flagship.services")
-        XCTAssertEqual(reply.requestNonceHex, HexUtil.encode(nonce))
-
-        // The BOX opens the reply with its STK X25519 priv → recovers the
-        // framed payload, checks the (nonce, purpose) ctx, recovers the key.
-        let sealedReply = try XCTUnwrap(HexUtil.decode(reply.sealed))
-        let payload = try SecretSeal.openWithX25519(blob: sealedReply, recipientX25519Priv: stkX25519Priv)
-        let ctxLen = (Int(payload[0]) << 24) | (Int(payload[1]) << 16) | (Int(payload[2]) << 8) | Int(payload[3])
-        let ctx = payload.subdata(in: 4..<(4 + ctxLen))
-        XCTAssertEqual(ctx, SealedSecretResponse.context(nonce: request.nonce, purpose: .unlockKey))
-        let recovered = payload.subdata(in: (4 + ctxLen)..<payload.count)
-        XCTAssertEqual(recovered, luksKey)
-    }
-
-    // MARK: - unlock approval also deposits the entitlement (one-approval onboarding)
-
-    @MainActor
-    func testUnlockApproval_alsoDepositsEntitlementForBoxStk() async throws {
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-
-        let coord = makeCoordinator(mailbox, diskKey: luksKey)
-        let verified = try await coord.fetchVerifiedRequests()
-        _ = try await coord.confirmAndRespond(verified[0])
-
-        // The single unlock approval ALSO deposited an entitlement for the box.
-        XCTAssertEqual(mailbox.entitlementDeposits.count, 1)
-        let dep = try XCTUnwrap(mailbox.entitlementDeposits.first)
-        XCTAssertEqual(dep.serverDomain, "home.alice.flagship.services")
-        XCTAssertEqual(dep.body.deposit.stkPub, HexUtil.encode(boxStk().publicKey.rawRepresentation))
-
-        // The carrier is an owner-IRK-signed RootEntitlement bound to THIS box,
-        // and its signature verifies under the phone IRK (what the hub checks).
-        let carrier = try XCTUnwrap(HexUtil.decode(dep.body.deposit.sealed))
-        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: carrier) as? [String: Any])
-        let re = try XCTUnwrap(json["rootEntitlement"] as? [String: Any])
-        XCTAssertEqual(re["podCanonical"] as? String, "home.alice.flagship.services")
-        XCTAssertEqual(re["podPubKey"] as? String, HexUtil.encode(boxStk().publicKey.rawRepresentation))
-        let sig = try XCTUnwrap(HexUtil.decode(try XCTUnwrap(json["rootEntitlementSig"] as? String)))
-        let rootEnt = RootEntitlement(
-            username: try XCTUnwrap(re["username"] as? String),
-            podPubKey: try XCTUnwrap(HexUtil.decode(try XCTUnwrap(re["podPubKey"] as? String))),
-            podCanonical: try XCTUnwrap(re["podCanonical"] as? String),
-            issuedAt: Int64(try XCTUnwrap(re["issuedAt"] as? Int))
-        )
-        XCTAssertTrue(phoneIrk().publicKey.isValidSignature(sig, for: rootEnt.canonicalBytes()))
-    }
-
-    @MainActor
-    func testUnlockApproval_withWatchDelegate_signsResponseWithDelegateRole_andSkipsIRK() async throws {
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-
-        // A delegate key is enrolled. The IRK provider MUST NOT be called —
-        // that's the "no biometric prompt" guarantee.
-        let delegate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x05, count: 32))
-        var irkCalls = 0
-        let coord = SecretRequestCoordinator(
-            mailbox: mailbox,
-            username: username,
-            irkProvider: { irkCalls += 1; return self.phoneIrk() },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
-            watchDelegateKeyProvider: { delegate },
-            now: { 999 },
-            nonceGen: { Data(repeating: 0xaa, count: 32) },
-            serverKeys: pinnedKeys(),
-            firstContactSecrets: InMemoryFirstContactSecrets(),
-            studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
-            diskKeyProvider: { _ in luksKey }
-        )
-        let verified = try await coord.fetchVerifiedRequests()
-        // fetch builds the mailbox-auth with the IRK (a separate, background
-        // concern). The guarantee under test is that the user-facing APPROVAL
-        // adds no further IRK use — so zero the counter after the poll.
-        irkCalls = 0
-        try await coord.confirmAndRespond(verified[0])
-
-        XCTAssertEqual(irkCalls, 0, "a delegate-signed unlock approval must not touch the IRK")
-
-        // Decode the boot-worker Authorization header and confirm the role +
-        // that the signature verifies under the DELEGATE key.
-        let bootAuth = try XCTUnwrap(mailbox.postedResponses.last?.bootAuth)
-        let parts = bootAuth.split(separator: " ")
-        XCTAssertEqual(String(parts[0]), "Flagship-Boot-v1")
-        var b64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while b64.count % 4 != 0 { b64 += "=" }
-        let obj = try JSONSerialization.jsonObject(with: Data(base64Encoded: b64)!) as! [String: Any]
-        XCTAssertEqual(obj["role"] as? String, "delegate")
-        XCTAssertEqual(obj["pubKeyHex"] as? String, HexUtil.encode(delegate.publicKey.rawRepresentation))
-        let canon = BootAuth.canonicalBytes(
-            role: "delegate", serverDomain: "home.alice.flagship.services", method: "POST",
-            path: "/api/boot/response", pubKeyHex: obj["pubKeyHex"] as! String,
-            nonceHex: obj["nonceHex"] as! String, issuedAt: (obj["issuedAt"] as! NSNumber).int64Value
-        )
-        let sig = HexUtil.decode(obj["signatureHex"] as! String)!
-        XCTAssertTrue(delegate.publicKey.isValidSignature(sig, for: canon))
-    }
-
-    @MainActor
-    func testAutoLeaseApproval_ignoresDelegate_andUsesIRK() async throws {
-        // depositAutoLease still requires the IRK (the delegate is scoped to
-        // the boot-response only). Even with a delegate enrolled, an auto-lease
-        // approval signs owner-IRK.
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x34, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let delegate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x05, count: 32))
-        var irkCalls = 0
-        let coord = SecretRequestCoordinator(
-            mailbox: mailbox,
-            username: username,
-            irkProvider: { irkCalls += 1; return self.phoneIrk() },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
-            watchDelegateKeyProvider: { delegate },
-            now: { 999 },
-            nonceGen: { Data(repeating: 0xaa, count: 32) },
-            serverKeys: pinnedKeys(),
-            firstContactSecrets: InMemoryFirstContactSecrets(),
-            studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
-            diskKeyProvider: { _ in luksKey }
-        )
-        let verified = try await coord.fetchVerifiedRequests()
-        irkCalls = 0 // ignore the poll's mailbox-auth IRK use
-        _ = try await coord.confirmAndRespond(verified[0], depositAutoLease: true)
-        XCTAssertGreaterThan(irkCalls, 0, "auto-lease deposit must use the IRK, not the delegate")
-        let bootAuth = try XCTUnwrap(mailbox.postedResponses.last?.bootAuth)
-        var b64 = String(bootAuth.split(separator: " ")[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while b64.count % 4 != 0 { b64 += "=" }
-        let obj = try JSONSerialization.jsonObject(with: Data(base64Encoded: b64)!) as! [String: Any]
-        XCTAssertEqual(obj["role"] as? String, "owner")
-    }
-
-    @MainActor
-    func testUnlockKeyFailsWhenNoSealedKeyOnFile() async throws {
-        let mailbox = MockMailbox(username: username)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: Data(repeating: 0x33, count: 32), domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let coord = makeCoordinator(mailbox)
-        let verified = try await coord.fetchVerifiedRequests()
-        do {
-            try await coord.confirmAndRespond(verified[0])
-            XCTFail("expected noSealedLuksKey")
-        } catch SecretRequestCoordinator.CoordinatorError.noSealedLuksKey {
-            // expected
-        }
-    }
 
     // MARK: - entitlement reply carrier
 
@@ -430,20 +234,18 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    private func makeCoordinatorWithAdminRoot(_ mailbox: MockMailbox, diskKey: Data? = nil) -> SecretRequestCoordinator {
+    private func makeCoordinatorWithAdminRoot(_ mailbox: MockMailbox) -> SecretRequestCoordinator {
         SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
             irkProvider: { self.phoneIrk() },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
             orderKeyProvider: { self.adminRoot() },
             now: { 999 },
             nonceGen: { Data(repeating: 0xaa, count: 32) },
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
-            diskKeyProvider: { _ in diskKey }
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
         )
     }
 
@@ -484,129 +286,48 @@ final class SecretRequestCoordinatorTests: XCTestCase {
                        "an admin-root account must NOT fall back to IRK-signing the entitlement")
     }
 
-    /// The entitlement folded into an unlock approval ALSO signs under the admin
-    /// root when present (so a one-approval onboard works on an admin-pinned box).
+    // MARK: - a start-up unlock is the credential's, not the coordinator's
+
+    /// The old IRK-signed disk-key reply and auto-unlock lease are gone (Q01 P19): a start-up unlock answered here posts
+    /// nothing and deposits nothing. `BootUnlockV3FlowTests` (shared package) covers the credential's own answer.
     @MainActor
-    func testFoldedEntitlementDepositSignsUnderAdminRootWhenPresent() async throws {
+    func testAStartUpUnlockIsRefusedHereAndNothingIsPosted() async throws {
         let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
+        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: Data(repeating: 0x33, count: 32), domain: "home.alice.flagship.services")
         mailbox.pending = [pending]
         mailbox.directory = [PodDirectoryEntry(
             serverDomain: "home.alice.flagship.services",
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-
-        let coord = makeCoordinatorWithAdminRoot(mailbox, diskKey: luksKey)
+        let coord = makeCoordinator(mailbox)
         let verified = try await coord.fetchVerifiedRequests()
-        _ = try await coord.confirmAndRespond(verified[0])
-
-        let dep = try XCTUnwrap(mailbox.entitlementDeposits.first)
-        let carrier = try XCTUnwrap(HexUtil.decode(dep.body.deposit.sealed))
-        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: carrier) as? [String: Any])
-        let cert = RootEntitlement(
-            username: "alice",
-            podPubKey: boxStk().publicKey.rawRepresentation,
-            podCanonical: "home.alice.flagship.services",
-            issuedAt: 999
-        )
-        let sig = try XCTUnwrap(HexUtil.decode(try XCTUnwrap(json["rootEntitlementSig"] as? String)))
-        XCTAssertTrue(RootEntitlement.verify(cert, signature: sig, irkPub: adminRoot().publicKey))
-        XCTAssertFalse(RootEntitlement.verify(cert, signature: sig, irkPub: phoneIrk().publicKey))
-
-        // The box-sealed AUTO-UNLOCK LEASE stays IRK-signed even on an
-        // admin-root account (the boot worker gates the lease on the owner IRK,
-        // not the admin root), so switching the entitlement never touched it.
-        let leaseId = try await coord.confirmAndRespond(verified[0], depositAutoLease: true)
-        XCTAssertNotNil(leaseId)
-        let ldep = try XCTUnwrap(mailbox.deposited.first)
-        let lease = AutoUnlockLeaseV2(
-            serverDomain: ldep.lease.serverDomain,
-            stkPub: try XCTUnwrap(HexUtil.decode(ldep.lease.stkPub)),
-            leaseId: ldep.lease.leaseId,
-            sealedKey: try XCTUnwrap(HexUtil.decode(ldep.lease.sealedKey)),
-            issuedAt: ldep.lease.issuedAt,
-            expiresAt: ldep.lease.expiresAt,
-            maxUses: ldep.lease.maxUses
-        )
-        let lsig = try XCTUnwrap(HexUtil.decode(ldep.signatureHex))
-        XCTAssertTrue(phoneIrk().publicKey.isValidSignature(lsig, for: try lease.canonicalBytes()),
-                      "the auto-unlock lease must stay IRK-signed")
+        XCTAssertEqual(verified.count, 1)
+        XCTAssertNil(verified[0].unlockV3)
+        do {
+            try await coord.confirmAndRespond(verified[0])
+            XCTFail("the coordinator answered a start-up unlock")
+        } catch SecretRequestCoordinator.CoordinatorError.unlockUsesCredential {}
+        do {
+            try await coord.approvePendingUnlock(serverDomain: "home.alice.flagship.services", expectedStkPubHex: nil)
+            XCTFail("the coordinator answered a start-up unlock")
+        } catch SecretRequestCoordinator.CoordinatorError.unlockUsesCredential {}
+        XCTAssertTrue(mailbox.postedResponses.isEmpty)
+        XCTAssertTrue(mailbox.deposited.isEmpty)
+        XCTAssertTrue(mailbox.entitlementDeposits.isEmpty)
     }
 
-    // MARK: - auto-mode box-sealed lease deposit + revoke
-
+    /// The watch's Approve reaches the coordinator too, and is refused the same way until P21 gives the watch its own
+    /// credential: nothing is signed with the delegate key and nothing reaches the boot relay.
     @MainActor
-    func testAutoModeDepositsBoxSealedLeaseThatRoundTrips() async throws {
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-
-        let coord = makeCoordinator(mailbox, diskKey: luksKey)
-        let verified = try await coord.fetchVerifiedRequests()
-        let leaseId = try await coord.confirmAndRespond(verified[0], depositAutoLease: true)
-
-        // A lease was deposited and its id returned for the kill switch.
-        XCTAssertNotNil(leaseId)
-        XCTAssertEqual(mailbox.deposited.count, 1)
-        let dep = try XCTUnwrap(mailbox.deposited.first)
-        XCTAssertEqual(dep.lease.leaseId, leaseId)
-        XCTAssertEqual(dep.lease.serverDomain, "home.alice.flagship.services")
-        XCTAssertEqual(dep.lease.stkPub, HexUtil.encode(boxStk().publicKey.rawRepresentation))
-
-        // The box opens the lease's sealedKey with its STK X25519 priv → key.
-        let recovered = try SecretSeal.openWithX25519(
-            blob: try XCTUnwrap(HexUtil.decode(dep.lease.sealedKey)),
-            recipientX25519Priv: stkX25519Priv
-        )
-        XCTAssertEqual(recovered, luksKey)
-
-        // The lease signature verifies under the user's IRK (I2 pinning).
-        let lease = AutoUnlockLeaseV2(
-            serverDomain: dep.lease.serverDomain,
-            stkPub: try XCTUnwrap(HexUtil.decode(dep.lease.stkPub)),
-            leaseId: dep.lease.leaseId,
-            sealedKey: try XCTUnwrap(HexUtil.decode(dep.lease.sealedKey)),
-            issuedAt: dep.lease.issuedAt,
-            expiresAt: dep.lease.expiresAt,
-            maxUses: dep.lease.maxUses
-        )
-        let sig = try XCTUnwrap(HexUtil.decode(dep.signatureHex))
-        XCTAssertTrue(phoneIrk().publicKey.isValidSignature(sig, for: try lease.canonicalBytes()))
-
-        // The deposit PUT is owner-IRK-authed via the Flagship-Boot-v1 header.
-        try assertOwnerBootAuth(
-            dep.bootAuth,
-            serverDomain: "home.alice.flagship.services",
-            method: "PUT",
-            path: "/api/boot/lease",
-            irkPub: phoneIrk().publicKey
-        )
+    func testWatchApproveOfAStartUpUnlockWaitsForTheWatchCredential() async throws {
+        let (mailbox, coord, id) = try watchFixture()
+        let responder = WatchApprovalResponder(delegateEnrolled: { true }, hasSessionKey: { true }, makeSource: { coord })
+        let reply = await responder.respond(to: .init(requestId: id))
+        XCTAssertFalse(reply.ok)
+        XCTAssertTrue(mailbox.postedResponses.isEmpty)
     }
 
-    @MainActor
-    func testApproveModeDoesNotDepositALease() async throws {
-        let mailbox = MockMailbox(username: username)
-        let nonce = Data(repeating: 0x33, count: 32)
-        let (pending, _) = makeBoxRequest(purpose: .unlockKey, nonce: nonce, domain: "home.alice.flagship.services")
-        mailbox.pending = [pending]
-        mailbox.directory = [PodDirectoryEntry(
-            serverDomain: "home.alice.flagship.services",
-            identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
-        )]
-        let coord = makeCoordinator(mailbox, diskKey: Data("k".utf8))
-        let verified = try await coord.fetchVerifiedRequests()
-        let leaseId = try await coord.confirmAndRespond(verified[0], depositAutoLease: false)
-        XCTAssertNil(leaseId)
-        XCTAssertTrue(mailbox.deposited.isEmpty, "approve mode must never deposit a self-unlock lease")
-    }
+    // MARK: - revoke the old lease route
 
     @MainActor
     func testRevokeAutoUnlockLeaseBuildsOwnerBootAuth() async throws {
@@ -700,52 +421,18 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverDomain: "home.alice.flagship.services",
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
-        let delegate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x05, count: 32))
         let coord = SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
             irkProvider: { self.phoneIrk() },
-            unsealSeedProvider: { _ in [self.unsealSeed] },
-            watchDelegateKeyProvider: { delegate },
             now: { 999 },
             nonceGen: { Data(repeating: 0xaa, count: 32) },
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
-            diskKeyProvider: { _ in Data("disk-key".utf8) }
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
         )
         return (mailbox, coord, pending.id)
-    }
-
-    /// The watch's Approve runs the phone's own approval: a delegate-signed
-    /// sealed response reaches the boot relay. The watch sends no consent flag.
-    @MainActor
-    func testWatchApproveSignsTheResponseOnThePhone() async throws {
-        let (mailbox, coord, id) = try watchFixture()
-        let responder = WatchApprovalResponder(delegateEnrolled: { true }, hasSessionKey: { true }, makeSource: { coord })
-        let reply = await responder.respond(to: .init(requestId: id))
-        XCTAssertTrue(reply.ok, reply.errorMessage ?? "")
-        XCTAssertEqual(reply.requestId, id)
-        let posted = try XCTUnwrap(mailbox.postedResponses.last)
-        XCTAssertEqual(posted.response.purpose, "unlock-key")
-        var b64 = String(posted.bootAuth.split(separator: " ")[1])
-            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while b64.count % 4 != 0 { b64 += "=" }
-        let obj = try JSONSerialization.jsonObject(with: Data(base64Encoded: b64)!) as! [String: Any]
-        XCTAssertEqual(obj["role"] as? String, "delegate")
-        XCTAssertTrue(mailbox.deposited.isEmpty, "no auto-unlock lease rides a delegate approval")
-    }
-
-    /// The watch's row may come from the account inbox, whose id lower-cases
-    /// the server: it still names the same request.
-    @MainActor
-    func testWatchApproveMatchesAnInboxRowWhateverTheCase() async throws {
-        let (mailbox, coord, id) = try watchFixture()
-        let responder = WatchApprovalResponder(delegateEnrolled: { true }, hasSessionKey: { true }, makeSource: { coord })
-        let reply = await responder.respond(to: .init(requestId: id.uppercased()))
-        XCTAssertTrue(reply.ok, reply.errorMessage ?? "")
-        XCTAssertEqual(mailbox.postedResponses.count, 1)
     }
 
     @MainActor
