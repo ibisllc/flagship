@@ -16,6 +16,7 @@
 export const CLASSIFIED_TAGS: Record<string, string> = {
   // ---- rescue (Q01 P29c follow-up)
   "flagship/rescue-history/v1": "vectors: server-daemon tests/rescue.test.ts (a signature for another `after`, a stranger's credential and no signature are each refused; the request spends no hello)",
+  "flagship/push-seal/v1": "vectors: protocol test-vectors/push-seal + tests/pushSeal.test.ts (X-Wing seal of a push payload, bound to the token id)",
   // ---- live app sync (docs/app-sync-and-failover.md)
   "flagship/app-sync/v1": "vectors: test-vectors/app-sync (field change, bad servers, separator); verified with authorizeSensitiveOrder like the app-copy order",
   // ---- marketplace (docs/marketplace.md)
@@ -361,6 +362,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/cluster-placement/v1": "hash: rendezvous-hashing domain that places a copy on a sibling (no key; vault.test.ts places, never the source)",
   "flagship/vault-id/v1": "kdf: HKDF info for the vault id from the UMK (test-vectors/vault)",
   "flagship/vault-owner-key/v1": "kdf: HKDF info for the vault owner's Ed25519 key from the UMK (test-vectors/vault)",
+  "flagship/vault-owner-key/v2": "kdf: HKDF info for the vault owner's hybrid Ed25519 + ML-DSA-65 key from the UMK (protocol tests/vault.test.ts; control-plane tests/vaultHybrid.test.ts)",
   "flagship/vault-slot/v1": "kdf: HKDF info for a server's vault slot id from the UMK (test-vectors/vault)",
   "flagship/vault-request/v1": "vectors: test-vectors/vault requests + invalidRequests (vault.test.ts: an altered issuedAt fails the signature, malformed requests refused by parseVaultRequest)",
   // ---- community OHTTP relays (docs/outbound-proxy.md; ohttpCommunity.ts)

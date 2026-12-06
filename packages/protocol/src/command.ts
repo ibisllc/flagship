@@ -164,6 +164,8 @@ function fieldOk(f: CommandField, v: unknown): boolean {
       return isLowerHex(v, 16);
     case "hex32b":
       return isLowerHex(v, 32);
+    case "push-key":
+      return isLowerHex(v, 32) || isLowerHex(v, 1216);
     case "commit":
       return typeof v === "string" && COMMIT_RE.test(v);
     case "ref":

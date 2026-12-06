@@ -38,6 +38,8 @@ export interface VaultEnv {
   VAULT_S3_SECRET_ACCESS_KEY?: string;
   /** Secret: the included-space token keys, the VOUCHER_SIGNING_KEYS format, never a voucher key. */
   VAULT_INCLUDED_KEYS?: string;
+  /** "1" refuses a legacy Ed25519 vault owner or writer key (Q01 P39 B-18). Turn on once the phones sign hybrid. */
+  VAULT_REQUIRE_HYBRID?: string;
 }
 
 export const VAULT_PATHS = {
@@ -59,7 +61,7 @@ function deps(env: VaultEnv, db: Db | undefined, config: PaymentsConfig): VaultD
   const s3 = s3ConfigFromEnv(env);
   if (env.VAULT !== "on" || !db || !s3) return null;
   const storage = new D1Storage(db);
-  return { vaults: storage.vault, store: s3ObjectStore(s3), config, meter: new D1MeterStorage(db), tiers: storage.tiers };
+  return { vaults: storage.vault, store: s3ObjectStore(s3), config, meter: new D1MeterStorage(db), tiers: storage.tiers, requireHybridKeys: env.VAULT_REQUIRE_HYBRID === "1" };
 }
 
 export function vaultIncludedKeys(env: VaultEnv): VoucherSigningKey[] {

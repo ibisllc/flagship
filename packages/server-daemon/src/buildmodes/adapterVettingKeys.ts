@@ -1,7 +1,8 @@
 /**
  * The adapter-vetting keys this box's release pins (`release/adapter-vetting-keys.json`). The file
  * ships in the box's own tree, so the keys move only with an endorsed release. Anything unreadable
- * or malformed pins nothing, which keeps community adapter lookup off.
+ * or malformed pins nothing, which keeps community adapter lookup off. A key must be the hybrid
+ * Ed25519 + ML-DSA-65 key (3968 hex; Q01 P39 B-16): a classical-only vetting key is refused.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ export function parseAdapterVettingKeys(text: string): PinnedVettingKey[] | null
   const out: PinnedVettingKey[] = [];
   for (const k of keys as unknown[]) {
     const { pubHex, notBefore, notAfter } = (k ?? {}) as Record<string, unknown>;
-    if (typeof pubHex !== "string" || !/^[0-9a-f]{64}$/.test(pubHex)) return null;
+    if (typeof pubHex !== "string" || !/^[0-9a-f]{3968}$/.test(pubHex)) return null;
     if (typeof notBefore !== "string" || typeof notAfter !== "string") return null;
     const from = Date.parse(notBefore);
     const to = Date.parse(notAfter);

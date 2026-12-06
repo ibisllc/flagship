@@ -9,7 +9,7 @@ import {
   adapterFileCapabilityDigest,
   buildAdapterFile,
   deriveRepoAdapter,
-  ed,
+  hybridSigKeygen,
   verifyAdapterAttestation,
   verifyAdapterIndex,
   type AdapterIndexDocument,
@@ -32,8 +32,8 @@ const REPO = "https://github.com/me/notes";
 const BASE = "a".repeat(40);
 const RAW = `https://raw.githubusercontent.com/me/notes/${BASE}/`;
 const ADMIN = "admin-secret";
-const SEED = "5a".repeat(32);
-const VET_PUB = Buffer.from(ed.getPublicKey(Uint8Array.from(Buffer.from(SEED, "hex")))).toString("hex");
+const SEED = "5a".repeat(32) + "3c".repeat(32);
+const VET_PUB = Buffer.from(hybridSigKeygen(Uint8Array.from(Buffer.from(SEED, "hex")).subarray(0, 32), Uint8Array.from(Buffer.from(SEED, "hex")).subarray(32)).publicKey).toString("hex");
 const PINNED = [{ pubHex: VET_PUB, notBefore: 0, notAfter: 4_000_000_000_000 }];
 
 const MIT = `MIT License

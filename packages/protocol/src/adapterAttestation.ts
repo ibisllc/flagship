@@ -17,6 +17,7 @@
  */
 import { sha256 } from "@noble/hashes/sha256";
 import { ed } from "./edSync.js";
+import { HYBRID_SIG_PUBLIC_KEY_LEN, hybridSign, hybridSigKeygen, hybridVerify } from "./pqHybrid.js";
 import { hex, legacyFieldGuard } from "./canonicalBase.js";
 import { capabilitiesOf, capabilityDigest } from "./manifestCapabilities.js";
 import { parseManifest } from "./manifest.js";
@@ -98,8 +99,41 @@ export function attestationDigest(a: AdapterAttestation): string {
   return hex(sha256(canonicalAdapterAttestation(a)));
 }
 
-export function signAdapterAttestation(a: AdapterAttestation, key: Keypair): SignedAdapterAttestation {
-  return { attestation: a, signerPubHex: hex(key.publicKey), signatureHex: hex(ed.sign(canonicalAdapterAttestation(a), key.privateKey)) };
+export function signAdapterAttestation(a: AdapterAttestation, key: Keypair | HybridVettingKey): SignedAdapterAttestation {
+  return { attestation: a, ...signVetting(TAG_ADAPTER_ATTESTATION, canonicalAdapterAttestation(a), key) };
+}
+
+/**
+ * Q01 P39 B-16: a pinned key is either a legacy Ed25519 key (64 hex) or an Ed25519 + ML-DSA-65 hybrid key
+ * (3968 hex, `signerPubHex` and the signature then the hybrid ones). A hybrid key's signature must verify both
+ * halves; the key's length alone says which, so no signature can be passed off under the other form. A box
+ * release pins only hybrid keys (`adapterVettingKeys.ts`).
+ */
+const HYBRID_PUB_HEX_LEN = HYBRID_SIG_PUBLIC_KEY_LEN * 2;
+
+function verifyVettingSignature(pubHex: string, purpose: string, payload: Bytes, signatureHex: string): boolean {
+  if (pubHex.length === HYBRID_PUB_HEX_LEN) {
+    try {
+      hybridVerify(unhex(pubHex), purpose, payload, unhex(signatureHex));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return ed.verify(unhex(signatureHex), payload, unhex(pubHex));
+}
+
+function signVetting(purpose: string, payload: Bytes, key: Keypair | HybridVettingKey): { signerPubHex: string; signatureHex: string } {
+  if ("hybridSecretKey" in key) {
+    const { publicKey } = hybridSigKeygen(key.hybridSecretKey.subarray(0, 32), key.hybridSecretKey.subarray(32));
+    return { signerPubHex: hex(publicKey), signatureHex: hex(hybridSign(key.hybridSecretKey, purpose, payload)) };
+  }
+  return { signerPubHex: hex(key.publicKey), signatureHex: hex(ed.sign(payload, key.privateKey)) };
+}
+
+/** The online vetting key as a hybrid secret key: Ed25519 seed (32) then ML-DSA-65 seed (32). */
+export interface HybridVettingKey {
+  hybridSecretKey: Bytes;
 }
 
 export interface PinnedVettingKey {
@@ -120,7 +154,7 @@ function unhex(h: string): Bytes {
 export function verifyAdapterAttestation(signed: SignedAdapterAttestation, pinned: readonly PinnedVettingKey[]): boolean {
   try {
     if (!pinnedAt(pinned, signed.signerPubHex, signed.attestation.issuedAt)) return false;
-    return ed.verify(unhex(signed.signatureHex), canonicalAdapterAttestation(signed.attestation), unhex(signed.signerPubHex));
+    return verifyVettingSignature(signed.signerPubHex, TAG_ADAPTER_ATTESTATION, canonicalAdapterAttestation(signed.attestation), signed.signatureHex);
   } catch {
     return false;
   }
@@ -204,8 +238,8 @@ export function adapterIndexDigest(b: AdapterIndexBody): string {
   return hex(sha256(canonicalAdapterIndex(b)));
 }
 
-export function signAdapterIndex(b: AdapterIndexBody, key: Keypair): SignedAdapterIndex {
-  return { index: b, signerPubHex: hex(key.publicKey), signatureHex: hex(ed.sign(canonicalAdapterIndex(b), key.privateKey)) };
+export function signAdapterIndex(b: AdapterIndexBody, key: Keypair | HybridVettingKey): SignedAdapterIndex {
+  return { index: b, ...signVetting(TAG_ADAPTER_INDEX, canonicalAdapterIndex(b), key) };
 }
 
 export type IndexVerdict =
@@ -229,7 +263,7 @@ export function verifyAdapterIndex(
     const key = pinnedAt(pinned, signed.signerPubHex, b.issuedAt);
     // A key past its window signs nothing new, even with an issuedAt from inside it.
     if (!key || now >= key.notAfter) return { ok: false, reason: "unknown-key" };
-    if (!ed.verify(unhex(signed.signatureHex), canonicalAdapterIndex(b), unhex(signed.signerPubHex))) return { ok: false, reason: "bad-signature" };
+    if (!verifyVettingSignature(signed.signerPubHex, TAG_ADAPTER_INDEX, canonicalAdapterIndex(b), signed.signatureHex)) return { ok: false, reason: "bad-signature" };
   } catch {
     return { ok: false, reason: "bad-signature" };
   }

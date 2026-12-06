@@ -647,8 +647,7 @@ Release 0.3: `FLAGSHIP_RECOVERY_PROOF_SECRET` (keys the one-use passkey recovery
 `openssl rand -hex 32 | wrangler secret put FLAGSHIP_RECOVERY_PROOF_SECRET`; without it the passkey
 check is off and recovery takes the passphrase-only path) and `FLAGSHIP_TOTP_KEK` if the optional TOTP
 extra is to stay on. Set both on the gym Worker too.
-Community adapters (SEC-ADAPTER-002, `docs/repo-adapters.md`): `ADAPTER_ATTESTATION_SIGNING_KEY` (an Ed25519
-seed, `openssl rand -hex 32`; keep an offline copy), `ADAPTER_COMPLAINT_SALT` (`openssl rand -hex 32`; without
+Community adapters (SEC-ADAPTER-002, `docs/repo-adapters.md`): `ADAPTER_ATTESTATION_SIGNING_KEY` (a hybrid secret, 128 hex: Ed25519 seed then ML-DSA-65 seed, `openssl rand -hex 64`; Q01 P39 B-16; keep an offline copy), `ADAPTER_COMPLAINT_SALT` (`openssl rand -hex 32`; without
 it complaints never withdraw anything) and Flagship Inference on `.com` (`FLAGSHIP_INFERENCE_ENDPOINT` + `FLAGSHIP_INFERENCE_TOKEN_SECRET`, already set for
 free AI; without them nothing is vetted). Boxes
 turn adapter lookup on only once the key's public half is in `release/adapter-vetting-keys.json`

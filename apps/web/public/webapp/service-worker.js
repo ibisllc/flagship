@@ -716,7 +716,9 @@
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
 //  v328: Q01 P35: the private setup relay (OHTTP) uses HPKE with the X-Wing KEM (lib/ohttp.js).
 //  v329: Q01 P30: app install, uninstall, env, access mode, rank, removal, journal and front-page orders are commands (lib/appCommands.js).
-const SHELL_VERSION = "v329";
+
+//  v330: Q01 P39 B-15: the push registration key is an X-Wing public key (lib/push.js); the seal is protocol/pushSeal.ts.
+const SHELL_VERSION = "v330";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

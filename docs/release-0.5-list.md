@@ -579,7 +579,7 @@ over once "let's start 0.5" is said.
 - **Community adapters, turned on together** (2026-11-19). Three pieces must arrive together, or none does anything:
   - the review model: built in 0.4 on Flagship Inference (`apps/com/src/serviceInference.ts`), needs only the
     `FLAGSHIP_INFERENCE_*` settings free AI already uses;
-  - `ADAPTER_ATTESTATION_SIGNING_KEY` (`openssl rand -hex 32`, offline copy on the FlagshipKeys volume), with its
+  - `ADAPTER_ATTESTATION_SIGNING_KEY` (`openssl rand -hex 64`: Ed25519 seed then ML-DSA-65 seed; offline copy on the FlagshipKeys volume), with its
     public half added to `release/adapter-vetting-keys.json` in an endorsed box release;
   - `ADAPTER_COMPLAINT_SALT` (`openssl rand -hex 32`).
   Until then `release/adapter-vetting-keys.json` is empty, so boxes keep community adapter lookup off. 0.4 shipped

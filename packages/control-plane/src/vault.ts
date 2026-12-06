@@ -17,6 +17,9 @@ import {
   signBlindedVoucher,
   vaultPartsDigest,
   vaultUnitMs,
+  isHybridVaultKeyHex,
+  isVaultKeyHex,
+  vaultWriterId,
   verifyVaultOpen,
   verifyVaultRequest,
   verifyVaultWriter,
@@ -64,6 +67,8 @@ export interface VaultDeps {
   meter: MeterStorage;
   tiers: TierStorage;
   now?: () => number;
+  /** Q01 P39 B-18: refuse a legacy Ed25519 owner or writer key (a vault's keys must be hybrid). `.com` turns it on with VAULT_REQUIRE_HYBRID once the phones sign hybrid. */
+  requireHybridKeys?: boolean;
 }
 
 const NO_STORE = { "cache-control": "no-store" } as const;
@@ -126,7 +131,8 @@ export async function handleVaultOpen(deps: VaultDeps, body: unknown): Promise<H
   const now = (deps.now ?? Date.now)();
   if (!isObj(body) || typeof body.vaultId !== "string" || typeof body.ownerPub !== "string" || typeof body.issuedAt !== "number") return refuse(400, "malformed");
   const o = { vaultId: body.vaultId, ownerPub: body.ownerPub.toLowerCase(), issuedAt: body.issuedAt };
-  if (!HEX32.test(o.vaultId) || !HEX64.test(o.ownerPub)) return refuse(400, "malformed");
+  if (!HEX32.test(o.vaultId) || !isVaultKeyHex(o.ownerPub)) return refuse(400, "malformed");
+  if (deps.requireHybridKeys && !isHybridVaultKeyHex(o.ownerPub)) return refuse(403, "classical-key");
   if (Math.abs(now - o.issuedAt) > VAULT_REQUEST_SKEW_MS) return refuse(401, "stale");
   if (!verifyVaultOpen(o, body.signature)) return refuse(403, "bad-signature");
   await deps.vaults.create(o.vaultId, o.ownerPub, now);
@@ -142,12 +148,13 @@ export async function handleVaultWriter(deps: VaultDeps, body: unknown): Promise
     return refuse(400, "malformed");
   }
   const w = { vaultId: body.vaultId, slot: body.slot, writerPub: body.writerPub.toLowerCase(), issuedAt: body.issuedAt };
-  if (!HEX32.test(w.vaultId) || !HEX32.test(w.slot) || !HEX64.test(w.writerPub)) return refuse(400, "malformed");
+  if (!HEX32.test(w.vaultId) || !HEX32.test(w.slot) || !isVaultKeyHex(w.writerPub)) return refuse(400, "malformed");
+  if (deps.requireHybridKeys && !isHybridVaultKeyHex(w.writerPub)) return refuse(403, "classical-key");
   if (Math.abs(now - w.issuedAt) > VAULT_REQUEST_SKEW_MS) return refuse(401, "stale");
   const v = await deps.vaults.get(w.vaultId);
   if (!v) return refuse(404, "vault-not-found");
   if (w.writerPub === v.ownerPub || !verifyVaultWriter(w, body.signature, v.ownerPub)) return refuse(403, "bad-signature");
-  await deps.vaults.putWriter({ vaultId: w.vaultId, writerPub: w.writerPub, slot: w.slot, createdAt: now });
+  await deps.vaults.putWriter({ vaultId: w.vaultId, writerPub: vaultWriterId(w.writerPub), slot: w.slot, createdAt: now });
   return ok({ ok: true }, NO_STORE);
 }
 
@@ -165,12 +172,13 @@ export async function handleVaultRequest(deps: VaultDeps, body: unknown): Promis
   const r = parseVaultRequest(body.request);
   if (!r) return refuse(400, "malformed");
   if (Math.abs(now - r.issuedAt) > VAULT_REQUEST_SKEW_MS) return refuse(401, "stale");
+  if (deps.requireHybridKeys && !isHybridVaultKeyHex(r.signerPub)) return refuse(403, "classical-key");
   if (!verifyVaultRequest(r, body.signature)) return refuse(403, "bad-signature");
   const v = await deps.vaults.get(r.vaultId);
   if (!v) return refuse(404, "vault-not-found");
   const owner = r.signerPub === v.ownerPub;
   if (!owner) {
-    const w = await deps.vaults.writer(r.vaultId, r.signerPub);
+    const w = await deps.vaults.writer(r.vaultId, vaultWriterId(r.signerPub));
     if (!w || w.revokedAt !== null) return refuse(403, "not-a-writer");
     if (r.op === "writer-revoke") return refuse(403, "owner-only");
     if (r.op !== "status" && r.slot !== w.slot) return refuse(403, "not-your-slot");

@@ -15,6 +15,7 @@ import { getSession } from "./state.js";
 import { get as profileGet, set as profileSet, remove as profileRemove } from "./profilesStore.js";
 import { getActiveProfile } from "./profiles.js";
 import { controlApex } from "./apex.js";
+import { hybridSealKeygen } from "./voiciCore.js";
 
 import { tr } from "./i18n.js";
 const APEX = controlApex();
@@ -182,18 +183,17 @@ async function registerWithCom({ session, providerToken }) {
   // A 0.5 credential registers its own token by command (`com.push-token`, Q01 P15); demo keys keep the old form.
   if (session.credential) {
     const { setPushToken } = await import("./credentialDirectory.js");
-    const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(randBytes(32)) });
+    const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(hybridSealKeygen(randBytes(32)).publicKey) });
     profileSet("pushProviderToken", providerToken);
     if (typeof body.tokenId === "string") profileSet("pushTokenId", body.tokenId);
     return { tokenId: body.tokenId };
   }
   const issuedAt = Date.now();
-  // The /api/push/register handler expects an X25519 pubkey for
-  // future sealed-payload routing. For empty-payload v1 we still
-  // need to provide one so the row is well-formed; generate an
-  // ephemeral one. (Encrypted payloads will land that key into
+  // The /api/push/register handler expects an X-Wing public key for sealed-payload routing
+  // (pushSeal.ts, Q01 P39). Payloads are content-free today and no secret is kept: a fresh
+  // key whose seed is dropped keeps the row well-formed. (Encrypted payloads will land that key into
   // RFC 8291 use later.)
-  const pushX25519Pub = randBytes(32);
+  const pushX25519Pub = hybridSealKeygen(randBytes(32)).publicKey;
 
   const canonical = canonicalRegister({
     username: session.username,

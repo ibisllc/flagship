@@ -14,7 +14,7 @@ export const COMMAND_WINDOW_D = 1_209_600_000;
 export type CommandTarget = "server" | "account" | "com";
 
 export type CommandField =
-  | { t: "sid" | "ref" | "h32" | "id16" | "commit" | "uint" | "bool" | "dns-label" | "hex32b" | "hosts" | "sids" | "object" | "env-name" }
+  | { t: "sid" | "ref" | "h32" | "id16" | "commit" | "uint" | "bool" | "dns-label" | "hex32b" | "push-key" | "hosts" | "sids" | "object" | "env-name" }
   | { t: "enum"; v: readonly string[] }
   | { t: "str"; max: number };
 
@@ -171,7 +171,7 @@ const TABLE: Record<string, CommandOpSpec> = {
     change: { t: "enum", v: ["register", "revoke"] },
     platform: { t: "enum", v: ["apns", "fcm", "webpush", "unifiedpush"] },
     tokenDigest: h32,
-    "pushKey?": { t: "hex32b" },
+    "pushKey?": { t: "push-key" },
   }),
   "wallet.reissue": op("com", "wallet", R, "com", { nullifierSetDigest: h32, blindedDigest: h32 }),
   "com.op-ack": op("com", "admin", R, "com", opAck(COM_FAMILIES), { sensitive: true }),
