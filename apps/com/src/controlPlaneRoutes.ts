@@ -5418,6 +5418,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     grantRecipient: (accountId, personId) =>
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id, pid) => !!(await recoveryTotpSecretFor(storage.recoveryTotp, id, pid)), accountId, personId),
     umk: new D1UmkRotationStorage(env.DB as D1Database),
+    registeredServer: async (domain) => (await storage.servers.get(domain)) ?? undefined,
     dropRevoked: async (accountId, credIds) => {
       await new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
       await new D1UmkRotationStorage(env.DB as D1Database).dropCredentials(accountId, credIds);

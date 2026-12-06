@@ -70,6 +70,12 @@ export interface AuthStateServiceDeps {
   now?: () => number;
   /** Gym builds only: accept a recoveryDelaySec other than 259200 (§28.1). */
   gym?: boolean;
+  /**
+   * The server registry, for the join (§28.12): `.com` takes a `server-join` only for the box that registered the
+   * domain under this account with that same STK (the registration used the recipe's one-time auth code). Unset ⇒
+   * every join is refused.
+   */
+  registeredServer?: (serverDomain: string) => Promise<{ username: string; identityPubKeyHex: string; revokedAt?: number | null } | undefined>;
   /** `.com`'s rp3 secret (§32.2); unset ⇒ every action that needs a factor grant is refused (`factors-required`). */
   recoveryProofSecret?: string;
   /** Person P's active recovery record as a grant sees it (the v4 record store); unset or none ⇒ no grant of P verifies. */
@@ -111,6 +117,7 @@ function statusOf(code: string): number {
     case "in-progress":
     case "outcome-unknown":
     case "replayed":
+    case "slot-unavailable":
       return 409;
     case "auth-state-unknown":
       return 404;
@@ -124,6 +131,7 @@ function statusOf(code: string): number {
     case "auth-state-stale":
     case "factors-required":
     case "recovery-retired":
+    case "server-not-registered":
       return 403;
     case "recovery-record-missing":
     case "umk-rotation-not-staged":
@@ -371,6 +379,11 @@ async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unk
   const v = verifyHop(head, raw, head.records, now, opts);
   if (!v.ok) return fail(refusal(v.code, v.got));
 
+  // §28.12: the joining box is the one that registered the domain.
+  if (hop.body.transition === "server-join" && !(await joinIsRegistered(deps, accountId, head, v.state))) {
+    return fail(refusal("server-not-registered"));
+  }
+
   // §32.3: while a recovery is pending, a hop touching the person being recovered is refused; others continue.
   const pending = await deps.store.recoveryPending(accountId);
   const rec = pending ? toRecord(pending) : null;
@@ -415,6 +428,16 @@ async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unk
   if (persons.length) await notify(deps, accountId, { kind: "recovery-factors-changed", version: offered.version, persons });
   await afterRevocation(deps, accountId, head.body, v.state.body);
   return { ok: true };
+}
+
+/** The entry a verified `server-join` added is the registered box of that name in this account. */
+async function joinIsRegistered(deps: AuthStateServiceDeps, accountId: string, prev: AuthState, next: AuthState): Promise<boolean> {
+  const left = new Set((next.body.slots ?? []).map((s) => s.domain));
+  const slot = prev.body.slots?.find((s) => !left.has(s.domain));
+  const entry = slot && next.body.servers.find((s) => s.domain === slot.domain);
+  if (!entry || !deps.registeredServer) return false;
+  const [username, reg] = await Promise.all([deps.store.usernameFor(accountId), deps.registeredServer(entry.domain)]);
+  return !!reg && !reg.revokedAt && reg.username === username && reg.identityPubKeyHex.toLowerCase() === entry.stkEd;
 }
 
 /** §33.1 (P28): wake every device (the removed ones included), then drop what `.com` keeps for removed credentials. */
