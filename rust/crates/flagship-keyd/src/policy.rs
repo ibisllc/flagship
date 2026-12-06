@@ -76,6 +76,8 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/box-claim-receipt/v1",
     // The server join (pq-suites.md §28.12): hybrid only, the "server" role only.
     "flagship/server-join/v1",
+    // The tunnel hello (pq-suites.md §36): hybrid only, this box's own key.
+    "flagship/tunnel-hello/v3",
     "pb-put",
     "pb-resp",
     "pb/request-peers/v1",
@@ -201,6 +203,7 @@ pub const HYBRID_ONLY_PURPOSES: &[&str] = &[
     "flagship/box-claim-receipt/v1",
     "flagship/app-sync-crown-request/v1",
     "flagship/server-join/v1",
+    "flagship/tunnel-hello/v3",
 ];
 
 fn receipt_text_ok(s: &str) -> bool {
@@ -349,6 +352,24 @@ fn check_sign_inner(
         if !ok {
             return Err(KeydError::forbidden(
                 "a server join names one account and one state, as the box",
+            ));
+        }
+    }
+    if purpose == "flagship/tunnel-hello/v3" {
+        // tag|<server domain>|<stk pub 64 hex>|<nonce 64 hex>|<issuedAt ms>: one hello, this box's own key.
+        let text = String::from_utf8_lossy(msg);
+        let parts: Vec<&str> = text.split('|').collect();
+        let ok = matches!(parts.as_slice(), [_, domain, key, nonce, at]
+            if session_domain_ok(domain)
+                && *key == public_key_hex
+                && lower_hex_len(nonce, 64)
+                && !at.is_empty()
+                && at.len() <= 16
+                && at.bytes().all(|c| c.is_ascii_digit())
+                && (*at == "0" || !at.starts_with('0')));
+        if !ok {
+            return Err(KeydError::forbidden(
+                "a tunnel hello names one server and this box's own key",
             ));
         }
     }

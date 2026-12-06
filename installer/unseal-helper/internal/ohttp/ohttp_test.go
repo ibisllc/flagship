@@ -3,6 +3,8 @@ package ohttp
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -15,52 +17,101 @@ func h(t *testing.T, s string) []byte {
 	return b
 }
 
-// RFC 9458 Appendix A, verbatim (the same vector the TS port reproduces).
-const (
-	keyConfig            = "01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003"
-	request              = "00034745540568747470730b6578616d706c652e636f6d012f"
-	ephemeral            = "bc51d5e930bda26589890ac7032f70ad12e4ecb37abb1b65b1256c9c48999c73"
-	encapsulatedRequest  = "010020000100014b28f881333e7c164ffc499ad9796f877f4e1051ee6d31bad19dec96c208b4726374e469135906992e1268c594d2a10c695d858c40a026e7965e7d86b83dd440b2c0185204b4d63525"
-	exportedSecret       = "62d87a6ba569ee81014c2641f52bea36"
-	encapsulatedResponse = "c789e7151fcba46158ca84b04464910d86f9013e404feea014e7be4a441f234f857fbd"
-)
+type vcase struct {
+	Name                    string `json:"name"`
+	BhttpRequestHex         string `json:"bhttpRequestHex"`
+	EseedHex                string `json:"eseedHex"`
+	EncapsulatedRequestHex  string `json:"encapsulatedRequestHex"`
+	BhttpResponseHex        string `json:"bhttpResponseHex"`
+	EncapsulatedResponseHex string `json:"encapsulatedResponseHex"`
+	Response                struct {
+		Status   int    `json:"status"`
+		BodyText string `json:"bodyText"`
+	} `json:"response"`
+}
 
-func TestRFC9458AppendixA(t *testing.T) {
-	cfg, err := ParseKeyConfig(h(t, keyConfig))
+type vectors struct {
+	Gateway struct {
+		KeyConfigHex string `json:"keyConfigHex"`
+	} `json:"gateway"`
+	Cases     []vcase `json:"cases"`
+	Negatives struct {
+		Responses []struct {
+			Name                    string `json:"name"`
+			EncapsulatedResponseHex string `json:"encapsulatedResponseHex"`
+		} `json:"responses"`
+		KeyConfigs []struct {
+			Name string `json:"name"`
+			Hex  string `json:"hex"`
+		} `json:"keyConfigs"`
+	} `json:"negatives"`
+}
+
+func load(t *testing.T) vectors {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../packages/protocol/test-vectors/ohttp/vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, ctx, err := EncapsulateRequest(cfg, h(t, request), h(t, ephemeral))
+	var v vectors
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// The shared vectors (packages/protocol/test-vectors/ohttp): the TS reference's bytes, reproduced exactly.
+func TestSharedVectors(t *testing.T) {
+	v := load(t)
+	cfg, err := ParseKeyConfig(h(t, v.Gateway.KeyConfigHex))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hex.EncodeToString(enc) != encapsulatedRequest {
-		t.Fatalf("encapsulated request\n got %x\nwant %s", enc, encapsulatedRequest)
-	}
-	if hex.EncodeToString(ctx.Secret) != exportedSecret {
-		t.Fatalf("exported secret %x", ctx.Secret)
-	}
-	res, err := DecapsulateResponse(ctx, h(t, encapsulatedResponse))
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, body, err := DecodeResponse(res)
-	if err != nil || status != 200 || len(body) != 0 {
-		t.Fatalf("status %d body %x err %v", status, body, err)
-	}
-	if !bytes.Equal(EncodeRequest("GET", "https", "example.com", "/", nil, nil)[:len(h(t, request))], h(t, request)) {
-		t.Fatal("binary HTTP request prefix differs from the RFC's")
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			enc, ctx, err := EncapsulateRequest(cfg, h(t, c.BhttpRequestHex), h(t, c.EseedHex))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hex.EncodeToString(enc) != c.EncapsulatedRequestHex {
+				t.Fatalf("encapsulated request differs from the TS reference")
+			}
+			res, err := DecapsulateResponse(ctx, h(t, c.EncapsulatedResponseHex))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(res, h(t, c.BhttpResponseHex)) {
+				t.Fatal("response bytes")
+			}
+			status, body, err := DecodeResponse(res)
+			if err != nil || status != c.Response.Status || string(body) != c.Response.BodyText {
+				t.Fatalf("status %d body %q err %v", status, body, err)
+			}
+		})
 	}
 }
 
 func TestRefusals(t *testing.T) {
-	if _, err := ParseKeyConfig(h(t, "0100")); err == nil {
-		t.Fatal("short config accepted")
+	v := load(t)
+	cfg, _ := ParseKeyConfig(h(t, v.Gateway.KeyConfigHex))
+	for _, k := range v.Negatives.KeyConfigs {
+		if _, err := ParseKeyConfig(h(t, k.Hex)); err == nil {
+			t.Fatalf("key configuration %s accepted", k.Name)
+		}
 	}
-	cfg, _ := ParseKeyConfig(h(t, keyConfig))
-	_, ctx, _ := EncapsulateRequest(cfg, h(t, request), nil)
-	tampered := h(t, encapsulatedResponse)
-	if _, err := DecapsulateResponse(ctx, tampered); err == nil {
+	c0 := v.Cases[0]
+	_, ctx, _ := EncapsulateRequest(cfg, h(t, c0.BhttpRequestHex), h(t, c0.EseedHex))
+	for _, n := range v.Negatives.Responses {
+		if _, err := DecapsulateResponse(ctx, h(t, n.EncapsulatedResponseHex)); err == nil {
+			t.Fatalf("response %s opened", n.Name)
+		}
+	}
+	// A response of another request does not open under a fresh context.
+	_, other, _ := EncapsulateRequest(cfg, h(t, c0.BhttpRequestHex), nil)
+	if _, err := DecapsulateResponse(other, h(t, c0.EncapsulatedResponseHex)); err == nil {
 		t.Fatal("a response for another request opened")
+	}
+	if _, _, err := EncapsulateRequest(cfg, h(t, c0.BhttpRequestHex), make([]byte, 32)); err == nil {
+		t.Fatal("a 32-byte eseed accepted")
 	}
 }

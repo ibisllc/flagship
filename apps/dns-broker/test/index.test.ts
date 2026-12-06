@@ -110,6 +110,15 @@ describe("dns-broker Worker entry", () => {
     expect(await r.text()).toBe('{"ok":false}');
   });
 
+  it("answers 410 on /rpc once it is retired, before it reads the body, and keeps /service", async () => {
+    const env = { ...makeEnv(), RPC_RETIRED: "1" };
+    const r = await handler.fetch(new Request("https://b/rpc", { method: "POST", body: "{}" }), env);
+    expect(r.status).toBe(410);
+    expect(await r.text()).toBe('{"ok":false}');
+    const svc = await handler.fetch(new Request("https://b/service", { method: "POST", body: "{}" }), env);
+    expect(svc.status).not.toBe(410);
+  });
+
   it("answers 503 when CF token isn't configured", async () => {
     const env = makeEnv();
     delete env.CLOUDFLARE_DNS_API_TOKEN;

@@ -4358,7 +4358,74 @@ exact key operation, the unlock fallback, software exposure) is what the packet 
 outcomes, reference vectors and pending work. The §26.3 wording "hardware-wrapped" for the UMK on admin phones means
 the platform's key wraps the stored UMK; software-custody admin phones (O-1) hold it in software and are labelled so.
 
-## 36. Box-to-box (Q01 P36, built 2026-12-06)
+## 36. Tunnel hello v3 and routing authority (Q01 P34, B-13)
+
+**What it closes.** D13's hello (a forged hello steals a name's routing, and with it TLS-ALPN-01 issuance) and, on `.com`,
+the IRK-signed RCK registration.
+
+### 36.1 The hello
+
+Version 3 of the tunnel HELLO drops the two IRK-signed entitlements. The relay learns the account, the name and the STK
+from `.com`'s registration of the server. The box signs one fresh statement with BOTH halves of its STK (keyd
+`sign.hybrid`, purpose `flagship/tunnel-hello/v3`, hybrid only):
+
+`flagship/tunnel-hello/v3|<serverId>|<stkEd25519PubHex>|<nonceHex>|<issuedAt>`
+
+and sends `{version: 3, serverId, issuedAt, nonce, signature (hybrid, hex), binding}`. `binding` is the box's `box-stk`
+binding (§9). Skew ±120 s; the nonce is not stored, so the skew bounds a replay.
+
+**Binding commitment.** `.com` serves, on `GET /api/server/by-domain/<name>`, `stkBindingDigest` = SHA-256 of the ML-DSA key
+of the verified `box-stk` binding it stores (null when none). The relay verifies the carried binding under the registered
+STK, requires its ML-DSA key to hash to the digest, then verifies the signature with `verifyCriticalSignature`. A box
+cannot swap in a key `.com` never saw, and a relay log needs 32 bytes per server. Order and codes (`hello-malformed`,
+`hello-stale`, `hello-server-mismatch`, `hello-suite`, `hello-binding`, `hello-signature`) are the vectors'
+(`packages/protocol/test-vectors/tunnel-hello-v3`, TS and Rust).
+
+**Downgrade.** A server with a digest on file may not say v2 (`hybrid-required`). A server with none keeps v2 until it
+publishes a binding. A relay that predates v3 answers "HELLO version must be 2" and the daemon falls back to v2.
+
+**Mesh gap [open].** The Rust relay's mesh `LogDirectory` has no digest source, so there v3 is refused and v2 stays
+accepted. Closing it needs a `box-binding` log entry kind holding the 32-byte digest.
+
+### 36.2 RCK registration
+
+`com.rck-register` (admin, sensitive) replaces the IRK / admin-root signed `RegisterRck` on a real account. The command's
+`server` is `sha256("flagship/rck-server/v1|" + subdomain)` (`rckRegisterServerRef`), since a command's server id is 32-byte
+hex and the server joins no state before it exists; `.com` recomputes it from the subdomain in the body, so a captured
+command cannot name another. The account is the command's `accountId` and must own the subdomain's user zone.
+`COM_REQUIRE_COMMAND_AUTH=1` makes `.com` refuse the old request on real accounts (demo accounts keep it). It is off until
+the native clients and Studio send the command.
+
+### 36.3 Server creation by command
+
+`com.server-create` (admin, sensitive) admits an AuthCode: the command names the label and commits to the exact code by
+`authCodeDigest = sha256(authCodeCanonicalBytes)`; the account is the command's `accountId` and must own the code's username.
+There is no IRK signature and no admin-root approval. The stored record, and the recipe and register request that carry the
+code, hold 64 zero bytes in the signature field (`COMMAND_AUTH_CODE_SIGNATURE`). `/api/server/register` accepts that marker only
+when the stored record holds the same marker (so only for a code a command admitted), checks the stored canonical bytes as before
+and skips the IRK check and the admin-root pin (the recipe's `authPin` carries the creating credential's signature to the box).
+`COM_REQUIRE_COMMAND_AUTH=1` refuses the IRK-signed issue on a real account.
+
+### 36.4 Box without an entitlement bundle
+
+A box whose keyd holds an ML-DSA key starts without the IRK-signed entitlement bundle (`FLAGSHIP_HYBRID_HELLO` not `0`): a bundle
+on disk is kept only as the v2 fallback for a relay that predates v3, none is requested from the phone, and a missing or unusable
+one is no longer fatal. Until the box's binding is on `.com` the tunnel client waits and retries.
+
+### 36.5 DNS broker
+
+The broker's `/rpc` (the 0.2 box-signed and IRK-signed requests) answers 410 when `RPC_RETIRED=1`, which `wrangler.toml` sets.
+Nothing calls it: `.com`'s DNS-01 routes answer 410 and its issuance service uses `/service` with a shared secret. `set-target`
+is signed by the RCK itself (a key an admin registered by command), is called by nothing in the repository, and is unchanged.
+
+### 36.6 Not done
+
+The Rust mesh `LogDirectory` has no digest source (needs a `box-binding` relay-log kind with its `.com` producer and vectors), so v3
+is refused in mesh mode and v2 stays. Relay mesh links and the feed seal on X-Wing and hybrid relay blessings (D14) wait on B-8
+and belong with P37. The webapp, iOS and Android still send the IRK-signed `auth-code/issue` and `register-rck`
+(`create-server.js`, `FlagshipServerClient.swift`, `FlagshipServerClient.kt`), so `COM_REQUIRE_COMMAND_AUTH` stays off.
+
+## 37. Box-to-box (Q01 P36, built 2026-12-06)
 
 **B-17, peer-backup mail.** `flagship/pb-mail/v2` (`peerBackupMail.ts`): `0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM`, keys
 `HKDF(X-Wing.Encaps(holder key).ss, salt = mailboxId, "flagship/pb-mail/v2|req" / "|resp")`; the holder's `xPub` is the
@@ -4377,7 +4444,7 @@ that does not offer the hybrid group refuses a box now: the Rust relay (rustls) 
 (`stkEd ‖ stkMldsa`), never `.com`'s directory; a box without the ML-DSA key cannot sync (it already could not be crowned).
 **Open (B-19b):** the app-copy hello and the `lan-hint` are still STK Ed25519.
 
-## 37. Push seal, adapter vetting keys, Vault control keys (Q01 P39, built 2026-12-06)
+## 38. Push seal, adapter vetting keys, Vault control keys (Q01 P39, built 2026-12-06)
 
 **B-15, push inner seal.** `flagship/push-seal/v1` (`pushSeal.ts`): `sealPushPayload(recipientPub, tokenId, payload, issuedAt)` is
 the shared X-Wing seal (`hybridSeal`, envelope v2) with the token id as context, so a payload cannot be replayed to another

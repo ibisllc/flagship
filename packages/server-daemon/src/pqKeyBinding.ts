@@ -16,7 +16,7 @@ export async function ensureStkPqBinding(args: {
   controlPlaneBaseUrl: string;
   now?: () => number;
   fetch?: typeof fetch;
-}): Promise<{ status: "ok" | "bound"; binding: VerifiedPqKeyBinding }> {
+}): Promise<{ status: "ok" | "bound"; binding: VerifiedPqKeyBinding; /** The binding as it travels, for the tunnel hello. */ wire: unknown }> {
   const f = args.fetch ?? fetch;
   const now = (args.now ?? Date.now)();
   const domain = args.serverDomain.toLowerCase();
@@ -25,7 +25,8 @@ export async function ensureStkPqBinding(args: {
   const res = await f(url, { headers: { accept: "application/json" } });
   if (res.ok) {
     try {
-      return { status: "ok", binding: verifyPqKeyBinding(await res.json(), expect) };
+      const wire: unknown = await res.json();
+      return { status: "ok", binding: verifyPqKeyBinding(wire, expect), wire };
     } catch {
       // `.com` holds none for these keys (or a broken one): sign a fresh one below.
     }
@@ -38,7 +39,7 @@ export async function ensureStkPqBinding(args: {
   );
   const put = await f(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(wire) });
   if (!put.ok) throw new Error(`pq key binding refused: HTTP ${put.status}`);
-  return { status: "bound", binding: verifyPqKeyBinding(wire, expect) };
+  return { status: "bound", binding: verifyPqKeyBinding(wire, expect), wire };
 }
 
 /**

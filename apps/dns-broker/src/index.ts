@@ -46,6 +46,11 @@ export interface Env {
   DNS_BROKER_SECRET?: string;
   /** Comma list of the ACME account thumbprints whose challenges `/service` publishes (service.ts). */
   ACME_ACCOUNT_THUMBPRINTS?: string;
+  /**
+   * "1": `/rpc`, the box- and IRK-signed requests of 0.2, answers 410 and verifies nothing (Q01 P34, closes D15). No
+   * caller is left: `.com`'s DNS-01 routes are retired and its issuance service uses `/service` with a shared secret.
+   */
+  RPC_RETIRED?: string;
 }
 
 // In-memory per-IP token bucket. CF Workers re-instantiate frequently
@@ -69,6 +74,7 @@ export default {
     }
     // The issuance service's challenge records (service.ts): its own secret, no per-IP bucket (Worker egress).
     if (path === "/service") return handleServiceRequest(request, env, cloudflareZoneApi(env));
+    if (env.RPC_RETIRED === "1") return generic(410);
     const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
     if (!consume(ip)) {
       return generic(429);

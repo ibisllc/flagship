@@ -332,7 +332,7 @@ everything, heartbeats included. Boxes without a proxy keep talking directly
 How it works:
 
 1. The box encrypts the request (method, URL, headers, body, as Binary HTTP)
-   to `.com`'s gateway key (HPKE: X25519, HKDF-SHA256, AES-128-GCM) and POSTs
+   to `.com`'s gateway key (HPKE: X-Wing KEM, HKDF-SHA256, AES-128-GCM; post-quantum hybrid) and POSTs
    the ciphertext to a **third-party relay**.
 2. The relay forwards it to `.com`'s gateway. The relay sees the box's address
    and ciphertext; `.com` sees the request and the relay's address.
@@ -361,8 +361,8 @@ Pieces:
     else gets a 403 inside the encrypted answer. Spoofable headers
     (`cf-*`, `x-forwarded-*`, `host`, our fallback marker) are dropped from
     the inner request. 64 KiB cap.
-  - Keys: Worker secret `OHTTP_GATEWAY_KEYS` = `<keyId>:<64 hex X25519
-    private key>[,…]`, current key first; old keys stay listed during a
+  - Keys: Worker secret `OHTTP_GATEWAY_KEYS` = `<keyId>:<64 hex X-Wing
+    seed>[,…]` (0.5: the 32-byte seed; a pre-0.5 X25519 key must not be reused: mint a new seed under a new key id), current key first; old keys stay listed during a
     rotation so boxes holding the old configuration keep working.
 - **Relay** (owner): a well-known third-party OHTTP relay, **not Cloudflare**
   (`.com` is on Cloudflare, so a Cloudflare relay would put both halves with

@@ -126,6 +126,8 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/disk-backup/x-wing/v1": "HKDF info for the account backup recipient's X-Wing seed (not a signature); accountBackupV3Vectors.test.ts pins the derivation (pq-suites.md §31.1)",
   "flagship/disk-backup/v3": "hybrid-seal purpose of the account's disk-key backup; accountBackupV3Vectors.test.ts (another server, another account, an old UMK, a swapped recipient, a tampered copy refused)",
   "flagship/server-join/v1": "vectors: test-vectors/auth-state server-join cases (twin, second fill, revoked, wrong slot key, not the STK, missing or swapped roles, extra grants, mode, expiry, reserver not admin); serverJoin.test.ts, installJoin.test.ts",
+  "flagship/rck-server/v1": "not a signature: the hash prefix of a com.rck-register command's server field (rckRegisterServerRef); rckRegisterCommand.test.ts",
+  "flagship/tunnel-hello/v3": "vectors: test-vectors/tunnel-hello-v3 (stale, future, another nonce, another server, Ed25519-only, tampered, another STK, claimed key, other server's binding, other purpose); tunnelHelloV3.test.ts, keyd tunnelHelloPolicy.test.ts",
   "flagship/server-join-key/ed25519/v1": "kdf: the join slot's Ed25519 seed from the recipe's enrolment secret (serverJoin.ts; recipe-auth-pin vector joinKey)",
   "flagship/server-join-key/mldsa65/v1": "kdf: the join slot's ML-DSA seed from the recipe's enrolment secret (serverJoin.ts; recipe-auth-pin vector joinKey)",
   "flagship/recipe-auth-pin/v1": "credential signature over the account pin a recipe carries; recipeAuthPin.test.ts (another order, another account, a changed or extended body, an unknown signer refused)",

@@ -19,49 +19,32 @@ import {
 const h = (s: string) => Uint8Array.from(Buffer.from(s.replace(/\s+/g, ""), "hex"));
 const x = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
-// RFC 9458 Appendix A, verbatim.
-const A = {
-  gatewaySecret: "3c168975674b2fa8e465970b79c8dcf09f1c741626480bd4c6162fc5b6a98e1a",
+// RFC 9458 Appendix A's classical suite (DHKEM X25519, id 0x0020): the example's key configuration and Encapsulated Request.
+const CLASSICAL = {
   keyConfig: "01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003",
-  request: "00034745540568747470730b6578616d706c652e636f6d012f",
-  ephemeralSecret: "bc51d5e930bda26589890ac7032f70ad12e4ecb37abb1b65b1256c9c48999c73",
   encapsulatedRequest:
     "010020000100014b28f881333e7c164ffc499ad9796f877f4e1051ee6d31bad19dec96c208b4726374e469135906992e1268c594d2a10c695d858c40a026e7965e7d86b83dd440b2c0185204b4d63525",
-  response: "0140c8",
-  exportedSecret: "62d87a6ba569ee81014c2641f52bea36",
-  responseNonce: "c789e7151fcba46158ca84b04464910d",
-  encapsulatedResponse: "c789e7151fcba46158ca84b04464910d86f9013e404feea014e7be4a441f234f857fbd",
 };
 
-describe("OHTTP against RFC 9458 Appendix A", () => {
-  const key = ohttpGatewayKey(1, h(A.gatewaySecret));
-
-  it("parses the example's key configuration (which offers two suites)", () => {
-    const c = parseOhttpKeyConfig(h(A.keyConfig));
-    expect(c?.keyId).toBe(1);
-    expect(x(c!.publicKey)).toBe(x(key.publicKey));
+describe("OHTTP refuses the classical suite", () => {
+  it("a client drops the X25519 key configuration", () => {
+    expect(parseOhttpKeyConfig(h(CLASSICAL.keyConfig))).toBeNull();
+    expect(parseOhttpKeys(Uint8Array.from([0, CLASSICAL.keyConfig.length / 2, ...h(CLASSICAL.keyConfig)]))).toEqual([]);
   });
 
-  it("reproduces the Encapsulated Request and the exported secret", () => {
-    const c = parseOhttpKeyConfig(h(A.keyConfig))!;
-    const { encapsulated, context } = encapsulateOhttpRequest(c, h(A.request), h(A.ephemeralSecret));
-    expect(x(encapsulated)).toBe(A.encapsulatedRequest);
-    expect(x(context.secret)).toBe(A.exportedSecret);
+  it("the gateway refuses an X25519 Encapsulated Request, whatever key id it names", () => {
+    const key = ohttpGatewayKey(1, new Uint8Array(32).fill(4));
+    const padded = Uint8Array.from([...h(CLASSICAL.encapsulatedRequest).subarray(0, 7), ...new Uint8Array(1120 + 16 + 20)]);
+    expect(() => decapsulateOhttpRequest([key], padded)).toThrow(expect.objectContaining({ code: "key" }));
+    expect(() => decapsulateOhttpRequest([key], h(CLASSICAL.encapsulatedRequest))).toThrow(OhttpError);
   });
 
-  it("the gateway decrypts it and reproduces the Encapsulated Response", () => {
-    const { request, context } = decapsulateOhttpRequest([key], h(A.encapsulatedRequest));
-    expect(x(request)).toBe(A.request);
-    expect(decodeBhttpRequest(request)).toMatchObject({ method: "GET", scheme: "https", authority: "example.com", path: "/" });
-    expect(x(encapsulateOhttpResponse(context, h(A.response), h(A.responseNonce)))).toBe(A.encapsulatedResponse);
-  });
-
-  it("the client decrypts the response", () => {
-    const c = parseOhttpKeyConfig(h(A.keyConfig))!;
-    const { context } = encapsulateOhttpRequest(c, h(A.request), h(A.ephemeralSecret));
-    const res = decapsulateOhttpResponse(context, h(A.encapsulatedResponse));
-    expect(x(res)).toBe(A.response);
-    expect(decodeBhttpResponse(res).status).toBe(200);
+  it("the key configuration is X-Wing: 1216-byte key, KEM 0x647a", () => {
+    const key = ohttpGatewayKey(3, new Uint8Array(32).fill(4));
+    const cfg = encodeOhttpKeyConfig(key);
+    expect(key.publicKey.length).toBe(1216);
+    expect((cfg[1]! << 8) | cfg[2]!).toBe(0x647a);
+    expect(parseOhttpKeyConfig(cfg)?.keyId).toBe(3);
   });
 });
 
@@ -90,7 +73,7 @@ describe("OHTTP round trip and refusals", () => {
     const keys = parseOhttpKeys(encodeOhttpKeys([key, other]));
     expect(keys.map((k) => k.keyId)).toEqual([7, 8]);
     expect(x(keys[1]!.publicKey)).toBe(x(other.publicKey));
-    expect(encodeOhttpKeyConfig(key).length).toBe(41);
+    expect(encodeOhttpKeyConfig(key).length).toBe(1225);
   });
 
   it("refuses an unknown key id, a tampered body, and garbage", () => {

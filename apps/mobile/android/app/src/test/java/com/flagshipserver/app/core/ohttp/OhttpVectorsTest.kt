@@ -14,7 +14,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
-import org.bouncycastle.crypto.hpke.HPKE
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -34,17 +33,10 @@ class OhttpVectorsTest {
     private val cfg by lazy { Ohttp.keyConfigFromHex(gw.s("keyConfigHex"))!! }
     private val gwKey by lazy { Ohttp.gatewayKey(gw["keyId"]!!.jsonPrimitive.int, h(gw.s("secretHex"))) }
 
-    @Test fun rfc9458ExampleReproduces() {
-        val a = V["rfc9458"]!!.jsonObject
-        val c = Ohttp.parseKeyConfig(h(a.s("keyConfigHex")))!!
-        val e = Ohttp.encapsulateRequest(c, h(a.s("bhttpRequestHex")), h(a.s("ephemeralSecretHex")))
-        assertEquals(a.s("encapsulatedRequestHex"), x(e.encapsulated))
-        assertEquals(a.s("bhttpResponseHex"), x(Ohttp.decapsulateResponse(e.context, h(a.s("encapsulatedResponseHex")))))
-        val gk = Ohttp.gatewayKey(1, h(a.s("gatewaySecretHex")))
-        assertArrayEquals(c.publicKey, gk.publicKey)
-        val (req, ctx) = Ohttp.decapsulateRequest(listOf(gk), e.encapsulated)
-        assertEquals(a.s("bhttpRequestHex"), x(req))
-        assertEquals(a.s("encapsulatedResponseHex"), x(Ohttp.encapsulateResponse(ctx, h(a.s("bhttpResponseHex")), h(a.s("responseNonceHex")))))
+    @Test fun classicalSuiteIsRefused() {
+        // RFC 9458 Appendix A's key configuration (DHKEM X25519): not usable.
+        assertNull(Ohttp.parseKeyConfig(h("01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003")))
+        assertEquals(1216, cfg.publicKey.size)
     }
 
     @Test fun gatewayKeyMatchesItsPublishedConfig() {
@@ -63,7 +55,7 @@ class OhttpVectorsTest {
             assertEquals(name, c.s("bhttpRequestHex"), x(bhttp))
             val back = Ohttp.decodeBhttpRequest(bhttp)
             assertEquals(name, r.s("path"), back.path)
-            val e = Ohttp.encapsulateRequest(cfg, bhttp, h(c.s("ephemeralSecretHex")))
+            val e = Ohttp.encapsulateRequest(cfg, bhttp, h(c.s("eseedHex")))
             assertEquals(name, c.s("encapsulatedRequestHex"), x(e.encapsulated))
             val (inner, gctx) = Ohttp.decapsulateRequest(listOf(gwKey), e.encapsulated)
             assertArrayEquals(name, bhttp, inner)
@@ -77,23 +69,22 @@ class OhttpVectorsTest {
         }
     }
 
-    /** Cross-check: BouncyCastle's own HPKE opens what our client sealed. */
-    @Test fun bouncyCastleHpkeOpensOurRequest() {
-        val c = V["cases"]!!.jsonArray[0].jsonObject
-        val e = Ohttp.encapsulateRequest(cfg, h(c.s("bhttpRequestHex")), h(c.s("ephemeralSecretHex")))
-        val hpke = HPKE(HPKE.mode_base, HPKE.kem_X25519_SHA256, HPKE.kdf_HKDF_SHA256, HPKE.aead_AES_GCM128)
-        val kp = hpke.deserializePrivateKey(gwKey.privateKey, gwKey.publicKey)
-        val hdr = e.encapsulated.copyOfRange(0, 7)
-        val enc = e.encapsulated.copyOfRange(7, 39)
-        val info = "message/bhttp request".toByteArray() + byteArrayOf(0) + hdr
-        val ctx = hpke.setupBaseR(enc, kp, info)
-        val pt = ctx.open(ByteArray(0), e.encapsulated.copyOfRange(39, e.encapsulated.size))
-        assertEquals(c.s("bhttpRequestHex"), x(pt))
+    /** The gateway refuses every negative request of the shared vectors with the code they name. */
+    @Test fun gatewayRefusesNegativeRequests() {
+        for (el in V["negatives"]!!.jsonObject["requests"]!!.jsonArray) {
+            val n = el.jsonObject
+            try {
+                Ohttp.decapsulateRequest(listOf(gwKey), h(n.s("encapsulatedRequestHex")))
+                fail("accepted ${n.s("name")}")
+            } catch (e: OhttpException) {
+                assertEquals(n.s("name"), n.s("code"), e.code)
+            }
+        }
     }
 
     @Test fun refusesTheNegatives() {
         val c0 = V["cases"]!!.jsonArray[0].jsonObject
-        val e = Ohttp.encapsulateRequest(cfg, h(c0.s("bhttpRequestHex")), h(c0.s("ephemeralSecretHex")))
+        val e = Ohttp.encapsulateRequest(cfg, h(c0.s("bhttpRequestHex")), h(c0.s("eseedHex")))
         val negs = V["negatives"]!!.jsonObject
         for (n in negs["responses"]!!.jsonArray) {
             try {
