@@ -4563,5 +4563,10 @@
   "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。",
   "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。",
   "This browser is still on your account": "このブラウザはまだアカウントに登録されています",
-  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "鍵は消去されましたが、Flagship に接続できなかったため削除できませんでした。管理者デバイスの「設定」の「信頼済みデバイス」から削除してください。"
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "鍵は消去されましたが、Flagship に接続できなかったため削除できませんでした。管理者デバイスの「設定」の「信頼済みデバイス」から削除してください。",
+  "Sign in to approve a server.": "サーバーを承認するにはサインインしてください。",
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": "このブラウザーにはこのサーバーの起動を承認する権限がありません。管理者のデバイスを使ってください。",
+  "This isn't one of your servers.": "これはあなたのサーバーではありません。",
+  "This server hasn't published its start-up key yet.": "このサーバーはまだ起動キーを公開していません。",
+  "This server's start-up key changed. Wait a moment and try again.": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。"
 }

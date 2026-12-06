@@ -4563,5 +4563,10 @@
   "This server didn't list that release. Update the release list and try again.": "Ce serveur n’a pas listé cette version. Mets à jour la liste des versions et réessaie.",
   "This server isn't in the account yet. Try again in a minute.": "Ce serveur ne fait pas encore partie du compte. Réessaie dans une minute.",
   "This browser is still on your account": "Ce navigateur figure toujours sur votre compte",
-  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "Ses clés sont effacées, mais Flagship était injoignable pour le retirer. Retirez-le depuis un appareil administrateur : Réglages, Appareils de confiance."
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "Ses clés sont effacées, mais Flagship était injoignable pour le retirer. Retirez-le depuis un appareil administrateur : Réglages, Appareils de confiance.",
+  "Sign in to approve a server.": "Connectez-vous pour approuver un serveur.",
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": "Ce navigateur n’est pas autorisé à approuver le démarrage de ce serveur. Utilisez un appareil administrateur.",
+  "This isn't one of your servers.": "Ce n’est pas l’un de vos serveurs.",
+  "This server hasn't published its start-up key yet.": "Ce serveur n’a pas encore publié sa clé de démarrage.",
+  "This server's start-up key changed. Wait a moment and try again.": "La clé de démarrage de ce serveur a changé. Patientez un instant et réessayez."
 }

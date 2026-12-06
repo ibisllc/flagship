@@ -704,9 +704,9 @@
 //        signs); the legacy device DELETE and managed-profile calls are gone; the recovery window asks the display name.
 //  v320: Q01 P29: owner orders to a box are credential commands (lib/boxCommand.js): the server order is a
 //        `server.order` deposited in `.com`'s box command lane and handed to the online boxes.
-//  v321: Q01 P29: the backup policy and Back up now are box commands; Remove this device says when the account could
+//  v322: Q01 P29: the backup policy and Back up now are box commands; Remove this device says when the account could
 //        not be told.
-const SHELL_VERSION = "v321";
+const SHELL_VERSION = "v322";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -747,6 +747,8 @@ const OPTIONAL_SHELL = [
   "/lib/podPair.js",
   "/lib/installService.js",
   "/lib/leases.js",
+  "/lib/bootUnlockV3.js",
+  "/lib/bootUnlockV3Flow.js",
   "/lib/recovery.js",
   "/lib/recoverySurface.js",
   "/lib/browserSession.js",

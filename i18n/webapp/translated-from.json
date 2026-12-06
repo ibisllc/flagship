@@ -112,5 +112,10 @@
   "This server didn't list that release. Update the release list and try again.": "96a51ad5976b",
   "This server isn't in the account yet. Try again in a minute.": "8e1e3410f600",
   "This browser is still on your account": "f641f672786c",
-  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "376fc8d811bb"
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "376fc8d811bb",
+  "Sign in to approve a server.": "ddfccb99a7b9",
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": "282856271773",
+  "This isn't one of your servers.": "a037f1c77f12",
+  "This server hasn't published its start-up key yet.": "9086f6765819",
+  "This server's start-up key changed. Wait a moment and try again.": "4ac19521cbbd"
 }

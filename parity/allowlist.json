@@ -1028,11 +1028,6 @@
       "check": "test-vectors",
       "key": "kotlin:boot-unlock-v3",
       "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The Android client builds replies and leases against these vectors in P20 (core/pq/BootUnlockV3.kt); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
-      "key": "web:boot-unlock-v3",
-      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The webapp builds replies and leases against these vectors in P20 (lib/bootUnlockV3.js); that change removes this entry."
     }
   ]
 }
