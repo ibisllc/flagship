@@ -84,6 +84,9 @@ export function rightsAudienceOf(sub: string | undefined): string {
   if (!sub) return "demo";
   if (sub.startsWith("box:")) return `s:${sub.slice(4)}`;
   if (sub.startsWith("seat:")) return `o:${sub.slice(5)}`;
+  // A credential's token (`c:<64-hex credential id>`): the document's audience grammar has no `c:`, so a phone's read
+  // named a bad audience and answered 500. The first 16 bytes of the id name it (`d:<32 hex>`).
+  if (/^c:[0-9a-f]{64}$/.test(sub)) return `d:${sub.slice(2, 34)}`;
   return sub;
 }
 
