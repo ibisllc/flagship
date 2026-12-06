@@ -197,7 +197,7 @@ final class GymSweepHomeTests: GymSweepCase {
         XCTAssertTrue(button(app, "Delete server…").exists)
         shot(app, "context-menu")
         button(app, "Make leader").tap()
-        expectProbe(app, "signed server-order by admin-root")
+        expectProbe(app, "signed server.order by credential")
         let office = podRow(app, named: "Office"), home = podRow(app, named: "Home")
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.isAbove(office, home) }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed, "Office now leads the list.")
@@ -296,7 +296,7 @@ final class GymSweepHomeTests: GymSweepCase {
         again.typeText("music")
         wait(confirm, "isEnabled == true")
         confirm.tap()
-        expectProbe(app, "signed server-decommission by admin-root")
+        expectProbe(app, "signed server.decommission by credential")
         expectProbe(app, "signed release-server-name by admin-root")
         waitGone(confirm, timeout: 15)
     }

@@ -1083,6 +1083,26 @@
       "check": "signed-tags",
       "key": "android:flagship/disk-unlock-wrap/v1",
       "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-order/v1",
+      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.order`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-decommission/v1",
+      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.decommission`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/debug-access-revoke/v1",
+      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `debug.revoke`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:server-order",
+      "reason": "Q01 P31: the iPhone sends owner orders as `flagship/command/v1` commands (BoxCommand.swift, `server.order`); its classical envelope is gone from iOS. Android still builds it until P32 ports it; remove with the Android port and the vectors."
     }
   ]
 }

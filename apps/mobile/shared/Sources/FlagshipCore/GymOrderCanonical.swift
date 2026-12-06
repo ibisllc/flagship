@@ -12,11 +12,6 @@ public enum GymOrderCanonical {
             return Data(BoxClaim.ClaimKey(username: r.key.username, serial: r.key.serial, serverDomain: r.key.serverDomain,
                                           stkPubHex: r.key.stkPubHex, issuedAt: r.key.issuedAt).canonical)
         }
-        signers.registerCanonical("server-order") { p in
-            guard let w = p as? SignedServerOrderWire else { return nil }
-            return try? ServerOrder(user: w.order.user, stks: w.order.stks, issuedAt: w.order.issuedAt,
-                                    nonce: w.order.nonce, pqKeyIds: w.order.pqKeyIds).canonicalBytes()
-        }
         signers.registerCanonical("abuse-notice-done") { p in
             guard let r = p as? AbuseNoticeDoneRequest else { return nil }
             return try? AbuseNoticeDone(username: r.request.username, noticeId: r.request.noticeId,
@@ -36,19 +31,6 @@ public enum GymOrderCanonical {
             guard let r = p as? ReleaseServerNameRequest else { return nil }
             return ReleaseServerName.canonicalBytes(username: r.request.username, serverDomain: r.request.serverDomain,
                                                     issuedAt: r.request.issuedAt)
-        }
-        signers.registerCanonical("server-update") { p in
-            guard let b = p as? UpdateDepositBody else { return nil }
-            return try? ServerUpdateOrder(serverDomain: b.order.serverDomain, targetCommit: b.order.targetCommit,
-                                          fromCommit: b.order.fromCommit, nonce: b.order.nonce,
-                                          issuedAt: b.order.issuedAt).canonicalBytes()
-        }
-        signers.registerCanonical("server-decommission") { p in
-            guard let b = p as? DecommissionDepositBody else { return nil }
-            let o = b.order
-            return ServerDecommissionOrder(podCanonical: o.podCanonical, retiredStkPubHex: o.retiredStkPubHex,
-                                           finalBackup: o.finalBackup, diskDisposition: o.diskDisposition,
-                                           backupEpoch: o.backupEpoch, nonce: o.nonce, issuedAt: o.issuedAt).canonicalBytes()
         }
         signers.registerCanonical("watch-delegate") { p in
             guard let r = p as? WatchDelegateMintRequest else { return nil }
@@ -93,12 +75,6 @@ public enum GymOrderCanonical {
                   let lines = int64(r["lines"]), let nonce = r["nonce"] as? String, let at = int64(r["issuedAt"])
             else { return nil }
             return JournalRequest(serverId: server, unit: unit, lines: lines, nonce: nonce, issuedAt: at).canonicalBytes()
-        }
-        signers.registerCanonical("power-off") { p in
-            guard let r = p as? [String: Any], let server = r["serverId"] as? String,
-                  let mode = (r["mode"] as? String).flatMap(PowerMode.init(rawValue:)), let at = int64(r["issuedAt"])
-            else { return nil }
-            return PowerOffOrder(serverId: server, mode: mode, issuedAt: at).canonicalBytes()
         }
         signers.registerCanonical("serving-policy") { p in
             try? (p as? ServingPolicy)?.canonicalBytes()

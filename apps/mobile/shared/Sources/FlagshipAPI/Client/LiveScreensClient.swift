@@ -492,10 +492,6 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func accessListsSummary() async throws -> AccessListsSummary {
         try await request("/api/screens/access-lists/summary", timeout: 30)
     }
-    @discardableResult
-    public func deliverServerOrder(_ order: SignedServerOrderWire) async throws -> ServerOrderAck {
-        try await request("/api/screens/server-order", method: "POST", body: try JSONEncoder().encode(order))
-    }
     private struct ServingAck: Decodable { let ok: Bool? }
     public func postServing(_ body: BoxServingPost) async throws {
         let _: ServingAck = try await request("/api/screens/serving", method: "POST", body: try JSONEncoder().encode(body))
@@ -554,12 +550,6 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func revokeServicePermission(serviceId: String, grantId: String?) async throws -> PermissionRevokeResult {
         struct Body: Encodable { let grantId: String? }
         return try await request("/api/screens/services/\(Self.pathSegment(serviceId))/permissions/revoke", method: "POST", body: try JSONEncoder().encode(Body(grantId: grantId)))
-    }
-    public func debugAccessGrant(body: String) async throws -> DebugAccessChange {
-        try await request("/api/screens/debug-access", method: "POST", body: Data(body.utf8))
-    }
-    public func debugAccessRevoke(body: String) async throws -> DebugAccessChange {
-        try await request("/api/screens/debug-access/revoke", method: "POST", body: Data(body.utf8))
     }
     public func releaseBox(body: Data) async throws {
         _ = try await requestData("/api/screens/box-release", method: "POST", body: body)
@@ -690,17 +680,11 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView {
         try await request("/api/screens/server-archive/backups/keys", method: "POST", body: try JSONEncoder().encode(req), timeout: 60)
     }
-    public func savedBackupsRun() async throws -> SavedBackupRunResponse {
-        try await request("/api/screens/server-archive/backups/run", method: "POST", body: Data("{}".utf8), timeout: 30)
-    }
     public func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView {
         try await request("/api/screens/server-archive/backups/\(esc(archiveId))", method: "DELETE", timeout: 30)
     }
     public func backupPolicy() async throws -> BackupPolicyView {
         try await request("/api/screens/backup-policy")
-    }
-    public func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView {
-        try await request("/api/screens/backup-policy", method: "POST", body: try JSONEncoder().encode(req), timeout: 30)
     }
     public func boxVault() async throws -> VaultBoxStatus {
         try await request("/api/screens/vault")

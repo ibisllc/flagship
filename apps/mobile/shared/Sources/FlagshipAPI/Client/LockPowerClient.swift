@@ -7,7 +7,6 @@ import Foundation
 /// the daemon verifies the Ed25519 signature against its config-pinned owner
 /// key, so no session token is needed:
 ///
-///   POST https://<serverDomain>/api/power               (power-off PhoneOrder)
 ///
 /// The transport takes an already-built `request` dictionary + the hex
 /// signature so this layer stays free of the FlagshipCore envelope types
@@ -21,15 +20,6 @@ import Foundation
 /// keeps the pairing POST on the box-pinned session so a rogue `.com` cert
 /// can't intercept the minted session token in flight.
 public protocol LockPowerClient: Sendable {
-    /// POST a signed `power-off` PhoneOrder to the box. Throws on non-2xx.
-    func sendPowerOff(serverDomain: String, request: [String: Any], signatureHex: String) async throws
-
-    /// Like `sendPowerOff`, but returns what the box actually did. A restart the
-    /// box could not lock at the boot service becomes a shutdown; the result
-    /// says so, and the screen must report it. Older boxes answer only
-    /// `{ ok, mode }`.
-    func sendPower(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> PowerOffResult
-
     /// POST a signed `add-paired-session` PhoneOrder to `/api/orders-from-user`
     /// to mint the box's paired-session token. Throws on non-2xx — the caller
     /// only persists the token after this returns.
@@ -38,25 +28,6 @@ public protocol LockPowerClient: Sendable {
     /// POST a signed `JournalRequest` to `/api/journal`. Returns the daemon's
     /// `{ ok, unit, lines }` — the trailing journal lines for diagnostics.
     func readJournal(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> JournalResult
-}
-
-/// What a power order came to on the box (`POST /api/power`).
-public struct PowerOffResult: Equatable, Sendable {
-    /// What the host was told to do: "off" or "restart".
-    public let mode: String
-    /// "confirmed", "unconfirmed" or "unavailable"; nil from a box that predates the lock.
-    public let suspension: String?
-    public init(mode: String, suspension: String? = nil) {
-        self.mode = mode
-        self.suspension = suspension
-    }
-}
-
-public extension LockPowerClient {
-    func sendPower(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> PowerOffResult {
-        try await sendPowerOff(serverDomain: serverDomain, request: request, signatureHex: signatureHex)
-        return PowerOffResult(mode: (request["mode"] as? String) ?? "off")
-    }
 }
 
 public struct JournalResult: Equatable, Sendable {
@@ -124,19 +95,6 @@ public final class LiveLockPowerClient: LockPowerClient, @unchecked Sendable {
         return data
     }
 
-    public func sendPowerOff(serverDomain: String, request: [String: Any], signatureHex: String) async throws {
-        _ = try await post(serverDomain: serverDomain, path: "/api/power", request: request, signatureHex: signatureHex)
-    }
-
-    public func sendPower(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> PowerOffResult {
-        let data = try await post(serverDomain: serverDomain, path: "/api/power", request: request, signatureHex: signatureHex)
-        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return PowerOffResult(
-            mode: (obj?["mode"] as? String) ?? (request["mode"] as? String) ?? "off",
-            suspension: obj?["suspension"] as? String
-        )
-    }
-
     public func pairSession(serverDomain: String, request: [String: Any], signatureHex: String) async throws {
         _ = try await post(serverDomain: serverDomain, path: "/api/orders-from-user", request: request, signatureHex: signatureHex)
     }
@@ -176,11 +134,6 @@ public final class MockLockPowerClient: LockPowerClient, @unchecked Sendable {
         var flat: [String: String] = [:]
         for (k, v) in request { flat[k] = String(describing: v) }
         lock.withLock { _sent.append(Sent(serverDomain: serverDomain, path: path, request: flat, signatureHex: sig)) }
-    }
-
-    public func sendPowerOff(serverDomain: String, request: [String: Any], signatureHex: String) async throws {
-        try MockOrderSigners.shared.require(.sensitive, kind: "power-off", signatureHex: signatureHex, payload: request)
-        try record(serverDomain, "/api/power", request, signatureHex)
     }
 
     public func pairSession(serverDomain: String, request: [String: Any], signatureHex: String) async throws {

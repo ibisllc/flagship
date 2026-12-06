@@ -1,4 +1,5 @@
 import Foundation
+import Flagship
 import FlagshipAPI
 import FlagshipCore
 
@@ -71,6 +72,9 @@ public struct PendingServerReconciler {
     private let onRegistered: RegisteredHandler
     private let onDirectory: DirectoryHandler
     private let now: () -> Int64
+    /// The server keys of the ids in an order, from the account's verified state (empty without a credential or for
+    /// another account).
+    private let orderStks: @MainActor (_ accountId: String, _ ids: [String]) -> [String]
 
     public init(
         app: AppState,
@@ -78,14 +82,23 @@ public struct PendingServerReconciler {
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         fetchPods: @escaping PodsFetcher,
         onRegistered: @escaping RegisteredHandler = { _, _ in },
-        onDirectory: @escaping DirectoryHandler = { _ in }
+        onDirectory: @escaping DirectoryHandler = { _ in },
+        orderStks: @escaping @MainActor (_ accountId: String, _ ids: [String]) -> [String] = PendingServerReconciler.stksFromPhoneState
     ) {
+        self.orderStks = orderStks
         self.app = app
         self.store = store
         self.now = now
         self.fetchPods = fetchPods
         self.onRegistered = onRegistered
         self.onDirectory = onDirectory
+    }
+
+    /// The default: this phone's own verified head names the servers.
+    public static let stksFromPhoneState: @MainActor (String, [String]) -> [String] = { accountId, ids in
+        guard let session = try? PhoneCredentialStore.shared.session(), session.accountId == accountId else { return [] }
+        let by = Dictionary(AccountServerEntry.list(of: session).map { ($0.serverId, $0.stkEd.lowercased()) }, uniquingKeysWith: { a, _ in a })
+        return ids.compactMap { by[$0] }
     }
 
     /// Run the full reconcile from the single merged `/pods` fetch. Best-effort:
@@ -276,8 +289,11 @@ public struct PendingServerReconciler {
         // The owner's order ranks the list and picks the leader
         // (docs/server-order.md). Boxes verify its signature; here it only
         // decides what Home shows first.
-        if let order = directory.serverOrder {
-            app.applyRemoteServerOrder(stks: order.order.stks, issuedAt: order.order.issuedAt)
+        // The order is a `server.order` command naming servers by their ids in the account's state: read only when it is
+        // newer than the one shown (the head is verified from the chain each time), and only for this account.
+        if let order = directory.serverOrder?.command, order.op == "server.order", order.issuedAt >= app.serverOrderIssuedAt {
+            let stks = orderStks(order.accountId, order.payload.order)
+            app.applyRemoteServerOrder(stks: stks, issuedAt: order.issuedAt)
         }
     }
 

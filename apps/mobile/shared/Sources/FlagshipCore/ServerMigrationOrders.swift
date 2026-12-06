@@ -198,44 +198,6 @@ public enum ServerMigrationFlow {
         )
     }
 
-    public enum FreezeError: Error, Equatable {
-        case invalidDisposition(String)
-    }
-
-    /// Phase 5 — freeze: EXACTLY the graceful-decommission deposit (reuses
-    /// `ReplaceServerFlow.buildDeposit` — the canonical bytes are the existing
-    /// `ServerDecommissionOrder`, never re-implemented). The order targets the
-    /// session's OLD instance, ALWAYS carries a final backup (the final delta
-    /// the new box restores before take-over — the freeze handler rejects a
-    /// no-final-backup order), and must match the migration order's disposition.
-    public static func buildFreezeDeposit(
-        serverFqdn: String,
-        username: String,
-        irk: Curve25519.Signing.PrivateKey,
-        orderKey: Curve25519.Signing.PrivateKey? = nil,
-        oldStkPubHex: String,
-        disposition: String,
-        issuedAt: Int64,
-        nonce: Data,
-        authNonce: Data
-    ) throws -> DecommissionDepositBody {
-        guard let d = ReplaceServerFlow.Disposition(rawValue: disposition),
-              d != .wipeNow
-        else { throw FreezeError.invalidDisposition(disposition) }
-        return try ReplaceServerFlow.buildDeposit(
-            serverFqdn: serverFqdn,
-            username: username,
-            irk: irk,
-            orderKey: orderKey,
-            retiredStkPubHex: oldStkPubHex.lowercased(),
-            finalBackup: true,
-            disposition: d,
-            issuedAt: issuedAt,
-            nonce: nonce,
-            authNonce: authNonce
-        )
-    }
-
     /// A fresh 32-byte random nonce.
     public static func random32() -> Data { ServerTransferFlow.random32() }
 }

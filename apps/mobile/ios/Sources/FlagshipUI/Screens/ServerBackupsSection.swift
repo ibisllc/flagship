@@ -103,6 +103,7 @@ struct BackupPolicyOptions: View {
 struct ServerBackupsSection: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.podScreensClients) private var clients
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
 
     let serverDomain: String
@@ -154,7 +155,7 @@ struct ServerBackupsSection: View {
         .task(id: serverDomain) {
             let fqdn = serverDomain
             let m = vm ?? ServerBackupsViewModel(
-                serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients,
+                serverFqdn: serverDomain, isAdminDevice: AdminOrderGate.allows(app), clients: clients, commander: commander,
                 planInfo: {
                     await MainActor.run { () -> (pro: Bool, vaultOpen: Bool)? in
                         let p = PaymentsCenter.shared

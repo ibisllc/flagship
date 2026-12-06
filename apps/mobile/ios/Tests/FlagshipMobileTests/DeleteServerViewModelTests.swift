@@ -4,7 +4,7 @@ import CryptoKit
 @testable import FlagshipCore
 @testable import FlagshipUI
 
-/// Delete server: typed-name gate, one key fetch, erase order (best-effort)
+/// Delete server: typed-name gate, one key fetch, erase command (best-effort)
 /// BEFORE the name release, and the release as the point of no return.
 @MainActor
 final class DeleteServerViewModelTests: XCTestCase {
@@ -15,41 +15,36 @@ final class DeleteServerViewModelTests: XCTestCase {
     private func orderKey() -> Curve25519.Signing.PrivateKey {
         try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 7, count: 32))
     }
-    private func irk() -> Curve25519.Signing.PrivateKey {
-        try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 9, count: 32))
-    }
 
     private struct Harness {
         let vm: DeleteServerViewModel
         let server: MockFlagshipServerClient
-        let mailbox: MockSecretMailboxClient
+        let commander: MockBoxCommander
         let deleted: () -> Int
         let keyCalls: () -> Int
     }
 
-    private func harness(identity: String? = nil, adminRoot: Bool = true) -> Harness {
+    private func harness(identity: String? = nil) -> Harness {
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        let mailbox = MockSecretMailboxClient()
+        let commander = MockBoxCommander()
         var deleted = 0
         var keyCalls = 0
         let order = orderKey()
-        let mailboxIrk = adminRoot ? irk() : order
         let vm = DeleteServerViewModel(
             server: server,
-            mailbox: mailbox,
+            commander: commander,
             serverFqdn: fqdn,
             identityPubKeyHex: identity ?? stkHex,
             username: { "harry" },
             onDeleted: { deleted += 1 },
-            keys: { _ in
+            releaseKey: { _ in
                 keyCalls += 1
-                return .init(orderKey: order, mailboxIrk: mailboxIrk)
+                return order
             },
-            now: { self.now },
-            randomNonce: { Data(repeating: 1, count: 32) }
+            now: { self.now }
         )
-        return Harness(vm: vm, server: server, mailbox: mailbox, deleted: { deleted }, keyCalls: { keyCalls })
+        return Harness(vm: vm, server: server, commander: commander, deleted: { deleted }, keyCalls: { keyCalls })
     }
 
     // MARK: - Typed-name gate
@@ -68,40 +63,26 @@ final class DeleteServerViewModelTests: XCTestCase {
         await h.vm.run(typedName: "home")
         guard case .failed = h.vm.phase else { return XCTFail("expected failure, got \(h.vm.phase)") }
         XCTAssertEqual(h.keyCalls(), 0, "no biometric before the name is typed")
-        XCTAssertTrue(h.mailbox.decommissionDeposits.isEmpty)
+        XCTAssertTrue(h.commander.sent.isEmpty)
         XCTAssertTrue(h.server.releasedServerNames.isEmpty)
         XCTAssertEqual(h.deleted(), 0)
     }
 
     // MARK: - Happy path
 
-    func testDepositsEraseOrderThenReleasesNameWithOneKeyFetch() async throws {
+    func testSendsTheEraseCommandThenReleasesNameWithOneKeyFetch() async throws {
         let h = harness()
         await h.vm.run(typedName: "Home2")
         XCTAssertEqual(h.vm.phase, .completed(eraseRequested: true))
-        XCTAssertEqual(h.keyCalls(), 1, "one biometric for the whole flow")
+        XCTAssertEqual(h.keyCalls(), 1, "one biometric for the name release")
         XCTAssertEqual(h.deleted(), 1)
 
-        let deposit = try XCTUnwrap(h.mailbox.decommissionDeposits.first)
-        XCTAssertEqual(deposit.serverDomain, fqdn)
-        let o = deposit.body.order
-        XCTAssertEqual(o.podCanonical, fqdn)
-        XCTAssertEqual(o.retiredStkPubHex, stkHex)
-        XCTAssertFalse(o.finalBackup)
-        XCTAssertEqual(o.diskDisposition, "wipe-now")
-        XCTAssertEqual(o.backupEpoch, 0)
-        XCTAssertEqual(o.nonce, String(repeating: "01", count: 32))
-        XCTAssertEqual(o.issuedAt, now)
-        let order = ServerDecommissionOrder(
-            podCanonical: o.podCanonical, retiredStkPubHex: o.retiredStkPubHex,
-            finalBackup: o.finalBackup, diskDisposition: o.diskDisposition,
-            backupEpoch: o.backupEpoch, nonce: o.nonce, issuedAt: o.issuedAt
-        )
-        let orderSig = try XCTUnwrap(HexUtil.decode(deposit.body.signature))
-        XCTAssertTrue(order.verify(orderSig, with: orderKey().publicKey), "erase order is signed by the sensitive-order key")
-        XCTAssertEqual(deposit.body.auth.username, "harry")
-        XCTAssertEqual(deposit.body.auth.phoneIrkPub, HexUtil.encode(irk().publicKey.rawRepresentation),
-                       "the deposit's mailbox auth is the IRK even when the order key is the admin root")
+        // The erase order is a `server.decommission` command (wipe-now) for the server, kept in `.com`'s lane.
+        let sent = try XCTUnwrap(h.commander.sent.first)
+        XCTAssertEqual(sent.op, "server.decommission")
+        XCTAssertEqual(sent.serverDomain, fqdn)
+        XCTAssertEqual(sent.payload["mode"], "wipe-now")
+        XCTAssertEqual(sent.delivery, .lane)
 
         let release = try XCTUnwrap(h.server.releasedServerNames.first)
         XCTAssertEqual(release.request.username, "harry")
@@ -113,9 +94,9 @@ final class DeleteServerViewModelTests: XCTestCase {
         ))
     }
 
-    func testDepositFailureStillDeletes() async {
+    func testEraseFailureStillDeletes() async {
         let h = harness()
-        h.mailbox.nextDecommissionError = ScreensClientError.http(status: 500, message: "boom")
+        h.commander.nextError = BoxCommandRefusal(code: "not-in-account")
         await h.vm.run(typedName: "home2")
         XCTAssertEqual(h.vm.phase, .completed(eraseRequested: false))
         XCTAssertEqual(h.server.releasedServerNames.count, 1)
@@ -130,7 +111,7 @@ final class DeleteServerViewModelTests: XCTestCase {
         await h.vm.run(typedName: "home2")
         guard case .failed(let msg) = h.vm.phase else { return XCTFail("expected failure, got \(h.vm.phase)") }
         XCTAssertTrue(msg.contains("still reserved"), msg)
-        XCTAssertEqual(h.mailbox.decommissionDeposits.count, 1, "erase order goes out before the release")
+        XCTAssertEqual(h.commander.sent.count, 1, "erase order goes out before the release")
         XCTAssertEqual(h.deleted(), 0)
     }
 
@@ -151,10 +132,10 @@ final class DeleteServerViewModelTests: XCTestCase {
         var deleted = 0
         var keyCalls = 0
         let vm = DeleteServerViewModel(
-            server: server, mailbox: MockSecretMailboxClient(),
+            server: server, commander: MockBoxCommander(),
             serverFqdn: "server.flagship.services", identityPubKeyHex: "",
             username: { "harry" }, onDeleted: { deleted += 1 },
-            keys: { _ in keyCalls += 1; return .init(orderKey: self.orderKey(), mailboxIrk: nil) }
+            releaseKey: { _ in keyCalls += 1; return self.orderKey() }
         )
         await vm.run(typedName: "server")
         XCTAssertEqual(vm.phase, .completed(eraseRequested: nil))
@@ -167,7 +148,7 @@ final class DeleteServerViewModelTests: XCTestCase {
         let h = harness(identity: "")
         await h.vm.run(typedName: "home2")
         XCTAssertEqual(h.vm.phase, .completed(eraseRequested: nil))
-        XCTAssertTrue(h.mailbox.decommissionDeposits.isEmpty)
+        XCTAssertTrue(h.commander.sent.isEmpty)
         XCTAssertEqual(h.server.releasedServerNames.count, 1)
     }
 

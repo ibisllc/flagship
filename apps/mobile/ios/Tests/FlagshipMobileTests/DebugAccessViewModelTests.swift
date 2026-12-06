@@ -18,38 +18,48 @@ final class DebugAccessViewModelTests: XCTestCase {
         defaults = UserDefaults(suiteName: "debug-access-\(UUID().uuidString)")
     }
 
-    private func mock() -> MockScreensClient {
-        let m = MockScreensClient()
-        m.simulatedLatency = 0
-        return m
+    /// The mock box applies a grant or revoke to its debug state, as the box's executor does.
+    private func world() -> (MockBoxCommander, MockScreensClient) {
+        let screens = MockScreensClient()
+        screens.simulatedLatency = 0
+        let commander = MockBoxCommander()
+        commander.handler = { [unowned self] req in
+            func view(_ c: DebugAccessChange) -> JSONValue? {
+                (try? JSONEncoder().encode(c.debugAccess)).flatMap { try? JSONSerialization.jsonObject(with: $0) }.flatMap { JSONValue(any: $0) }
+            }
+            do {
+                switch req.op {
+                case "debug.grant":
+                    let c = try await screens.applyDebugGrant(sshPublicKey: req.payload["sshPublicKey"]?.string ?? "",
+                                                              endsAt: req.payload["endsAt"]?.safeInt ?? 0, now: self.clock)
+                    return ["change": .string(c.change), "debugAccess": view(c) ?? .null]
+                default:
+                    let c = try await screens.applyDebugRevoke(now: self.clock)
+                    return ["change": .string(c.change), "debugAccess": view(c) ?? .null]
+                }
+            } catch { throw BoxCommandRefusal.from(error) }
+        }
+        return (commander, screens)
     }
 
-    /// Prompts the grant signer and the revoke signer asked for.
+    /// Prompts asked before a grant was signed.
     private var grantPrompts: [String] = []
-    private var revokePrompts: [String] = []
 
-    private func vm(_ client: MockScreensClient, canManage: Bool = true, domain: String? = nil) -> DebugAccessViewModel {
+    private func vm(_ commander: MockBoxCommander, canManage: Bool? = true, domain: String? = nil) -> DebugAccessViewModel {
         DebugAccessViewModel(
             serverDomain: domain ?? self.domain,
             view: nil,
-            client: client,
+            commander: commander,
             canManage: canManage,
-            grantSigner: { [unowned self] reason in
-                self.grantPrompts.append(reason)
-                return self.admin
-            },
-            revokeSigner: { [unowned self] reason in
-                self.revokePrompts.append(reason)
-                return self.admin
-            },
+            confirmGrant: { [unowned self] reason in await MainActor.run { self.grantPrompts.append(reason) } },
             now: { [unowned self] in self.clock },
             defaults: defaults
         )
     }
 
-    func test_turnOnSignsAVerifiableGrantAndShowsTheBanner() async throws {
-        let client = mock()
-        let m = vm(client)
+    func test_turnOnSendsAGrantCommandAndShowsTheBanner() async throws {
+        let (commander, _) = world()
+        let m = vm(commander)
         m.keyText = "\(key) harry@laptop"
         m.duration = .oneHour
         await m.turnOn()
@@ -60,80 +70,83 @@ final class DebugAccessViewModelTests: XCTestCase {
         XCTAssertEqual(m.bannerText, DebugAccessViewModel.banner(expiresAt: clock + DebugAccess.hourMs))
         XCTAssertTrue(m.bannerText!.hasPrefix("Debug access is on until "))
 
-        let body = try XCTUnwrap(client.debugAccessBodies.last)
-        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
-        let g = try XCTUnwrap(obj["grant"] as? [String: Any])
-        let grant = DebugAccess.Grant(
-            serverDomain: g["serverDomain"] as! String,
-            sshPublicKey: g["sshPublicKey"] as! String,
-            issuedAt: (g["issuedAt"] as! NSNumber).int64Value,
-            expiresAt: (g["expiresAt"] as! NSNumber).int64Value
-        )
-        XCTAssertEqual(grant.sshPublicKey, key)
-        XCTAssertTrue(DebugAccess.verify(grant, signatureHex: obj["signatureHex"] as! String, pub: admin.publicKey.rawRepresentation))
+        let sent = try XCTUnwrap(commander.sent.last)
+        XCTAssertEqual(sent.op, "debug.grant")
+        XCTAssertEqual(sent.serverDomain, domain)
+        XCTAssertEqual(sent.payload["sshPublicKey"]?.string, key, "the key line is normalised: no comment")
+        XCTAssertEqual(sent.payload["endsAt"]?.safeInt, clock + DebugAccess.hourMs)
+        XCTAssertEqual(sent.delivery, .box)
         // The key is remembered for Renew on this device.
-        XCTAssertEqual(vm(client).keyText, key)
+        XCTAssertEqual(vm(commander).keyText, key)
     }
 
     func test_renewThenTurnOff() async throws {
-        let client = mock()
-        let m = vm(client)
+        let (commander, _) = world()
+        let m = vm(commander)
         m.keyText = key
         await m.turnOn()
         clock += 60_000
         m.duration = .sevenDays
         await m.turnOn()
         XCTAssertEqual(m.view.expiresAt, clock + DebugAccess.maxMs)
-        // One fresh biometric per grant (turn on, then renew); turning off may
-        // use the unlocked session's signer.
+        // One fresh biometric per grant (turn on, then renew); turning off asks none.
         XCTAssertEqual(grantPrompts, ["Turn on debug access", "Renew debug access"])
-        XCTAssertTrue(revokePrompts.isEmpty)
         await m.turnOff()
         XCTAssertEqual(grantPrompts.count, 2)
-        XCTAssertEqual(revokePrompts, ["Turn off debug access"])
         XCTAssertNil(m.error)
         XCTAssertFalse(m.isOn)
         XCTAssertNil(m.bannerText)
         XCTAssertEqual(m.notice, "Debug access is off.")
-        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(client.debugAccessBodies.last!.utf8)) as? [String: Any])
-        let r = try XCTUnwrap(obj["revoke"] as? [String: Any])
-        let revoke = DebugAccess.Revoke(serverDomain: r["serverDomain"] as! String, issuedAt: (r["issuedAt"] as! NSNumber).int64Value)
-        XCTAssertTrue(DebugAccess.verify(revoke, signatureHex: obj["signatureHex"] as! String, pub: admin.publicKey.rawRepresentation))
+        let revoke = try XCTUnwrap(commander.sent.last)
+        XCTAssertEqual(revoke.op, "debug.revoke")
+        XCTAssertEqual(revoke.payload["grantId"]?.string?.count, 32, "an id for the audit")
     }
 
     func test_refusesWithoutAKeyBeforeSigning() async {
-        let client = mock()
-        let m = vm(client)
+        let (commander, _) = world()
+        let m = vm(commander)
         await m.turnOn()
         XCTAssertEqual(m.error, "Debug access needs an SSH public key.")
         m.keyText = "not a key"
         await m.turnOn()
         XCTAssertEqual(m.error, "That isn't an SSH public key this server can use.")
-        XCTAssertTrue(client.debugAccessBodies.isEmpty)
+        XCTAssertTrue(commander.sent.isEmpty)
         XCTAssertTrue(grantPrompts.isEmpty, "A bad key is refused before Face ID.")
     }
 
     func test_showsTheBoxSentence() async {
-        let client = mock()
-        let m = vm(client, domain: "other.bright-maple.flagship.services")
+        let (commander, _) = world()
+        commander.nextError = BoxCommandRefusal(code: "debug-refused", status: 400, detail: "debug access can be on for at most 7 days at a time")
+        let m = vm(commander)
         m.keyText = key
         await m.turnOn()
-        XCTAssertEqual(m.error, "That debug access grant is for another server.")
+        XCTAssertEqual(m.error, "Debug access can be on for at most 7 days at a time.")
     }
 
-    func test_nonAdminDeviceCantChangeIt() async {
-        let client = mock()
-        let m = vm(client, canManage: false)
+    func test_aDeviceWithoutThePermissionIsToldSo() async {
+        let (commander, _) = world()
+        commander.allowed = false
+        let m = vm(commander, canManage: nil)
+        XCTAssertFalse(m.canManage, "the card reads the credential's permission")
         m.keyText = key
         await m.turnOn()
         await m.turnOff()
-        XCTAssertTrue(client.debugAccessBodies.isEmpty)
-        XCTAssertTrue(grantPrompts.isEmpty && revokePrompts.isEmpty, "No prompt on a device that can't change it.")
+        XCTAssertTrue(commander.sent.isEmpty)
+        XCTAssertTrue(grantPrompts.isEmpty, "No prompt on a device that can't change it.")
         XCTAssertEqual(DebugAccessViewModel.adminOnly, "Only an admin device can turn debug access on or off.")
     }
 
+    func test_theBoxRefusingThePermissionReadsAsAdminOnly() async {
+        let (commander, _) = world()
+        commander.nextError = BoxCommandRefusal(code: "permission-denied", status: 403)
+        let m = vm(commander)
+        m.keyText = key
+        await m.turnOn()
+        XCTAssertEqual(m.error, DebugAccessViewModel.adminOnly)
+    }
+
     func test_anEndedGrantIsOff() {
-        let m = vm(mock())
+        let m = vm(MockBoxCommander())
         m.adopt(DebugAccessView(on: true, expiresAt: clock - 1, keyFingerprint: "SHA256:x", grantedBy: "admin"))
         XCTAssertFalse(m.isOn)
         XCTAssertNil(m.bannerText)

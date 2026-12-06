@@ -11,7 +11,6 @@ public struct QuantumSafetyScreen: View {
     @State private var browserAnswer: [String: Bool] = [:]
     @State private var connectorBlocked: [String: [String: Bool]] = [:]
     @State private var confirmLeave: String?
-    @Environment(\.secretMailboxClient) private var mailbox
 
     public init(viewModel: QuantumSafetyViewModel) { self.viewModel = viewModel }
 
@@ -131,7 +130,7 @@ public struct QuantumSafetyScreen: View {
                     Label(m, systemImage: "circle").font(FS.font.caption()).foregroundColor(c.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 if s.replayed.map({ QuantumSafety.defaultStrictEligible($0.state) }) ?? true {
-                    Button("Turn on now") { Task { await viewModel.applyDefaults(interactive: true, mailbox: mailbox) } }
+                    Button("Turn on now") { Task { await viewModel.applyDefaults(interactive: true) } }
                         .disabled(viewModel.busy)
                         .accessibilityIdentifier("qs-turn-on-now-\(s.fqdn)")
                 }

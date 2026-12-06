@@ -27,9 +27,9 @@ public protocol ServerMigrationClient: Sendable {
     /// Phase 4 — admin-signed confirm-ready (409 unless the session is pre-seeded).
     func confirmReady(serverDomain: String, body: MigrationControlBody) async throws
 
-    /// Phase 5 — freeze: EXACTLY the graceful-decommission deposit (the eviction
-    /// lane reused verbatim), posted to the session-validated freeze route.
-    func freeze(serverDomain: String, body: DecommissionDepositBody) async throws
+    /// Phase 5 — freeze: the owner's `server.decommission` command v1 (`after-migrate`; Q01 P31), posted to the
+    /// session-validated freeze route, which hands it to the box command lane.
+    func freeze(serverDomain: String, command: JSONObjectData) async throws
 
     /// Abort — allowed at every phase before take-over; 409 after (the point of
     /// no return).
@@ -192,8 +192,10 @@ public final class LiveServerMigrationClient: ServerMigrationClient, @unchecked 
         _ = try await post(serverDomain, "migration/confirm-ready", body: try JSONEncoder().encode(body))
     }
 
-    public func freeze(serverDomain: String, body: DecommissionDepositBody) async throws {
-        _ = try await post(serverDomain, "migration/freeze", body: try JSONEncoder().encode(body))
+    private struct FreezeBody: Encodable { let command: JSONObjectData }
+
+    public func freeze(serverDomain: String, command: JSONObjectData) async throws {
+        _ = try await post(serverDomain, "migration/freeze", body: try JSONEncoder().encode(FreezeBody(command: command)))
     }
 
     public func abortMigration(serverDomain: String, body: MigrationControlBody) async throws {
@@ -238,7 +240,7 @@ public final class MockServerMigrationClient: ServerMigrationClient, @unchecked 
     public var nextAbortError: Error?
     public private(set) var starts: [(serverDomain: String, body: MigrationStartBody)] = []
     public private(set) var confirms: [(serverDomain: String, body: MigrationControlBody)] = []
-    public private(set) var freezes: [(serverDomain: String, body: DecommissionDepositBody)] = []
+    public private(set) var freezes: [(serverDomain: String, command: JSONObjectData)] = []
     public private(set) var aborts: [(serverDomain: String, body: MigrationControlBody)] = []
     public private(set) var fetches: [String] = []
     /// Gym: walk the session through its phases as `.com` would (start →
@@ -268,10 +270,9 @@ public final class MockServerMigrationClient: ServerMigrationClient, @unchecked 
         confirms.append((serverDomain, body))
         if scripted, let s = session { session = s.moved(to: "ready") }
     }
-    public func freeze(serverDomain: String, body: DecommissionDepositBody) async throws {
+    public func freeze(serverDomain: String, command: JSONObjectData) async throws {
         if let e = nextFreezeError { nextFreezeError = nil; throw e }
-        try MockOrderSigners.shared.require(.sensitive, kind: "server-decommission", signatureHex: body.signature, payload: body)
-        freezes.append((serverDomain, body))
+        freezes.append((serverDomain, command))
         if scripted, let s = session { session = s.moved(to: "freezing") }
     }
     public func abortMigration(serverDomain: String, body: MigrationControlBody) async throws {

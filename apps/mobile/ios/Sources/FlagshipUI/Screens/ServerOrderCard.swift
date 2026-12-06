@@ -7,8 +7,7 @@ import FlagshipCore
 /// Home, so back on Home the server is already first.
 struct ServerOrderCard: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.secretMailboxClient) private var mailbox
-    @Environment(\.podScreensClients) private var podClients
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
     @Environment(ToastCenter.self) private var toasts
 
@@ -74,7 +73,7 @@ struct ServerOrderCard: View {
         guard !working else { return }
         working = true
         defer { working = false }
-        switch await ServerOrderSaver(app: app, mailbox: mailbox, clients: podClients).makeLeader(podId: pod.podId) {
+        switch await ServerOrderSaver(app: app, commander: commander).makeLeader(podId: pod.podId) {
         case .saved, .local:
             toasts.success(String(localized: "\(pod.name) is now first in your order."))
         case .superseded:

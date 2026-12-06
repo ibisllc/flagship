@@ -57,7 +57,7 @@ public final class ServerBackupsViewModel {
     private let clients: PodScreensClientFactory
     private let mintKeys: @Sendable (Int, String) async throws -> ([ArchiveKey], Curve25519.Signing.PrivateKey)
     private let canMintSilently: @Sendable () -> Bool
-    private let policySigner: @Sendable (String) async throws -> Curve25519.Signing.PrivateKey
+    private let commander: any BoxCommanding
     private let now: () -> Int64
     /// The account's plan and whether `.com` has Flagship Vault open: `(pro, vaultOpen)`, nil when it can't be read.
     private let planInfo: @Sendable () async -> (pro: Bool, vaultOpen: Bool)?
@@ -82,9 +82,9 @@ public final class ServerBackupsViewModel {
         serverFqdn: String,
         isAdminDevice: Bool,
         clients: PodScreensClientFactory,
+        commander: any BoxCommanding,
         mintKeys: (@Sendable (Int, String) async throws -> ([ArchiveKey], Curve25519.Signing.PrivateKey))? = nil,
         canMintSilently: (@Sendable () -> Bool)? = nil,
-        policySigner: (@Sendable (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         planInfo: (@Sendable () async -> (pro: Bool, vaultOpen: Bool)?)? = nil,
         openVault: (@Sendable (_ writerPub: String) async throws -> (vaultId: String, slot: String))? = nil,
@@ -101,7 +101,7 @@ public final class ServerBackupsViewModel {
             return (r.keys, r.signer)
         }
         self.canMintSilently = canMintSilently ?? { Keystore.canMintServerArchiveKeysSilently }
-        self.policySigner = policySigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
+        self.commander = commander
         self.now = now
         self.planInfo = planInfo ?? { nil }
         self.openVault = openVault
@@ -211,11 +211,11 @@ public final class ServerBackupsViewModel {
         actionError = nil
         let c = await clients.client(forFqdn: serverFqdn)
         do {
-            _ = try await c.savedBackupsRun()
-        } catch let e where BoxSentence.code(e) == "no-keys" && isAdminDevice {
+            try await sendBackupNow()
+        } catch let e where Self.refusalCode(e) == "no-keys" && isAdminDevice {
             await depositKeys()
             guard actionError == nil else { return }
-            do { _ = try await c.savedBackupsRun() } catch {
+            do { try await sendBackupNow() } catch {
                 actionError = message(error)
                 return
             }
@@ -367,11 +367,13 @@ public final class ServerBackupsViewModel {
         defer { savingPolicy = false }
         policyError = nil
         do {
-            let order = BackupPolicyOrder.make(serverDomain: serverFqdn, policy: kind, reserveBytes: reserveBytes, issuedAt: now(), vault: vault)
-            let key = try await policySigner(String(localized: "Change the backup policy of \(serverFqdn)"))
-            let sig = try key.signature(for: try order.canonicalBytes())
+            // The limit is the phone's reserve on a phone policy and 0 for every other one (the box sets the rest).
+            _ = try await commander.send(BoxCommandRequest(
+                op: "server.backup-policy", serverDomain: serverFqdn,
+                payload: ["policy": .string(kind), "limitBytes": .int(kind == "phone" ? reserveBytes : 0), "vault": .bool(vault)],
+                delivery: .box, reason: String(localized: "Change the backup policy of \(serverFqdn)")))
             let c = await clients.client(forFqdn: serverFqdn)
-            policy = try await c.setBackupPolicy(BackupPolicyRequest(order: order, signatureHex: HexUtil.encode(sig)))
+            policy = try await c.backupPolicy()
             if let v = try? await c.savedBackups() { saved = v }
             rememberForPhone()
             await setUpVault()
@@ -517,7 +519,22 @@ public final class ServerBackupsViewModel {
         phoneCopyURL = c.map { phoneStore.url(of: $0, server: serverFqdn) }
     }
 
+    /// "Back up now" is a `server.backup-now` command (Q01 P31): the box starts the run and answers at once.
+    private func sendBackupNow() async throws {
+        _ = try await commander.send(BoxCommandRequest(
+            op: "server.backup-now", serverDomain: serverFqdn, delivery: .box,
+            reason: String(localized: "Back up \(serverFqdn)")))
+    }
+
+    /// The `code` of a refusal of a command or of a request to the box (`no-keys`, `over-backup-limit`, ...).
+    static func refusalCode(_ error: Error) -> String? {
+        (error as? BoxCommandRefusal)?.code ?? BoxSentence.code(error)
+    }
+
     private func message(_ error: Error) -> String {
+        if let r = error as? BoxCommandRefusal {
+            return r.code == "permission-denied" || r.code == "no-credential" ? Self.adminOnly : (r.errorDescription ?? BoxSentence.of(error))
+        }
         if let e = error as? ArchiveDownloader.DownloadError { return e.errorDescription ?? String(localized: "The download didn't finish.") }
         if let e = error as? ServerBackupBundle.BundleError { return e.errorDescription ?? String(localized: "The backup file is damaged.") }
         return BoxSentence.of(error)

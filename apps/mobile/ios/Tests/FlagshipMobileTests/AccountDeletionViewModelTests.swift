@@ -14,7 +14,8 @@ import CryptoKit
 ///   - the local key wipe + drop-to-Welcome happen ONLY after a 200;
 ///   - a 403 "last device" (the authoritative backstop) surfaces a plain
 ///     message and NEVER wipes;
-///   - both signed orders verify under the owner IRK.
+///   - the account order verifies under the owner IRK and the content wipe is a
+///     `server.self-delete` command signed with the phone's credential.
 ///
 /// The VM is fully injectable, so this runs with NO biometric / Keychain: a
 /// fixed signer key, a recording `wipe`, a recording `onWiped`, and the
@@ -27,12 +28,14 @@ final class AccountDeletionViewModelTests: XCTestCase {
         server: MockFlagshipServerClient,
         irk: Curve25519.Signing.PrivateKey,
         username: String? = "alice",
+        commander: MockBoxCommander = MockBoxCommander(),
         wiped: @escaping () -> Void,
         onWiped: @escaping () -> Void
     ) -> AccountDeletionViewModel {
         AccountDeletionViewModel(
             server: server,
             username: { username },
+            commander: commander,
             signer: { _ in irk },
             wipe: { wiped() },
             onWiped: { onWiped() }
@@ -58,7 +61,8 @@ final class AccountDeletionViewModelTests: XCTestCase {
         let server = MockFlagshipServerClient(); server.simulatedLatency = 0
         let irk = Curve25519.Signing.PrivateKey()
         var didWipe = false
-        let vm = makeVM(server: server, irk: irk, wiped: { didWipe = true }, onWiped: {})
+        let commander = MockBoxCommander()
+        let vm = makeVM(server: server, irk: irk, commander: commander, wiped: { didWipe = true }, onWiped: {})
 
         await vm.run(alsoDeleteServerContent: true)
 
@@ -67,7 +71,7 @@ final class AccountDeletionViewModelTests: XCTestCase {
         let servers = try XCTUnwrap(bundle.serversSelfDelete, "opt-in must bundle the servers order")
         XCTAssertTrue(didWipe)
 
-        // Both orders re-verify under the owner IRK over the exact canonical bytes.
+        // The account order re-verifies under the owner IRK over the exact canonical bytes.
         let acct = bundle.accountSelfDelete
         let acctBytes = AccountSelfDeleteOrder(
             username: acct.request.username, issuedAt: acct.request.issuedAt
@@ -75,14 +79,25 @@ final class AccountDeletionViewModelTests: XCTestCase {
         let acctSig = try XCTUnwrap(HexUtil.decode(acct.signature))
         XCTAssertTrue(irk.publicKey.isValidSignature(acctSig, for: acctBytes))
 
-        let serversBytes = ServersSelfDeleteOrder(
-            username: servers.request.username, issuedAt: servers.request.issuedAt
-        ).canonicalBytes()
-        let serversSig = try XCTUnwrap(HexUtil.decode(servers.signature))
-        XCTAssertTrue(irk.publicKey.isValidSignature(serversSig, for: serversBytes))
+        // The content wipe is the account's `server.self-delete` command, bundled as it was signed.
+        let sent = try XCTUnwrap(commander.sent.first)
+        XCTAssertEqual(sent.op, "server.self-delete")
+        XCTAssertNil(sent.serverDomain, "every server of the account runs it")
+        XCTAssertEqual(sent.payload["reason"], "account-delete")
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(servers)) as? [String: Any])
+        XCTAssertEqual((wire["command"] as? [String: Any])?["op"] as? String, "server.self-delete")
+    }
 
-        // Both orders commit to the same issuedAt (one atomic bundle).
-        XCTAssertEqual(acct.request.issuedAt, servers.request.issuedAt)
+    func test_optIn_aRefusedCommandStopsBeforeAnythingIsSent() async throws {
+        let server = MockFlagshipServerClient(); server.simulatedLatency = 0
+        let commander = MockBoxCommander()
+        commander.allowed = false
+        var didWipe = false
+        let vm = makeVM(server: server, irk: Curve25519.Signing.PrivateKey(), commander: commander, wiped: { didWipe = true }, onWiped: {})
+        await vm.run(alsoDeleteServerContent: true)
+        XCTAssertEqual(vm.phase, .failed("This device isn't allowed to do that. Ask an admin device."))
+        XCTAssertTrue(server.selfDeleteBundles.isEmpty)
+        XCTAssertFalse(didWipe)
     }
 
     func test_403LastDevice_surfacesBackstop_andNeverWipes() async throws {

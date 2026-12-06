@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import CryptoKit
+import Flagship
 import FlagshipAPI
 import FlagshipCore
 
@@ -35,6 +36,15 @@ extension GymSweepSeams {
     static let gymFirewallReason = "its internet firewall isn't running: nftables isn't installed"
     static let gymGvisorReason = "runsc failed its test container"
 
+    /// The mock box's side of the owner commands (Q01 P31): what each op does to the mock world, as the box would.
+    /// A device that isn't an admin one is refused as the real gate refuses it.
+    static func commandWorld(_ app: AppState, _ mocks: GymMocks) {
+        let commander = mocks.commander
+        commander.allowed = Keystore.isAdminDevice
+        commander.nextError = nil
+        commander.attach(to: mocks.screens, perServer: { GymSweepSeams.podClient(forFqdn: $0) as? MockScreensClient })
+    }
+
     /// Server seams for GymSweepServerTests.
     static func server(_ args: [String], _ app: AppState, _ mocks: GymMocks) {
         // Every launch: what the server page's cards read from their mocks.
@@ -43,6 +53,7 @@ extension GymSweepSeams {
             FrontPageOption(urlLabel: "wiki", name: String(localized: "Wiki")),
         ]
         mocks.lockPower.journalLines = ["gym: flagship-daemon started", "gym: serving 2 apps"]
+        commandWorld(app, mocks)
         mocks.migration.scripted = true
 
         // `-smoke-apps-name-lookup-miss`: the phone's router cached "no such name" for

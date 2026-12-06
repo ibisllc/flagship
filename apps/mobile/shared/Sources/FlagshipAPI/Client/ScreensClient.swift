@@ -168,11 +168,6 @@ public protocol ScreensClient: Sendable {
     /// `POST /api/build/apps/<id>/sync`: compare an imported app with its upstream and open a build
     /// holding the merge. Nothing goes live until the owner deploys that build.
     func appSync(serviceId: String, _ req: AppSyncRequest) async throws -> AppSyncResponse
-    /// `POST /api/screens/server-order` (docs/server-order.md): hand the box
-    /// the owner's signed server order; it answers with the one it now holds.
-    /// An older box answers 404 and gets the order from `.com` instead.
-    @discardableResult
-    func deliverServerOrder(_ order: SignedServerOrderWire) async throws -> ServerOrderAck
     /// `POST /api/screens/serving` (serving-wiring.md section 3): hand the box the owner's serving
     /// policy, leases and delegations; it verifies each under its pinned admin key before keeping it.
     func postServing(_ body: BoxServingPost) async throws
@@ -195,14 +190,11 @@ public protocol ScreensClient: Sendable {
     func allowCompanionBuild(request: [String: Any], signatureHex: String) async throws
     func endCompanionDelegation(sessionId: String, serviceRef: String) async throws
     func revokeServicePermission(serviceId: String, grantId: String?) async throws -> PermissionRevokeResult
-    func debugAccessGrant(body: String) async throws -> DebugAccessChange
     /// N14: the security sliver's lines, and the owner's answer to a waiting publisher key (N11).
     func securitySliver() async throws -> SecuritySliverResponse
     func publisherState(serviceId: String) async throws -> WaitingPublisherResponse
     func trustPublisher(serviceId: String, trust: PublisherTrust, signatureHex: String) async throws
     func rejectPublisher(serviceId: String) async throws
-    /// `POST /api/screens/debug-access/revoke {revoke, signatureHex}`.
-    func debugAccessRevoke(body: String) async throws -> DebugAccessChange
     /// `POST /api/screens/box-release {order, signatureHex, pqSignature?}`: wipes a retail box.
     func releaseBox(body: Data) async throws
     /// `GET /api/screens/direct-access` (docs/direct-access-and-domains.md §7).
@@ -352,13 +344,9 @@ public protocol ScreensClient: Sendable {
     func savedBackupsSetSchedule(_ schedule: BackupSchedule) async throws -> SavedBackupsView
     /// An admin device's signed `flagship/server-archive-keys/v1` batch.
     func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView
-    /// Back up now into the list: 202 `{archiveId}`; 409 `code: no-keys` with an empty pool.
-    func savedBackupsRun() async throws -> SavedBackupRunResponse
     func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView
     /// The server's backup policy and the size limit it puts on app data.
     func backupPolicy() async throws -> BackupPolicyView
-    /// A signed `flagship/backup-policy/v1` (409 `code: over-backup-limit` when the server holds more).
-    func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView
     /// `GET /api/screens/vault`: the box's writer key, the vault id and slot it writes, its state.
     func boxVault() async throws -> VaultBoxStatus
     /// `POST /api/screens/vault/config`: the box writes its slot from now on.
@@ -598,12 +586,6 @@ public extension ScreensClient {
     func revokeServicePermission(serviceId: String, grantId: String?) async throws -> PermissionRevokeResult {
         throw ScreensClientError.notImplemented("permissions")
     }
-    func debugAccessGrant(body: String) async throws -> DebugAccessChange {
-        throw ScreensClientError.notImplemented("debug access")
-    }
-    func debugAccessRevoke(body: String) async throws -> DebugAccessChange {
-        throw ScreensClientError.notImplemented("debug access")
-    }
     func releaseBox(body: Data) async throws { throw ScreensClientError.notImplemented("release this box") }
     func directAccess() async throws -> DirectAccess.View { throw ScreensClientError.notImplemented("direct access") }
     func setDirectAccess(_ signed: DirectAccess.SignedOrder) async throws -> DirectAccess.Change {
@@ -735,9 +717,6 @@ public extension ScreensClient {
     func appSync(serviceId: String, _ req: AppSyncRequest) async throws -> AppSyncResponse {
         throw ScreensClientError.notImplemented("upstream sync")
     }
-    func deliverServerOrder(_ order: SignedServerOrderWire) async throws -> ServerOrderAck {
-        throw ScreensClientError.notImplemented("server order")
-    }
     func postServing(_ body: BoxServingPost) async throws {
         throw ScreensClientError.notImplemented("serving")
     }
@@ -832,16 +811,10 @@ public extension ScreensClient {
     func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView {
         throw ScreensClientError.notImplemented("saved backups")
     }
-    func savedBackupsRun() async throws -> SavedBackupRunResponse {
-        throw ScreensClientError.notImplemented("saved backups")
-    }
     func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView {
         throw ScreensClientError.notImplemented("saved backups")
     }
     func backupPolicy() async throws -> BackupPolicyView {
-        throw ScreensClientError.notImplemented("backup policy")
-    }
-    func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView {
         throw ScreensClientError.notImplemented("backup policy")
     }
     func boxVault() async throws -> VaultBoxStatus {

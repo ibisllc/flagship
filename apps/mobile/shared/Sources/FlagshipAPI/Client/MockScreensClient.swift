@@ -54,15 +54,18 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         let newer = "4b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
         let older = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"
         let latest = ReleaseEntry(commit: newer, releaseId: "mock-new", tag: "v0.0.0-2026-10-11-4b1e0c9d",
-                                  endorsedAt: "2026-10-11T12:00:00.000Z", relation: "newer")
+                                  endorsedAt: "2026-10-11T12:00:00.000Z", relation: "newer",
+                                  endorsementDigest: String(repeating: "4b", count: 32))
         return ReleaseCatalogResponse(
             checkedAt: Int64(Date().timeIntervalSince1970 * 1000), currentCommit: running, latest: latest,
             releases: [
                 latest,
                 ReleaseEntry(commit: running, releaseId: "mock-cur", tag: "v0.0.0-2026-10-10-9f2c1ab3",
-                             endorsedAt: "2026-10-10T12:00:00.000Z", relation: "current"),
+                             endorsedAt: "2026-10-10T12:00:00.000Z", relation: "current",
+                             endorsementDigest: String(repeating: "9f", count: 32)),
                 ReleaseEntry(commit: older, releaseId: "mock-old", tag: "v0.0.0-2026-10-09-1a2b3c4d",
-                             endorsedAt: "2026-10-09T12:00:00.000Z", relation: "older"),
+                             endorsedAt: "2026-10-09T12:00:00.000Z", relation: "older",
+                             endorsementDigest: String(repeating: "1a", count: 32)),
             ],
             stale: nil)
     }
@@ -287,30 +290,14 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         return PermissionRevokeResult(revoked: cur.grants.count - left.count)
     }
 
-    public func debugAccessGrant(body: String) async throws -> DebugAccessChange {
+    /// A `debug.grant` command the mock box ran (Q01 P31): the box's own checks, then the view it now reports.
+    public func applyDebugGrant(sshPublicKey key: String, endsAt: Int64, now: Int64) async throws -> DebugAccessChange {
         try await tick()
-        debugAccessBodies.append(body)
-        guard let obj = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any],
-              let g = obj["grant"] as? [String: Any] else {
-            throw Self.refuse(400, String(localized: "That debug access grant can't be read."))
-        }
-        if g["sshAuthorizedKey"] != nil {
-            throw Self.refuse(422, String(localized: "This debug access grant is from an older app. Update the app and turn debug access on again."))
-        }
-        guard let domain = g["serverDomain"] as? String, let key = g["sshPublicKey"] as? String,
-              let issued = (g["issuedAt"] as? NSNumber)?.int64Value,
-              let expires = (g["expiresAt"] as? NSNumber)?.int64Value else {
-            throw Self.refuse(400, String(localized: "That debug access grant can't be read."))
-        }
         if key.isEmpty { throw Self.refuse(422, String(localized: "Debug access needs an SSH public key.")) }
         guard let fp = Self.mockFingerprint(key) else { throw Self.refuse(422, String(localized: "That isn't an SSH public key this server can use.")) }
-        if expires - issued > 7 * 24 * 3600 * 1000 { throw Self.refuse(422, String(localized: "Debug access can be on for at most 7 days at a time.")) }
-        if domain.lowercased() != mockFqdn { throw Self.refuse(422, String(localized: "That debug access grant is for another server.")) }
-        guard let sig = obj["signatureHex"] as? String, sig.count == 128 else {
-            throw Self.refuse(403, String(localized: "This server takes debug access only from an admin device of this account."))
-        }
-        let wasOn = debugAccessView(now: issued).on
-        let v = DebugAccessView(on: true, expiresAt: expires, keyFingerprint: fp, grantedBy: "admin")
+        if endsAt - now > 7 * 24 * 3600 * 1000 { throw Self.refuse(422, String(localized: "Debug access can be on for at most 7 days at a time.")) }
+        let wasOn = debugAccessView(now: now).on
+        let v = DebugAccessView(on: true, expiresAt: endsAt, keyFingerprint: fp, grantedBy: "admin")
         debugAccessByPod[podContext] = v
         return DebugAccessChange(ok: true, change: wasOn ? "renewed" : "granted", debugAccess: v)
     }
@@ -322,20 +309,11 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         }
     }
 
-    public func debugAccessRevoke(body: String) async throws -> DebugAccessChange {
+    /// A `debug.revoke` command the mock box ran.
+    public func applyDebugRevoke(now: Int64) async throws -> DebugAccessChange {
         try await tick()
-        debugAccessBodies.append(body)
-        guard let obj = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any],
-              let r = obj["revoke"] as? [String: Any], let domain = r["serverDomain"] as? String,
-              let issued = (r["issuedAt"] as? NSNumber)?.int64Value else {
-            throw Self.refuse(400, String(localized: "That request to turn off debug access can't be read."))
-        }
-        if domain.lowercased() != mockFqdn { throw Self.refuse(422, String(localized: "That request is for another server.")) }
-        guard let sig = obj["signatureHex"] as? String, sig.count == 128 else {
-            throw Self.refuse(403, String(localized: "This server takes debug access only from an admin device of this account."))
-        }
-        let wasOn = debugAccessView(now: issued).on
-        let v = DebugAccessView(on: false, lastEnded: wasOn ? .init(at: issued, why: "revoked") : debugAccessByPod[podContext]?.lastEnded)
+        let wasOn = debugAccessView(now: now).on
+        let v = DebugAccessView(on: false, lastEnded: wasOn ? .init(at: now, why: "revoked") : debugAccessByPod[podContext]?.lastEnded)
         debugAccessByPod[podContext] = v
         return DebugAccessChange(ok: true, change: wasOn ? "revoked" : "unchanged", debugAccess: v)
     }
@@ -1213,10 +1191,6 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         accessEventContinuations.forEach { $0.yield(()) }
     }
 
-    /// Server orders handed to this box; it holds the newest.
-    public private(set) var deliveredServerOrders: [SignedServerOrderWire] = []
-    public var deliverServerOrderError: Error?
-
     /// The app-name grant this mock box holds (`issuedAt`, signature hex), nil for none.
     public var serverWildcardGrant: (issuedAt: Int64, signatureHex: String)?
     public func serverWildcardGrantStatus() async throws -> Bool {
@@ -1228,15 +1202,6 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         try await tick()
         serverWildcardGrant = (issuedAt, signatureHex)
         GymProbe.note("app-name grant delivered")
-    }
-
-    @discardableResult
-    public func deliverServerOrder(_ order: SignedServerOrderWire) async throws -> ServerOrderAck {
-        try await tick()
-        if let deliverServerOrderError { throw deliverServerOrderError }
-        try MockOrderSigners.shared.require(.sensitive, kind: "server-order", signatureHex: order.signature, payload: order)
-        deliveredServerOrders.append(order)
-        return ServerOrderAck(heldIssuedAt: deliveredServerOrders.map(\.order.issuedAt).max() ?? 0)
     }
 
     /// The box's push-alert setting; nil answers 404 like an older box.
@@ -2397,38 +2362,25 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         return policyView()
     }
 
-    public func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView {
+    /// A `server.backup-policy` command the mock box ran (Q01 P31): the box's checks, then the view it now reports.
+    public func applyBackupPolicy(policy: String, reserveBytes: Int64, vault: Bool, now: Int64) async throws -> BackupPolicyView {
         try await tick()
-        let o = req.order
         // The box's FLAGSHIP_PEER_BACKUP gate (off at GA): a server not already on Peer can't choose it.
-        if policyCurrent.policy != "peer", o.policy == "peer", !BackupFeatures.peerBackup {
+        if policyCurrent.policy != "peer", policy == "peer", !BackupFeatures.peerBackup {
             GymProbe.note("refused backup-policy peer")
             throw Self.refusal(409, "Backups on other servers aren't available yet. Choose another policy.", code: "peer-backup-not-available")
         }
-        let valid = ["phone", "peer", "cluster", "none"].contains(o.policy) && !o.serverDomain.isEmpty
-            && (o.policy == "phone" ? o.phoneReserveBytes > 0 : o.phoneReserveBytes == 0) && o.issuedAt >= 0
-        if valid, let limit = limitBytes(BackupPolicyCurrent(policy: o.policy, phoneReserveBytes: o.phoneReserveBytes)),
-           policyUsedBytes > limit {
-            let sentence = o.policy == "phone"
+        let valid = ["phone", "peer", "cluster", "none"].contains(policy) && (policy == "phone" ? reserveBytes > 0 : reserveBytes == 0)
+        if valid, let limit = limitBytes(BackupPolicyCurrent(policy: policy, phoneReserveBytes: reserveBytes)), policyUsedBytes > limit {
+            let sentence = policy == "phone"
                 ? String(localized: "This server holds \(Self.formatGb(policyUsedBytes)) of app data, more than the \(Self.formatGb(limit)) your device would keep. Reserve at least \(Self.formatGb(policyUsedBytes)) on that device, or remove apps or data first.")
                 : String(localized: "This server holds \(Self.formatGb(policyUsedBytes)) of app data, more than a third of its disk (\(Self.formatGb(limit))), which is all a server may use with peer backups. Remove apps or data first, or choose another policy.")
             GymProbe.note("refused backup-policy over limit")
             throw Self.refusal(409, sentence, code: "over-backup-limit")
         }
         guard valid else { throw Self.refusal(400, "that backup policy is malformed") }
-        do {
-            try MockOrderSigners.shared.require(.sensitive, kind: "backup-policy", signatureHex: req.signatureHex, payload: o)
-        } catch {
-            throw Self.refusal(403, "only an admin device of this account can set the backup policy")
-        }
-        if let held = policyCurrent.issuedAt, o.issuedAt <= held {
-            if o.issuedAt == held { return policyView() }
-            throw Self.refusal(409, "a newer backup policy is already set on this server")
-        }
-        policyOrders.append(req)
-        policyCurrent = BackupPolicyCurrent(policy: o.policy, phoneReserveBytes: o.phoneReserveBytes, issuedAt: o.issuedAt,
-                                            vault: o.vault == true ? true : nil)
-        GymProbe.note("set backup-policy \(o.policy) \(o.phoneReserveBytes)")
+        policyCurrent = BackupPolicyCurrent(policy: policy, phoneReserveBytes: reserveBytes, issuedAt: now, vault: vault ? true : nil)
+        GymProbe.note("set backup-policy \(policy) \(reserveBytes)")
         return policyView()
     }
 

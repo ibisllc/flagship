@@ -1311,7 +1311,6 @@
   "%@ can no longer use this server's AI model.": "%@ darf das KI-Modell dieses Servers nicht mehr verwenden.",
   "Lock and turn off %@": "%@ sperren und ausschalten",
   "Lock and restart %@": "%@ sperren und neu starten",
-  "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.": "Dieser Server ließ sich beim Boot-Dienst nicht sperren, daher wurde er nicht neu gestartet. Stattdessen herunterfahren? Er wird gesperrt, sobald der Dienst antwortet.",
   "Lock %@": "%@ sperren",
   "Resume %@": "%@ fortsetzen",
   "Lock and turn off": "Sperren und ausschalten",
@@ -1320,7 +1319,6 @@
   "Power": "Ein/Aus",
   "Powering off…": "Wird ausgeschaltet …",
   "Shut down": "Herunterfahren",
-  "Keep running": "Weiterlaufen lassen",
   "Locked: this server can't unlock itself. It will ask you to approve its next start. This lock stops the boot service from handing out the unlock key. It cannot take back a key or data already copied from a running server, and a server running changed software can ignore it.": "Gesperrt: Dieser Server kann sich nicht selbst entsperren. Er bittet dich, seinen nächsten Start zu genehmigen. Diese Sperre hindert den Boot-Dienst daran, den Entsperrschlüssel herauszugeben. Sie kann keinen Schlüssel und keine Daten zurückholen, die bereits von einem laufenden Server kopiert wurden, und ein Server mit veränderter Software kann sie ignorieren.",
   "Resume (allow auto-unlock again)": "Fortsetzen (automatische Entsperrung wieder erlauben)",
   "Couldn't resume right now. Try again.": "Fortsetzen ist gerade nicht möglich. Versuche es erneut.",
@@ -4548,5 +4546,14 @@
   "It may still have copies of:": "Es könnte noch Kopien davon haben:",
   "Only an admin device of this account can change other devices.": "Nur ein Admin-Gerät dieses Kontos kann andere Geräte ändern.",
   "Remove this device from your account": "Dieses Gerät aus deinem Konto entfernen",
-  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel."
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel.",
+  "The server is waiting for the latest account state. Try again in a minute.": "Der Server wartet auf den neuesten Kontostand. Versuche es in einer Minute erneut.",
+  "This device isn't allowed to do that. Ask an admin device.": "Dieses Gerät darf das nicht. Frag ein Admin-Gerät.",
+  "This is already running on the server.": "Das läuft bereits auf dem Server.",
+  "The server restarted while doing this. Check the server, then try again.": "Der Server wurde dabei neu gestartet. Prüfe den Server und versuche es dann erneut.",
+  "This request is too old. Try again.": "Diese Anfrage ist zu alt. Versuche es erneut.",
+  "This server doesn't support that yet. Update the server first.": "Dieser Server unterstützt das noch nicht. Aktualisiere zuerst den Server.",
+  "This server isn't in the account yet. Try again in a minute.": "Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut.",
+  "The server refused this (%@).": "Der Server hat das abgelehnt (%@).",
+  "This server didn't list that release. Update the release list and try again.": "Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut."
 }

@@ -12,6 +12,7 @@ public struct HomeTab: View {
     @Environment(\.secretMailboxClient) private var mailbox
     @Environment(\.leadsClient) private var leads
     @Environment(\.podScreensClients) private var podClients
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
     @Environment(DeepLinker.self) private var linker
     @Environment(ToastCenter.self) private var toasts
@@ -631,7 +632,7 @@ public struct HomeTab: View {
     /// Save a new server order (docs/server-order.md). The list already
     /// shows it; on failure `ServerOrderSaver` puts the old one back.
     private func saveServerOrder(_ run: (ServerOrderSaver) async -> ServerOrderSaver.Outcome) async {
-        switch await run(ServerOrderSaver(app: app, mailbox: mailbox, clients: podClients)) {
+        switch await run(ServerOrderSaver(app: app, commander: commander)) {
         case .saved, .local:
             break
         case .superseded:

@@ -8,7 +8,9 @@ import FlagshipAPI
 /// key (the admin root; the IRK only on a box with none pinned).
 ///
 ///   flagship/debug-access/v2|<serverDomain>|<sshPublicKey>|<issuedAt>|<expiresAt>
-///   flagship/debug-access-revoke/v1|<serverDomain>|<issuedAt>
+///
+/// Only the create-time grant that rides the recipe uses this form now: turning debug access on, renewing and
+/// turning it off are `debug.grant` / `debug.revoke` commands (`BoxCommand.swift`; Q01 P31).
 ///
 /// Pinned by packages/protocol/test-vectors/debug-access/vectors.json.
 public enum DebugAccess {
@@ -57,15 +59,6 @@ public enum DebugAccess {
             self.sshPublicKey = sshPublicKey
             self.issuedAt = issuedAt
             self.expiresAt = expiresAt
-        }
-    }
-
-    public struct Revoke: Codable, Equatable, Sendable {
-        public let serverDomain: String
-        public let issuedAt: Int64
-        public init(serverDomain: String, issuedAt: Int64) {
-            self.serverDomain = serverDomain
-            self.issuedAt = issuedAt
         }
     }
 
@@ -135,11 +128,6 @@ public enum DebugAccess {
         return Data("flagship/debug-access/v2|\(g.serverDomain)|\(g.sshPublicKey)|\(g.issuedAt)|\(g.expiresAt)".utf8)
     }
 
-    public static func canonicalBytes(_ r: Revoke) throws -> Data {
-        guard fieldOK(r.serverDomain) else { throw Refusal.problem(String(localized: "That request can't be signed.")) }
-        return Data("flagship/debug-access-revoke/v1|\(r.serverDomain)|\(r.issuedAt)".utf8)
-    }
-
     /// A grant for `rawKey` (any pasted key line), refused with a sentence
     /// when the key or the times are wrong.
     public static func makeGrant(serverDomain: String, rawKey: String, issuedAt: Int64, duration: Int64) throws -> Grant {
@@ -159,18 +147,8 @@ public enum DebugAccess {
         return HexUtil.encode(try key.signature(for: canonicalBytes(g)))
     }
 
-    public static func sign(_ r: Revoke, key: Curve25519.Signing.PrivateKey) throws -> String {
-        HexUtil.encode(try key.signature(for: canonicalBytes(r)))
-    }
-
     public static func verify(_ g: Grant, signatureHex: String, pub: Data) -> Bool {
         guard grantProblem(g) == nil, let sig = HexUtil.decode(signatureHex), let bytes = try? canonicalBytes(g),
-              let pk = try? Curve25519.Signing.PublicKey(rawRepresentation: pub) else { return false }
-        return pk.isValidCheckedSignature(sig, for: bytes)
-    }
-
-    public static func verify(_ r: Revoke, signatureHex: String, pub: Data) -> Bool {
-        guard !r.serverDomain.isEmpty, let sig = HexUtil.decode(signatureHex), let bytes = try? canonicalBytes(r),
               let pk = try? Curve25519.Signing.PublicKey(rawRepresentation: pub) else { return false }
         return pk.isValidCheckedSignature(sig, for: bytes)
     }
@@ -178,8 +156,7 @@ public enum DebugAccess {
     // MARK: - Wire
 
     /// `{grant:{serverDomain,sshPublicKey,issuedAt,expiresAt}, signatureHex}`: the
-    /// recipe's `debugGrant` sibling (as a string) and the body of
-    /// `POST /api/screens/debug-access`.
+    /// recipe's `debugGrant` sibling (as a string).
     public static func envelopeJSON(_ g: Grant, signatureHex: String) -> String {
         jsonString([
             "grant": [
@@ -188,15 +165,6 @@ public enum DebugAccess {
                 "issuedAt": g.issuedAt,
                 "expiresAt": g.expiresAt,
             ],
-            "signatureHex": signatureHex,
-        ])
-    }
-
-    /// `{revoke:{serverDomain,issuedAt}, signatureHex}`: the body of
-    /// `POST /api/screens/debug-access/revoke`.
-    public static func revokeJSON(_ r: Revoke, signatureHex: String) -> String {
-        jsonString([
-            "revoke": ["serverDomain": r.serverDomain, "issuedAt": r.issuedAt],
             "signatureHex": signatureHex,
         ])
     }

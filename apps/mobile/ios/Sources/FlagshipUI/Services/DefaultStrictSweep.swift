@@ -32,6 +32,6 @@ public enum DefaultStrictSweep {
         // strict server's protection can change again under the new name.
         await vm.carryAfterRename()
         guard Keystore.hasAdminRoot else { return }
-        await vm.applyDefaults(mailbox: mailbox)
+        await vm.applyDefaults()
     }
 }

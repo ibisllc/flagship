@@ -1308,7 +1308,6 @@
   "%@ can no longer use this server's AI model.": "8fe44f1a7fca",
   "Lock and turn off %@": "392c615b5262",
   "Lock and restart %@": "1626056fb67c",
-  "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.": "95f7163f7850",
   "Lock %@": "36c5fd9f1e42",
   "Resume %@": "5c1b650d3e3f",
   "Lock and turn off": "3445d9dc40b2",
@@ -1317,7 +1316,6 @@
   "Power": "5845b4e70f82",
   "Powering off…": "798fcb7b7030",
   "Shut down": "e2c8bdb0fc0d",
-  "Keep running": "d04a0c415e61",
   "Locked: this server can't unlock itself. It will ask you to approve its next start. This lock stops the boot service from handing out the unlock key. It cannot take back a key or data already copied from a running server, and a server running changed software can ignore it.": "3d71d629f5b3",
   "Resume (allow auto-unlock again)": "23b77859a75e",
   "Couldn't resume right now. Try again.": "79e4b02276b1",
@@ -4542,5 +4540,14 @@
   "It may still have copies of:": "eebd655fd3fc",
   "Only an admin device of this account can change other devices.": "a37943282a83",
   "Remove this device from your account": "59b06489417d",
-  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "81847207d651"
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "81847207d651",
+  "The server is waiting for the latest account state. Try again in a minute.": "a7892cd8cfdd",
+  "This device isn't allowed to do that. Ask an admin device.": "3a62e4396560",
+  "This is already running on the server.": "bd5263ccfa4c",
+  "The server restarted while doing this. Check the server, then try again.": "6b0ff6eca9c2",
+  "This request is too old. Try again.": "537b5c47377b",
+  "This server doesn't support that yet. Update the server first.": "3bc68d81047f",
+  "This server isn't in the account yet. Try again in a minute.": "8e1e3410f600",
+  "The server refused this (%@).": "a80ce0fe9a59",
+  "This server didn't list that release. Update the release list and try again.": "96a51ad5976b"
 }

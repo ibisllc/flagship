@@ -30,7 +30,7 @@ struct DebugAccessBanner: View {
 /// "Debug access"): turn on, renew, turn off on an admin device; read-only elsewhere.
 struct DebugAccessCard: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.screensClient) private var client
+    @Environment(\.boxCommander) private var commander
 
     let serverDomain: String
     let view: DebugAccessView?
@@ -55,7 +55,7 @@ struct DebugAccessCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sd-debug-access")
         .task(id: serverDomain) {
-            vm = DebugAccessViewModel(serverDomain: serverDomain, view: view, client: client, onChanged: onChanged)
+            vm = DebugAccessViewModel(serverDomain: serverDomain, view: view, commander: commander, onChanged: onChanged)
         }
         .onChange(of: view) { vm?.adopt(view) }
         .confirmationDialog("Turn off debug access?", isPresented: $confirmOff, titleVisibility: .visible) {

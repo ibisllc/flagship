@@ -29,18 +29,26 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     private final class Counter: @unchecked Sendable { var mints = 0; var counts: [Int] = [] }
 
-    private func vm(_ c: MockScreensClient, admin isAdmin: Bool = true, silent: Bool = true, counter: Counter = Counter()) -> ServerBackupsViewModel {
+    /// The mock box's side of the commands this view sends (`server.backup-policy`, `server.backup-now`).
+    private func commander(_ c: MockScreensClient) -> MockBoxCommander {
+        let t = now
+        let m = MockBoxCommander()
+        m.attach(to: c, clock: { t })
+        return m
+    }
+
+    private func vm(_ c: MockScreensClient, admin isAdmin: Bool = true, silent: Bool = true, counter: Counter = Counter(),
+                    commander commander_: MockBoxCommander? = nil) -> ServerBackupsViewModel {
         let umk = self.umk, key = admin, t = now
         let store = PhoneBackupStore(root: dir(), defaults: UserDefaults(suiteName: "sbvm-\(UUID().uuidString)")!)
         return ServerBackupsViewModel(
-            serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c),
+            serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c), commander: commander_ ?? commander(c),
             mintKeys: { n, _ in
                 counter.mints += 1
                 counter.counts.append(n)
                 return (ArchiveKeys.mint(umkSeed: umk, count: n), key)
             },
             canMintSilently: { silent },
-            policySigner: { _ in key },
             now: { t }, pollNs: 1_000_000, directory: dir(), phoneStore: store)
     }
 
@@ -190,10 +198,11 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     // MARK: Policy
 
-    func testPolicyLinesAndAChangeIsSigned() async throws {
+    func testPolicyLinesAndAChangeIsSentAsACommand() async throws {
         let c = client()
         c.policyCurrent = BackupPolicyCurrent(policy: "phone", phoneReserveBytes: 32 << 30, issuedAt: now - 10)
-        let m = vm(c)
+        let commander = commander(c)
+        let m = vm(c, commander: commander)
         await m.start()
         XCTAssertEqual(m.policyLine, "Backup policy: On my devices · up to 32.0 GB")
         XCTAssertEqual(m.usageLine, "Apps use 3.2 GB of 32.0 GB")
@@ -201,9 +210,12 @@ final class ServerBackupsViewModelTests: XCTestCase {
         // Peer backups are off at GA (BackupFeatures.peerBackup), so the change goes to No backup.
         let ok = await m.changePolicy(to: .none, reserveBytes: 32 << 30)
         XCTAssertTrue(ok)
-        let sent = try XCTUnwrap(c.policyOrders.last)
-        XCTAssertEqual(sent.order, BackupPolicyOrder(serverDomain: fqdn, policy: "none", phoneReserveBytes: 0, issuedAt: now))
-        XCTAssertTrue(admin.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(sent.signatureHex)), for: try sent.order.canonicalBytes()))
+        let sent = try XCTUnwrap(commander.sent.last)
+        XCTAssertEqual(sent.op, "server.backup-policy")
+        XCTAssertEqual(sent.serverDomain, fqdn)
+        XCTAssertEqual(sent.payload["policy"], "none")
+        XCTAssertEqual(sent.payload["limitBytes"], 0, "only a phone policy carries a limit")
+        XCTAssertEqual(sent.payload["vault"], false)
         XCTAssertEqual(m.usageLine, "Apps use 3.2 GB")
         XCTAssertFalse(m.phoneCopyShown)
     }
@@ -289,14 +301,14 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     // MARK: Cluster backup and Flagship Vault
 
-    private func vaultVM(_ c: MockScreensClient, admin isAdmin: Bool = true, pro: Bool, vaultOpen: Bool, opened: OpenLog = OpenLog()) -> ServerBackupsViewModel {
+    private func vaultVM(_ c: MockScreensClient, admin isAdmin: Bool = true, pro: Bool, vaultOpen: Bool, opened: OpenLog = OpenLog(),
+                         commander commander_: MockBoxCommander? = nil) -> ServerBackupsViewModel {
         let key = admin, t = now
         let store = PhoneBackupStore(root: dir(), defaults: UserDefaults(suiteName: "sbvm-\(UUID().uuidString)")!)
         return ServerBackupsViewModel(
-            serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c),
+            serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c), commander: commander_ ?? commander(c),
             mintKeys: { n, _ in (ArchiveKeys.mint(umkSeed: Data(repeating: 1, count: 32), count: n), key) },
             canMintSilently: { false },
-            policySigner: { _ in key },
             now: { t },
             planInfo: { (pro, vaultOpen) },
             openVault: { writer in
@@ -320,23 +332,23 @@ final class ServerBackupsViewModelTests: XCTestCase {
         XCTAssertTrue(pro.showVault)
     }
 
-    func testChoosingClusterAndTheVaultSignsV2AndSetsTheServersSlotUp() async throws {
+    func testChoosingClusterAndTheVaultSendsTheCommandAndSetsTheServersSlotUp() async throws {
         let c = client()
         let log = OpenLog()
-        let m = vaultVM(c, pro: true, vaultOpen: true, opened: log)
+        let commander = commander(c)
+        let m = vaultVM(c, pro: true, vaultOpen: true, opened: log, commander: commander)
         await m.start()
         let ok = await m.changePolicy(kind: "cluster", reserveBytes: 0, vault: true)
         XCTAssertTrue(ok)
-        let sent = try XCTUnwrap(c.policyOrders.last)
-        XCTAssertEqual(sent.order.v, 2)
-        XCTAssertEqual(sent.order.policy, "cluster")
-        XCTAssertEqual(sent.order.vault, true)
-        XCTAssertTrue(admin.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(sent.signatureHex)), for: try sent.order.canonicalBytes()))
+        let sent = try XCTUnwrap(commander.sent.last)
+        XCTAssertEqual(sent.op, "server.backup-policy")
+        XCTAssertEqual(sent.payload["policy"], "cluster")
+        XCTAssertEqual(sent.payload["vault"], true)
         XCTAssertEqual(log.writers, [c.vaultWriterPub], "the box's own writer key is what the vault lets write")
         XCTAssertEqual(c.vaultConfig, VaultBoxConfigRequest(vaultId: String(repeating: "11", count: 16), slot: String(repeating: "22", count: 16)))
         XCTAssertEqual(m.policy?.vault?.state, "waiting-for-backup")
         XCTAssertEqual(m.clusterLines.first, "Waiting for this server's first saved backup.")
-        // Turning the vault off with a policy v1 can say signs v1 again.
+        // The create-time rider still has its own form: v1 can say when the vault is off.
         XCTAssertNil(BackupPolicyOrder.make(serverDomain: fqdn, policy: "none", reserveBytes: 0, issuedAt: now, vault: false).v)
         XCTAssertEqual(log.writers.count, 1)
     }

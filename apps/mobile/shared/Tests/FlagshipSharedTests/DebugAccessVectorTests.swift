@@ -61,16 +61,6 @@ final class DebugAccessVectorTests: XCTestCase {
         XCTAssertFalse(DebugAccess.verify(g, signatureHex: reject, pub: adminPub))
         XCTAssertTrue(DebugAccess.verify(g, signatureHex: try DebugAccess.sign(g, key: admin), pub: adminPub))
 
-        let rv = try XCTUnwrap(v["revoke"] as? [String: Any])
-        let rf = try XCTUnwrap(rv["fields"] as? [String: Any])
-        let r = DebugAccess.Revoke(serverDomain: rf["serverDomain"] as! String, issuedAt: int(rf["issuedAt"]))
-        XCTAssertEqual(String(data: try DebugAccess.canonicalBytes(r), encoding: .utf8), rv["canonical"] as? String)
-        XCTAssertTrue(DebugAccess.verify(r, signatureHex: try XCTUnwrap(rv["signatureHex"] as? String), pub: adminPub))
-        let rreject = try XCTUnwrap((rv["reject"] as? [String: Any])?["signatureHex"] as? String)
-        XCTAssertFalse(DebugAccess.verify(r, signatureHex: rreject, pub: adminPub))
-        XCTAssertTrue(DebugAccess.verify(r, signatureHex: try DebugAccess.sign(r, key: admin), pub: adminPub))
-        // A grant signature is not a revoke signature.
-        XCTAssertFalse(DebugAccess.verify(DebugAccess.Revoke(serverDomain: g.serverDomain, issuedAt: g.issuedAt), signatureHex: pinned, pub: adminPub))
     }
 
     func test_refusesEveryRefuseCaseBeforeSigning() throws {

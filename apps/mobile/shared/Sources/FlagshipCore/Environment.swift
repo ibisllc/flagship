@@ -319,3 +319,20 @@ public extension EnvironmentValues {
         set { self[PaymentsComClientKey.self] = newValue }
     }
 }
+
+/// The owner-order sender (Q01 P31): signs `flagship/command/v1` commands with the phone's credential. The app shell
+/// injects the live one; Debug builds default to the mock for previews, tests and the gym.
+private struct BoxCommanderKey: EnvironmentKey {
+#if DEBUG
+    static let defaultValue: any BoxCommanding = MockBoxCommander()
+#else
+    static let defaultValue: any BoxCommanding = UnavailableBoxCommander()
+#endif
+}
+
+public extension EnvironmentValues {
+    var boxCommander: any BoxCommanding {
+        get { self[BoxCommanderKey.self] }
+        set { self[BoxCommanderKey.self] = newValue }
+    }
+}

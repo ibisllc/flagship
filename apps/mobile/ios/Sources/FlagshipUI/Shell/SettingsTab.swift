@@ -17,6 +17,7 @@ public struct SettingsTab: View {
     @Environment(\.voiciComClient) private var voiciCom
     @Environment(\.directNamesClient) private var directNames
     @Environment(\.secretMailboxClient) private var mailbox
+    @Environment(\.boxCommander) private var commander
     @Environment(\.sessionStore) private var sessionStore
 
     @State private var path: [SettingsRoute] = []
@@ -413,6 +414,7 @@ public struct SettingsTab: View {
                 vm: AccountDeletionViewModel(
                     server: server,
                     username: { [app] in app.currentUser },
+                    commander: commander,
                     onWiped: { app.signOut() }
                 ),
                 username: app.currentUser ?? "",
@@ -446,7 +448,7 @@ public struct SettingsTab: View {
                 ChooseAccountNameScreen(
                     changing: user,
                     settings: LiveAccountRename.settings(app: app, server: server, voici: voiciCom, direct: directNames,
-                                                         mailbox: mailbox, clients: podClients, sessions: sessionStore),
+                                                         mailbox: mailbox, commander: commander, clients: podClients, sessions: sessionStore),
                     openExisting: { try await LiveAccountRename.openKeys(app: app, username: user) },
                     onRenamed: { _ in path.removeAll() })
             }

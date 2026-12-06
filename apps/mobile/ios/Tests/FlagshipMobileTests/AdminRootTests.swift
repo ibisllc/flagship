@@ -169,22 +169,16 @@ final class AdminRootTests: XCTestCase {
                        "with no admin root the gate signs sensitive orders with the legacy owner IRK")
     }
 
-    // MARK: - A real sensitive order (the server order) verifies under the gate
+    // MARK: - The admin root's authenticated-context path
 
-    /// The server order is a sensitive order (docs/server-order.md): the admin
-    /// root signs it when present, unwrapped with the one context the owner
-    /// just authenticated, and the IRK signature must not stand in for it.
-    func test_serverOrder_signsUnderAdminRoot_unwrappedWithTheAuthenticatedContext() async throws {
+    /// The admin root unwraps with the one context the owner just authenticated, and is not the IRK.
+    func test_adminRoot_unwrapsWithTheAuthenticatedContext() async throws {
         _ = try await Keystore.openAccountRoots(reason: "test")
         let irk = try await Keystore.deriveIRK(reason: "test")
         let adminKey = try await Keystore.adminRootKey(reason: "test")
         let viaContext = try Keystore.adminRootKey(authenticatedBy: LAContext())
         XCTAssertEqual(viaContext.publicKey.rawRepresentation, adminKey.publicKey.rawRepresentation)
-
-        let order = ServerOrder.make(user: "alice", stks: [String(repeating: "ab", count: 32)], now: 1_760_000_000_000)
-        let sig = try order.sign(with: viaContext)
-        XCTAssertTrue(order.verify(signatureHex: sig, publicKey: adminKey.publicKey))
-        XCTAssertFalse(order.verify(signatureHex: sig, publicKey: irk.publicKey))
+        XCTAssertNotEqual(viaContext.publicKey.rawRepresentation, irk.publicKey.rawRepresentation)
     }
 
     // MARK: - AuthCode admin-root pinning (D-1) canonical bytes

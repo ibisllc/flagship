@@ -78,6 +78,7 @@ final class MigrationViewModelTests: XCTestCase {
         holdStore: MigrationHoldStore? = nil,
         pins: ServerKeyPins? = nil,
         orderKey: Curve25519.Signing.PrivateKey? = nil,
+        commander: MockBoxCommander = MockBoxCommander(),
         onSign: (@MainActor () -> Void)? = nil
     ) -> MigrationViewModel {
         let irk = irk()
@@ -85,6 +86,7 @@ final class MigrationViewModelTests: XCTestCase {
             migration: migration,
             mailbox: mailbox ?? mailboxWithDirectory(),
             screens: screens ?? enrolledBackupScreens(),
+            commander: commander,
             serverFqdn: server,
             username: username,
             holdStore: holdStore ?? freshHoldStore(),
@@ -215,11 +217,12 @@ final class MigrationViewModelTests: XCTestCase {
         migration.session = session(phase: "pre-seeded", newServerDomain: "attic.alice.flagship.services")
         let admin = adminRoot()
         var ceremonies = 0
-        let vm = makeVM(migration: migration, orderKey: admin, onSign: { ceremonies += 1 })
+        let commander = MockBoxCommander()
+        let vm = makeVM(migration: migration, orderKey: admin, commander: commander, onSign: { ceremonies += 1 })
         await vm.load()
         await vm.handOff()
 
-        XCTAssertEqual(ceremonies, 1, "two signatures, ONE biometric ceremony")
+        XCTAssertEqual(ceremonies, 1, "the confirm's signature and the freeze's command ride ONE ceremony of the key's own")
         XCTAssertEqual(migration.confirms.count, 1)
         XCTAssertEqual(migration.freezes.count, 1)
 
@@ -233,23 +236,14 @@ final class MigrationViewModelTests: XCTestCase {
         )
         XCTAssertTrue(control.verify(Data(HexUtil.decode(confirm.signature)!), with: admin.publicKey))
 
-        // The freeze IS the existing decommission deposit, session-constrained:
-        // targets the session's old STK, finalBackup forced, disposition matches.
-        let freeze = migration.freezes[0].body
-        XCTAssertEqual(freeze.order.podCanonical, server)
-        XCTAssertEqual(freeze.order.retiredStkPubHex, stkHex)
-        XCTAssertTrue(freeze.order.finalBackup)
-        XCTAssertEqual(freeze.order.diskDisposition, "wipe-after-handoff")
-        let decommission = ServerDecommissionOrder(
-            podCanonical: freeze.order.podCanonical,
-            retiredStkPubHex: freeze.order.retiredStkPubHex,
-            finalBackup: freeze.order.finalBackup,
-            diskDisposition: freeze.order.diskDisposition,
-            backupEpoch: freeze.order.backupEpoch,
-            nonce: freeze.order.nonce,
-            issuedAt: freeze.order.issuedAt
-        )
-        XCTAssertTrue(decommission.verify(Data(HexUtil.decode(freeze.signature)!), with: admin.publicKey))
+        // The freeze is the owner's `server.decommission` command for the old server (after-migrate), signed with the
+        // phone's credential and handed to `.com`'s freeze route.
+        XCTAssertEqual(commander.sent.count, 1)
+        XCTAssertEqual(commander.sent[0].op, "server.decommission")
+        XCTAssertEqual(commander.sent[0].serverDomain, server)
+        XCTAssertEqual(commander.sent[0].payload["mode"], "after-migrate")
+        let freeze = try? JSONSerialization.jsonObject(with: migration.freezes[0].command.data) as? [String: Any]
+        XCTAssertEqual(freeze?["op"] as? String, "server.decommission")
     }
 
     func testHandOffFromReadyIsFreezeOnlyRetry() async {

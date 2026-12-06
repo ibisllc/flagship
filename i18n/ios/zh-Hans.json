@@ -1310,7 +1310,6 @@
   "%@ can no longer use this server's AI model.": "%@ 不能再使用此服务器的 AI 模型。",
   "Lock and turn off %@": "锁定并关闭 %@",
   "Lock and restart %@": "锁定并重启 %@",
-  "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.": "无法在启动服务处锁定此服务器，因此没有重启。改为关机？服务一响应就会锁定。",
   "Lock %@": "锁定 %@",
   "Resume %@": "恢复 %@",
   "Lock and turn off": "锁定并关机",
@@ -1319,7 +1318,6 @@
   "Power": "电源",
   "Powering off…": "正在关机…",
   "Shut down": "关机",
-  "Keep running": "保持运行",
   "Locked: this server can't unlock itself. It will ask you to approve its next start. This lock stops the boot service from handing out the unlock key. It cannot take back a key or data already copied from a running server, and a server running changed software can ignore it.": "已锁定：此服务器无法自行解锁，下次启动时会请你批准。此锁定会阻止启动服务交出解锁密钥。它无法收回已从运行中的服务器复制出的密钥或数据，运行被篡改软件的服务器也可能忽略它。",
   "Resume (allow auto-unlock again)": "恢复（重新允许自动解锁）",
   "Couldn't resume right now. Try again.": "暂时无法恢复。请重试。",
@@ -4546,5 +4544,14 @@
   "It may still have copies of:": "它可能仍保有以下内容的副本：",
   "Only an admin device of this account can change other devices.": "只有此账户的管理员设备才能更改其他设备。",
   "Remove this device from your account": "从你的账户中移除这台设备",
-  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "勾选它可以做的事。添加权限会给这台设备所需的密钥；添加管理员会给它账户密钥。"
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "勾选它可以做的事。添加权限会给这台设备所需的密钥；添加管理员会给它账户密钥。",
+  "The server is waiting for the latest account state. Try again in a minute.": "服务器正在等待最新的账户状态。请一分钟后重试。",
+  "This device isn't allowed to do that. Ask an admin device.": "此设备无权执行此操作。请让管理员设备来做。",
+  "This is already running on the server.": "此操作已在服务器上运行。",
+  "The server restarted while doing this. Check the server, then try again.": "服务器在执行时重新启动了。请检查服务器后重试。",
+  "This request is too old. Try again.": "此请求已过期。请重试。",
+  "This server doesn't support that yet. Update the server first.": "此服务器尚不支持此操作。请先更新服务器。",
+  "This server isn't in the account yet. Try again in a minute.": "此服务器尚未加入账户。请一分钟后重试。",
+  "The server refused this (%@).": "服务器拒绝了此操作（%@）。",
+  "This server didn't list that release. Update the release list and try again.": "此服务器未列出该版本。请更新版本列表后重试。"
 }

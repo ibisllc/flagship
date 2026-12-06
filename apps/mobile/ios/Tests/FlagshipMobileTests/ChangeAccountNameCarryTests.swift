@@ -79,6 +79,8 @@ final class ChangeAccountNameCarryTests: XCTestCase {
                                                                        settings: VoiciCallSettingsValue(hours: hours, updatedAt: 5))
     }
 
+    private let commander = MockBoxCommander()
+
     private var settings: SettingsAccountRename {
         let mailbox = mailbox
         let carrier = AccountRenameCarrier(
@@ -87,12 +89,12 @@ final class ChangeAccountNameCarryTests: XCTestCase {
                 ServingRenewer(username: u, mailbox: mailbox, box: nil, renewalKey: { nil }, silentAdminRoot: { nil }, deviceKeyPub: { nil },
                                delegation: { _ in nil }, recordDelegation: { _ in })
             },
-            apex: "flagship.services", threadSeedRoot: { [unowned self] in Array(self.keys.umk) }, now: { [now] in now })
+            apex: "flagship.services", commander: commander, threadSeedRoot: { [unowned self] in Array(self.keys.umk) }, now: { [now] in now })
         return SettingsAccountRename.make(client: client, server: server, mailbox: mailbox, direct: direct, serverOrder: { [stk] in [stk] },
                                           carrier: carrier, adopt: { [unowned self] rec, _ in adopted.append(rec.newName) }, now: { [now] in now })
     }
 
-    /// Everything the webapp signs again after a rename is signed again by the phone, under the new name.
+    /// Everything the webapp signs again after a rename is signed again by the phone, under the new name (the server order as a new command).
     private func assertCarried(file: StaticString = #filePath, line: UInt = #line) throws {
         let adminPub = HexUtil.encode(keys.adminRoot.publicKey.rawRepresentation)
         let newHome = "home.\(new).flagship.services"
@@ -104,10 +106,10 @@ final class ChangeAccountNameCarryTests: XCTestCase {
         XCTAssertTrue(client.revoked.contains { $0.grantId == "their-grant" }, file: file, line: line)
 
         // The server order.
-        let order = try XCTUnwrap(mailbox.serverOrders.last, file: file, line: line)
-        XCTAssertEqual(order.username, new, file: file, line: line)
-        XCTAssertEqual(order.body.order.user, new, file: file, line: line)
-        XCTAssertEqual(order.body.order.stks, [stk], file: file, line: line)
+        let order = try XCTUnwrap(commander.sent.last, file: file, line: line)
+        XCTAssertEqual(order.op, "server.order", file: file, line: line)
+        XCTAssertEqual(order.payload["order"], [.string(stk)], file: file, line: line)
+        XCTAssertEqual(order.delivery, .lane, file: file, line: line)
 
         // The serving setting for the server's new name, one generation up, and its first lease.
         let posted = try XCTUnwrap(mailbox.servingPolicies.last, file: file, line: line)

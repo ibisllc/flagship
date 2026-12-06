@@ -27,32 +27,21 @@ final class ServerOrderTests: XCTestCase {
         return s
     }
 
-    private final class Signer {
-        let key = Curve25519.Signing.PrivateKey()
-        var calls: [String] = []
-        var error: Error?
-        func sign(_ reason: String) throws -> Curve25519.Signing.PrivateKey {
-            calls.append(reason)
-            if let error { throw error }
-            return key
-        }
-    }
-
-    private func saver(_ app: AppState, _ mailbox: MockSecretMailboxClient, _ signer: Signer) -> ServerOrderSaver {
-        ServerOrderSaver(app: app, mailbox: mailbox, signer: { try signer.sign($0) }, now: { 1_760_000_000_000 })
+    private func saver(_ app: AppState, _ commander: any BoxCommanding) -> ServerOrderSaver {
+        ServerOrderSaver(app: app, commander: commander, now: { 1_760_000_000_000 })
     }
 
     private func homeOrder(_ app: AppState) -> [String] { app.pods.map(\.podId) }
 
-    /// A device without the admin root never signs a server order with the
-    /// IRK: `.com` and the boxes would refuse it. The list goes back and the
-    /// owner reads why.
-    func testADeviceWithoutTheAdminRootDoesNotSignTheOrder() async throws {
+    /// A device whose credential lacks the permission never gets a command signed: the list goes back and the owner
+    /// reads why.
+    func testADeviceWithoutThePermissionDoesNotSignTheOrder() async throws {
         let app = state()
-        let mailbox = MockSecretMailboxClient()
-        let outcome = await ServerOrderSaver(app: app, mailbox: mailbox, now: { 1_760_000_000_000 }).makeLeader(podId: "work")
+        let commander = MockBoxCommander()
+        commander.allowed = false
+        let outcome = await saver(app, commander).makeLeader(podId: "work")
         XCTAssertEqual(outcome, .failed(AdminOrderGate.server))
-        XCTAssertTrue(mailbox.serverOrders.isEmpty)
+        XCTAssertTrue(commander.sent.isEmpty)
         XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
     }
 
@@ -62,11 +51,10 @@ final class ServerOrderTests: XCTestCase {
         let app = state()
         XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
         XCTAssertEqual(app.leaderPodId, "home3")
-        let mailbox = MockSecretMailboxClient()
-        let signer = Signer()
+        let commander = MockBoxCommander()
 
         // Server detail's "Make leader" on `work`.
-        let outcome = await saver(app, mailbox, signer).makeLeader(podId: "work")
+        let outcome = await saver(app, commander).makeLeader(podId: "work")
 
         XCTAssertEqual(outcome, .saved)
         // Back on Home: same AppState, already first with the Leader badge.
@@ -75,22 +63,21 @@ final class ServerOrderTests: XCTestCase {
         XCTAssertEqual(app.currentPodId, "work")
         // Only the leader is labelled; the rest read their place from position.
         XCTAssertEqual(HomeScreen.leaderLabel(pods: app.pods), .init(podId: "work", standingInFor: nil))
-        // Signed once with the sensitive-order key and posted.
-        XCTAssertEqual(signer.calls, [ServerOrderSaver.reason])
-        let posted = try XCTUnwrap(mailbox.serverOrders.first)
-        XCTAssertEqual(posted.username, "harry")
-        XCTAssertEqual(posted.body.order.stks, [stkC, stkA, stkB])
-        let order = ServerOrder(user: posted.body.order.user, stks: posted.body.order.stks,
-                                issuedAt: posted.body.order.issuedAt, nonce: posted.body.order.nonce)
-        XCTAssertTrue(order.verify(signatureHex: posted.body.signature, publicKey: signer.key.publicKey))
+        // One `server.order` command naming the servers, put in the lane for every box of the account.
+        let sent = try XCTUnwrap(commander.sent.first)
+        XCTAssertEqual(commander.sent.count, 1)
+        XCTAssertEqual(sent.op, "server.order")
+        XCTAssertNil(sent.serverDomain, "an order is the account's, not one server's")
+        XCTAssertEqual(sent.delivery, .lane)
+        XCTAssertEqual(sent.payload["order"], [.string(stkC), .string(stkA), .string(stkB)])
         XCTAssertFalse(app.isSavingServerOrder)
     }
 
-    func testAFailedPostPutsHomeBack() async {
+    func testAFailedSendPutsHomeBack() async {
         let app = state()
-        let mailbox = MockSecretMailboxClient()
-        mailbox.serverOrderError = ScreensClientError.http(status: 500, message: "boom")
-        let outcome = await saver(app, mailbox, Signer()).makeLeader(podId: "work")
+        let commander = MockBoxCommander()
+        commander.nextError = ScreensClientError.http(status: 500, message: "boom")
+        let outcome = await saver(app, commander).makeLeader(podId: "work")
         guard case .failed = outcome else { return XCTFail("expected failure, got \(outcome)") }
         XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
         XCTAssertEqual(app.leaderPodId, "home3")
@@ -98,24 +85,39 @@ final class ServerOrderTests: XCTestCase {
         XCTAssertFalse(app.isSavingServerOrder)
     }
 
-    func testACancelledPromptPutsHomeBackAndPostsNothing() async {
+    func testACancelledPromptPutsHomeBackAndSendsNothing() async {
         let app = state()
-        let mailbox = MockSecretMailboxClient()
-        let signer = Signer()
-        signer.error = CancellationError()
-        let outcome = await saver(app, mailbox, signer).save(podIds: ["leticia", "work", "home3"])
+        let commander = MockBoxCommander()
+        commander.nextError = CancellationError()
+        let outcome = await saver(app, commander).save(podIds: ["leticia", "work", "home3"])
         guard case .failed = outcome else { return XCTFail("expected failure") }
         XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
-        XCTAssertTrue(mailbox.serverOrders.isEmpty)
+        XCTAssertTrue(commander.sent.isEmpty)
     }
 
     func testANewerOrderElsewhereIsReportedAndRevertsLocally() async {
         let app = state()
-        let mailbox = MockSecretMailboxClient()
-        mailbox.serverOrderError = ScreensClientError.http(status: 409, message: "newer order stored")
-        let outcome = await saver(app, mailbox, Signer()).makeLeader(podId: "leticia")
+        let commander = MockBoxCommander()
+        commander.nextError = BoxCommandRefusal(code: "order-superseded", status: 409)
+        let outcome = await saver(app, commander).makeLeader(podId: "leticia")
         XCTAssertEqual(outcome, .superseded)
         XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
+    }
+
+    func testAnOrderWhoseServersTheAccountDoesNotListYetIsNotSent() async {
+        let app = state()
+        let outcome = await saver(app, UnlistedServers()).makeLeader(podId: "work")
+        XCTAssertEqual(outcome, .failed("This server isn't in the account yet. Try again in a minute."))
+        XCTAssertEqual(homeOrder(app), ["home3", "leticia", "work"])
+    }
+
+    /// A commander whose head lists none of the pods (a server that has not joined yet).
+    private struct UnlistedServers: BoxCommanding {
+        func gate(op: String, serverDomain: String?, payload: [String: JSONValue]) -> BoxCommandGate { .ok }
+        func servers() -> [AccountServerEntry] { [] }
+        func send(_ request: BoxCommandRequest) async throws -> BoxCommandAnswer { throw BoxCommandRefusal(code: "unexpected") }
+        func sign(_ request: BoxCommandRequest) async throws -> JSONValue { .null }
+        func deliver(command: JSONValue, serverDomain: String) async throws -> BoxCommandAnswer { throw BoxCommandRefusal(code: "unexpected") }
     }
 
     func testADemoAccountReordersLocallyWithoutKeys() async {
@@ -126,14 +128,12 @@ final class ServerOrderTests: XCTestCase {
             PodInfo(podId: "b", name: "b", fqdn: "b.harry.flagship.services", status: .online, demoServer: demo, registeredAt: 2),
         ])
         XCTAssertTrue(app.isDemoAccount)
-        let mailbox = MockSecretMailboxClient()
-        let signer = Signer()
-        let outcome = await saver(app, mailbox, signer).makeLeader(podId: "b")
+        let commander = MockBoxCommander()
+        let outcome = await saver(app, commander).makeLeader(podId: "b")
         XCTAssertEqual(outcome, .local)
         XCTAssertEqual(homeOrder(app), ["b", "a"])
         XCTAssertTrue(app.holdsServerOrder("b"), "a demo leader is never left gray")
-        XCTAssertTrue(signer.calls.isEmpty)
-        XCTAssertTrue(mailbox.serverOrders.isEmpty)
+        XCTAssertTrue(commander.sent.isEmpty)
     }
 
     // MARK: - Acknowledgement
@@ -142,10 +142,7 @@ final class ServerOrderTests: XCTestCase {
         let app = state()
         // Never ordered: boxes and apps both rank oldest first.
         XCTAssertTrue(app.holdsServerOrder("home3"))
-        let mailbox = MockSecretMailboxClient()
-        let saver = ServerOrderSaver(app: app, mailbox: mailbox, signer: { _ in Curve25519.Signing.PrivateKey() },
-                                     now: { 1_760_000_000_000 })
-        _ = await saver.makeLeader(podId: "work")
+        _ = await saver(app, MockBoxCommander()).makeLeader(podId: "work")
         XCTAssertFalse(app.holdsServerOrder("work"))
         // A stale heartbeat never moves the acknowledgement back.
         app.recordServerOrderAck(podId: "work", issuedAt: 1_760_000_000_000)
@@ -158,17 +155,22 @@ final class ServerOrderTests: XCTestCase {
         let app = state()
         app.upsertRegisteredPod(fqdn: "leticia.harry.flagship.services", name: "leticia",
                                 registeredAt: 200, liveness: .unreachable, identityPubKeyHex: stkB)
-        let boxes = ["home3": MockScreensClient(), "work": MockScreensClient(), "leticia": MockScreensClient()]
-        boxes["home3"]!.deliverServerOrderError = ScreensClientError.http(status: 404, message: "old box")
-        let clients = PodScreensClientFactory { fqdn in boxes[String(fqdn.prefix(while: { $0 != "." }))]! }
-        let wire = SignedServerOrderWire(
-            order: .init(user: "harry", stks: [stkC, stkA, stkB], issuedAt: 42, nonce: String(repeating: "0", count: 64)),
-            signature: String(repeating: "0", count: 128)
-        )
-        await ServerOrderSaver(app: app, mailbox: MockSecretMailboxClient(), clients: clients).deliver(wire)
-        XCTAssertEqual(boxes["work"]!.deliveredServerOrders, [wire])
-        XCTAssertTrue(boxes["leticia"]!.deliveredServerOrders.isEmpty, "an offline box gets it from .com")
-        XCTAssertEqual(app.serverOrderAcks, ["work": 42])
+        let commander = MockBoxCommander()
+        let command: JSONValue = ["op": "server.order", "issuedAt": 42]
+        await saver(app, commander).deliver(command, issuedAt: 42)
+        XCTAssertEqual(Set(commander.delivered), ["home3.harry.flagship.services", "work.harry.flagship.services"],
+                       "an offline box gets it from .com's lane")
+        XCTAssertEqual(app.serverOrderAcks["work"], 42)
+        XCTAssertEqual(app.serverOrderAcks["home3"], 42)
+        XCTAssertNil(app.serverOrderAcks["leticia"])
+    }
+
+    func testABoxThatRefusesTheDeliveryIsNotAcknowledged() async throws {
+        let app = state()
+        let commander = MockBoxCommander()
+        commander.nextDeliverError = BoxCommandRefusal(code: "auth-state-stale", status: 409)
+        await saver(app, commander).deliver(["op": "server.order"], issuedAt: 42)
+        XCTAssertEqual(app.serverOrderAcks.count, 2, "one box refused it, the other two took it")
     }
 
     func testTheReconcilerRecordsEachBoxsAcknowledgement() async {
@@ -245,13 +247,11 @@ final class ServerOrderTests: XCTestCase {
                 PodDirectoryEntry(serverDomain: "home3.harry.flagship.services", identityPubKey: stkA, lastReported: 1, registeredAt: 100, liveness: "live"),
                 PodDirectoryEntry(serverDomain: "leticia.harry.flagship.services", identityPubKey: stkB, lastReported: 1, registeredAt: 200, liveness: "live"),
             ],
-            serverOrder: SignedServerOrderWire(
-                order: .init(user: "harry", stks: [stkB, stkA], issuedAt: 5, nonce: String(repeating: "0", count: 64)),
-                signature: String(repeating: "0", count: 128)
-            )
+            serverOrder: ServerOrderWire(command: .init(accountId: "acc", issuedAt: 5, payload: .init(order: [stkB, stkA])))
         )
         let store = PendingServerStore(defaults: UserDefaults(suiteName: "order-\(UUID().uuidString)")!)
-        await PendingServerReconciler(app: app, store: store, fetchPods: { _ in dir }).reconcile()
+        // The ids are read from the phone's verified state; here a server's id is its key.
+        await PendingServerReconciler(app: app, store: store, fetchPods: { _ in dir }, orderStks: { _, ids in ids }).reconcile()
         XCTAssertEqual(app.pods.map(\.name), ["leticia", "home3"])
         XCTAssertEqual(app.leaderPodId, app.pods.first?.podId)
     }

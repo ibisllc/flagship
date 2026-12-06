@@ -74,11 +74,8 @@ final class BootSuspensionTests: XCTestCase {
         func revokeBoxSealedLease(request: LeaseRevokeWire, bootAuth: String) async throws {}
         func depositPairing(serverDomain: String, body: PairingDepositBody) async throws {}
         func depositEntitlement(serverDomain: String, body: PairingDepositBody) async throws {}
-        func depositDecommission(serverDomain: String, body: DecommissionDepositBody) async throws {}
         func depositSwk(serverDomain: String, body: PairingDepositBody) async throws {}
         func depositCgk(serverDomain: String, body: PairingDepositBody) async throws {}
-        func postServerOrder(username: String, body: SignedServerOrderWire) async throws {}
-        func depositUpdate(serverDomain: String, body: UpdateDepositBody) async throws {}
 
         /// Runs once, between the phone's read and its write: the record moves on.
         var beforeFirstPut: (() -> Void)?

@@ -5,15 +5,15 @@ import Flagship
 
 /// Two manual buttons on the server-detail screen: lock-and-turn-off and
 /// lock-and-restart (the "Lock and " prefix drops on a non-LUKS box). Each:
-/// a minimal "Are you sure?" confirm → biometric (inside the VM signer) →
-/// signed `power-off` order → box-direct POST. The card then reflects the
+/// a minimal "Are you sure?" confirm → biometric (when the credential opens) →
+/// signed `server.power` command → box-direct POST. The card then reflects the
 /// powering-off / restarting state.
 ///
 /// Self-contained like the other server-detail cards: reads its dependencies
-/// (the box-direct lock/power client, toasts) from the environment.
+/// (the order sender, the boot-service client, toasts) from the environment.
 struct LockPowerCard: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.lockPowerClient) private var client
+    @Environment(\.boxCommander) private var commander
     @Environment(\.secretMailboxClient) private var mailbox
     @Environment(ToastCenter.self) private var toasts
 
@@ -55,17 +55,6 @@ struct LockPowerCard: View {
                             Text(s).font(FS.font.caption()).foregroundColor(c.textMuted)
                                 .accessibilityIdentifier("sd-lock-summary")
                         }
-                    }
-                case .lockUnconfirmed(let message):
-                    // A restart was NOT sent: it could not be locked at the boot service.
-                    VStack(alignment: .leading, spacing: FS.space.s2) {
-                        Text(message).font(FS.font.body()).foregroundColor(c.text)
-                            .accessibilityIdentifier("sd-lock-unconfirmed")
-                        FSSecondaryButton(String(localized: "Shut down"), block: true) {
-                            Task { await vm?.shutDownInstead(); refreshLockState() }
-                        }
-                        .accessibilityIdentifier("sd-shutdown-instead")
-                        FSSecondaryButton(String(localized: "Keep running"), block: true) { vm = nil }
                     }
                 default:
                     VStack(spacing: FS.space.s2) {
@@ -138,7 +127,7 @@ struct LockPowerCard: View {
     private func viewModel() -> LockPowerViewModel {
         if let vm { return vm }
         let m = LockPowerViewModel(
-            client: client, serverDomain: serverDomain,
+            commander: commander, serverDomain: serverDomain,
             bootLock: isLuks ? BootLock(client: mailbox) : nil
         )
         vm = m

@@ -50,15 +50,15 @@
     },
     {
       "id": "home-server-order",
-      "title": "Home: drag server order (server-order/v1), leader badge, Add / Restore a server (Create a server, Co-manage a running server, Restore from backup)",
+      "title": "Home: drag server order (server.order command), leader badge, Add / Restore a server (Create a server, Co-manage a running server, Restore from backup)",
       "ref": "ios",
       "surfaces": {
         "ios": {
           "status": "present",
           "anchors": [
             [
-              "apps/mobile/shared/Sources/FlagshipCore/ServerOrder.swift",
-              "flagship/server-order/v1"
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ServerOrderSaver.swift",
+              "op: \"server.order\""
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerOrderCard.swift",

@@ -571,12 +571,18 @@ public struct AccountSelfDeleteBundleRequest: Encodable, Sendable {
             self.request = request; self.signature = signature
         }
     }
+    /// The content wipe as a `server.self-delete` command v1 every server of the account verifies itself
+    /// (pq-suites.md §29.5; Q01 P31): `{ command }`.
+    public struct ServersCommand: Encodable, Equatable, Sendable {
+        public let command: JSONObjectData
+        public init(command: JSONObjectData) { self.command = command }
+    }
     public let accountSelfDelete: Order
     /// Present ONLY when the user opted into "ask all my servers to delete
     /// their content". Encoded as an absent key when nil (the §5 bundling
     /// invariant: a standalone servers order is never sent).
-    public let serversSelfDelete: Order?
-    public init(accountSelfDelete: Order, serversSelfDelete: Order? = nil) {
+    public let serversSelfDelete: ServersCommand?
+    public init(accountSelfDelete: Order, serversSelfDelete: ServersCommand? = nil) {
         self.accountSelfDelete = accountSelfDelete
         self.serversSelfDelete = serversSelfDelete
     }
@@ -4955,5 +4961,52 @@ extension LiveFlagshipServerClient {
         let u = req.request.username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? req.request.username
         let n = req.request.noticeId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? req.request.noticeId
         try await postJson("/api/users/\(u)/abuse-notices/\(n)/done", body: try JSONEncoder().encode(req))
+    }
+}
+
+
+/// A JSON value kept as its bytes and written back as the same value (a signed command travels exactly as signed).
+public struct JSONObjectData: Encodable, Equatable, Sendable {
+    public let data: Data
+    public init(_ data: Data) { self.data = data }
+
+    public func encode(to encoder: Encoder) throws {
+        let any = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        try Self.write(any, to: encoder)
+    }
+
+    private struct Box: Encodable {
+        let value: Any
+        func encode(to encoder: Encoder) throws { try JSONObjectData.write(value, to: encoder) }
+    }
+
+    private static func write(_ v: Any, to encoder: Encoder) throws {
+        switch v {
+        case is NSNull:
+            var c = encoder.singleValueContainer(); try c.encodeNil()
+        case let n as NSNumber:
+            var c = encoder.singleValueContainer()
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { try c.encode(n.boolValue) }
+            else if n.doubleValue == n.doubleValue.rounded(), abs(n.doubleValue) < 9_007_199_254_740_992 { try c.encode(n.int64Value) }
+            else { try c.encode(n.doubleValue) }
+        case let s as String:
+            var c = encoder.singleValueContainer(); try c.encode(s)
+        case let a as [Any]:
+            var c = encoder.unkeyedContainer()
+            for x in a { try c.encode(Box(value: x)) }
+        case let o as [String: Any]:
+            var c = encoder.container(keyedBy: AnyKey.self)
+            for (k, x) in o { try c.encode(Box(value: x), forKey: AnyKey(k)) }
+        default:
+            throw EncodingError.invalidValue(v, .init(codingPath: encoder.codingPath, debugDescription: "not JSON"))
+        }
+    }
+
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(_ s: String) { stringValue = s }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
     }
 }

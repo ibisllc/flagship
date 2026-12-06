@@ -11,6 +11,7 @@ public struct GymMocks {
     public let server: MockFlagshipServerClient?
     public let mailbox: MockSecretMailboxClient
     public let lockPower: MockLockPowerClient
+    public let commander: MockBoxCommander
     public let frontPage: MockFrontPageClient
     public let uninstall: MockServiceUninstallClient
     public let access: MockServiceAccessClient
@@ -22,13 +23,14 @@ public struct GymMocks {
     public var voici: MockVoiciComClient?
 
     public init(screens: MockScreensClient, server: MockFlagshipServerClient?, mailbox: MockSecretMailboxClient,
-                lockPower: MockLockPowerClient, frontPage: MockFrontPageClient, uninstall: MockServiceUninstallClient,
+                lockPower: MockLockPowerClient, commander: MockBoxCommander, frontPage: MockFrontPageClient, uninstall: MockServiceUninstallClient,
                 access: MockServiceAccessClient, transfer: MockServerTransferClient,
                 migration: MockServerMigrationClient, relay: MockQrRelayClient) {
         self.screens = screens
         self.server = server
         self.mailbox = mailbox
         self.lockPower = lockPower
+        self.commander = commander
         self.frontPage = frontPage
         self.uninstall = uninstall
         self.access = access

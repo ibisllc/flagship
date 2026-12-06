@@ -58,7 +58,9 @@ public enum AddDeviceGate {
 /// lib/addServerGate.js rule.
 public enum AdminOrderGate {
     @MainActor
-    public static func allows(_ app: AppState) -> Bool { AddServerGate.allows(app) }
+    public static func allows(_ app: AppState) -> Bool {
+        AddServerGate.allows(app) || PhoneCredentialStore.shared.holdsAdminCredential()
+    }
 
     public static let removeApp = String(localized: "Only an admin device can remove an app.")
     public static let runsOn = String(localized: "Only an admin device can change where this app runs.")
@@ -107,7 +109,7 @@ public enum AdminOrderGate {
 
     @MainActor
     public static func serverPage(_ app: AppState) -> ServerPageTools {
-        serverPage(holdsAdminRoot: Keystore.isAdminDevice, isDemoAccount: app.isDemoAccount)
+        serverPage(holdsAdminRoot: Keystore.isAdminDevice || PhoneCredentialStore.shared.holdsAdminCredential(), isDemoAccount: app.isDemoAccount)
     }
 }
 

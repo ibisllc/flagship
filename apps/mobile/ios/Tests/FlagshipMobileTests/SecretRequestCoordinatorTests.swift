@@ -47,7 +47,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         func depositEntitlement(serverDomain: String, body: PairingDepositBody) async throws {
             entitlementDeposits.append((serverDomain, body))
         }
-        func depositDecommission(serverDomain: String, body: DecommissionDepositBody) async throws {}
         var swkDeposits: [(serverDomain: String, body: PairingDepositBody)] = []
         func depositSwk(serverDomain: String, body: PairingDepositBody) async throws {
             swkDeposits.append((serverDomain, body))
@@ -56,8 +55,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         func depositCgk(serverDomain: String, body: PairingDepositBody) async throws {
             cgkDeposits.append((serverDomain, body))
         }
-        func postServerOrder(username: String, body: SignedServerOrderWire) async throws {}
-        func depositUpdate(serverDomain: String, body: UpdateDepositBody) async throws {}
     }
 
     /// This phone pinned the box's key at its first blessing (docs/first-contact.md), so these

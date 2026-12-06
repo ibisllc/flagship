@@ -54,6 +54,7 @@ public final class MigrationViewModel {
     private let migration: any ServerMigrationClient
     private let mailbox: any SecretMailboxClient
     private let screens: any ScreensClient
+    private let commander: any BoxCommanding
     private let holdStore: MigrationHoldStore
     /// The server keys this device pinned at first blessing (docs/first-contact.md).
     private let pins: ServerKeyPins
@@ -68,6 +69,7 @@ public final class MigrationViewModel {
         migration: any ServerMigrationClient,
         mailbox: any SecretMailboxClient,
         screens: any ScreensClient,
+        commander: any BoxCommanding,
         serverFqdn: String,
         username: String,
         holdStore: MigrationHoldStore = MigrationHoldStore(),
@@ -80,6 +82,7 @@ public final class MigrationViewModel {
         self.migration = migration
         self.mailbox = mailbox
         self.screens = screens
+        self.commander = commander
         self.serverFqdn = serverFqdn
         self.username = username
         self.holdStore = holdStore
@@ -279,20 +282,19 @@ public final class MigrationViewModel {
                 )
                 try await migration.confirmReady(serverDomain: serverFqdn, body: confirm)
             }
-            var freeze = try ServerMigrationFlow.buildFreezeDeposit(
-                serverFqdn: serverFqdn,
-                username: username,
-                irk: irk,
-                orderKey: orderKey,
-                oldStkPubHex: s.oldStkPubHex,
-                disposition: s.disposition,
-                issuedAt: now(),
-                nonce: randomNonce(),
-                authNonce: randomNonce()
-            )
-            freeze.pqSignature = await QuantumSafetyService.orderPqSignature(canonical: freeze.canonicalOrderBytes, edKey: orderKey ?? irk, username: username)
-            try await migration.freeze(serverDomain: serverFqdn, body: freeze)
+            // The old server is retired by the owner's `server.decommission` command (after-migrate, Q01 P31); the
+            // migration is always wipe-after-handoff, which the command's mode says.
+            guard s.disposition == ServerMigrationFlow.Disposition.wipeAfterHandoff.rawValue else {
+                errorMessage = String(localized: "That didn't work. Try again in a moment.")
+                return
+            }
+            let command = try await commander.sign(BoxCommandRequest(
+                op: "server.decommission", serverDomain: serverFqdn, payload: ["mode": "after-migrate"], delivery: .lane,
+                reason: String(localized: "Hand \(serverFqdn) off to the new server")))
+            try await migration.freeze(serverDomain: serverFqdn, command: JSONObjectData(Data(try CanonicalJson.canonicalJsonBytes(command))))
         } catch let e as ScreensClientError {
+            errorMessage = e.errorDescription ?? String(localized: "That didn't work. Try again in a moment.")
+        } catch let e as BoxCommandRefusal {
             errorMessage = e.errorDescription ?? String(localized: "That didn't work. Try again in a moment.")
         } catch {
             errorMessage = String(localized: "Couldn't hand off: \(UserErrorText.of(error))")

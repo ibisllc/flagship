@@ -62,15 +62,6 @@ public protocol SecretMailboxClient: Sendable {
     /// the box presents at HELLO), not a secret. Reuses `PairingDepositBody`.
     func depositEntitlement(serverDomain: String, body: PairingDepositBody) async throws
 
-    /// POST /api/server/:domain/decommission — phone, IRK mailbox-auth (the SAME
-    /// `DeviceEndpointClaim` shape the self-delete / pairing / entitlement deposits
-    /// use). Deposits an owner-IRK-signed `ServerDecommission` eviction order for
-    /// the retiring box instance (docs/server-replacement-graceful-decommission.md
-    /// §6). `.com` mailbox-auths the depositor as the domain's registered owner,
-    /// re-verifies the order under that owner's IRK, and records the eviction so
-    /// the box self-retires on its next outbound poll. Throws on non-2xx.
-    func depositDecommission(serverDomain: String, body: DecommissionDepositBody) async throws
-
     /// POST /api/server/:domain/swk-deposit — phone, IRK mailbox-auth. Secret-free
     /// recipe: the recipe carries NO SWK; after the box registers, the phone seals
     /// the SWK to the box's REGISTERED identity and IRK-signs the wrapper, depositing
@@ -85,11 +76,6 @@ public protocol SecretMailboxClient: Sendable {
     /// holds ciphertext only. Reuses `PairingDepositBody`.
     func depositCgk(serverDomain: String, body: PairingDepositBody) async throws
 
-    /// POST /api/accounts/:u/server-order — the owner's signed server order
-    /// (docs/server-order.md). `.com` verifies it under the sensitive-order
-    /// authority and keeps the newest; 409 when a newer one is already stored.
-    func postServerOrder(username: String, body: SignedServerOrderWire) async throws
-
     /// The serving authority (docs/architecture-v2/serving-wiring.md section 1): the owner's
     /// dead-man setting per server (account read token), the admin-signed policy, a device's
     /// renewal-key delegation, and the leases admin devices sign when the app opens.
@@ -97,16 +83,6 @@ public protocol SecretMailboxClient: Sendable {
     func postServingPolicy(username: String, body: ServingPolicyPost) async throws
     func postRenewalDelegation(username: String, body: RenewalDelegationPost) async throws
     func postServingLeases(username: String, body: ServingLeasesPost) async throws -> ServingLeasesResult
-
-    /// POST /api/server/:domain/update — phone, IRK mailbox-auth + ADMIN-authority
-    /// order signature (docs/server-update-mechanism.md). Deposits the PUBLIC
-    /// admin-signed `flagship/server-update/v1` order on `.com`'s update lane; the
-    /// box claims it on its heartbeat, re-verifies it under the pinned admin
-    /// master root AND separately confirms the target commit is maintainer-
-    /// ENDORSED (the daemon's ReleaseGate) before applying — 2-of-2, so this
-    /// deposit alone can never push code. Uses its own `UpdateDepositBody`
-    /// (`{auth, authSignature, deposit, order, signature}`).
-    func depositUpdate(serverDomain: String, body: UpdateDepositBody) async throws
 
     /// GET /api/releases?current=<commit>[&refresh=1] — no auth. `.com`'s copy
     /// of the endorsed-release list, in the box catalog's shape, for boxes too
@@ -338,49 +314,6 @@ public struct BootSuspensionPutResult: Equatable, Sendable {
     }
 }
 
-/// The server-update deposit body. `auth`/`authSignature` are the SAME IRK
-/// mailbox-auth shape as the other phone-mailbox calls; `deposit` addresses the
-/// order to a box domain; `order` is the `ServerUpdateOrder` field set and
-/// `signature` is the ADMIN-authority signature over its canonical bytes (admin
-/// master root when pinned, owner IRK legacy). Field names match the Worker
-/// handler (`handlePostUpdateDeposit`) exactly: `{ auth, authSignature,
-/// deposit:{serverDomain,requestNonceHex}, order:{serverDomain,targetCommit,
-/// fromCommit,nonce,issuedAt}, signature }`.
-public struct UpdateDepositBody: Encodable, Equatable, Sendable {
-    public struct Deposit: Encodable, Equatable, Sendable {
-        public let serverDomain: String
-        public let requestNonceHex: String   // hex (32 bytes)
-        public init(serverDomain: String, requestNonceHex: String) {
-            self.serverDomain = serverDomain; self.requestNonceHex = requestNonceHex
-        }
-    }
-    public struct Order: Encodable, Equatable, Sendable {
-        public let serverDomain: String
-        public let targetCommit: String
-        public let fromCommit: String
-        public let nonce: String
-        public let issuedAt: Int64
-        public init(serverDomain: String, targetCommit: String, fromCommit: String, nonce: String, issuedAt: Int64) {
-            self.serverDomain = serverDomain; self.targetCommit = targetCommit
-            self.fromCommit = fromCommit; self.nonce = nonce; self.issuedAt = issuedAt
-        }
-    }
-    public let auth: MailboxAuthEnvelope.Auth
-    public let authSignature: String
-    public let deposit: Deposit
-    public let order: Order
-    public let signature: String   // hex (64 bytes) — admin authority over the order canonical bytes
-    /// Architecture v2: the same authority's hybrid signature, required by a strict server.
-    public var pqSignature: PqSignatureWire?
-    public init(
-        auth: MailboxAuthEnvelope.Auth, authSignature: String,
-        deposit: Deposit, order: Order, signature: String, pqSignature: PqSignatureWire? = nil
-    ) {
-        self.auth = auth; self.authSignature = authSignature
-        self.deposit = deposit; self.order = order; self.signature = signature; self.pqSignature = pqSignature
-    }
-}
-
 /// A hybrid signature beside an order's classical one (`{suite, signature}`, lowercase hex).
 public struct PqSignatureWire: Codable, Equatable, Sendable {
     public let suite: String
@@ -388,71 +321,33 @@ public struct PqSignatureWire: Codable, Equatable, Sendable {
     public init(suite: String, signature: String) { self.suite = suite; self.signature = signature }
 }
 
-/// The owner's signed server order as it travels (docs/server-order.md):
-/// `{order:{user,stks,issuedAt,nonce}, signature}`. `/pods` returns the newest
-/// one `.com` holds as `serverOrder`.
-public struct SignedServerOrderWire: Codable, Equatable, Sendable {
-    public struct Order: Codable, Equatable, Sendable {
-        public let user: String
-        public let stks: [String]
+/// The owner's server order as `.com` hands it on (`/pods` `serverOrder`): the `server.order` command v1 it kept
+/// (docs/server-order.md; pq-suites.md §29.5). Only the fields a phone reads are decoded; each box verifies the
+/// whole command itself.
+public struct ServerOrderWire: Codable, Equatable, Sendable {
+    public struct Command: Codable, Equatable, Sendable {
+        public struct Payload: Codable, Equatable, Sendable {
+            /// The serverIds (§28.1), first = leader.
+            public let order: [String]
+            public init(order: [String]) { self.order = order }
+        }
+        public let op: String
+        public let accountId: String
         public let issuedAt: Int64
-        public let nonce: String
-        /// Architecture v2: each server's pinned PQ key id (`-` for none); signed with the order.
-        public let pqKeyIds: [String]?
-        public init(user: String, stks: [String], issuedAt: Int64, nonce: String, pqKeyIds: [String]? = nil) {
-            self.user = user; self.stks = stks; self.issuedAt = issuedAt; self.nonce = nonce; self.pqKeyIds = pqKeyIds
+        public let payload: Payload
+        public init(op: String = "server.order", accountId: String, issuedAt: Int64, payload: Payload) {
+            self.op = op; self.accountId = accountId; self.issuedAt = issuedAt; self.payload = payload
         }
     }
-    public let order: Order
-    public let signature: String
-    /// Architecture v2: the admin root's hybrid signature, required by a strict server.
-    public var pqSignature: PqSignatureWire?
-    public init(order: Order, signature: String, pqSignature: PqSignatureWire? = nil) {
-        self.order = order; self.signature = signature; self.pqSignature = pqSignature
-    }
+    public let command: Command
+    public init(command: Command) { self.command = command }
 }
 
 /// What a box answers when handed a server order
-/// (`POST /api/screens/server-order`): the `issuedAt` of the order it now
-/// ranks by. At or past the one sent, it acknowledges it.
+/// (`POST /api/commands`): the `issuedAt` of the order it now ranks by. At or past the one sent, it acknowledges it.
 public struct ServerOrderAck: Codable, Equatable, Sendable {
     public let heldIssuedAt: Int64
     public init(heldIssuedAt: Int64) { self.heldIssuedAt = heldIssuedAt }
-}
-
-/// The decommission deposit body. `auth`/`authSignature` are the SAME IRK
-/// mailbox-auth shape as the other phone-mailbox calls; `order` is the
-/// `ServerDecommission` field set and `signature` is the owner-IRK signature
-/// over its canonical bytes. Field names match the Worker handler
-/// (`handlePostDecommission`) exactly: `{ auth, authSignature, order, signature }`.
-public struct DecommissionDepositBody: Encodable, Equatable, Sendable {
-    public struct Order: Encodable, Equatable, Sendable {
-        public let podCanonical: String
-        public let retiredStkPubHex: String
-        public let finalBackup: Bool
-        public let diskDisposition: String
-        public let backupEpoch: Int64
-        public let nonce: String
-        public let issuedAt: Int64
-        public init(
-            podCanonical: String, retiredStkPubHex: String, finalBackup: Bool,
-            diskDisposition: String, backupEpoch: Int64, nonce: String, issuedAt: Int64
-        ) {
-            self.podCanonical = podCanonical; self.retiredStkPubHex = retiredStkPubHex
-            self.finalBackup = finalBackup; self.diskDisposition = diskDisposition
-            self.backupEpoch = backupEpoch; self.nonce = nonce; self.issuedAt = issuedAt
-        }
-    }
-    public let auth: MailboxAuthEnvelope.Auth
-    public let authSignature: String
-    public let order: Order
-    public let signature: String
-    /// The order's hybrid half while a server is strict (pq-suites.md §21.1); `.com` relays it opaque.
-    public var pqSignature: PqSignatureWire? = nil
-    public init(auth: MailboxAuthEnvelope.Auth, authSignature: String, order: Order, signature: String) {
-        self.auth = auth; self.authSignature = authSignature
-        self.order = order; self.signature = signature
-    }
 }
 
 /// The create-time pairing deposit body. `auth`/`authSignature` are the SAME
@@ -983,12 +878,12 @@ public struct PodsDirectoryResponse: Codable, Equatable, Sendable {
     /// the wire so a pre-#56 Worker response (no `pending` key) still decodes.
     public let pending: [PendingPodEntry]
     /// The owner's newest server order (docs/server-order.md), or nil.
-    public let serverOrder: SignedServerOrderWire?
+    public let serverOrder: ServerOrderWire?
     public init(
         username: String,
         pods: [PodDirectoryEntry],
         pending: [PendingPodEntry] = [],
-        serverOrder: SignedServerOrderWire? = nil
+        serverOrder: ServerOrderWire? = nil
     ) {
         self.username = username; self.pods = pods; self.pending = pending; self.serverOrder = serverOrder
     }
@@ -998,7 +893,7 @@ public struct PodsDirectoryResponse: Codable, Equatable, Sendable {
         self.username = try c.decode(String.self, forKey: .username)
         self.pods = try c.decode([PodDirectoryEntry].self, forKey: .pods)
         self.pending = try c.decodeIfPresent([PendingPodEntry].self, forKey: .pending) ?? []
-        self.serverOrder = try? c.decodeIfPresent(SignedServerOrderWire.self, forKey: .serverOrder)
+        self.serverOrder = try? c.decodeIfPresent(ServerOrderWire.self, forKey: .serverOrder)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1027,13 +922,13 @@ public struct LiveSyncResponse: Codable, Equatable, Sendable {
     public let username: String
     public let pods: [PodDirectoryEntry]
     public let pending: [PendingPodEntry]
-    public let serverOrder: SignedServerOrderWire?
+    public let serverOrder: ServerOrderWire?
     public init(
         cursor: String,
         username: String,
         pods: [PodDirectoryEntry],
         pending: [PendingPodEntry] = [],
-        serverOrder: SignedServerOrderWire? = nil
+        serverOrder: ServerOrderWire? = nil
     ) {
         self.cursor = cursor; self.username = username; self.pods = pods; self.pending = pending
         self.serverOrder = serverOrder
@@ -1045,7 +940,7 @@ public struct LiveSyncResponse: Codable, Equatable, Sendable {
         self.username = try c.decode(String.self, forKey: .username)
         self.pods = try c.decode([PodDirectoryEntry].self, forKey: .pods)
         self.pending = try c.decodeIfPresent([PendingPodEntry].self, forKey: .pending) ?? []
-        self.serverOrder = try? c.decodeIfPresent(SignedServerOrderWire.self, forKey: .serverOrder)
+        self.serverOrder = try? c.decodeIfPresent(ServerOrderWire.self, forKey: .serverOrder)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1372,21 +1267,6 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
     }
 
-    public func postServerOrder(username: String, body: SignedServerOrderWire) async throws {
-        let encoded = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
-        guard let url = URL(string: baseUrl.absoluteString + "/api/accounts/\(encoded)/server-order") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad server-order URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await urlSession.gatedData(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if (200..<300).contains(status) { return }
-        throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
-    }
-
     private func accountPath(_ username: String, _ tail: String) throws -> URL {
         let encoded = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
         guard let url = URL(string: baseUrl.absoluteString + "/api/accounts/\(encoded)/\(tail)") else {
@@ -1432,21 +1312,6 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         return (try? JSONDecoder().decode(ServingLeasesResult.self, from: data)) ?? ServingLeasesResult(accepted: body.leases.count)
     }
 
-    public func depositUpdate(serverDomain: String, body: UpdateDepositBody) async throws {
-        let encoded = serverDomain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
-        guard let url = URL(string: baseUrl.absoluteString + "/api/server/\(encoded)/update") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad update URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await urlSession.gatedData(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if (200..<300).contains(status) { return }
-        throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
-    }
-
     public func fetchReleaseCatalog(currentCommit: String, refresh: Bool) async throws -> ReleaseCatalogResponse {
         let q = currentCommit.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? currentCommit
         guard let url = URL(string: baseUrl.absoluteString + "/api/releases?current=\(q)" + (refresh ? "&refresh=1" : "")) else {
@@ -1465,21 +1330,6 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         } catch {
             throw ScreensClientError.decoding(String(describing: error))
         }
-    }
-
-    public func depositDecommission(serverDomain: String, body: DecommissionDepositBody) async throws {
-        let encoded = serverDomain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
-        guard let url = URL(string: baseUrl.absoluteString + "/api/server/\(encoded)/decommission") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad decommission URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await urlSession.gatedData(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if (200..<300).contains(status) { return }
-        throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
     }
 
     private struct BootResponsePost: Encodable { let response: SecretResponseBody }
@@ -1584,7 +1434,7 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
     /// #56 — active outstanding orders the merged `/pods` fetch returns.
     public var directoryPending: [PendingPodEntry] = []
     /// The `serverOrder` `fetchPods` returns.
-    public var directoryServerOrder: SignedServerOrderWire?
+    public var directoryServerOrder: ServerOrderWire?
     /// What `fetchBootKeyBinding` returns, per lowercased domain.
     public var bootKeyBindings: [String: BootKeyBindingWire] = [:]
     public func fetchBootKeyBinding(serverDomain: String) async throws -> BootKeyBindingWire? {
@@ -1798,25 +1648,6 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
         GymProbe.note("serving leases \(body.leases.count)")
         return ServingLeasesResult(accepted: body.leases.count)
     }
-    public private(set) var serverOrders: [(username: String, body: SignedServerOrderWire)] = []
-    /// When set, `postServerOrder` throws it once.
-    public var serverOrderError: Error?
-    public func postServerOrder(username: String, body: SignedServerOrderWire) async throws {
-        if let e = serverOrderError {
-            serverOrderError = nil
-            throw e
-        }
-        try MockOrderSigners.shared.require(.sensitive, kind: "server-order", signatureHex: body.signature, payload: body)
-        serverOrders.append((username, body))
-    }
-    public private(set) var updateDeposits: [(serverDomain: String, body: UpdateDepositBody)] = []
-    /// When set, `depositUpdate` throws it once.
-    public var nextUpdateError: Error?
-    public func depositUpdate(serverDomain: String, body: UpdateDepositBody) async throws {
-        if let e = nextUpdateError { nextUpdateError = nil; throw e }
-        try MockOrderSigners.shared.require(.sensitive, kind: "server-update", signatureHex: body.signature, payload: body)
-        updateDeposits.append((serverDomain, body))
-    }
     /// What `fetchReleaseCatalog` returns; nil ⇒ an up-to-date catalog with no
     /// releases listed.
     public var releaseCatalog: ReleaseCatalogResponse?
@@ -1829,14 +1660,6 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
         return releaseCatalog ?? ReleaseCatalogResponse(
             checkedAt: Int64(Date().timeIntervalSince1970 * 1000), currentCommit: currentCommit,
             latest: nil, releases: [], stale: nil)
-    }
-    /// Optional error to throw on the next `depositDecommission`, then cleared.
-    public var nextDecommissionError: Error?
-    public private(set) var decommissionDeposits: [(serverDomain: String, body: DecommissionDepositBody)] = []
-    public func depositDecommission(serverDomain: String, body: DecommissionDepositBody) async throws {
-        if let e = nextDecommissionError { nextDecommissionError = nil; throw e }
-        try MockOrderSigners.shared.require(.sensitive, kind: "server-decommission", signatureHex: body.signature, payload: body)
-        decommissionDeposits.append((serverDomain, body))
     }
 }
 #endif

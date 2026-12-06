@@ -159,7 +159,7 @@ class GymSweepCase: XCTestCase {
     }
 
     /// What the mock clients saw (GymProbe): one line per noted request,
-    /// e.g. "signed server-order by admin-root" or "refused access-mode".
+    /// e.g. "signed server.order by credential" or "refused access-mode".
     func probe(_ app: XCUIApplication) -> String {
         let el = app.descendants(matching: .any).matching(identifier: "gym-probe").firstMatch
         return el.exists ? el.label : ""

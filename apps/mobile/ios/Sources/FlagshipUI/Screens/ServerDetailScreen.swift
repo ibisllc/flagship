@@ -1026,6 +1026,7 @@ struct MigrateServerButton: View {
     @Environment(\.serverMigrationClient) private var migration
     @Environment(\.secretMailboxClient) private var mailbox
     @Environment(\.screensClient) private var screens
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
 
     let serverDomain: String
@@ -1044,6 +1045,7 @@ struct MigrateServerButton: View {
                         migration: migration,
                         mailbox: mailbox,
                         screens: screens,
+                        commander: commander,
                         serverFqdn: serverDomain,
                         username: app.currentUser ?? ""
                     )
@@ -1081,6 +1083,7 @@ struct UpdateServerCard: View {
     var onRefreshDetail: () async -> Void = {}
 
     @Environment(\.screensClient) private var client
+    @Environment(\.boxCommander) private var commander
     @State private var showSheet = false
     @State private var latestTag: String?
     /// The order this device sent that the box hasn't reported on yet.
@@ -1091,10 +1094,11 @@ struct UpdateServerCard: View {
 
     private func makeVm() -> UpdateServerViewModel {
         UpdateServerViewModel(
-            username: app.currentUser ?? "",
             serverFqdn: serverDomain,
             currentCommit: currentCommit,
-            mailbox: mailbox
+            mailbox: mailbox,
+            screens: client,
+            commander: commander
         )
     }
 
@@ -1784,7 +1788,7 @@ struct DeleteServerSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.flagshipServerClient) private var server
-    @Environment(\.secretMailboxClient) private var mailbox
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
 
     let serverDomain: String
@@ -1844,7 +1848,7 @@ struct DeleteServerSheet: View {
             ?? PodInfo.podId(forFqdn: serverDomain)
         let m = vm ?? DeleteServerViewModel(
             server: server,
-            mailbox: mailbox,
+            commander: commander,
             serverFqdn: serverDomain,
             identityPubKeyHex: identityPubKeyHex,
             username: { appState.currentUser },

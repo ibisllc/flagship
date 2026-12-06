@@ -17,26 +17,25 @@ final class MockOrderSignersTests: XCTestCase {
         return s
     }
 
-    private func order(_ key: Curve25519.Signing.PrivateKey) throws -> SignedServerOrderWire {
-        let o = ServerOrder(user: "bright-maple", stks: [String(repeating: "ab", count: 32)], issuedAt: 1_760_000_000_000,
-                            nonce: String(repeating: "cd", count: 32))
-        return SignedServerOrderWire(order: .init(user: o.user, stks: o.stks, issuedAt: o.issuedAt, nonce: o.nonce),
-                                     signature: try o.sign(with: key))
+    private func order(_ key: Curve25519.Signing.PrivateKey) throws -> ReleaseServerNameRequest {
+        let bytes = ReleaseServerName.canonicalBytes(username: "bright-maple", serverDomain: "home.bright-maple.flagship.services", issuedAt: 1_760_000_000_000)
+        return ReleaseServerNameRequest(request: .init(username: "bright-maple", serverDomain: "home.bright-maple.flagship.services", issuedAt: 1_760_000_000_000),
+                                        signature: HexUtil.encode(try key.signature(for: bytes)))
     }
 
     func test_adminPinnedAccount_takesTheAdminRootAndRefusesTheIrk() throws {
         let s = signers()
         let byAdmin = try order(admin)
-        XCTAssertEqual(try s.require(.sensitive, kind: "server-order", signatureHex: byAdmin.signature, payload: byAdmin), .adminRoot)
+        XCTAssertEqual(try s.require(.sensitive, kind: "release-server-name", signatureHex: byAdmin.signature, payload: byAdmin), .adminRoot)
         let byIrk = try order(irk)
-        XCTAssertThrowsError(try s.require(.sensitive, kind: "server-order", signatureHex: byIrk.signature, payload: byIrk))
-        XCTAssertEqual(s.seen, [.init(kind: "server-order", signer: .adminRoot)])
+        XCTAssertThrowsError(try s.require(.sensitive, kind: "release-server-name", signatureHex: byIrk.signature, payload: byIrk))
+        XCTAssertEqual(s.seen, [.init(kind: "release-server-name", signer: .adminRoot)])
     }
 
     func test_accountWithoutAdminRoot_takesTheIrk() throws {
         let s = signers(adminPinned: false)
         let byIrk = try order(irk)
-        XCTAssertEqual(try s.require(.sensitive, kind: "server-order", signatureHex: byIrk.signature, payload: byIrk), .irk)
+        XCTAssertEqual(try s.require(.sensitive, kind: "release-server-name", signatureHex: byIrk.signature, payload: byIrk), .irk)
     }
 
     func test_irkOrders_needTheIrkEvenWhenAnAdminRootIsPinned() throws {
@@ -53,17 +52,23 @@ final class MockOrderSignersTests: XCTestCase {
 
     func test_dictOrders_buildTheirCanonicalBytes() throws {
         let s = signers()
-        let power = PowerOffOrder(serverId: "home.u.flagship.services", mode: .restart, issuedAt: 5)
-        let req: [String: Any] = ["type": "power-off", "serverId": power.serverId, "mode": "restart", "issuedAt": Int64(5)]
-        let sig = HexUtil.encode(try power.sign(with: admin))
-        XCTAssertEqual(try s.require(.sensitive, kind: "power-off", signatureHex: sig, payload: req), .adminRoot)
-        let tampered: [String: Any] = ["serverId": power.serverId, "mode": "off", "issuedAt": Int64(5)]
-        XCTAssertThrowsError(try s.require(.sensitive, kind: "power-off", signatureHex: sig, payload: tampered))
+        let front = SetFrontPageOrder(serverId: "home.u.flagship.services", label: "wiki", issuedAt: 5)
+        let req: [String: Any] = ["serverId": front.serverId, "label": "wiki", "issuedAt": Int64(5)]
+        let sig = HexUtil.encode(try admin.signature(for: front.canonicalBytes()))
+        XCTAssertEqual(try s.require(.sensitive, kind: "front-page", signatureHex: sig, payload: req), .adminRoot)
+        let tampered: [String: Any] = ["serverId": front.serverId, "label": "plants", "issuedAt": Int64(5)]
+        XCTAssertThrowsError(try s.require(.sensitive, kind: "front-page", signatureHex: sig, payload: tampered))
+    }
+
+    func test_commandsAreRecordedAsSignedByTheCredential() {
+        let s = MockOrderSigners()
+        s.recordCommand(op: "server.power")
+        XCTAssertEqual(s.seen, [.init(kind: "server.power", signer: .credential)])
     }
 
     func test_nothingPinned_acceptsAnything() throws {
         let s = MockOrderSigners()
-        XCTAssertNil(try s.require(.sensitive, kind: "server-order", signatureHex: "00", over: nil))
+        XCTAssertNil(try s.require(.sensitive, kind: "release-server-name", signatureHex: "00", over: nil))
     }
 
     func test_shareOrders_needThatSharesKey() throws {

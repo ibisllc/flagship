@@ -1,63 +1,60 @@
 import XCTest
-import CryptoKit
 @testable import FlagshipCore
 @testable import FlagshipUI
 @testable import FlagshipAPI
 
+/// Lock and power: a `server.power` command v1 sent straight to the box (Q01 P31).
 @MainActor
 final class LockPowerViewModelTests: XCTestCase {
     private let server = "home.alice.flagship.services"
-    private func key() -> Curve25519.Signing.PrivateKey {
-        try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 9, count: 32))
-    }
 
-    func testPowerOffSignsAndPostsValidEnvelope() async {
-        let mock = MockLockPowerClient()
-        let k = key()
-        let vm = LockPowerViewModel(
-            client: mock,
-            serverDomain: server,
-            signer: { _ in k },
-            now: { 1700 }
-        )
+    func testPowerOffSendsAPowerCommandToTheBox() async throws {
+        let commander = MockBoxCommander()
+        let vm = LockPowerViewModel(commander: commander, serverDomain: server)
         await vm.run(mode: .off)
 
         XCTAssertEqual(vm.phase, .sent(.off))
-        XCTAssertEqual(mock.sent.count, 1)
-        let sent = mock.sent[0]
-        XCTAssertEqual(sent.path, "/api/power")
+        let sent = try XCTUnwrap(commander.sent.first)
+        XCTAssertEqual(commander.sent.count, 1)
+        XCTAssertEqual(sent.op, "server.power")
         XCTAssertEqual(sent.serverDomain, server)
-        XCTAssertEqual(sent.request["type"], "power-off")
-        XCTAssertEqual(sent.request["mode"], "off")
-        // The posted signature verifies against the exact canonical bytes.
-        let order = PowerOffOrder(serverId: server, mode: .off, issuedAt: 1700)
-        let sig = Data(HexUtil.decode(sent.signatureHex)!)
-        XCTAssertTrue(k.publicKey.isValidSignature(sig, for: order.canonicalBytes()))
+        XCTAssertEqual(sent.payload["action"], "power-off")
+        XCTAssertEqual(sent.delivery, .box, "a power order only makes sense now: never kept for later")
+        XCTAssertEqual(vm.summary, "The server is powering off.")
     }
 
     func testRestartMode() async {
-        let mock = MockLockPowerClient()
-        let k = key()
-        let vm = LockPowerViewModel(client: mock, serverDomain: server, signer: { _ in k }, now: { 42 })
+        let commander = MockBoxCommander()
+        let vm = LockPowerViewModel(commander: commander, serverDomain: server)
         await vm.run(mode: .restart)
         XCTAssertEqual(vm.phase, .sent(.restart))
-        XCTAssertEqual(mock.sent[0].request["mode"], "restart")
+        XCTAssertEqual(commander.sent[0].payload["action"], "restart")
+        XCTAssertEqual(vm.summary, "The server is restarting.")
     }
 
-    func testPostFailureSurfaces() async {
-        let mock = MockLockPowerClient()
-        mock.nextError = ScreensClientError.http(status: 403, message: "no")
-        let vm = LockPowerViewModel(client: mock, serverDomain: server, signer: { _ in self.key() })
+    func testRefusalSurfacesWithTheBoxSentence() async {
+        let commander = MockBoxCommander()
+        commander.nextError = BoxCommandRefusal(code: "auth-state-stale", status: 409)
+        let vm = LockPowerViewModel(commander: commander, serverDomain: server)
+        await vm.run(mode: .off)
+        XCTAssertEqual(vm.phase, .failed("The server is waiting for the latest account state. Try again in a minute."))
+        XCTAssertEqual(vm.summary, "The power command didn't reach the server.")
+    }
+
+    func testADeviceWithoutThePermissionSendsNothing() async {
+        let commander = MockBoxCommander()
+        commander.allowed = false
+        let vm = LockPowerViewModel(commander: commander, serverDomain: server)
+        await vm.run(mode: .restart)
+        XCTAssertEqual(vm.phase, .failed("This device isn't allowed to do that. Ask an admin device."))
+        XCTAssertTrue(commander.sent.isEmpty)
+    }
+
+    func testAConnectionFailureSurfaces() async {
+        let commander = MockBoxCommander()
+        commander.nextError = URLError(.notConnectedToInternet)
+        let vm = LockPowerViewModel(commander: commander, serverDomain: server)
         await vm.run(mode: .off)
         if case .failed = vm.phase {} else { XCTFail("expected failed, got \(vm.phase)") }
-    }
-
-    func testSignerFailureSurfacesWithoutPost() async {
-        let mock = MockLockPowerClient()
-        struct E: Error {}
-        let vm = LockPowerViewModel(client: mock, serverDomain: server, signer: { _ in throw E() })
-        await vm.run(mode: .off)
-        if case .failed = vm.phase {} else { XCTFail("expected failed") }
-        XCTAssertTrue(mock.sent.isEmpty, "must not POST when signing fails")
     }
 }

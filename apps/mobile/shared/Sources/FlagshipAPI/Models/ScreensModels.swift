@@ -225,11 +225,14 @@ public struct ReleaseEntry: Codable, Equatable, Sendable, Identifiable {
     public let endorsedAt: String
     /// "current" | "newer" | "older" | "unrelated".
     public let relation: String
+    /// SHA-256 of the signed release manifest this box would download (lowercase hex): what a `server.update`
+    /// command names (Q01 P29). Nil from `.com`'s copy of the list and from boxes before P29.
+    public let endorsementDigest: String?
     public var id: String { commit }
 
-    public init(commit: String, releaseId: String, tag: String, endorsedAt: String, relation: String) {
+    public init(commit: String, releaseId: String, tag: String, endorsedAt: String, relation: String, endorsementDigest: String? = nil) {
         self.commit = commit; self.releaseId = releaseId; self.tag = tag
-        self.endorsedAt = endorsedAt; self.relation = relation
+        self.endorsedAt = endorsedAt; self.relation = relation; self.endorsementDigest = endorsementDigest
     }
 }
 

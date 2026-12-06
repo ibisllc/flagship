@@ -269,10 +269,10 @@ public final class QuantumSafetyViewModel {
     /// the grant, when this device holds that root's bound PQ key), then moves each server no owner
     /// has ever changed to strict with the browser exception, where it is ready. `interactive`
     /// (the screen's "Turn on now") may ask for Face ID once; otherwise only keys this unlocked
-    /// session holds are used. With several servers the server order is signed again with its
-    /// hybrid half, which needs the admin root: without it at hand the quiet pass waits.
+    /// session holds are used. (The server order no longer names each server's PQ key: a server order is a command
+    /// and the account's state lists the servers, so nothing is signed again here.)
     @discardableResult
-    public func applyDefaults(interactive: Bool = false, mailbox: (any SecretMailboxClient)? = nil) async -> Int {
+    public func applyDefaults(interactive: Bool = false) async -> Int {
         guard let client = PqIdentityBindingService.client, !user.isEmpty, !app.isDemoAccount else { return 0 }
         var root: Curve25519.Signing.PrivateKey? = Keystore.sessionAdminRoot()
         if root == nil, interactive, Keystore.hasAdminRoot {
@@ -280,9 +280,6 @@ public final class QuantumSafetyViewModel {
         }
         await backfillGrantCompanions(client: client, root: root)
         await load()
-        let live = app.pods.filter { !$0.isRevoked && !$0.fqdn.isEmpty }
-        let several = live.count >= 2
-        if several && root == nil { return 0 }
         var moved = 0
         for row in servers where row.readiness?.ready == true {
             let scope = PolicyScope(kind: .installation, id: row.fqdn)
@@ -301,9 +298,6 @@ public final class QuantumSafetyViewModel {
         guard moved > 0 else { return 0 }
         message = String(localized: "Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.")
         await load()
-        if several, let mailbox, let root {
-            _ = await ServerOrderSaver(app: app, mailbox: mailbox, clients: clients, signer: { _ in root }).save(podIds: app.pods.map(\.podId))
-        }
         return moved
     }
 

@@ -7,8 +7,8 @@ import FlagshipCore
 
 /// The server page's "Debug access" (docs/recipe-delivery-and-remote-install.md
 /// "Debug access"): an admin device lets one SSH key in as `debug` for 1 hour,
-/// 24 hours or 7 days, renews it, or turns it off. Every change is a signed
-/// order the box verifies (`flagship/debug-access/v2`, the revoke v1); other
+/// 24 hours or 7 days, renews it, or turns it off. Every change is a `debug.grant` / `debug.revoke` command v1
+/// (pq-suites.md §29.5; Q01 P31) the box verifies against the account's state; other
 /// devices see the state read-only. Mirrors the webapp and Android.
 @MainActor
 @Observable
@@ -16,7 +16,8 @@ public final class DebugAccessViewModel {
     public static let warning = String(localized: "Anyone with this key can read everything on this server while it's on.")
     public static let adminOnly = String(localized: "Only an admin device can turn debug access on or off.")
 
-    public typealias Signer = @MainActor (_ reason: String) async throws -> Curve25519.Signing.PrivateKey
+    /// A fresh Face ID / passcode for each grant, never the unlocked session's.
+    public typealias Confirm = @Sendable (_ reason: String) async throws -> Void
 
     public let serverDomain: String
     public let canManage: Bool
@@ -28,11 +29,8 @@ public final class DebugAccessViewModel {
     public private(set) var error: String?
     public private(set) var notice: String?
 
-    private let client: any ScreensClient
-    /// Turning on or renewing: a fresh Face ID every time, never the unlocked session.
-    private let grantSigner: Signer
-    /// Turning off: the unlocked session may sign it.
-    private let revokeSigner: Signer
+    private let commander: any BoxCommanding
+    private let confirmGrant: Confirm
     private let now: () -> Int64
     private let defaults: UserDefaults
     private let onChanged: () async -> Void
@@ -40,20 +38,18 @@ public final class DebugAccessViewModel {
     public init(
         serverDomain: String,
         view: DebugAccessView?,
-        client: any ScreensClient,
-        canManage: Bool = Keystore.isAdminDevice,
-        grantSigner: Signer? = nil,
-        revokeSigner: Signer? = nil,
+        commander: any BoxCommanding,
+        canManage: Bool? = nil,
+        confirmGrant: Confirm? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         defaults: UserDefaults = .standard,
         onChanged: @escaping () async -> Void = {}
     ) {
         self.serverDomain = serverDomain
         self.view = view ?? .off
-        self.client = client
-        self.canManage = canManage
-        self.grantSigner = grantSigner ?? { reason in try await Self.freshSensitiveKey(reason: reason) }
-        self.revokeSigner = revokeSigner ?? { reason in try await ServerOrderSaver.sensitiveOrderKey(reason: reason) }
+        self.commander = commander
+        self.canManage = canManage ?? (commander.gate(op: "debug.grant", serverDomain: serverDomain) == .ok)
+        self.confirmGrant = confirmGrant ?? { reason in _ = try await BiometricGate().evaluateReturningContext(reason: reason) }
         self.now = now
         self.defaults = defaults
         self.onChanged = onChanged
@@ -63,7 +59,7 @@ public final class DebugAccessViewModel {
     static func keyDefaultsKey(_ domain: String) -> String { "flagship.debugAccess.key.\(domain.lowercased())" }
 
     /// One fresh biometric per grant (like an admin invite), then the admin
-    /// root with that context; the IRK only on a device without one.
+    /// root with that context; the IRK only on a device without one. (Other signers of the old orders use it.)
     public static func freshSensitiveKey(reason: String) async throws -> Curve25519.Signing.PrivateKey {
         let context = try await BiometricGate().evaluateReturningContext(reason: reason)
         if Keystore.isAdminDevice { return try Keystore.adminSigningKey(authenticatedBy: context) }
@@ -111,14 +107,17 @@ public final class DebugAccessViewModel {
         }
         busy = true
         defer { busy = false }
+        let reason = isOn ? String(localized: "Renew debug access") : String(localized: "Turn on debug access")
+        let confirm = confirmGrant
         do {
-            let key = try await grantSigner(isOn ? String(localized: "Renew debug access") : String(localized: "Turn on debug access"))
-            let body = DebugAccess.envelopeJSON(grant, signatureHex: try DebugAccess.sign(grant, key: key))
-            let r = try await client.debugAccessGrant(body: body)
-            view = r.debugAccess
+            let answer = try await commander.send(BoxCommandRequest(
+                op: "debug.grant", serverDomain: serverDomain,
+                payload: ["sshPublicKey": .string(grant.sshPublicKey), "endsAt": .int(grant.expiresAt)],
+                delivery: .box, reason: reason, confirm: { try await confirm(reason) }))
+            if let v = Self.debugView(answer) { view = v }
             defaults.set(grant.sshPublicKey, forKey: Self.keyDefaultsKey(serverDomain))
             keyText = grant.sshPublicKey
-            notice = r.debugAccess.expiresAt.map(Self.banner) ?? String(localized: "Debug access is on.")
+            notice = view.expiresAt.map(Self.banner) ?? String(localized: "Debug access is on.")
             await onChanged()
         } catch {
             self.error = Self.message(for: error)
@@ -132,11 +131,10 @@ public final class DebugAccessViewModel {
         busy = true
         defer { busy = false }
         do {
-            let revoke = DebugAccess.Revoke(serverDomain: serverDomain, issuedAt: now())
-            let key = try await revokeSigner(String(localized: "Turn off debug access"))
-            let body = DebugAccess.revokeJSON(revoke, signatureHex: try DebugAccess.sign(revoke, key: key))
-            let r = try await client.debugAccessRevoke(body: body)
-            view = r.debugAccess
+            let answer = try await commander.send(BoxCommandRequest(
+                op: "debug.revoke", serverDomain: serverDomain, payload: ["grantId": .string(Self.randomId16())],
+                delivery: .box, reason: String(localized: "Turn off debug access")))
+            if let v = Self.debugView(answer) { view = v }
             notice = String(localized: "Debug access is off.")
             await onChanged()
         } catch {
@@ -144,14 +142,19 @@ public final class DebugAccessViewModel {
         }
     }
 
+    static func randomId16() -> String { HexUtil.encode(Data((0..<16).map { _ in UInt8.random(in: 0...255) })) }
+
+    /// The box's view of debug access after the command (`outcome.debugAccess`).
+    static func debugView(_ answer: BoxCommandAnswer) -> DebugAccessView? {
+        guard let v = answer.outcome?["debugAccess"], let bytes = try? CanonicalJson.canonicalJsonBytes(v) else { return nil }
+        return try? JSONDecoder().decode(DebugAccessView.self, from: Data(bytes))
+    }
+
     /// The box's own sentence when it sent one.
     static func message(for error: Error) -> String {
         if BiometricGate.GateError.from(error) == .userCancelled { return String(localized: "Debug access wasn't changed.") }
-        if case ScreensClientError.http(_, let body) = error,
-           let data = body.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let e = obj["error"] as? String, !e.isEmpty {
-            return e
+        if let r = error as? BoxCommandRefusal {
+            return r.code == "permission-denied" || r.code == "no-credential" ? adminOnly : (r.errorDescription ?? UserErrorText.of(error))
         }
         if let r = error as? DebugAccess.Refusal { return r.localizedDescription }
         return ScreensClientError.userFacing(error)

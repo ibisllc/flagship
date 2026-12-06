@@ -8,9 +8,9 @@ import FlagshipCore
 /// "Delete server" for any registered server, online or not, revoked or not.
 ///
 /// One biometric for the whole flow:
-///   1. Ask the box to erase itself: a `ServerDecommission` order (`wipe-now`,
-///      no final backup) bound to the box's registered STK, deposited on `.com`
-///      for the box to pick up. Best-effort: an offline box is still deleted.
+///   1. Ask the box to erase itself: a `server.decommission` command v1 (`wipe-now`, Q01 P31) signed with this
+///      phone's credential and put into `.com`'s box command lane for the box to pick up. Best-effort: an offline
+///      box is still deleted.
 ///   2. Release the name (`ReleaseServerName`), which ends the registration so
 ///      the box can never come back and the name is free. A failure here keeps
 ///      the pod: the name is still reserved.
@@ -23,21 +23,9 @@ public final class DeleteServerViewModel {
         case idle
         case working
         /// `eraseRequested` is nil when the box never registered an identity
-        /// (nothing to ask), else whether the erase order was deposited.
+        /// (nothing to ask), else whether the erase command was kept in the lane.
         case completed(eraseRequested: Bool?)
         case failed(String)
-    }
-
-    /// The keys the flow signs with. `orderKey` is the sensitive-order key
-    /// (admin root when held, else the IRK); `mailboxIrk` authenticates the
-    /// erase-order deposit and may be nil when it couldn't be derived.
-    public struct Keys {
-        public let orderKey: Curve25519.Signing.PrivateKey
-        public let mailboxIrk: Curve25519.Signing.PrivateKey?
-        public init(orderKey: Curve25519.Signing.PrivateKey, mailboxIrk: Curve25519.Signing.PrivateKey?) {
-            self.orderKey = orderKey
-            self.mailboxIrk = mailboxIrk
-        }
     }
 
     public private(set) var phase: Phase = .idle
@@ -45,45 +33,31 @@ public final class DeleteServerViewModel {
     public let serverFqdn: String
     private let identityPubKeyHex: String
     private let server: any FlagshipServerClient
-    private let mailbox: any SecretMailboxClient
+    private let commander: any BoxCommanding
     private let username: () -> String?
     private let onDeleted: @MainActor () -> Void
-    private let keys: @MainActor (String) async throws -> Keys
+    /// The sensitive-order key that releases the name (the admin root when this device holds one, else the IRK).
+    private let releaseKey: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey
     private let now: () -> Int64
-    private let randomNonce: () -> Data
 
     public init(
         server: any FlagshipServerClient,
-        mailbox: any SecretMailboxClient,
+        commander: any BoxCommanding,
         serverFqdn: String,
         identityPubKeyHex: String,
         username: @escaping () -> String?,
         onDeleted: @escaping @MainActor () -> Void,
-        keys: (@MainActor (String) async throws -> Keys)? = nil,
-        now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-        randomNonce: @escaping () -> Data = { ReplaceServerFlow.random32() }
+        releaseKey: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
+        now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.server = server
-        self.mailbox = mailbox
+        self.commander = commander
         self.serverFqdn = serverFqdn
         self.identityPubKeyHex = identityPubKeyHex
         self.username = username
         self.onDeleted = onDeleted
         self.now = now
-        self.randomNonce = randomNonce
-        self.keys = keys ?? { reason in
-            let orderKey = try await Keystore.sensitiveOrderSigningKey(reason: reason)
-            // Without an admin root the order key IS the IRK. With one, the
-            // deposit's mailbox auth still needs the IRK; the unlocked session
-            // usually holds the UMK, and a failure only skips the erase order.
-            let irk: Curve25519.Signing.PrivateKey?
-            if Keystore.isAdminDevice {
-                irk = try? await Keystore.deriveIRK(reason: reason)
-            } else {
-                irk = orderKey
-            }
-            return Keys(orderKey: orderKey, mailboxIrk: irk)
-        }
+        self.releaseKey = releaseKey ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
     }
 
     /// The `<server>` label the owner types to confirm, e.g. `home2`.
@@ -129,9 +103,9 @@ public final class DeleteServerViewModel {
             return
         }
         phase = .working
-        let k: Keys
+        let orderKey: Curve25519.Signing.PrivateKey
         do {
-            k = try await keys(String(localized: "Delete server \(serverLabel)"))
+            orderKey = try await releaseKey(String(localized: "Delete server \(serverLabel)"))
         } catch {
             phase = .failed(String(localized: "Couldn't access your account key: \(UserErrorText.of(error))"))
             return
@@ -139,12 +113,12 @@ public final class DeleteServerViewModel {
 
         var eraseRequested: Bool? = nil
         if !identityPubKeyHex.isEmpty {
-            eraseRequested = await depositErase(username: user, keys: k)
+            eraseRequested = await depositErase()
         }
 
         let issuedAt = now()
         do {
-            let sig = try k.orderKey.signature(for: ReleaseServerName.canonicalBytes(
+            let sig = try orderKey.signature(for: ReleaseServerName.canonicalBytes(
                 username: user, serverDomain: serverFqdn, issuedAt: issuedAt
             ))
             try await server.releaseServerName(.init(
@@ -163,26 +137,11 @@ public final class DeleteServerViewModel {
         phase = .completed(eraseRequested: eraseRequested)
     }
 
-    private func depositErase(username: String, keys k: Keys) async -> Bool {
-        guard let irk = k.mailboxIrk else { return false }
+    private func depositErase() async -> Bool {
         do {
-            var body = try ReplaceServerFlow.buildDeposit(
-                serverFqdn: serverFqdn,
-                username: username,
-                irk: irk,
-                orderKey: k.orderKey,
-                // Names the key to retire: the pinned one when this phone blessed the
-                // server. The box acts only on an order naming its own key.
-                retiredStkPubHex: ServerKeyPins().pinnedStkHex(serverFqdn) ?? identityPubKeyHex,
-                finalBackup: false,
-                disposition: .wipeNow,
-                issuedAt: now(),
-                nonce: randomNonce(),
-                authNonce: randomNonce(),
-                backupEpoch: 0
-            )
-            body.pqSignature = await QuantumSafetyService.orderPqSignature(canonical: body.canonicalOrderBytes, edKey: k.orderKey, username: username)
-            try await mailbox.depositDecommission(serverDomain: serverFqdn, body: body)
+            _ = try await commander.send(BoxCommandRequest(
+                op: "server.decommission", serverDomain: serverFqdn, payload: ["mode": "wipe-now"], delivery: .lane,
+                reason: String(localized: "Delete server \(serverLabel)")))
             return true
         } catch {
             return false

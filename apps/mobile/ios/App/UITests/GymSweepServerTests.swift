@@ -150,7 +150,7 @@ final class GymSweepServerTests: GymSweepCase {
 
         app.buttons["sd-power-off"].tap()
         confirmAlert(app)
-        expectProbe(app, "signed power-off by admin-root")
+        expectProbe(app, "signed server.power by credential")
         XCTAssertTrue(text(app, containing: "Powering off").waitForExistence(timeout: 10))
         shot(app, "powering-off")
     }
@@ -238,7 +238,7 @@ final class GymSweepServerTests: GymSweepCase {
         shot(app, "migrate-pre-seeded")
         handOff.tap()
         expectProbe(app, "signed server-migration-control by admin-root")
-        expectProbe(app, "signed server-decommission by admin-root")
+        expectProbe(app, "signed server.decommission by credential")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'migrate-step-'"))
             .firstMatch.exists, "The timeline shows its steps.")
         app.navigationBars["Migrate server"].buttons["Done"].tap()
@@ -396,7 +396,7 @@ final class GymSweepServerTests: GymSweepCase {
 
         XCTAssertTrue(revealUp(app, latest))
         latest.tap()
-        expectProbe(app, "signed server-update by admin-root")
+        expectProbe(app, "signed server.update by credential")
         XCTAssertTrue(app.descendants(matching: .any)["sd-update-pending"].waitForExistence(timeout: 15),
                       "The sheet says the update is on its way.")
         app.navigationBars["Software update"].buttons["Done"].tap()
@@ -415,7 +415,7 @@ final class GymSweepServerTests: GymSweepCase {
         XCTAssertTrue(reveal(app, again), "A stale order offers Send again.")
         XCTAssertTrue(app.staticTexts["sd-update-stale"].exists)
         again.tap()
-        expectProbe(app, "signed server-update by admin-root")
+        expectProbe(app, "signed server.update by credential")
         XCTAssertTrue(revealUp(app, app.activityIndicators["sd-update-pending"]) || revealUp(app, any(app, "sd-update-pending")),
                       "Sending again makes the order fresh again (no Forget it until it is stale).")
 
@@ -484,7 +484,7 @@ final class GymSweepServerTests: GymSweepCase {
         field.typeText("e")
         wait(confirm, "isEnabled == true")
         confirm.tap()
-        expectProbe(app, "signed server-decommission by admin-root")
+        expectProbe(app, "signed server.decommission by credential")
         expectProbe(app, "signed release-server-name by admin-root")
         XCTAssertTrue(app.staticTexts["Your servers"].waitForExistence(timeout: 15), "Deleting returns to Home.")
         waitGone(podRow(app, named: "Office"))
@@ -1067,7 +1067,7 @@ final class GymSweepServerTests: GymSweepCase {
         XCTAssertFalse(any(app, "backup-policy-peer").exists, "Peer is not offered while peer backup is off.")
         none.tap()
         app.buttons["backup-policy-save"].tap()
-        expectProbe(app, "signed backup-policy by admin-root")
+        expectProbe(app, "signed server.backup-policy by credential")
         expectProbe(app, "set backup-policy none 0")
         wait(any(app, "sd-backups-policy"), "label == 'Backup policy: No backup'", timeout: 10)
         expectNoProbe(app, "refused backup-policy peer")

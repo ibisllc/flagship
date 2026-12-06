@@ -135,12 +135,6 @@ final class CanonicalBytesVectorsTests: XCTestCase {
                 label: i["label"] as! String,
                 issuedAt: i64(i, "issuedAt")
             ).canonicalBytes()
-        case "order-power-off-off", "order-power-off-restart":
-            return PowerOffOrder(
-                serverId: i["serverId"] as! String,
-                mode: PowerMode(rawValue: i["mode"] as! String)!,
-                issuedAt: i64(i, "issuedAt")
-            ).canonicalBytes()
         case "journal-read":
             return JournalRequest(
                 serverId: i["serverId"] as! String,
@@ -221,7 +215,7 @@ final class CanonicalBytesVectorsTests: XCTestCase {
     /// that drops one (e.g. a removed `case`) is caught by the count below.
     private let coveredNames: Set<String> = [
         "revoke", "auth-code", "install-blob", "order-set-front-page",
-        "order-power-off-off", "order-power-off-restart", "journal-read",
+        "journal-read",
         "watch-delegate-key", "device-capability-grant", "push-token-revoke",
         "re-pair-initiate", "daemon-status", "daemon-status-liveness",
         "name-dibs-initiate", "name-dibs-verify", "name-change",

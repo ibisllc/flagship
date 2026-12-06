@@ -159,9 +159,8 @@ final class ServerMigrationCanonicalTests: XCTestCase {
 }
 
 /// The `ServerMigrationFlow` deposit builders produce the exact `.com` wire
-/// bodies: admin-root order signature (orderKey ?? irk), IRK mailbox-auth, and
-/// a freeze deposit that REUSES the existing ServerDecommission canonical
-/// bytes with finalBackup forced on.
+/// bodies: admin-root order signature (orderKey ?? irk) and IRK mailbox-auth. The freeze is a
+/// `server.decommission` command (BoxCommandTests, Q01 P31).
 final class ServerMigrationFlowTests: XCTestCase {
     private let server = "home.alice.flagship.services"
     private let username = "alice"
@@ -262,50 +261,6 @@ final class ServerMigrationFlowTests: XCTestCase {
             issuedAt: body.control.issuedAt
         )
         XCTAssertTrue(control.verify(Data(HexUtil.decode(body.signature)!), with: admin.publicKey))
-    }
-
-    func testFreezeDepositReusesDecommissionCanonicalWithFinalBackupForced() throws {
-        let irk = irk()
-        let body = try ServerMigrationFlow.buildFreezeDeposit(
-            serverFqdn: server, username: username,
-            irk: irk, orderKey: nil,
-            oldStkPubHex: String(repeating: "AB", count: 32),
-            disposition: "wipe-after-handoff",
-            issuedAt: 1700,
-            nonce: Data(repeating: 7, count: 32),
-            authNonce: Data(repeating: 8, count: 32)
-        )
-        // The freeze handler's session constraints, satisfied by construction:
-        // targets the old instance, finalBackup === true, disposition matches.
-        XCTAssertEqual(body.order.retiredStkPubHex, oldStk)
-        XCTAssertTrue(body.order.finalBackup, "the final delta IS the point of the freeze")
-        XCTAssertEqual(body.order.diskDisposition, "wipe-after-handoff")
-
-        // The signature is the EXISTING ServerDecommissionOrder canonical —
-        // no migration-specific re-implementation.
-        let order = ServerDecommissionOrder(
-            podCanonical: body.order.podCanonical,
-            retiredStkPubHex: body.order.retiredStkPubHex,
-            finalBackup: body.order.finalBackup,
-            diskDisposition: body.order.diskDisposition,
-            backupEpoch: body.order.backupEpoch,
-            nonce: body.order.nonce,
-            issuedAt: body.order.issuedAt
-        )
-        XCTAssertTrue(order.verify(Data(HexUtil.decode(body.signature)!), with: irk.publicKey))
-    }
-
-    func testFreezeDepositRejectsWipeNowAndJunkDispositions() {
-        for bad in ["wipe-now", "nuke", ""] {
-            XCTAssertThrowsError(try ServerMigrationFlow.buildFreezeDeposit(
-                serverFqdn: server, username: username,
-                irk: irk(), orderKey: nil,
-                oldStkPubHex: oldStk, disposition: bad,
-                issuedAt: 1700,
-                nonce: Data(repeating: 7, count: 32),
-                authNonce: Data(repeating: 8, count: 32)
-            ), "disposition \(bad) must be rejected")
-        }
     }
 }
 

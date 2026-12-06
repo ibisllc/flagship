@@ -42,7 +42,7 @@ public enum LiveAccountRename {
     }
 
     public static func settings(app: AppState, server: any FlagshipServerClient, voici: (any VoiciComClient)?, direct: any DirectNamesClient,
-                         mailbox: any SecretMailboxClient, clients: PodScreensClientFactory?, sessions: (any SessionStoring)?) -> SettingsAccountRename {
+                         mailbox: any SecretMailboxClient, commander: any BoxCommanding, clients: PodScreensClientFactory?, sessions: (any SessionStoring)?) -> SettingsAccountRename {
         let box: ServingRenewer.BoxClient = { domain in await clients?.client(forFqdn: domain) }
         let carrier = AccountRenameCarrier(
             voici: voici, mailbox: mailbox, direct: direct, box: box,
@@ -52,10 +52,7 @@ public enum LiveAccountRename {
                     Keystore.sessionAccountDeviceKey(accountId: new, deviceId: deviceId).map { HexUtil.encode($0.publicKey.rawRepresentation) }
                 })
             },
-            pqServerOrder: { bytes, key, new in
-                guard QuantumSafetyService.anyStrict(username: new) else { return nil }
-                return await QuantumSafetyService.pqSignature(canonical: bytes, edKey: key, role: .adminRoot, username: new)
-            })
+            commander: commander)
         return SettingsAccountRename.make(
             client: LiveAccountNameChangeClient(), server: server, mailbox: mailbox, direct: direct,
             serverOrder: { app.serverOrder }, carrier: carrier,

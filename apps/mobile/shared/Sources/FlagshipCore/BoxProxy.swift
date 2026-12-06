@@ -111,7 +111,7 @@ public struct BoxProxy: Equatable, Sendable {
             if let why = Self.hostError(host) { throw OrderError.badHost(why) }
             guard (1...65535).contains(port) else { throw OrderError.badPort }
         }
-        guard ServerOrder.isLowerHex(nonce, bytes: 32) else { throw OrderError.badNonce }
+        guard CanonicalJson.isLowerHex(nonce, bytes: 32) else { throw OrderError.badNonce }
         guard issuedAt > 0 else { throw OrderError.badIssuedAt }
         let parts = [
             Self.tag, serverDomain, kind, host, String(port),
@@ -125,7 +125,7 @@ public struct BoxProxy: Equatable, Sendable {
     }
 
     public func verify(signatureHex: String, publicKey: Curve25519.Signing.PublicKey) -> Bool {
-        guard ServerOrder.isLowerHex(signatureHex, bytes: 64),
+        guard CanonicalJson.isLowerHex(signatureHex, bytes: 64),
               let sig = HexUtil.decode(signatureHex),
               let bytes = try? canonicalBytes() else { return false }
         return publicKey.isValidCheckedSignature(sig, for: bytes)

@@ -16,9 +16,10 @@ import FlagshipCore
 ///   1. Derive the OWNER IRK behind the biometric.
 ///   2. Sign the `account-self-delete` order (always) over the canonical bytes
 ///      via `FlagshipCore.AccountSelfDeleteOrder`.
-///   3. If the user opted into the content wipe, ALSO sign the
-///      `servers-self-delete` order via `ServersSelfDeleteOrder` — the two ride
-///      as one atomic bundle (`.com` rejects a standalone servers order, §5).
+///   3. If the user opted into the content wipe, ALSO sign a `server.self-delete`
+///      command v1 with this phone's credential (Q01 P31) — the two ride as one
+///      atomic bundle (`.com` rejects a standalone servers order, §5); every
+///      server of the account verifies the command itself.
 ///   4. POST the bundle to `/api/account/self-delete`.
 ///   5. On 200, OR a 404 proving the account was already removed, wipe ALL
 ///      local key material (`Keystore.wipeAllProfiles`) and drop to Welcome
@@ -46,6 +47,7 @@ public final class AccountDeletionViewModel {
 
     private let server: FlagshipServerClient
     private let username: () -> String?
+    private let commander: any BoxCommanding
     /// Pluggable for tests: override the owner-IRK derivation step. Default
     /// derives via `Keystore.deriveIRK(reason:)` behind the biometric.
     private let signer: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey
@@ -59,12 +61,14 @@ public final class AccountDeletionViewModel {
     public init(
         server: FlagshipServerClient,
         username: @escaping () -> String?,
+        commander: any BoxCommanding,
         signer: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
         wipe: (@MainActor () -> Void)? = nil,
         onWiped: @escaping @MainActor () -> Void
     ) {
         self.server = server
         self.username = username
+        self.commander = commander
         // Slice D — account + servers self-delete are SENSITIVE orders: sign with
         // the admin master root when this device holds one, else the legacy IRK.
         self.signer = signer ?? { reason in
@@ -102,21 +106,20 @@ public final class AccountDeletionViewModel {
             return
         }
 
-        var serversBundle: AccountSelfDeleteBundleRequest.Order? = nil
+        var serversBundle: AccountSelfDeleteBundleRequest.ServersCommand? = nil
         if alsoDeleteServerContent {
-            let serversOrder = ServersSelfDeleteOrder(username: user, issuedAt: issuedAt)
-            let serversSig: Data
             do {
-                serversSig = try serversOrder.sign(with: irk)
+                let command = try await commander.sign(BoxCommandRequest(
+                    op: "server.self-delete", payload: ["reason": "account-delete"], delivery: .lane,
+                    reason: String(localized: "Delete your account")))
+                serversBundle = .init(command: JSONObjectData(Data(try CanonicalJson.canonicalJsonBytes(command))))
+            } catch let e as BoxCommandRefusal {
+                phase = .failed(e.errorDescription ?? UserErrorText.of(e))
+                return
             } catch {
                 phase = .failed(String(localized: "Couldn't sign: \(UserErrorText.of(error))"))
                 return
             }
-            serversBundle = .init(
-                request: .init(username: user, issuedAt: issuedAt),
-                signature: HexUtil.encode(serversSig)
-            )
-            serversBundle?.pqSignature = await QuantumSafetyService.orderPqSignature(canonical: serversOrder.canonicalBytes(), edKey: irk, username: user)
         }
 
         let bundle = AccountSelfDeleteBundleRequest(

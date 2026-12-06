@@ -1310,7 +1310,6 @@
   "%@ can no longer use this server's AI model.": "%@ はこのサーバーのAIモデルを使用できなくなりました。",
   "Lock and turn off %@": "%@ をロックして電源を切る",
   "Lock and restart %@": "%@ をロックして再起動",
-  "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.": "起動サービスでこのサーバーをロックできなかったため、再起動しませんでした。代わりにシャットダウンしますか？サービスが応答しだいロックされます。",
   "Lock %@": "%@ をロック",
   "Resume %@": "%@ を再開",
   "Lock and turn off": "ロックして電源を切る",
@@ -1319,7 +1318,6 @@
   "Power": "電源",
   "Powering off…": "電源を切っています…",
   "Shut down": "シャットダウン",
-  "Keep running": "実行したままにする",
   "Locked: this server can't unlock itself. It will ask you to approve its next start. This lock stops the boot service from handing out the unlock key. It cannot take back a key or data already copied from a running server, and a server running changed software can ignore it.": "ロック中：このサーバーは自分でロック解除できません。次回の起動時に承認を求めます。このロックは、起動サービスがロック解除キーを渡すのを止めます。稼働中のサーバーからすでにコピーされたキーやデータを取り戻すことはできず、改変されたソフトウェアを実行しているサーバーはこれを無視できます。",
   "Resume (allow auto-unlock again)": "再開（自動ロック解除を再び許可）",
   "Couldn't resume right now. Try again.": "今は再開できませんでした。もう一度お試しください。",
@@ -4546,5 +4544,14 @@
   "It may still have copies of:": "次のもののコピーをまだ持っている可能性があります：",
   "Only an admin device of this account can change other devices.": "他のデバイスを変更できるのは、このアカウントの管理者デバイスだけです。",
   "Remove this device from your account": "このデバイスをアカウントから削除",
-  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "このデバイスに許可する操作にチェックを入れます。権限を追加すると必要な鍵が渡されます。管理者を追加するとアカウントの鍵が渡されます。"
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "このデバイスに許可する操作にチェックを入れます。権限を追加すると必要な鍵が渡されます。管理者を追加するとアカウントの鍵が渡されます。",
+  "The server is waiting for the latest account state. Try again in a minute.": "サーバーはアカウントの最新の状態を待っています。1分後にもう一度お試しください。",
+  "This device isn't allowed to do that. Ask an admin device.": "このデバイスにはその操作が許可されていません。管理者デバイスに依頼してください。",
+  "This is already running on the server.": "これはすでにサーバーで実行中です。",
+  "The server restarted while doing this. Check the server, then try again.": "この処理中にサーバーが再起動しました。サーバーを確認してから、もう一度お試しください。",
+  "This request is too old. Try again.": "このリクエストは古すぎます。もう一度お試しください。",
+  "This server doesn't support that yet. Update the server first.": "このサーバーはまだそれに対応していません。先にサーバーを更新してください。",
+  "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。",
+  "The server refused this (%@).": "サーバーがこれを拒否しました（%@）。",
+  "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。"
 }

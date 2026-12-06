@@ -27,6 +27,8 @@ public final class MockOrderSigners: @unchecked Sendable {
         case adminRoot = "admin-root"
         case irk
         case share
+        /// The phone's own credential signed a `flagship/command/v1` command (Q01 P31).
+        case credential
     }
 
     public struct Seen: Equatable, Sendable {
@@ -124,6 +126,12 @@ public final class MockOrderSigners: @unchecked Sendable {
         lock.withLock { seenOrders.append(Seen(kind: kind, signer: .share)) }
         GymProbe.note("signed \(kind) by share")
         return .share
+    }
+
+    /// A command the phone signed with its credential (`op` as the §29.5 table names it): recorded and noted.
+    public func recordCommand(op: String) {
+        lock.withLock { seenOrders.append(Seen(kind: op, signer: .credential)) }
+        GymProbe.note("signed \(op) by credential")
     }
 
     private func refuse(_ kind: String) throws -> Signer? {

@@ -231,8 +231,8 @@ public struct AccountRenameCarrier {
     let box: ServingRenewer.BoxClient
     let renewer: @MainActor (String) -> ServingRenewer
     let apex: String
-    /// The admin root's hybrid signature over a server order for a strict account, else nil.
-    let pqServerOrder: @MainActor (Data, Curve25519.Signing.PrivateKey, String) async -> PqSignatureWire?
+    /// Signs the account's server order again (the rename dropped it with the old server names).
+    let commander: any BoxCommanding
     /// The thread-seed root (`use:calls`, Q01 P15) the voi.ci keys derive from; nil skips the voi.ci reseal.
     let threadSeedRoot: () -> [UInt8]?
     let now: () -> Int64
@@ -240,11 +240,11 @@ public struct AccountRenameCarrier {
     public init(voici: (any VoiciComClient)?, mailbox: any SecretMailboxClient, direct: any DirectNamesClient,
                 box: @escaping ServingRenewer.BoxClient, renewer: @escaping @MainActor (String) -> ServingRenewer,
                 apex: String = Endpoints.dataApex,
-                pqServerOrder: @escaping @MainActor (Data, Curve25519.Signing.PrivateKey, String) async -> PqSignatureWire? = { _, _, _ in nil },
+                commander: any BoxCommanding,
                 threadSeedRoot: @escaping () -> [UInt8]? = { Keystore.subRootIfCached(SubRoots.threadSeedRoot) },
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.voici = voici; self.mailbox = mailbox; self.direct = direct; self.box = box; self.renewer = renewer
-        self.apex = apex; self.pqServerOrder = pqServerOrder; self.threadSeedRoot = threadSeedRoot; self.now = now
+        self.apex = apex; self.commander = commander; self.threadSeedRoot = threadSeedRoot; self.now = now
     }
 
     @discardableResult
@@ -252,7 +252,7 @@ public struct AccountRenameCarrier {
         let old = rec.oldName, new = rec.newName
         var out = Outcome()
         let carry = rec.carry ?? AccountRenameCarry()
-        out.serverOrder = await serverOrder(carry.serverOrder, new: new, key: keys.adminRoot)
+        out.serverOrder = await serverOrder(carry.serverOrder)
         let orders = carry.orders(old: old, new: new, apex: apex, now: now())
         for p in orders.policies {
             guard let boxPub = p.view.boxPub else { continue }
@@ -286,13 +286,13 @@ public struct AccountRenameCarrier {
         return out
     }
 
-    /// `.com` dropped the order with the rename: the same servers, signed again under the new name.
-    private func serverOrder(_ stks: [String], new: String, key: Curve25519.Signing.PrivateKey) async -> Bool {
-        let order = ServerOrder.make(user: new, stks: stks, now: now())
-        guard !order.stks.isEmpty, let signature = try? order.sign(with: key) else { return false }
-        var wire = SignedServerOrderWire(order: order.wire, signature: signature)
-        if let bytes = try? order.canonicalBytes() { wire.pqSignature = await pqServerOrder(bytes, key, new) }
-        return (try? await mailbox.postServerOrder(username: new, body: wire)) != nil
+    /// `.com` dropped the order with the rename: the same servers, as a new `server.order` command (it names them by
+    /// their ids in the account's state, which a rename keeps).
+    private func serverOrder(_ stks: [String]) async -> Bool {
+        let ids = commander.serverIds(ofStks: stks)
+        guard !ids.isEmpty else { return false }
+        return (try? await commander.send(BoxCommandRequest(op: "server.order", payload: ["order": .array(ids.map { .string($0) })],
+                                                            delivery: .lane, reason: ServerOrderSaver.reason))) != nil
     }
 
     /// The page's index, still signed for the old name, signed again for the new one, one seq up (same pageId, keys and

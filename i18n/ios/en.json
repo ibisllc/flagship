@@ -5335,10 +5335,6 @@
     "en": "Lock and restart %@",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/LockPowerViewModel.swift:77"
   },
-  "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.": {
-    "en": "Couldn't lock this server at the boot service, so it was not restarted. Shut it down instead? It will lock as soon as the service answers.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/LockPowerViewModel.swift:98"
-  },
   "Lock %@": {
     "en": "Lock %@",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/LockPowerViewModel.swift:123"
@@ -5370,10 +5366,6 @@
   "Shut down": {
     "en": "Shut down",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/LockPowerViews.swift:64"
-  },
-  "Keep running": {
-    "en": "Keep running",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/LockPowerViews.swift:68"
   },
   "%@?": {
     "en": "%@?",
@@ -19245,5 +19237,41 @@
     "en": "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift DevicePermissionEditor footer (Q01 P28 follow-up: widening)",
     "manual": true
+  },
+  "The server is waiting for the latest account state. Try again in a minute.": {
+    "en": "The server is waiting for the latest account state. Try again in a minute.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:77"
+  },
+  "This device isn't allowed to do that. Ask an admin device.": {
+    "en": "This device isn't allowed to do that. Ask an admin device.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:79"
+  },
+  "This is already running on the server.": {
+    "en": "This is already running on the server.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:81"
+  },
+  "The server restarted while doing this. Check the server, then try again.": {
+    "en": "The server restarted while doing this. Check the server, then try again.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:83"
+  },
+  "This request is too old. Try again.": {
+    "en": "This request is too old. Try again.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:85"
+  },
+  "This server doesn't support that yet. Update the server first.": {
+    "en": "This server doesn't support that yet. Update the server first.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:87"
+  },
+  "This server isn't in the account yet. Try again in a minute.": {
+    "en": "This server isn't in the account yet. Try again in a minute.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:89"
+  },
+  "The server refused this (%@).": {
+    "en": "The server refused this (%@).",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/BoxCommand.swift:91"
+  },
+  "This server didn't list that release. Update the release list and try again.": {
+    "en": "This server didn't list that release. Update the release list and try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/UpdateServerViewModel.swift:128"
   }
 }

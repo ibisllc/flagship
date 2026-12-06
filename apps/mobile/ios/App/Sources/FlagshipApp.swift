@@ -205,6 +205,8 @@ struct FlagshipApp: App {
         // endpoints on the SAME box; share the box-pinned session so a rogue
         // `.com` cert can't intercept a power-off either.
         self.liveLockPower = LiveLockPowerClient(urlSession: pinnedSession)
+        // Owner orders are `flagship/command/v1` commands (Q01 P31): the same box-pinned session carries them.
+        self.liveBoxCommander = BoxCommander.phone(boxSession: pinnedSession)
         self.liveFrontPage = LiveFrontPageClient(urlSession: pinnedSession)
         // Box-direct leadership read (`GET /api/leads`) rides the SAME box-pinned
         // session so a rogue `.com` cert can't feed a forged direct view.
@@ -636,6 +638,7 @@ struct FlagshipApp: App {
     private let liveServerClient: any FlagshipServerClient
     private let liveRelay: any QrRelayClient = LiveQrRelayClient()
     private let liveLockPower: any LockPowerClient
+    private let liveBoxCommander: any BoxCommanding
     private let liveFrontPage: any FrontPageClient
     private let liveLeads: any LeadsClient
     private let liveServiceUninstall: any ServiceUninstallClient
@@ -688,6 +691,8 @@ struct FlagshipApp: App {
     // Lock/power-off box-direct client. Live (box-pinned session) in
     // production; the in-process Mock in dev/preview/demo.
     private let mockLockPower = MockLockPowerClient()
+    // Owner orders as commands: the mock records them; GymSweepSeams wires it to the mock world.
+    private let mockBoxCommander = MockBoxCommander()
     // Front-page (owner-assignable apex) box-direct client — same pinned
     // session and live/mock split as lock/power.
     private let mockFrontPage = MockFrontPageClient()
@@ -748,7 +753,7 @@ struct FlagshipApp: App {
     /// Every mock client, for the gym's launch seams.
     private var gymMocks: GymMocks {
         var mocks = GymMocks(screens: mockClient, server: mockServerClient as? MockFlagshipServerClient, mailbox: mockMailbox,
-                             lockPower: mockLockPower, frontPage: mockFrontPage, uninstall: mockServiceUninstall,
+                             lockPower: mockLockPower, commander: mockBoxCommander, frontPage: mockFrontPage, uninstall: mockServiceUninstall,
                              access: mockServiceAccess, transfer: mockServerTransfer, migration: mockServerMigration,
                              relay: mockRelay)
         mocks.voici = mockVoiciCom
@@ -798,6 +803,12 @@ struct FlagshipApp: App {
         if GymLaunch.usesMocks { return mockLockPower }
         #endif
         return liveLockPower
+    }
+    private var activeBoxCommander: any BoxCommanding {
+        #if DEBUG
+        if GymLaunch.usesMocks { return mockBoxCommander }
+        #endif
+        return liveBoxCommander
     }
     private var activeFrontPage: any FrontPageClient {
         #if DEBUG
@@ -905,6 +916,7 @@ struct FlagshipApp: App {
                 .environment(\.qrRelayClient, activeRelay)
                 .environment(\.secretMailboxClient, activeMailbox)
                 .environment(\.lockPowerClient, activeLockPower)
+                .environment(\.boxCommander, activeBoxCommander)
                 .environment(\.frontPageClient, activeFrontPage)
                 .environment(\.leadsClient, activeLeads)
                 .environment(\.serviceUninstallClient, activeServiceUninstall)
@@ -1028,7 +1040,7 @@ struct FlagshipApp: App {
                             wallet: PaymentsCenterNameChangeWallet(client: activePayments),
                             settings: LiveAccountRename.settings(app: appState, server: activeServerClient, voici: activeVoiciCom,
                                                                  direct: activeDirectNames, mailbox: activeMailbox,
-                                                                 clients: activePodClients, sessions: sessionStore),
+                                                                 commander: activeBoxCommander, clients: activePodClients, sessions: sessionStore),
                             keys: { rec, reason in try await LiveAccountRename.resumeKeys(rec, reason: reason) })
                         // A call waiting for this unlock joins first (when Messages already holds the page); the
                         // second call below covers a page that loads with the refresh. Only one joins.
