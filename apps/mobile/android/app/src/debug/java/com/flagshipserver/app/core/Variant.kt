@@ -183,6 +183,8 @@ object Variant : AppVariant {
         // Power, journal and front page talk to the box directly.
         val boxDirect = MockBoxDirect()
         GymProbe.boxDirect = boxDirect
+        val commander = MockBoxCommander()
+        GymProbe.commander = commander
         PodDirect.transport = { boxDirect }
         GymVoici.reset(appState.currentUser.value ?: cfg.username, appState.activeProfile?.deviceId)
         store?.seedMessages(GymVoici.client, storeLang, now)
@@ -211,6 +213,7 @@ object Variant : AppVariant {
                 billing = com.flagshipserver.app.core.payments.MockPlayBilling(),
                 orgs = orgWorld?.first,
                 orgPlans = orgWorld?.second,
+                commander = commander,
             ),
         )
     }

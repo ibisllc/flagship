@@ -4878,4 +4878,13 @@
     <string name="the_device_list_changed_meanwhile">A lista de dispositivos mudou nesse meio-tempo. Nada foi alterado. Tente de novo.</string>
     <string name="remove_a_device_from_your_account">Remover um dispositivo da sua conta</string>
     <string name="tick_what_it_may_do_widen">Marque o que ele pode fazer. Adicionar uma permissão dá a este dispositivo o que ele precisa para isso; adicionar Admin dá a ele a chave da conta.</string>
+    <string name="box_command_waiting_state">O servidor está esperando o estado mais recente da conta. Tente de novo em um minuto.</string>
+    <string name="box_command_not_allowed">Este dispositivo não tem permissão para isso. Peça a um dispositivo administrador.</string>
+    <string name="box_command_in_progress">Isso já está em andamento no servidor.</string>
+    <string name="box_command_outcome_unknown">O servidor reiniciou durante isso. Verifique o servidor e tente de novo.</string>
+    <string name="box_command_too_old">Esta solicitação é antiga demais. Tente de novo.</string>
+    <string name="box_command_unsupported">Este servidor ainda não suporta isso. Atualize o servidor primeiro.</string>
+    <string name="box_command_not_in_account">Este servidor ainda não está na conta. Tente de novo em um minuto.</string>
+    <string name="box_command_refused">O servidor recusou isso (%1$s).</string>
+    <string name="update_release_not_listed">Este servidor não listou essa versão. Atualize a lista de versões e tente de novo.</string>
 </resources>

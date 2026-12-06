@@ -220,17 +220,8 @@ class MockSecretMailboxClient : SecretMailboxClient {
         return ServingLeasesResult(accepted = body.leases.size)
     }
 
-    val serverOrders: MutableList<Pair<String, com.flagshipserver.app.core.ServerOrderWire>> = mutableListOf()
-    /** When set, the next [postServerOrder] throws this, then clears it. */
-    var serverOrderError: Throwable? = null
     /** What [fetchPods] returns as `serverOrder`. */
     var directoryServerOrder: com.flagshipserver.app.core.ServerOrderWire? = null
-    override suspend fun postServerOrder(username: String, wire: com.flagshipserver.app.core.ServerOrderWire) {
-        serverOrderError?.let { serverOrderError = null; throw it }
-        adminOnly("server-order", com.flagshipserver.app.core.ServerOrderProtocol.canonicalBytes(wire.order), wire.signature)
-        serverOrders.add(username to wire)
-    }
-
     /** The gym's admin-pinned `.com`: an admin order the IRK signed is a 403. */
     private fun adminOnly(what: String, bytes: ByteArray, sig: String) {
         try {

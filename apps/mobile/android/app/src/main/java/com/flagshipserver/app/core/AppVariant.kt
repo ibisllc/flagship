@@ -159,6 +159,8 @@ class GymMocks(
     val orgs: com.flagshipserver.app.viewmodels.OrgRuntime? = null,
     /** Each org seat's plan and wallet against the mock `.com`. */
     val orgPlans: ((com.flagshipserver.app.keystore.OrgSeatRecord) -> com.flagshipserver.app.core.payments.OrgPaymentsCenter)? = null,
+    /** Owner orders: a scripted commander that records what the screens sign (Q01 P32). */
+    val commander: BoxCommanding? = null,
 )
 
 /** The mock box's access-control fixture (fixed device keys and names). */

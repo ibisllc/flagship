@@ -410,6 +410,7 @@ abstract class GymBase {
     protected val buildMock get() = com.flagshipserver.app.core.GymProbe.build!!
     protected val comMock get() = com.flagshipserver.app.core.GymProbe.flagship!!
     protected val mailboxMock get() = com.flagshipserver.app.core.GymProbe.mailbox!!
+    protected val commander get() = com.flagshipserver.app.core.GymProbe.commander!!
 
     // ─── System pickers and share sheets ─────────────────────────────────────
     //

@@ -4878,4 +4878,13 @@
     <string name="the_device_list_changed_meanwhile">La liste des appareils a changé entre-temps. Rien n\'a été modifié. Réessaie.</string>
     <string name="remove_a_device_from_your_account">Retirer un appareil de ton compte</string>
     <string name="tick_what_it_may_do_widen">Coche ce qu\'il peut faire. Ajouter une autorisation donne à cet appareil ce qu\'il lui faut ; ajouter Administrateur lui donne la clé du compte.</string>
+    <string name="box_command_waiting_state">Le serveur attend le dernier état du compte. Réessaie dans une minute.</string>
+    <string name="box_command_not_allowed">Cet appareil n’a pas le droit de faire cela. Demande à un appareil administrateur.</string>
+    <string name="box_command_in_progress">Cette opération est déjà en cours sur le serveur.</string>
+    <string name="box_command_outcome_unknown">Le serveur a redémarré pendant l’opération. Vérifie le serveur, puis réessaie.</string>
+    <string name="box_command_too_old">Cette demande est trop ancienne. Réessaie.</string>
+    <string name="box_command_unsupported">Ce serveur ne le prend pas encore en charge. Mets d’abord le serveur à jour.</string>
+    <string name="box_command_not_in_account">Ce serveur ne fait pas encore partie du compte. Réessaie dans une minute.</string>
+    <string name="box_command_refused">Le serveur a refusé (%1$s).</string>
+    <string name="update_release_not_listed">Ce serveur n’a pas listé cette version. Mets à jour la liste des versions et réessaie.</string>
 </resources>

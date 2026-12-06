@@ -4875,5 +4875,14 @@
   "this_is_the_last_admin_device_add_another_first": "Das ist das letzte Admin-Gerät. Füge zuerst ein weiteres Admin-Gerät hinzu. Es wurde nichts geändert.",
   "the_device_list_changed_meanwhile": "Die Geräteliste hat sich inzwischen geändert. Es wurde nichts geändert. Versuche es erneut.",
   "remove_a_device_from_your_account": "Ein Gerät aus deinem Konto entfernen",
-  "tick_what_it_may_do_widen": "Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel."
+  "tick_what_it_may_do_widen": "Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel.",
+  "box_command_waiting_state": "Der Server wartet auf den neuesten Kontostand. Versuche es in einer Minute erneut.",
+  "box_command_not_allowed": "Dieses Gerät darf das nicht. Frag ein Admin-Gerät.",
+  "box_command_in_progress": "Das läuft bereits auf dem Server.",
+  "box_command_outcome_unknown": "Der Server wurde dabei neu gestartet. Prüfe den Server und versuche es dann erneut.",
+  "box_command_too_old": "Diese Anfrage ist zu alt. Versuche es erneut.",
+  "box_command_unsupported": "Dieser Server unterstützt das noch nicht. Aktualisiere zuerst den Server.",
+  "box_command_not_in_account": "Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut.",
+  "box_command_refused": "Der Server hat das abgelehnt (%1$s).",
+  "update_release_not_listed": "Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut."
 }

@@ -260,6 +260,8 @@ class MainActivity : FragmentActivity() {
         com.flagshipserver.app.core.SecuredSessionStore.attach(applicationContext)
         com.flagshipserver.app.core.InviteOwners.attach(applicationContext)
         val okHttp = AppRuntime.okHttp()
+        // Owner orders as command v1, signed with this phone's credential (Q01 P32).
+        val boxCommander: com.flagshipserver.app.core.BoxCommanding = mocks?.commander ?: com.flagshipserver.app.keystore.PhoneBoxCommander.live(okHttp)
         // LAN-direct probes are only valid for the network they ran on.
         // Registered once per activity and dropped with it: the system allows only
         // about a hundred per app, and an unremoved one made a long-lived process
@@ -517,6 +519,7 @@ class MainActivity : FragmentActivity() {
                     direct = liveDirectNames,
                     sessions = sessionStore,
                     podClients = com.flagshipserver.app.core.LivePodClients(okHttp, sessionStore),
+                    commander = boxCommander,
                 )
             }
         }
@@ -564,24 +567,9 @@ class MainActivity : FragmentActivity() {
                 // After a rename (this pass runs right after the keys are bound again): carry each policy chain first,
                 // so a strict server's protection can change again under the new name.
                 vm.carryAfterRename()
-                val moved = vm.applyDefaults()
-                if (moved > 0 && Keystore.isAdminDevice() && appState.pods.value.count(com.flagshipserver.app.core.ServerOrderProtocol::orderable) >= 2) {
-                    com.flagshipserver.app.core.ServerOrderSaver(
-                        app = appState,
-                        post = { u, wire -> liveMailbox.postServerOrder(u, wire) },
-                        fetchOrder = { u -> liveMailbox.fetchPods(u).serverOrder },
-                        signer = { reason -> Keystore.adminSigningKey(reason) },
-                        pqSigner = { canonical, key ->
-                            com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(user, "admin-root", canonical, key, Keystore.adminRootPubHex().orEmpty())
-                        },
-                        pqKeyIdFor = { u, pod ->
-                            com.flagshipserver.app.core.BoxKeyPins.shared.verifiedBoxPqBinding(u, pod.fqdn)
-                                ?.takeIf { it.ed25519PubHex == pod.identityPubKeyHex.lowercase() }?.keyIdHex
-                        },
-                        strict = { u -> com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(u) },
-                        isDemo = { appState.isDemoAccountNow() },
-                    ).reorder(appState.orderedPods.value.map { it.podId }, resign = true)
-                }
+                // A server order no longer names PQ keys (the account's state lists the servers), so turning a
+                // server strict has nothing to re-sign.
+                vm.applyDefaults()
             }
         }
         // A new server gets the same pass once it comes online (a change in which servers are up).
@@ -1166,6 +1154,7 @@ class MainActivity : FragmentActivity() {
                     com.flagshipserver.app.ui.screens.LocalVoiciSignInFlows provides voiciSignInFlows,
                     LocalSessionStore provides sessionStore,
                     com.flagshipserver.app.core.LocalPodClients provides podClients,
+                    com.flagshipserver.app.core.LocalBoxCommander provides boxCommander,
                     com.flagshipserver.app.viewmodels.LocalServerShares provides (if (useLive) liveShares else mocks?.shares),
                     com.flagshipserver.app.viewmodels.LocalOrgs provides (mocks?.orgs ?: liveOrgs),
                     LocalToastCenter provides toasts,

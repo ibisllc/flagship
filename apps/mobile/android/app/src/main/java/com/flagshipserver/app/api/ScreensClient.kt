@@ -297,12 +297,6 @@ interface ScreensClient {
     /** The FQDN of the box this client talks to, which a signed grant names. */
     suspend fun boxFqdn(): String? = null
 
-    /** `POST /api/screens/server-order` (docs/server-order.md): the owner's
-     *  signed order, the same wire posted to `.com`. 200 `{ok, adopted,
-     *  heldIssuedAt}`; 422 when it doesn't verify; a box from before answers 404. */
-    suspend fun deliverServerOrder(wire: com.flagshipserver.app.core.ServerOrderWire): ServerOrderDeliveryResponse =
-        throw ScreensError.NotImplemented("server order")
-
     /** `POST /api/screens/serving` (serving-wiring.md section 3): hand the box the owner's serving
      *  policy, leases and delegations; it verifies each under its pinned admin key before keeping it. */
     suspend fun postServing(body: BoxServingPost): BoxServingAck =

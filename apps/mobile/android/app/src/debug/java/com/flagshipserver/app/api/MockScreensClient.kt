@@ -55,6 +55,7 @@ class MockScreensClient(
             tag = "v0.0.0-2026-10-11-4b1e0c9d",
             endorsedAt = "2026-10-11T12:00:00.000Z",
             relation = "newer",
+            endorsementDigest = "4b".repeat(32),
         )
         return ReleaseCatalogResponse(
             checkedAt = now(),
@@ -62,13 +63,14 @@ class MockScreensClient(
             latest = latest,
             releases = listOf(
                 latest,
-                ReleaseEntry(running, "mock-cur", "v0.0.0-2026-10-10-9f2c1ab3", "2026-10-10T12:00:00.000Z", "current"),
+                ReleaseEntry(running, "mock-cur", "v0.0.0-2026-10-10-9f2c1ab3", "2026-10-10T12:00:00.000Z", "current", "9f".repeat(32)),
                 ReleaseEntry(
                     "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
                     "mock-old",
                     "v0.0.0-2026-10-09-1a2b3c4d",
                     "2026-10-09T12:00:00.000Z",
                     "older",
+                    "1a".repeat(32),
                 ),
             ),
         )

@@ -24,8 +24,11 @@ class ServerOrderTest {
         podId = id, name = id, fqdn = "$id.u.flagship.services", status = status,
         registeredAt = n.toLong(), identityPubKeyHex = stk(n),
     )
-    private fun wire(issuedAt: Long, vararg n: Int) =
-        ServerOrderWire(ServerOrder("u", n.map(::stk), issuedAt, "aa".repeat(32)), "00".repeat(64))
+    // The order names servers by their ids in the account's state; here an id is the server's key.
+    private fun wire(issuedAt: Long, vararg n: Int, accountId: String = "acct") =
+        ServerOrderWire(ServerOrderWire.Command("server.order", accountId, issuedAt, ServerOrderWire.Payload(n.map(::stk))))
+    private fun AppState.apply(w: ServerOrderWire?, account: String = "acct") =
+        applyDirectoryServerOrder(w) { id, ids -> if (id == account) ids else emptyList() }
 
     @Test fun withNoOrder_theOldestServerThatIsUpLeads() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("b", 2), pod("a", 1)))
@@ -35,7 +38,7 @@ class ServerOrderTest {
 
     @Test fun theRolePassesDownWhileTheFirstIsDown_andComesBack() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("a", 1), pod("b", 2), pod("c", 3)))
-        app.applyDirectoryServerOrder(wire(10, 3, 1, 2))
+        app.apply(wire(10, 3, 1, 2))
         assertEquals("c", app.leaderPodId.value)
         app.upsertRegisteredPod(fqdn = "c.u.flagship.services", name = "c", liveness = PodInfo.Liveness.UNREACHABLE, registeredAt = 3)
         assertEquals("a", app.leaderPodId.value)
@@ -46,7 +49,7 @@ class ServerOrderTest {
 
     @Test fun aNewServerRanksAfterTheOrderedOnes() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("a", 1), pod("b", 2)))
-        app.applyDirectoryServerOrder(wire(10, 2, 1))
+        app.apply(wire(10, 2, 1))
         app.addPod(pod("z", 0))
         assertEquals(listOf("b", "a", "z"), app.orderedPods.value.map { it.podId })
         assertEquals("b", app.leaderPodId.value)
@@ -55,23 +58,23 @@ class ServerOrderTest {
     @Test fun anOlderOrderFromPods_neverReplacesANewerOne() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("a", 1), pod("b", 2)))
         app.setServerOrder(listOf(stk(2), stk(1)), 20)
-        app.applyDirectoryServerOrder(wire(10, 1, 2))
+        app.apply(wire(10, 1, 2))
         assertEquals("b", app.leaderPodId.value)
-        app.applyDirectoryServerOrder(null)
+        app.apply(null)
         assertEquals("b", app.leaderPodId.value)
-        app.applyDirectoryServerOrder(wire(30, 1, 2))
+        app.apply(wire(30, 1, 2))
         assertEquals("a", app.leaderPodId.value)
     }
 
     @Test fun anotherAccountsOrder_isIgnored() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("a", 1), pod("b", 2)))
-        app.applyDirectoryServerOrder(wire(10, 2, 1).let { it.copy(order = it.order.copy(user = "mallory")) })
+        app.apply(wire(10, 2, 1, accountId = "mallory"))
         assertEquals("a", app.leaderPodId.value)
     }
 
     @Test fun signingOut_forgetsTheOrder() {
         val app = AppState(isPaired = true, currentUser = "u", pods = listOf(pod("a", 1), pod("b", 2)))
-        app.applyDirectoryServerOrder(wire(10, 2, 1))
+        app.apply(wire(10, 2, 1))
         app.signOut()
         assertNull(app.serverOrder.value)
     }
@@ -144,7 +147,7 @@ class ServerOrderTest {
         assertNull(directory.pods[1].orderIssuedAt)
 
         val app = AppState(isPaired = true, currentUser = "u")
-        PendingServerReconciler(app, MockSecretMailboxClient()).reconcile(directory)
+        PendingServerReconciler(app, MockSecretMailboxClient(), orderStks = { _, ids -> ids }).reconcile(directory)
         val a = app.pods.value.single { it.fqdn == "a.u.flagship.services" }
         assertEquals(mapOf(a.podId to 1_760_000_000_123L), app.serverOrderAcks.value)
     }

@@ -143,11 +143,6 @@ interface SecretMailboxClient {
      *  holds ciphertext only. Reuses [PairingDepositBody]. */
     suspend fun depositCgk(serverDomain: String, body: PairingDepositBody)
 
-    /** POST /api/accounts/:u/server-order — the owner's signed server order
-     *  (docs/server-order.md). `.com` checks the signature and keeps the newest;
-     *  an order no newer than the stored one is a 409. */
-    suspend fun postServerOrder(username: String, wire: com.flagshipserver.app.core.ServerOrderWire)
-
     /** The serving authority (docs/architecture-v2/serving-wiring.md section 1): the owner's
      *  dead-man setting per server (account read token), the admin-signed policy, a device's
      *  renewal-key delegation, and the leases admin devices sign when the app opens. */
@@ -1141,20 +1136,6 @@ class LiveSecretMailboxClient(
         transport.execute(
             method = "POST",
             url = "$base/api/server/$encoded/cgk-deposit",
-            body = bytes,
-            contentType = "application/json",
-            accept = setOf(200),
-        )
-    }
-
-    override suspend fun postServerOrder(username: String, wire: com.flagshipserver.app.core.ServerOrderWire) {
-        val encoded = java.net.URLEncoder.encode(username.lowercase(), "UTF-8")
-        val bytes = transport.json
-            .encodeToString(com.flagshipserver.app.core.ServerOrderWire.serializer(), wire)
-            .toByteArray(Charsets.UTF_8)
-        transport.execute(
-            method = "POST",
-            url = "$base/api/accounts/$encoded/server-order",
             body = bytes,
             contentType = "application/json",
             accept = setOf(200),

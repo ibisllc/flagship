@@ -4,7 +4,6 @@
 // its config-pinned owner key (the dead PSK/orders path is inert on a real
 // Debian box).
 //
-//   POST https://<pod>/api/power           { request, signature }
 //   POST https://<pod>/api/journal         { request, signature }
 //
 // Mirrors the iOS LockPowerClient.
@@ -33,28 +32,7 @@ data class AddPairedSessionRequest(
     val signature: String,
 )
 
-// ---------- power-off PhoneOrder (owner-IRK-signed) --------------------
-
-@Serializable
-data class PowerOffOrderInner(
-    val type: String = "power-off",
-    val serverId: String,
-    /** "off" | "restart" */
-    val mode: String,
-    val issuedAt: Long,
-)
-
-@Serializable
-data class PowerOffOrderRequest(
-    val request: PowerOffOrderInner,
-    /** Hex Ed25519 signature over PowerOffOrder.canonicalBytes. */
-    val signature: String,
-)
-
-/** Daemon `/api/power` ack — `{ ok, mode }`. A box with the durable lock also
- *  says what it actually did: `mode` is the action taken (a restart it could
- *  not lock becomes "off"), `requestedMode` what was asked, and `suspension`
- *  "confirmed" | "unconfirmed" | "unavailable". Older boxes send only `ok, mode`. */
+/** Daemon order ack — `{ ok, mode }`. */
 @Serializable
 data class OrderAck(
     val ok: Boolean = false,
@@ -96,14 +74,6 @@ class LockPowerClient(
     private val transport: JsonHttpTransport = PodDirect.transport(),
     private val podBaseUrl: (serverDomain: String) -> String = { "https://$it" },
 ) {
-    suspend fun sendPowerOff(serverDomain: String, body: PowerOffOrderRequest): OrderAck =
-        transport.postJsonForResponse(
-            "${podBaseUrl(serverDomain)}/api/power",
-            body,
-            PowerOffOrderRequest.serializer(),
-            OrderAck.serializer(),
-        )
-
     suspend fun readJournal(serverDomain: String, body: JournalRequestBody): JournalAck =
         transport.postJsonForResponse(
             "${podBaseUrl(serverDomain)}/api/journal",

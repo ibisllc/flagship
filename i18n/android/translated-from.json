@@ -4788,5 +4788,14 @@
   "this_is_the_last_admin_device_add_another_first": "efa99bfae647",
   "the_device_list_changed_meanwhile": "4925cc9ea5f1",
   "remove_a_device_from_your_account": "ebb02b339268",
-  "tick_what_it_may_do_widen": "81847207d651"
+  "tick_what_it_may_do_widen": "81847207d651",
+  "box_command_waiting_state": "a7892cd8cfdd",
+  "box_command_not_allowed": "3a62e4396560",
+  "box_command_in_progress": "bd5263ccfa4c",
+  "box_command_outcome_unknown": "6b0ff6eca9c2",
+  "box_command_too_old": "537b5c47377b",
+  "box_command_unsupported": "3bc68d81047f",
+  "box_command_not_in_account": "8e1e3410f600",
+  "box_command_refused": "ce56b4d4aa4f",
+  "update_release_not_listed": "96a51ad5976b"
 }

@@ -1,23 +1,19 @@
-// "Update this server" — phone-ordered, dual-signed in-place update
-// (docs/server-update-mechanism.md). Kotlin mirror of the iOS
+// "Update this server" — the owner's in-place update (docs/server-update-mechanism.md) as a `server.update` command v1
+// (pq-suites.md §29.5; Q01 P32): this phone signs it with its credential (`order:lifecycle`, fresh head), naming the
+// release, the release the box runs now and the signed manifest the box itself listed (`endorsementDigest`). It goes
+// straight to the box, or into `.com`'s command lane when the box can't be reached. Kotlin mirror of the iOS
 // FlagshipUI/ViewModels/UpdateServerViewModel.swift.
 //
-// Behind the biometric, the admin signs a `flagship/server-update/v1`
-// UpdateOrder naming THIS box + the target commit and deposits it on `.com`'s
-// update lane (SecretMailboxClient.depositUpdate). This is the AUTHORIZATION
-// half of the 2-of-2 gate only: the box re-verifies the order under its pinned
-// admin master root AND separately requires the target commit to be
-// maintainer-ENDORSED (the daemon's ReleaseGate) before applying — an order
-// alone can never push unblessed code, and the box rolls back automatically if
-// the new version fails its boot health gate.
+// The command is the AUTHORIZATION half of the 2-of-2 gate only: the box verifies the signer on its own copy of the
+// account's state AND separately requires the target commit to be maintainer-ENDORSED (the daemon's ReleaseGate)
+// before applying — an order alone can never push unblessed code, and the box rolls back automatically if the new
+// version fails its boot health gate.
 //
-// `fromCommit` is ALWAYS the box-reported `currentCommit` from server-detail —
-// never a guess. Without it (old daemon / not a git checkout) the action is
-// disabled.
+// `fromCommit` is ALWAYS the box-reported `currentCommit` from server-detail — never a guess. Without it (old daemon /
+// not a git checkout) the action is disabled.
 //
-// A successful deposit is remembered per server ([PendingUpdateStore]) until
-// the box reports the outcome, so the card and the sheet keep showing "sent"
-// instead of offering a duplicate order.
+// A successful send is remembered per server ([PendingUpdateStore]) until the box reports the outcome, so the card and
+// the sheet keep showing "sent" instead of offering a duplicate order.
 
 package com.flagshipserver.app.viewmodels
 
@@ -30,29 +26,26 @@ import com.flagshipserver.app.core.InMemoryPendingUpdateStore
 import com.flagshipserver.app.core.PendingUpdate
 import com.flagshipserver.app.core.PendingUpdateStore
 import com.flagshipserver.app.core.ServerUpdateDeposit
-import com.flagshipserver.app.keystore.Keystore
-import com.google.crypto.tink.subtle.Ed25519Sign
+import com.flagshipserver.app.api.ScreensClient
+import com.flagshipserver.app.api.loadReleaseCatalog
+import com.flagshipserver.app.core.BoxCommandGate
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.BoxCommandRequest
+import com.flagshipserver.app.core.BoxCommanding
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class UpdateServerViewModel(
-    private val username: String,
     private val serverFqdn: String,
     /** The box-reported running commit (server-detail `currentCommit`).
      *  null ⇒ the box hasn't reported ⇒ no order can be minted. */
     currentCommit: String?,
     private val mailbox: SecretMailboxClient,
-    /** Derives the owner IRK behind one biometric. Injectable for tests. */
-    private val signer: suspend (String) -> Ed25519Sign = { reason -> Keystore.deriveIRK(reason) },
-    /** The owner IRK pub hex (for the mailbox auth). Injectable for tests. */
-    private val irkPubHex: suspend () -> String = { Keystore.irkPubHex() },
-    /** Slice D — resolves the ADMIN MASTER ROOT to sign the SENSITIVE update
-     *  ORDER, or null when this device holds no admin root (legacy ⇒ the order
-     *  stays IRK-signed). NEVER a bare-IRK default when a root exists — the
-     *  `.com` gate rejects an IRK-signed order once a root is pinned. */
-    private val orderSigner: suspend (String) -> Ed25519Sign? =
-        { reason -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(reason) else null },
+    private val screens: ScreensClient,
+    private val commander: BoxCommanding,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val pendingStore: PendingUpdateStore = InMemoryPendingUpdateStore(),
 ) {
@@ -127,7 +120,13 @@ class UpdateServerViewModel(
         return canUpdate && ServerUpdateDeposit.isValidCommit(t) && t != currentCommit
     }
 
-    /** Mint + sign + deposit the update order: biometric → sign → deposit.
+    /** The signed manifest digest the box listed for [commit], or null when it didn't list one. */
+    private suspend fun digest(commit: String): String? {
+        val catalog = runCatching { loadReleaseCatalog(screens, mailbox, currentCommit, refresh = false) }.getOrNull() ?: return null
+        return (catalog.releases + listOfNotNull(catalog.latest)).firstOrNull { it.commit.lowercase() == commit }?.endorsementDigest
+    }
+
+    /** Sign and send the update command: look up the release's manifest digest, then sign and deliver.
      *  Returns true on success, and remembers the order as pending.
      *  [targetTag] is the release's tag when it was picked from the list. */
     suspend fun update(targetCommit: String, targetTag: String? = null): Boolean {
@@ -147,51 +146,47 @@ class UpdateServerViewModel(
         }
 
         _phase.value = Phase.Signing
-        return try {
-            val issuedAt = now()
-            val reason = FSStrings.get(R.string.update, serverFqdn)
-            val irk = signer(reason)
-            val pub = irkPubHex()
-            val orderKey = orderSigner(reason)
-            val built = ServerUpdateDeposit.buildDeposit(
-                username = username,
-                serverDomain = serverFqdn,
-                targetCommit = target,
-                fromCommit = from,
-                irk = irk,
-                irkPubHex = pub,
-                orderKey = orderKey,
-                now = issuedAt,
-            )
-            // A strict server applies the order only with its signer's hybrid signature too.
-            val canonical = com.flagshipserver.app.core.ServerUpdateOrder.canonicalBytes(
-                built.order.serverDomain, built.order.targetCommit, built.order.fromCommit, built.order.nonce, built.order.issuedAt,
-            )
-            val pq = if (!com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(username)) {
-                null
-            } else if (orderKey != null) {
-                // The admin root, or an admin by grant's own device key (its `device` ML-DSA half).
-                com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(username, canonical, orderKey,
-                    com.flagshipserver.app.keystore.Keystore.adminSigningPubHex())
-            } else {
-                com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(username, "account-irk", canonical, irk, pub)
+        val digest = digest(target)
+        if (digest == null) {
+            _phase.value = Phase.Failed(FSStrings.get(R.string.update_release_not_listed))
+            return false
+        }
+        val payload = JsonObject(mapOf("release" to JsonPrimitive(target), "from" to JsonPrimitive(from), "endorsementDigest" to JsonPrimitive(digest)))
+        when (commander.gate("server.update", serverFqdn, payload)) {
+            BoxCommandGate.OK -> Unit
+            BoxCommandGate.NEEDS_APPROVAL, BoxCommandGate.NO_CREDENTIAL -> {
+                _phase.value = Phase.Failed(BoxCommandRefusal("permission-denied").sentence)
+                return false
             }
-            val body = built.copy(pqSignature = pq)
-            _phase.value = Phase.Posting
-            mailbox.depositUpdate(serverFqdn, body)
-            val sent = PendingUpdate(
-                targetCommit = target,
-                targetTag = targetTag?.trim()?.takeIf { it.isNotEmpty() },
-                fromCommit = from,
-                orderedAt = issuedAt,
-            )
-            _pending.value = sent
-            runCatching { pendingStore.set(serverFqdn, sent) }
-            _phase.value = Phase.Done
-            true
+            BoxCommandGate.NOT_IN_ACCOUNT -> {
+                _phase.value = Phase.Failed(BoxCommandRefusal("not-in-account").sentence)
+                return false
+            }
+        }
+
+        _phase.value = Phase.Posting
+        val issuedAt = try {
+            val answer = commander.send(BoxCommandRequest(
+                op = "server.update", serverDomain = serverFqdn, payload = payload,
+                reason = FSStrings.get(R.string.update, serverFqdn),
+            ))
+            answer.issuedAt.takeIf { it > 0 } ?: now()
+        } catch (e: BoxCommandRefusal) {
+            _phase.value = Phase.Failed(e.sentence)
+            return false
         } catch (t: Throwable) {
             _phase.value = Phase.Failed(UserErrorText.of(t, FSStrings.get(R.string.that_didnt_work_try_again_in)))
-            false
+            return false
         }
+        val sent = PendingUpdate(
+            targetCommit = target,
+            targetTag = targetTag?.trim()?.takeIf { it.isNotEmpty() },
+            fromCommit = from,
+            orderedAt = issuedAt,
+        )
+        _pending.value = sent
+        runCatching { pendingStore.set(serverFqdn, sent) }
+        _phase.value = Phase.Done
+        return true
     }
 }

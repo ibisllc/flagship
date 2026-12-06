@@ -1272,14 +1272,13 @@ private fun PowerCard(serverDomain: String, isLuks: Boolean = true) {
     val username by app.currentUser.collectAsState()
 
     val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val lockStore = remember { BootLockStateStore.from(context) }
     val vm = remember(serverDomain) {
         PowerOffViewModel(
             serverDomain = serverDomain,
-            // Slice D — power-off is SENSITIVE: the biometric gate signs with the
-            // admin master root when this device holds one (else the owner IRK,
-            // the key the daemon's /api/power pins on a legacy box). Never silent.
-            signer = { reason -> Keystore.adminSigningKey(reason) },
+            // The power order is a `server.power` command signed with this phone's credential (Q01 P32).
+            commander = commander,
             // SEC-LOCK-001: the lock itself is recorded at the boot service (account key).
             bootLock = if (isLuks) BootLock(mailbox) else null,
             lockStore = lockStore,
@@ -1315,17 +1314,6 @@ private fun PowerCard(serverDomain: String, isLuks: Boolean = true) {
                         Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.semantics { contentDescription = "sd-lock-summary" })
                     }
-                }
-                (phase as? PowerOffPhase.LockUnconfirmed)?.let { u ->
-                    // A restart was NOT sent: it could not be locked at the boot service.
-                    Text(u.message, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.semantics { contentDescription = "sd-lock-unconfirmed" })
-                    FSSecondaryButton(
-                        label = stringResource(R.string.shut_down),
-                        onClick = { scope.launch { vm.shutDownInstead(); refreshLock() } },
-                        block = true,
-                        modifier = Modifier.semantics { contentDescription = "sd-shutdown-instead" },
-                    )
                 }
                 FSSecondaryButton(
                     label = if (busy) stringResource(R.string.working) else offLabel,
@@ -1525,6 +1513,7 @@ internal fun UpdateServerCard(
     val mailbox = LocalSecretMailboxClient.current
     val screens = LocalScreensClient.current
     val toasts = LocalToastCenter.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val username by app.currentUser.collectAsState()
@@ -1537,10 +1526,11 @@ internal fun UpdateServerCard(
     // box's latest report; the pending order survives in the store.
     val vm = remember(serverDomain, currentCommit, username) {
         UpdateServerViewModel(
-            username = username ?: "",
             serverFqdn = serverDomain,
             currentCommit = currentCommit,
             mailbox = mailbox,
+            screens = screens,
+            commander = commander,
             now = clock,
             pendingStore = store,
         ).also { it.reconcile(currentCommit, lastUpdate) }

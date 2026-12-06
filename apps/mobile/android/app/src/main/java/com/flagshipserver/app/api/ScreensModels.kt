@@ -85,15 +85,6 @@ data class AppCopyRequest(
     val signature: String,
 )
 
-/** The box's answer to a delivered server order: [heldIssuedAt] is the
- *  `issuedAt` of the order it holds now (0 when none). */
-@Serializable
-data class ServerOrderDeliveryResponse(
-    val ok: Boolean = false,
-    val adopted: Boolean = false,
-    val heldIssuedAt: Long = 0,
-)
-
 /** The owner's sync switch for one app (docs/app-sync-and-failover.md §3), as
  *  [com.flagshipserver.app.core.AppSync] signs it. It names no server. */
 @Serializable
@@ -796,6 +787,11 @@ data class ReleaseEntry(
     val endorsedAt: String,
     /** "current" | "newer" | "older" | "unrelated". */
     val relation: String,
+    /**
+     * SHA-256 of the signed release manifest this box would download (lowercase hex): what a `server.update` command
+     * names (Q01 P29). Null from `.com`'s copy of the list and from boxes before P29.
+     */
+    val endorsementDigest: String? = null,
 )
 
 /** GET /api/screens/updates: the releases the box verified for itself. */

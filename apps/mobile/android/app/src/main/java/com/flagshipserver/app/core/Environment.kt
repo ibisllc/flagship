@@ -56,6 +56,10 @@ val LocalDirectNamesClient = staticCompositionLocalOf<DirectNamesClient> { Varia
  *  pairing token so the BFF authenticates once the box claims the deposit. */
 val LocalSessionStore = staticCompositionLocalOf<SessionStoring> { InMemorySessionStore() }
 
+/** Owner orders as `flagship/command/v1` commands (Q01 P32): signed with this phone's credential and sent to the box or
+ *  `.com`'s command lane. Production MainActivity wires the phone's own; previews refuse every order. */
+val LocalBoxCommander = staticCompositionLocalOf<BoxCommanding> { UnavailableBoxCommander }
+
 val LocalAppState = staticCompositionLocalOf<AppState> { AppState() }
 
 val LocalToastCenter = staticCompositionLocalOf<ToastCenter> { ToastCenter() }
@@ -111,27 +115,8 @@ val LocalVibeCodeEnvelopeSigner = staticCompositionLocalOf<VibeCodeEnvelopeSigne
 @androidx.compose.runtime.Composable
 fun rememberServerOrderSaver(): ServerOrderSaver {
     val app = LocalAppState.current
-    val mailbox = LocalSecretMailboxClient.current
-    val podClients = LocalPodClients.current
-    return androidx.compose.runtime.remember(app, mailbox, podClients) {
-        ServerOrderSaver(
-            app = app,
-            post = { u, wire -> mailbox.postServerOrder(u, wire) },
-            fetchOrder = { u -> mailbox.fetchPods(u).serverOrder },
-            signer = { reason -> com.flagshipserver.app.keystore.Keystore.adminSigningKey(reason) },
-            pqSigner = { canonical, key ->
-                val u = app.currentUser.value.orEmpty()
-                if (!com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(u)) null
-                else com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(u, "admin-root", canonical, key, com.flagshipserver.app.keystore.Keystore.adminRootPubHex().orEmpty())
-            },
-            pqKeyIdFor = { u, pod ->
-                val stk = pod.identityPubKeyHex.lowercase()
-                com.flagshipserver.app.core.BoxKeyPins.shared.verifiedBoxPqBinding(u, pod.fqdn)
-                    ?.takeIf { it.ed25519PubHex == stk }?.keyIdHex
-            },
-            strict = { u -> com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(u) },
-            isDemo = { app.isDemoAccountNow() },
-            screensFor = podClients::screens,
-        )
+    val commander = LocalBoxCommander.current
+    return androidx.compose.runtime.remember(app, commander) {
+        ServerOrderSaver(app = app, commander = commander, isDemo = { app.isDemoAccountNow() })
     }
 }
