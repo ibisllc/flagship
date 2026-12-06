@@ -81,3 +81,17 @@ export function deriveDemoDelegatedKey(kek: Uint8Array, username: string): Keypa
 export function deriveDemoRckKey(kek: Uint8Array, username: string): Keypair {
   return keypair(deriveSeed(kek, username, USER_SALT, "rck"));
 }
+
+/**
+ * The demo account's admin "phone" credential in the authorization state (pq-suites §28): derived from the KEK, so the
+ * provisioner and the live gym can sign for the account as its admin device would.
+ */
+export function deriveDemoAdminCredential(kek: Uint8Array, username: string): { edSeed: Uint8Array; mldsaSeed: Uint8Array; kemUnlockSeed: Uint8Array; kemBackupSeed: Uint8Array } {
+  const d = (info: string) => deriveSeed(kek, username, DEVICE_SALT, `q01-admin-${info}`);
+  return { edSeed: d("ed"), mldsaSeed: d("mldsa"), kemUnlockSeed: d("kem-unlock"), kemBackupSeed: d("kem-backup") };
+}
+
+/** The enrolment secret of the demo box the order `serial` creates (its reserved slot's key). */
+export function deriveDemoEnrolmentSecret(kek: Uint8Array, username: string, serial: string): Uint8Array {
+  return deriveSeed(kek, username, USER_SALT, `enrolment:${serial}`);
+}

@@ -1723,6 +1723,9 @@ version (`PROFILE_KEY_VERSION`, 1 until then).
 | `flagship/auto-unlock-lease/v4` | hybrid-seal purpose, hybrid-sig purpose | §30.7 |
 | `flagship/disk-backup/x-wing/v1` | HKDF info | §31.1 |
 | `flagship/disk-backup/v3` | hybrid-seal purpose | §31.2 |
+| `flagship/recipe-auth-pin/v1` | credential signature purpose | §31.6 [P48] |
+| `flagship/server-join/v1` **[R2 server join]** | hybrid-sig purpose, message prefix | §28.12 |
+| `flagship/server-join-key/ed25519/v1`, `…/mldsa65/v1` | HKDF info | §28.12 |
 | `flagship/server-backup-wrap/v3` | hybrid-seal purpose | §31.3 |
 | `flagship/server-backup-data/v3` | HKDF salt | §31.3 |
 | `flagship/recovery-wrap/v4`, `flagship/recovery-record/v4`, `flagship/recovery-argon2/v4`, `flagship/recovery-salt/v4` | recovery escrow | §32.1 |
@@ -1786,6 +1789,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `in-progress` | the identical command is executing (concurrent submission) | §29.4 |
 | `outcome-unknown` | the identical command's nonce was burned but no outcome was recorded (crash) | §29.4 |
 | `unlock-below-floor` | an unlock projection or reply below the `/boot` floor or the TPM counter | §30.3 |
+| `slot-unavailable` **[R2, server join]** | a `server-join` with no reserved slot to fill (already filled, revoked or never reserved) | §28.12 |
 | `nonce-mismatch`, `reply-key-mismatch`, `share-gen-mismatch` | reply does not answer this boot request | §30.5 |
 | `qr-commit-mismatch` | the revealed QR key does not match the QR's commitment | §34.2 |
 | `session-closed` **[R2, P06R]** | the QR session ended (an `abort` from either side, a failed frame, a second key-agreement attempt, a second channel from one key set, a counter at 2^64 − 1); continuing needs a new QR | §34.3 |
@@ -2242,6 +2246,7 @@ body = {
       "custody":     "tpm" | "software",
       "unlockMode":  "approve" | "lease"
   } ],
+  "slots": [ … ]                                   (optional) reserved server slots, §28.12 [R2 server join]
   "credentials": [ {                               sorted by id
       "id":          credId,
       "kind":        as §27.1,
@@ -2303,6 +2308,7 @@ hop = {
                                         alone, §32.2; excluded from proposalHash)
 }
 sigObject = { "role": "credential", "cred": credId, "ed": …, "mldsa": … }
+          | { "role": "join-slot" | "server", "ed": …, "mldsa": … }     (server-join only, §28.12)
           | { "role": "recovery-authority" | "recovery-authority-new" [R2], "person": personId [R2, P02R], "ed": …, "mldsa": … }
           | { "role": "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
 ```
@@ -2331,13 +2337,21 @@ Common checks on every hop `S` after `S_prev` (in this order; the first failure 
 
 | Transition | Signatures (keys taken from) | May change | Must not change | Effect **[R2]** |
 |---|---|---|---|---|
-| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
+| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + `recovery-authority` of that credential's person (this body) **only when that person carries a factor set [P48]** | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
 | `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `people` (add, relabel, change level, remove a person with all its credentials and its factor set); **[R2]** the **signer's own person's** `recovery` (set, replace or remove; setting needs `recovery-authority-new` too) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec`, any **other** person's `recovery` | immediate; `.com` pushes every admin when a person's factors change |
 | `recovery-replace` **[R2: a delta for one person]** | `recovery-authority` of person P (from the base state) + `umk-proof` (base) + `rp3` of P (§32.6) | only person P: adds credentials for P, removes credentials of P, replaces P's `recovery` (optional) | every other person, their credentials and factors; `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` | **delayed** 72 h, cancellable by any admin person's factors (§32.3); applied as a delta (below) |
 | `change` **self-removal** **[P28 follow-up, orchestrator 2026-12-05]** | exactly one `credential` in `S_prev`, with or without `admin` | `credentials`: only the signer's own entry removed | everything else | immediate; the last admin still cannot leave (`no-admin-left`); `isSelfRemoval` in every port |
 | ~~`recovery-authority-replace`~~ | **[R2] deleted** (owner refinement: an admin device sets its own person's factors at once, by `change`) | — | — | — |
+| `server-join` **[R2 server join]** | `join-slot` (the slot's one-time key) + `server` (the new STK) | `servers`, `slots`, the permissions §28.12 names | everything else | immediate (§28.12) |
 | `recovery-retire` **[R2]** | `recovery-authority` of an admin person Q + `umk-proof`, with Q's `rp3` | removes **one** person's `recovery`: Q's own (standalone), or the initiator's when it is part of a cancel (§32.3) | everything else | immediate; `.com` deletes that person's passkey and record in the same transaction |
 | `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec`, **[R2]** `people` (factor sets keep their escrow KEM keys; only the UMK seals change, §32.1) | immediate, committed only after staging (§33.2) |
+
+**[P48] A genesis may carry no factor set.** A phone creates an account without a recovery passkey ("backup is
+offered on Home", owner 2026-11-21), so the founder's person starts like any person without factors (the state a
+`change` or `recovery-retire` can already reach): one signature, the founding credential's. Factors are added later by
+that person's own `change` (`recovery-authority-new`). Nothing is lost against a set: no factors means no recovery can
+start. When the founder does carry a set, its `recovery-authority` signature is still required. The recovery surface's
+signup still requires the set (`signupShapeOk`).
 
 **[R2] The `recovery-replace` delta.** Its body is not a full state:
 
@@ -2564,6 +2578,60 @@ under the then-effective state.
   any signature. The append is `AuthStateStorage.commit`: one D1 batch whose first statement inserts into
   `auth_commit_guard (ok NOT NULL CHECK ok = 1)` a `CASE` over the preconditions (head version and hash, the pending
   row, staged escrow rows), so a lost race rolls back the whole batch.
+
+### 28.12 The reserved server slot **[R2 amendment, server join, 2026-12-05; for the reviewer]**
+
+Owner decision (RESUME §7): the admin's create-time signature reserves the server; the box fills the reservation with
+its own keys; one recipe enrols at most one server. Nothing else puts a server into the history, and a box runs an owner
+command only once the history it adopted names its own STK, both halves.
+
+**State.** `body.slots` (optional, absent when empty, at most 16, sorted by `domain`, one per domain):
+
+```
+{ "domain": "<server>.<user>.flagship.services",
+  "enrolKey": { "id": signerKeyId, "edPub": hex 32 B, "mldsaPub": hex 1952 B },
+  "expiresAt": ms, "unlockMode": "approve" | "lease", "by": credId, "replaces": serverId? }
+```
+
+- `enrolKey` is derived from the recipe's one-time 32-byte enrolment secret (`enrollmentKeyHex`, §31.5, the same secret
+  as the first-contact proof): Ed25519 seed `HKDF-SHA256(secret, salt = 32 zero bytes, info =
+  "flagship/server-join-key/ed25519/v1")`, ML-DSA-65 ξ with `.../mldsa65/v1`.
+- A `change` may add or alter a slot only with `by` = its signer, `expiresAt` in `(issuedAt, issuedAt + 24 h + SKEW]`
+  (a recipe lives at most 24 h) and `replaces` = the `serverId` the new body holds for `domain`, absent when it holds
+  none (`auth-state-scope`). Removing a slot is a `change` by any admin (revocation). A genesis carries none;
+  `umk-rotate` keeps them; a recovery delta keeps them.
+
+**Transition `server-join`.** `S = apply(H, entry)` for the one slot of `H` absent from `S` (none, or more than one:
+`slot-unavailable`): `entry` takes the domain, the slot goes, the replaced server and every grant naming it go (a
+credential left with no permission, or a share left with no server, goes), and on a `lease` slot the reserving admin
+gains `lease:<serverId>`; `version`, `prevHash`, `issuedAt` as usual. Records: none. Checks, in order: slot unexpired at
+`S.issuedAt` (`expired`); `by` still holds `admin` in `H` at that time (`permission-denied`: revoking the creating device
+voids its slots); exactly the two signatures `join-slot` (the slot's `enrolKey`) and `server` (`entry.stkEd ‖
+entry.stkMldsa`) (`auth-state-signers`, §27.2 codes), each hybrid with purpose `flagship/server-join/v1` over
+`flagship/server-join/v1|<slot|server>|<accountId>|<stateHash(S)>`; `unlockMode` = the slot's, `held serverId` =
+`replaces`, and `S` = `apply(H, entry)` exactly (`auth-state-scope`). keyd signs only the `server` form, hybrid only.
+
+**Exactly one enrolment.** The slot is part of the state and the join removes it, so a second join of the same recipe
+cannot verify on any later head (`slot-unavailable`), and two joins built on the same head are siblings, of which the
+compare-and-set (§28.11) keeps one and receipts expose any other (§26.7.2). `.com` additionally requires that the box
+registered the name under the account with `entry.stkEd` (registration spends the recipe's single-use auth code).
+
+**The box.** At install the box makes its STK, ML-DSA, boot and receive keys, registers, then (before the install-time
+disk key is removed) verifies the chain from the recipe's genesis and the `authPin`, which names the slot key
+(`joinKeyId`), builds and posts the join, and continues only once the history read back lists its keys. Its daemon
+adopts that head only under a receipt (§28.5); until then it takes no command. `bootKeyId` on a box without disk
+encryption names a key nobody holds. `custody` is `software` at install.
+
+**The creating device** (phones now; the recovery window for browser-only owners later, P34 — the slot is an ordinary
+`change`) reserves in the create's one unlock, then signs the pin over the head holding the slot. Cancelling a pending
+server removes it.
+
+**What a stolen unused recipe can do:** what it can today. Whoever holds it and installs first takes the one
+enrolment (their keys join the account under that name) and the owner's own install then fails for good, saying so.
+The six-digit server code (docs/first-contact.md) is still how the owner tells their machine from another, and an admin
+removes the entry (or cancels the order) to take it back. **What it cannot:** enrol twice, enrol after the admin revokes the slot, after it expires or after the creating
+credential is removed; enrol under another name or account, or with another unlock mode; replace a server the owner did
+not name; or give itself any permission.
 
 ## 29. Commands (`flagship/command/v1`)
 
@@ -3032,6 +3100,28 @@ The premount opens a lease only if every check passes, in order (first failure i
 9. Rollback model, stated: on a TPM box the cap holds against anyone without the TPM's owner authorization; on a
    software box whoever can write `/boot` can reset the count (the mode is labelled so, as in §30.7).
 
+### 30.10 As built (Q01 P18)
+
+- **Wire and codes.** `packages/protocol/src/bootUnlockV3.ts` (`SecretRequestV3Wire`, tag `flagship/secret-request/v2`; `BootReplyV3Wire`;
+  `LeaseV4Wire`), vectors `test-vectors/boot-unlock-v3` (TS, Go, Rust, JS; Swift and Kotlin in P19/P20). The premount (generated, `unlockPremount.ts`),
+  the Go helper and Rust `flagship-boot` run §30.5 and §30.9 and speak only these routes.
+- **`.com` is a mailbox, not an authority** (D1 0192: `boot_unlock_requests`, `boot_leases_v4`). Before it stores a reply it checks the signer's permission
+  on its effective head (the same `MailboxProjection` the box gets), the signature against the parked request, the sealed header nonce and recipient,
+  `authVersion == request.projVersion` and `shareGen`. A lease is stored only while the effective head's server entry says `unlockMode: "lease"` (O-11),
+  at most 4 live per server (the TPM slots, §35.2), and is refused (423) while the server is suspended. The box re-checks everything (§30.5, §30.9); nothing
+  here is trusted by it. Rows are deleted 24 h after `expiresAt` (cron `prune-boot-unlock`) and with the account.
+- **Routes on the boot host (`/api/boot/unlock/*`).** `POST request` (self-authenticating: the hybrid signature under the stored v3 boot-key binding; no
+  `Flagship-Boot-v1` header; also the heartbeat of a live request), `POST reply` (self-authenticating), `PUT lease/<domain>` (self-authenticating);
+  `GET reply/<domain>/<nonce>` and `GET lease/<domain>` (the box, gated, boot key allowed; the lease GET returns the newest live lease); `DELETE lease/<domain>`
+  (owner, gated). `.com` lists the account's pending requests at `GET /api/users/<u>/boot-requests` (account read token). The OHTTP gateway allowlist and the
+  premount use these paths.
+- **Clients.** The webapp (`lib/bootUnlockV3.js`, `lib/bootUnlockV3Flow.js`): verifies a listed request under the boot key the chain's STK vouches for,
+  reads its own unlock wrap (`com.unlock-wraps-read`, §30.2) with its credential's `kemUnlockSeed`, signs the reply with that credential and refuses
+  without `unlock:<server>` or on a stale `shareGen`; it keeps an O-11 lease deposited while `unlockMode` is `lease` and it holds `lease:<server>`
+  (again when the head or `shareGen` moves, or under a day is left). iOS and Android follow in P19/P20.
+- **Not removed yet.** The v1/v2 unlock-key routes and the lease-v2 IRK routes stay until iOS and Android post v3 replies; the live-e2e approver waits for
+  credential-world gym accounts.
+
 ## 31. Backups
 
 ### 31.1 Account backup recipient (review §2, exact)
@@ -3225,6 +3315,18 @@ anything). The chain of trust, end to end:
    admin signature under the head, and the receipt.
 4. The installer pins `genesisHash` and the head; the box registers only if `.com`'s chain reaches that head; the
    first `/boot` projection and the account backup recipient come from that verified head.
+
+**[P48, as built]** The pin travels as the recipe's `authPin` object `{ v: 1, accountId, genesisHash, headVersion,
+headHash, serverDomain, serial, issuedAt, sig }`, signed by the creating phone's admin credential (purpose
+`flagship/recipe-auth-pin/v1` over `canonicalJson` of every member but `sig`, so the reserved join slot can be added as a
+signed member). The engine copies `accountId`, `genesisHash`, `headVersion`, `headHash` and `authPin` into the install
+blob; the bootstrap writes the pin into the box's config; `seal-disk-backup` refuses an install whose `authPin` is not
+this order's, signed by a credential that holds `admin` in the head the box verified from `genesisHash` (a revoked
+creator's recipe fails). The trust anchor is still the channel (steps 2-4); the head receipt is not in the recipe.
+
+**[R2 server join]** The pin also names the reserved slot's key, `joinKeyId` (§28.12), and its head already holds the
+slot: `authPin = { v: 1, accountId, genesisHash, headVersion, headHash, serverDomain, serial, joinKeyId, issuedAt, sig }`.
+The installer (`join-server`) refuses a pin that does not name its enrolment secret's key.
 
 The owner's independently authenticated pin is step 1: the device's own chain plus the SAS-compared channel. Peer backups keep PBK; restoring
 from peers needs the UMK (admin phone or recovery surface).

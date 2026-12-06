@@ -2,9 +2,9 @@
  "schemaVersion": 1,
  "baseCommit": "152ab3d87340c445505bb2d1ab11a35412d144aa",
  "generatedAt": "2026-10-23",
- "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md \u00a76.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs. Reconciled against release/0.5 on 2026-12-04 for the 0.5 PQ gate (docs/pq-inventory-0.5.md): key.maintainer, the v2 unlock reply and v3 lease are hybrid; their classical predecessors are compatibility edges that stay reachable on every box that is not strict (OPEN under the no-opt-out rule).",
+ "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md §6.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs. Reconciled against release/0.5 on 2026-12-04 for the 0.5 PQ gate (docs/pq-inventory-0.5.md): key.maintainer, the v2 unlock reply and v3 lease are hybrid; their classical predecessors are compatibility edges that stay reachable on every box that is not strict (OPEN under the no-opt-out rule).",
  "notInModel": [
-  "Physical access (plaintext /boot/identity.pem, shared VM-appliance volume key, unmeasured initramfs): see evidence-map.md \u00a73; not a classical-crypto break.",
+  "Physical access (plaintext /boot/identity.pem, shared VM-appliance volume key, unmeasured initramfs): see evidence-map.md §3; not a classical-crypto break.",
   "Firmware/Secure Boot/TPM/UKI: no code exists, so no nodes; Q06 must add them.",
   "Symmetric bearer secrets on .com (admin, read-token, inference HMAC) are PQ-neutral but single points of compromise."
  ],
@@ -27,7 +27,7 @@
   {
    "id": "key.device-credential",
    "kind": "key",
-   "label": "Per-device hybrid credential (Ed25519 + ML-DSA-65 signing, X-Wing kemUnlock/kemBackup), pq-suites \u00a727",
+   "label": "Per-device hybrid credential (Ed25519 + ML-DSA-65 signing, X-Wing kemUnlock/kemBackup), pq-suites §27",
    "algorithms": [
     "Ed25519",
     "ML-DSA-65",
@@ -46,7 +46,7 @@
     "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/pq/Credential.kt:133",
     "apps/web/public/webapp/lib/credential.js:314"
    ],
-   "notes": "Q01 P01: primitives only (record, credId, \u00a727.2 verify order, enrolment PoP + KEM confirmation, custody probe); random keys, never derived from the UMK. Nothing authorizes through it yet: its edges arrive with the auth state (P02), command v1 (P03) and enrolment (P06)."
+   "notes": "Q01 P01: primitives only (record, credId, §27.2 verify order, enrolment PoP + KEM confirmation, custody probe); random keys, never derived from the UMK. Nothing authorizes through it yet: its edges arrive with the auth state (P02), command v1 (P03) and enrolment (P06)."
   },
   {
    "id": "key.ios-se-wrap",
@@ -596,7 +596,7 @@
   {
    "id": "chan.fly-tls",
    "kind": "transport",
-   "label": "Box\u2194relay tunnel WSS on :8443",
+   "label": "Box↔relay tunnel WSS on :8443",
    "algorithms": [
     "ECDHE",
     "WebPKI certificate (Fly)"
@@ -845,7 +845,7 @@
   {
    "id": "chan.box-tls",
    "kind": "transport",
-   "label": "Native/browser\u2194box TLS (flagship-tlsd)",
+   "label": "Native/browser↔box TLS (flagship-tlsd)",
    "algorithms": [
     "ECDHE X25519/P-256 (Go 1.22 defaults: no ML-KEM)",
     "ECDSA P-256 certificate"
@@ -1033,7 +1033,7 @@
    "algorithms": [
     "Ed25519"
    ],
-   "location": "app \u2192 box",
+   "location": "app → box",
    "pq": "classical-only",
    "owner": "unassigned (security/protocol)",
    "evidence": [
@@ -1063,7 +1063,7 @@
   {
    "id": "env.unlock-response",
    "kind": "storage-envelope",
-   "label": "Phone\u2192box unlock reply v2 (hybrid seal to the per-boot X-Wing reply key, owner hybrid signature)",
+   "label": "Credential→box unlock reply v3 (hybrid seal to the per-boot X-Wing reply key, credential hybrid signature over the sealed blob)",
    "algorithms": [
     "X-Wing (ML-KEM-768 + X25519) hybrid seal",
     "Ed25519+ML-DSA-65 owner signature",
@@ -1073,16 +1073,16 @@
    "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/protocol/src/bootUnlockV2.ts:330",
-    "packages/protocol/src/bootUnlockV2.ts:365",
-    "packages/protocol/src/bootUnlockV2.ts:476"
+    "packages/protocol/src/bootUnlockV3.ts:293",
+    "packages/protocol/src/bootUnlockV3.ts:365",
+    "packages/protocol/src/bootUnlockV3.ts:608"
    ],
-   "notes": "Reconciled 2026-12-04. The v1 reply (X25519 ECIES to the directory STK) is env.unlock-response-v1, refused only on a box whose /boot unlock policy is strict."
+   "notes": "Reconciled 2026-12-06 (Q01 P18). Unlock v3 (pq-suites section 30.5): the signer is a credential in the /boot projection; .com checks the same projection before storing. The v1/v2 replies stay only until the apps post v3 (env.unlock-response-v1)."
   },
   {
    "id": "env.auto-unlock-lease",
    "kind": "storage-envelope",
-   "label": "Auto-unlock lease v3 (hybrid seal to the TPM-or-software lease key, owner hybrid signature)",
+   "label": "Auto-unlock lease v4 (hybrid seal to the TPM-or-software lease key, credential hybrid signature, use-capped)",
    "algorithms": [
     "X-Wing hybrid seal",
     "Ed25519+ML-DSA-65 owner signature"
@@ -1091,10 +1091,11 @@
    "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/protocol/src/bootUnlockV2.ts:413",
-    "packages/protocol/src/bootUnlockV2.ts:444"
+    "packages/protocol/src/bootUnlockV3.ts:484",
+    "packages/protocol/src/bootUnlockV3.ts:546",
+    "packages/protocol/src/bootUnlockV3.ts:656"
    ],
-   "notes": "Reconciled 2026-12-04. The v2 lease (X25519 to STK, IRK-signed) is env.auto-unlock-lease-v2, refused only under strict."
+   "notes": "Reconciled 2026-12-06 (Q01 P18). Lease v4 (section 30.7, 30.9): needs unlockMode lease (O-11), a durable use count before release. The v2 lease (X25519 to STK, IRK-signed) is env.auto-unlock-lease-v2, refused only under strict."
   },
   {
    "id": "env.share-unlock",
@@ -1207,7 +1208,7 @@
   {
    "id": "data.box-session",
    "kind": "data",
-   "label": "Native\u2194box session traffic (admin and app data)",
+   "label": "Native↔box session traffic (admin and app data)",
    "algorithms": [],
    "location": "in transit",
    "pq": "n/a",
@@ -1520,7 +1521,7 @@
   {
    "id": "env.unlock-response-v1",
    "kind": "storage-envelope",
-   "label": "Phone\u2192box unlock reply v1 (sealed to directory STK)",
+   "label": "Phone→box unlock reply v1 (sealed to directory STK)",
    "algorithms": [
     "X25519 ECIES",
     "HKDF-SHA256",
@@ -1533,7 +1534,7 @@
     "packages/protocol/src/phoneEndpoint.ts:68",
     "packages/protocol/src/bootUnlockV2.ts:495"
    ],
-   "notes": "Chosen by a phone when the box is not strict or lacks v2 material; the webapp only answers v1. Under the 0.5 rule (no opt-out) this is a live classical path on every box that is not strict: OPEN until strict holds from genesis (\u00a713.4)."
+   "notes": "Chosen by a phone when the box is not strict or lacks v2 material; the webapp only answers v1. Under the 0.5 rule (no opt-out) this is a live classical path on every box that is not strict: OPEN until strict holds from genesis (§13.4)."
   },
   {
    "id": "env.auto-unlock-lease-v2",
@@ -1606,7 +1607,7 @@
     "rust/crates/flagship-crypto/src/auth_state.rs:660",
     "packages/control-plane/src/authStateService.ts:262"
    ],
-   "notes": "Q01 P02 (pq-suites \u00a728). Replaces the admin root and TOFU as the source of server keys and device permissions. .com holds it since P04 (authStateService.ts: intake verified hop by hop, genesis at account creation, the 72 h recovery delay and cancel); the box consumes it in P05. Signers: an admin credential (change), plus the recovery authority at genesis, recovery authority + UMK proof key (recovery-replace, 72 h at stateful holders), admin + old and new UMK proof keys (umk-rotate). Recovery-authority and UMK-proof-key nodes and their edges into this node are added by P12/P25."
+   "notes": "Q01 P02 (pq-suites §28). Replaces the admin root and TOFU as the source of server keys and device permissions. .com holds it since P04 (authStateService.ts: intake verified hop by hop, genesis at account creation, the 72 h recovery delay and cancel); the box consumes it in P05. Signers: an admin credential (change), plus the recovery authority at genesis, recovery authority + UMK proof key (recovery-replace, 72 h at stateful holders), admin + old and new UMK proof keys (umk-rotate). Recovery-authority and UMK-proof-key nodes and their edges into this node are added by P12/P25."
   },
   {
    "id": "art.auth-checkpoint",
@@ -1623,7 +1624,7 @@
     "packages/protocol/src/authState.ts:581",
     "packages/protocol/src/authState.ts:622"
    ],
-   "notes": "24-hour rule (\u00a728.7): .com can relay a checkpoint but holds no key that signs one, so it can withhold a revocation for at most 24 h for sensitive operations."
+   "notes": "24-hour rule (§28.7): .com can relay a checkpoint but holds no key that signs one, so it can withhold a revocation for at most 24 h for sensitive operations."
   },
   {
    "id": "env.qr-pipe-v3",
@@ -1642,7 +1643,7 @@
    "evidence": [
     "packages/protocol/src/qrPipeV3.ts:1"
    ],
-   "notes": "Q01 P06 (pq-suites \u00a734.1-\u00a734.3). The QR commits to the displayer's one-session X-Wing key; the scanner encapsulates; keys and the SAS come from the shared secret and the transcript. Replaces env.device-pairing (v2) and the classical QR channels once P07/P08/P09/P10/P14 switch their flows."
+   "notes": "Q01 P06 (pq-suites §34.1-§34.3). The QR commits to the displayer's one-session X-Wing key; the scanner encapsulates; keys and the SAS come from the shared secret and the transcript. Replaces env.device-pairing (v2) and the classical QR channels once P07/P08/P09/P10/P14 switch their flows."
   },
   {
    "id": "art.enrolment-v3",
@@ -1659,7 +1660,7 @@
    "evidence": [
     "packages/protocol/src/enrolmentV3.ts:1"
    ],
-   "notes": "Q01 P06 (pq-suites \u00a734.4). The admin device checks the new credential's proof of possession (\u00a727.4), signs a change hop, and seals to the credential's kemBackup key only what its permissions allow: sub-roots (not watch/share), the wallet key (wallet), the UMK (admin phones only)."
+   "notes": "Q01 P06 (pq-suites §34.4). The admin device checks the new credential's proof of possession (§27.4), signs a change hop, and seals to the credential's kemBackup key only what its permissions allow: sub-roots (not watch/share), the wallet key (wallet), the UMK (admin phones only)."
   },
   {
    "id": "art.unlock-projection",
@@ -1680,7 +1681,7 @@
     "packages/server-daemon/src/authState/projection.ts:56",
     "packages/server-daemon/src/bootPqTpm.ts:187"
    ],
-   "notes": "Without measured boot, whoever can write the disk can replace the premount; the floor file and TPM counter protect only against parties who cannot (\u00a728.8)."
+   "notes": "Without measured boot, whoever can write the disk can replace the premount; the floor file and TPM counter protect only against parties who cannot (§28.8)."
   },
   {
    "id": "env.recovery-record-v4",
@@ -1700,7 +1701,7 @@
     "apps/web/public/recovery/rsSurface.js:196",
     "packages/control-plane/src/recoverySignup.ts:67"
    ],
-   "notes": "pq-suites \u00a732.1. Key = HKDF(PRF output of the recovery passkey at RP ID recovery.<apex>, salt chosen by Argon2id(passphrase, accountId)). .com gates the download on the passkey (+ code); it cannot open the blob."
+   "notes": "pq-suites §32.1. Key = HKDF(PRF output of the recovery passkey at RP ID recovery.<apex>, salt chosen by Argon2id(passphrase, accountId)). .com gates the download on the passkey (+ code); it cannot open the blob."
   },
   {
    "id": "key.recovery-authority",
@@ -1716,7 +1717,7 @@
    "evidence": [
     "apps/web/public/recovery/rsSurface.js:77"
    ],
-   "notes": "Co-signs the genesis; with the UMK proof key it signs recovery-replace (\u00a728.3, P25)."
+   "notes": "Co-signs the genesis; with the UMK proof key it signs recovery-replace (§28.3, P25)."
   },
   {
    "id": "key.key-surface-credential",
@@ -1753,7 +1754,7 @@
     "packages/keyd/src/bootShare.ts:107",
     "packages/control-plane/src/unlockWrapsService.ts:38"
    ],
-   "notes": "Q01 P17. S alone opens nothing: the premount needs K_boot from /boot (custody backend, \u00a730.1). A revocation rotates K_boot, so a revoked credential's old S stops opening the disk once the old share leaves /boot."
+   "notes": "Q01 P17. S alone opens nothing: the premount needs K_boot from /boot (custody backend, §30.1). A revocation rotates K_boot, so a revoked credential's old S stops opening the disk once the old share leaves /boot."
   },
   {
    "id": "key.head-receipt",
@@ -1763,14 +1764,14 @@
     "Ed25519",
     "ML-DSA-65"
    ],
-   "location": ".com Worker secret HEAD_RECEIPT_KEY; certified \u226490 days by the cold CA key (release/head-receipt-keys.json)",
+   "location": ".com Worker secret HEAD_RECEIPT_KEY; certified ≤90 days by the cold CA key (release/head-receipt-keys.json)",
    "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
     "packages/protocol/src/headReceipt.ts:1",
     "packages/control-plane/src/headReceiptService.ts:1"
    ],
-   "notes": "Q01 P46 (pq-suites \u00a726.7). Signs only flagship/head-receipt/v1 and flagship/recovery-decision/v1; cannot change the state, only say what its head is. Lying is caught by cross-checks (equivocation proofs)."
+   "notes": "Q01 P46 (pq-suites §26.7). Signs only flagship/head-receipt/v1 and flagship/recovery-decision/v1; cannot change the state, only say what its head is. Lying is caught by cross-checks (equivocation proofs)."
   },
   {
    "id": "art.head-receipt",
@@ -1923,7 +1924,7 @@
    "evidence": [
     "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AdminRootEscrow.kt:6"
    ],
-   "notes": "The escrow holds the Ed25519 seed only; the ML-DSA seed is never escrowed (pq-suites.md \u00a711.2), and a recovered root cannot rebind another ML-DSA key (\u00a711.3) or rotate without the old root's PQ half (\u00a720). Under strict it recovers no authority.",
+   "notes": "The escrow holds the Ed25519 seed only; the ML-DSA seed is never escrowed (pq-suites.md §11.2), and a recovered root cannot rebind another ML-DSA key (§11.3) or rotate without the old root's PQ half (§20). Under strict it recovers no authority.",
    "profile": "compatibility"
   },
   {
@@ -2294,7 +2295,7 @@
     "packages/server-daemon/src/adminAuthorityLocal.ts:79",
     "packages/server-daemon/src/pqAuthority.ts:52"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
    "group": "owner",
    "profile": "compatibility"
   },
@@ -2369,7 +2370,7 @@
     "packages/server-daemon/src/adminAuthorityLocal.ts:79"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "key.admin-root",
@@ -2659,7 +2660,7 @@
     "packages/server-daemon/src/archV2Switch.ts:628-636"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "eff.stack-switch",
@@ -2686,7 +2687,7 @@
     "rust/crates/flagship-gpu/src/owner_approval.rs:40-47"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "key.admin-root",
@@ -2704,7 +2705,7 @@
     "packages/server-daemon/src/rescue/authority.ts:46",
     "packages/server-daemon/src/rescue/authority.ts:34-44"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
    "profile": "compatibility"
   },
   {
@@ -2723,7 +2724,7 @@
     "packages/server-daemon/src/rescue/authority.ts:46",
     "packages/server-daemon/src/rescue/authority.ts:34-44"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
    "profile": "compatibility"
   },
   {
@@ -2776,7 +2777,7 @@
    "evidence": [
     "packages/server-daemon/src/index.ts:6730"
    ],
-   "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook \u00a710, the v1 fallbacks list)."
+   "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook §10, the v1 fallbacks list)."
   },
   {
    "from": "key.stk",
@@ -2903,7 +2904,7 @@
    "evidence": [
     "packages/control-plane/src/accountReadToken.ts:116"
    ],
-   "notes": "com.read-token (pq-suites \u00a729.5)"
+   "notes": "com.read-token (pq-suites §29.5)"
   },
   {
    "from": "key.passkey-prf",
@@ -2995,7 +2996,7 @@
    "evidence": [
     "packages/protocol/src/headReceipt.ts:1"
    ],
-   "notes": "flagship/head-receipt-key/v1 certificate, \u226490 days, pinned by CA_LEASE_PQ_PIN"
+   "notes": "flagship/head-receipt-key/v1 certificate, ≤90 days, pinned by CA_LEASE_PQ_PIN"
   },
   {
    "from": "key.head-receipt",

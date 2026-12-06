@@ -13,7 +13,7 @@ import {
   announcementCard,
   listRow,
 } from "../lib/uikit.js";
-import { tickRenewals } from "../lib/leases.js";
+import { tickLeaseDeposits } from "../lib/bootUnlockV3Flow.js";
 import { activeOperations } from "../lib/activeOperations.js";
 import { $, registerView, show, setSubtitle, currentViewId } from "../lib/router.js";
 import { getSession } from "../lib/state.js";
@@ -2200,23 +2200,27 @@ export function initHomeView({ onSettings }) {
  * frequently. We dedupe by stringified server list so we don't
  * re-schedule on every render.
  */
+async function tickRenewals() {
+  await tickLeaseDeposits(getSession());
+}
+
 function scheduleRenewals(serverFqdns) {
   const key = serverFqdns.slice().sort().join("|");
   if (key === renewalLastServerList && renewalTimer) {
     // Already running for the same server set — fire once now (cheap)
     // so app-open semantics hold, but don't reset the interval.
-    void tickRenewals(serverFqdns).catch(() => {});
+    void tickRenewals().catch(() => {});
     return;
   }
   renewalLastServerList = key;
   if (renewalTimer) clearInterval(renewalTimer);
-  void tickRenewals(serverFqdns).catch(() => {});
+  void tickRenewals().catch(() => {});
   if (serverFqdns.length === 0) {
     renewalTimer = null;
     return;
   }
   renewalTimer = setInterval(() => {
-    void tickRenewals(serverFqdns).catch(() => {});
+    void tickRenewals().catch(() => {});
   }, RENEWAL_TICK_MS);
 }
 

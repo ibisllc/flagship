@@ -463,6 +463,29 @@ public final class CreateServerViewModel {
     /// deposit-store bookkeeping) rather than duplicating it — the builder peer
     /// receives a byte-identical `SignedInstallBlob`, just over a different
     /// transport. Configure the design fields, then call this.
+    /// Reserves the new server's slot in the account history and signs the recipe's account pin over the head that
+    /// holds it (pq-suites §28.12, §31.6), in the create's one unlock. Nil on a profile with no credential, whose box
+    /// then cannot join the account.
+    var authPinFor: (_ serverDomain: String, _ serial: String, _ join: ServerJoinRequest) async throws -> RecipeAuthPin? = { serverDomain, serial, join in
+        guard let session = try PhoneCredentialStore.shared.session() else { return nil }
+        let name = String(serverDomain.prefix { $0 != "." })
+        let reason = String(localized: "Mint installer for \(name)")
+        let keyId = try await session.reserveServerSlot(
+            domain: serverDomain, enrolmentSecret: join.enrolmentSecret, expiresAt: join.expiresAt, unlockMode: join.unlockMode,
+            client: AuthStateClient(), signer: { try await PhoneCredentialStore.shared.signer(reason: reason) },
+            now: { Int64(Date().timeIntervalSince1970 * 1000) },
+            persist: { chain in try? PhoneCredentialStore.shared.saveChain(chain) })
+        let signer = try await PhoneCredentialStore.shared.signer(reason: reason)
+        return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial, joinKeyId: keyId)
+    }
+
+    /// What the slot reserves for one create.
+    struct ServerJoinRequest: Sendable {
+        let enrolmentSecret: [UInt8]
+        let expiresAt: Int64
+        let unlockMode: String
+    }
+
     func mintInstallBlob(keepSigner: ((Curve25519.Signing.PrivateKey) -> Void)? = nil) async throws -> SignedInstallBlob {
         // Only an admin device of the account adds servers, and only opening
         // the account mints an admin root: refuse here, before any prompt or
@@ -726,7 +749,10 @@ public final class CreateServerViewModel {
             debugGrant: debugGrantSibling,
             enrollmentKeyHex: enrollmentKeyHex,
             outboundProxy: proxySibling,
-            outboundProxyCredentials: proxyCredentialsSibling
+            outboundProxyCredentials: proxyCredentialsSibling,
+            authPin: try await authPinFor(serverDomain, blob.authCode.serial, ServerJoinRequest(
+                enrolmentSecret: [UInt8](enrollmentKey), expiresAt: blob.authCode.expiresAt,
+                unlockMode: bootUnlockMode == .approve ? "approve" : "lease"))
         )
     }
 
@@ -776,6 +802,8 @@ public struct SignedInstallBlob: Sendable {
     /// top-level sibling like `swkHex` (docs/first-contact.md). The box proves with
     /// it that its key is the one built from this recipe.
     public let enrollmentKeyHex: String?
+    /// The account pin this phone's admin credential signed for this order (pq-suites.md §31.6), a recipe sibling.
+    public let authPin: RecipeAuthPin?
     /// The owner-signed outbound proxy order (docs/outbound-proxy.md). An
     /// UNSIGNED recipe sibling carrying its own signature, which the box
     /// verifies; nil when the owner set no proxy.
@@ -784,7 +812,9 @@ public struct SignedInstallBlob: Sendable {
     public let outboundProxyCredentials: BoxProxyCredentials?
 
     public init(blob: InstallBlob, signatureHex: String, pairingOrder: String? = nil, swkHex: String? = nil, offlineSecrets: OfflineSecretsCommitment? = nil, debugGrant: String? = nil, enrollmentKeyHex: String? = nil,
-                outboundProxy: SignedBoxProxyWire? = nil, outboundProxyCredentials: BoxProxyCredentials? = nil) {
+                outboundProxy: SignedBoxProxyWire? = nil, outboundProxyCredentials: BoxProxyCredentials? = nil,
+                authPin: RecipeAuthPin? = nil) {
+        self.authPin = authPin
         self.enrollmentKeyHex = enrollmentKeyHex
         self.blob = blob
         self.signatureHex = signatureHex
@@ -816,6 +846,8 @@ public struct SignedInstallBlob: Sendable {
         public let debugGrant: String?
         /// Top-level recipe sibling: the one-time enrollment secret (first contact).
         public let enrollmentKeyHex: String?
+        /// Top-level recipe sibling: the signed account pin; omitted when nil.
+        public var authPin: RecipeAuthPin? = nil
         /// Top-level recipe siblings for the outbound proxy; omitted when nil.
         public var outboundProxy: SignedBoxProxyWire? = nil
         public var outboundProxyCredentials: BoxProxyCredentials? = nil
@@ -893,6 +925,7 @@ public struct SignedInstallBlob: Sendable {
             offlineSecrets: offlineSecrets,
             debugGrant: debugGrant,
             enrollmentKeyHex: enrollmentKeyHex,
+            authPin: authPin,
             outboundProxy: outboundProxy,
             outboundProxyCredentials: outboundProxy == nil ? nil : outboundProxyCredentials
         )

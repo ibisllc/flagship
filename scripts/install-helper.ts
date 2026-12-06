@@ -44,6 +44,13 @@
  *                    --server-domain <fqdn> --blob <install-blob.json> --in <path> > backup.json
  *       The account's disk-key backup v3, sealed to the recipe-pinned account's verified recipient.
  *
+ *   join-server (--priv-hex <stk hex> | --keyd-socket <path>) --control-plane <base> --username <u>
+ *                  --server-domain <fqdn> --blob <install-blob.json> [--secret-file <p>] [--boot-dir /boot]
+ *                  [--data-dir /var/flagship] [--wait-ms <ms>]
+ *       The server join (pq-suites.md §28.12): fill the slot the owner reserved in the account history with this box's
+ *       keys (STK + ML-DSA, boot key, receive key), signed by the recipe's enrolment key and the STK, and wait until the
+ *       history lists exactly them. Fails for good when the slot is gone (used, revoked or expired).
+ *
  *   sign-sealed-key (--priv <hex-priv> | --keyd-socket <path>) --server-id <fqdn> --backup <copy.json: {backup, manifest}>
  *                    --issued-at <ms> > body.json
  *       Build the STK-signed body for POST /api/server/:host/sealed-luks-key.
@@ -387,6 +394,8 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
         username,
         serverDomain,
         pin,
+        authPin: blob.authPin,
+        serial: String((blob.authCode as { serial?: unknown } | undefined)?.serial ?? ""),
         stkPub,
         serverId,
         signAsBox,
@@ -404,7 +413,70 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
   }
 }
 
-/** The recipe's account pin (§28.5), or null when it carries none. */
+async function joinServerCmd(argv: string[]): Promise<void> {
+  const base = arg(argv, "--control-plane").replace(/\/+$/, "");
+  const username = arg(argv, "--username").toLowerCase();
+  const serverDomain = arg(argv, "--server-domain").toLowerCase();
+  const blob = JSON.parse(readFileSync(arg(argv, "--blob"), "utf8")) as Record<string, unknown>;
+  const pin = recipeAuthPin(blob);
+  if (!pin) throw new Error("the recipe pins no account authorization state (accountId, genesisHash); recreate it from the Flagship app");
+  const secretFile = optArg(argv, "--secret-file");
+  const secretHex = (secretFile ? readFileSync(secretFile, "utf8") : String(blob.enrollmentKeyHex ?? "")).trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(secretHex)) throw new Error("join-server: the recipe's enrolment secret is missing; recreate it from the Flagship app");
+  const bootDir = optArg(argv, "--boot-dir") ?? "/boot";
+  const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
+  const keydStateDir = optArg(argv, "--keyd-state") ?? "/var/lib/flagship-keyd";
+  const { bootKeyIdOf, boxKemIdOfPublic, boxKemIdOfSeed, installBoxKemSeed, joinAccount, serverIdOf } = await import("../packages/server-daemon/src/installJoin.js");
+  const privHex = optArg(argv, "--priv-hex");
+  let stkPub: Uint8Array;
+  let signAsBox: (m: Uint8Array) => Uint8Array;
+  let signJoin: (m: Uint8Array) => Uint8Array;
+  let mldsaPubHex: string;
+  let boxKemId: string;
+  if (privHex) {
+    const seed = hexToBytes(privHex);
+    stkPub = ed.getPublicKey(seed);
+    signAsBox = (m) => ed.sign(m, seed);
+    const { rawStkHybridSigner, stkMldsaSeed } = await import("../packages/server-daemon/src/installPq.js");
+    const identityDir = `${dataDir}/identity`;
+    const { seedHex } = await stkMldsaSeed({ identityDir, keydStateDir });
+    const k = rawStkHybridSigner(seed, seedHex);
+    mldsaPubHex = k.mldsaPubHex;
+    signJoin = k.signer;
+    boxKemId = boxKemIdOfSeed(await installBoxKemSeed({ identityDir, keydStateDir }));
+  } else {
+    const socketPath = arg(argv, "--keyd-socket");
+    const { KeydSyncClient } = await import("@flagship/keyd");
+    const client = new KeydSyncClient({ socketPath, component: "install-helper" });
+    stkPub = hexToBytes(String(client.connect().publicKey));
+    signAsBox = (m) => hexToBytes(String(client.call("sign", { msg: bytesToHex(m) }).sig));
+    signJoin = (m) => hexToBytes(String(client.call("sign.hybrid", { msg: bytesToHex(m) }).sig));
+    const status = client.call("pq.status", {});
+    mldsaPubHex = String(status.mldsaPublicKey ?? "").toLowerCase();
+    const kemPubHex = String(status.kemPublicKey ?? "").toLowerCase();
+    if (!/^[0-9a-f]+$/.test(mldsaPubHex) || !/^[0-9a-f]+$/.test(kemPubHex)) throw new Error("join-server: flagship-keyd holds no ML-DSA or receive key");
+    boxKemId = boxKemIdOfPublic(kemPubHex);
+  }
+  const stkEd = bytesToHex(stkPub);
+  const r = await joinAccount({
+    controlOrigin: base,
+    username,
+    serverDomain,
+    pin,
+    authPin: blob.authPin,
+    serial: String((blob.authCode as { serial?: unknown } | undefined)?.serial ?? ""),
+    enrolmentSecret: hexToBytes(secretHex),
+    keys: { serverId: serverIdOf(stkEd, mldsaPubHex), domain: serverDomain, stkEd, stkMldsa: mldsaPubHex, bootKeyId: await bootKeyIdOf(bootDir), boxKemId, custody: "software" },
+    stkPub,
+    signAsBox,
+    signJoin,
+    waitMs: Number(optArg(argv, "--wait-ms") ?? 10 * 60_000),
+    log: (m) => process.stderr.write(`${m}\n`),
+  });
+  process.stdout.write(`${JSON.stringify(r)}\n`);
+}
+
+/** The recipe's account pin (§28.5), or null when it carries none. Its signature (`authPin`) is checked on the chain. */
 export function recipeAuthPin(blob: Record<string, unknown>): { accountId: string; genesisHash: string; headVersion?: number; headHash?: string } | null {
   const { accountId, genesisHash, headVersion, headHash } = blob;
   if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return null;
@@ -624,13 +696,15 @@ async function main(): Promise<void> {
       return void (await signRegister(rest));
     case "sign-sealed-key":
       return void (await signSealedKey(rest));
+    case "join-server":
+      return void (await joinServerCmd(rest));
     case "seal-disk-backup":
       return sealDiskBackupCmd(rest);
     case "mint-entitlements":
       return mintEntitlements(rest);
     default:
       console.error(
-        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|gen-boot-share|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-disk-backup|mint-entitlements|ohttp-post> [args]",
+        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|gen-boot-share|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-disk-backup|join-server|mint-entitlements|ohttp-post> [args]",
       );
       process.exit(2);
   }

@@ -63,6 +63,18 @@ class OpenAccountViewModel(
     private val openKeySession: suspend () -> Unit = {
         Keystore.ensureUnlocked(FSStrings.get(R.string.open_your_flagship_account))
     },
+    /** The authorization state's genesis for this account (its credential made and kept first). A seam: the JVM test
+     *  path has no AndroidKeyStore to wrap the credential in. */
+    private val foundGenesis: suspend (username: String, umk: ByteArray) -> String = { u, umk ->
+        com.flagshipserver.app.core.AccountFounder.genesis(u, umk, FSStrings.get(R.string.open_your_flagship_account))
+    },
+    /** Writes the credential's account and device names after sign-up; the default does nothing for a mock server. */
+    private val publishNames: suspend (accountName: String, deviceName: String) -> Unit = { a, d ->
+        if (server is com.flagshipserver.app.api.LiveFlagshipServerClient) {
+            com.flagshipserver.app.core.AccountFounder.publishNames(
+                com.flagshipserver.app.core.pq.AuthStateClient(), a, d, FSStrings.get(R.string.open_your_flagship_account))
+        }
+    },
 ) : ViewModel() {
 
     /** The device id and grant id this sign-up presents, minted once and reused
@@ -178,6 +190,8 @@ class OpenAccountViewModel(
                 "flagship/device-capability-grant/v2", grantId, username, deviceId, devicePubHex,
                 scopes.joinToString(","), issuedAt.toString(), expiresAt.toString(),
             ).joinToString("|").toByteArray()
+            // The authorization state's first entry: this phone's own admin credential (Q01 P48).
+            val genesis = foundGenesis(username, umk)
             server.bootstrapAccount(AccountBootstrapRequest(
                 claim = AccountBootstrapRequest.Claim(
                     UsernameClaimRequest.Inner(username, irkPubHex, issuedAt), claimSig,
@@ -201,7 +215,9 @@ class OpenAccountViewModel(
                     username, deviceId, 1, 1, deviceCiphertext.nonceHex, deviceCiphertext.ciphertextHex,
                     issuedAt, devicePubHex, deviceSignature,
                 ),
+                authState = genesis,
             ))
+            publishNames(normalizedAccountName, normalizedDeviceName)
 
             return CreatedAccount(username, deviceId, grantId, normalizedAccountName, normalizedDeviceName)
         }

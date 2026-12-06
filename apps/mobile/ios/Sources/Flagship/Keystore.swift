@@ -1386,6 +1386,7 @@ public struct Keystore {
             try? keychainWrite(account: String(acct.dropLast(suffix.count)) + "." + n, data: data, sync: sync)
         }
         for acct in mine.keys { keychainDelete(account: acct) }
+        PhoneCredentialStore.shared.moveChain(from: o, to: n)
         #if !targetEnvironment(simulator)
         // The tag moved with the slot unless the old slot already pointed elsewhere (an earlier rename's fallback).
         if keychainRead(account: account(KCKey.seKeyTagOverride, profile: n)) == nil {

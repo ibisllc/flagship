@@ -2,6 +2,7 @@
 // directory, the box's unauthenticated + owner-signed API, a paired session,
 // git import, MCP, the vibe-code gate, server management under the admin-root
 // model, and a full image-app lifecycle.
+import { sendCommand, waitJoined } from "../lib/accountHistory.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -63,6 +64,20 @@ export const core: Group = {
         await sleep(5000);
       }
       throw new Error(`still ${last}`);
+    });
+    // The server join (§28.12): the history lists this box's own keys, and it takes an owner command under them. A box
+    // adopts the history only under a head receipt (the gym Worker's HEAD_RECEIPT_KEY).
+    await rec.check("the box joined the account history and takes an owner command (server.order)", async () => {
+      const { serverId } = await waitJoined(A, fqdn);
+      const deadline = Date.now() + 6 * 60_000;
+      let last = "";
+      while (Date.now() < deadline) {
+        const r = await sendCommand(A, b, "server.order", { order: [serverId] });
+        if (r.status === 200 && r.json?.ok !== false) return `serverId ${serverId.slice(0, 16)}…`;
+        last = `${r.status} ${short(r.text)}`;
+        await sleep(15_000);
+      }
+      throw new Error(last);
     });
     await rec.check("control plane health 200", async () => {
       const r = await http(`https://${CONTROL}/api/health`);

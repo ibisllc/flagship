@@ -15,20 +15,23 @@ import { parseJsonStrict } from "./credential.js";
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
 export const TAG_RECOVERY_PROPOSAL = "flagship/recovery-proposal/v1";
 export const TAG_RECOVERY_CANCEL = "flagship/recovery-cancel/v1";
+export const TAG_SERVER_JOIN = "flagship/server-join/v1";
+/** §28.12: a join slot lives no longer than the longest recipe (24 h). */
+export const JOIN_SLOT_MAX_MS = 86_400_000;
 export const AUTH_SKEW_MS = 300_000;
 export const RECEIPT_MAX_AGE_MS = 86_400_000;
 export const RECOVERY_DELAY_SEC = 259_200;
 const ZERO_HASH = "0".repeat(64);
 const SUITE_TAG = "flagship/hybrid-sig/ed25519-mldsa65/v1";
-const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire"];
-const ROLES = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new"];
+const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire", "server-join"];
+const ROLES = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new", "join-slot", "server"];
 const LEVELS = ["admin", "member"];
 const KINDS = ["phone", "watch", "browser", "key-surface", "share"];
 const CUSTODY = ["software", "hardware-wrapped", "hardware"];
 const ADMIN_KINDS = ["phone", "key-surface"];
 const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet|use:(apps|directory|household|calls|vault))$/;
 /** §26.8 caps (bad-encoding above them). */
-export const AUTH_CAPS = { credentials: 128, people: 64, servers: 64, permissions: 64, records: 16, sigs: 3, bodyBytes: 262_144 };
+export const AUTH_CAPS = { credentials: 128, people: 64, servers: 64, permissions: 64, records: 16, sigs: 3, slots: 16, bodyBytes: 262_144 };
 const HEX_DIGITS = /^[0-9a-f]*$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
@@ -192,12 +195,24 @@ function parseEntries(x, cap) {
   if (!sorted(x.map((c) => c.id))) refuse("bad-encoding");
   return x;
 }
+/** §28.12 reserved join slots, sorted by domain. */
+function parseSlots(x) {
+  if (!Array.isArray(x) || x.length === 0 || x.length > AUTH_CAPS.slots) refuse("bad-encoding");
+  for (const e of x) {
+    if (!isObj(e)) refuse("bad-encoding");
+    exactKeys(e, ["domain", "enrolKey", "expiresAt", "unlockMode", "by"], ["replaces"]);
+    if (typeof e.domain !== "string" || !DNS_NAME.test(e.domain) || !isTime(e.expiresAt) || (e.unlockMode !== "approve" && e.unlockMode !== "lease") ||
+      !isLowerHex(e.by, 32) || (e.replaces !== undefined && !isLowerHex(e.replaces, 32))) refuse("bad-encoding");
+    parseSignerKey(e.enrolKey);
+  }
+  if (!sorted(x.map((e) => e.domain))) refuse("bad-encoding");
+}
 function parseBody(b, opts) {
   if (!isObj(b)) refuse("bad-encoding");
   if (b.v !== 1) refuse("unsupported-version", String(b.v));
   if (!TRANSITIONS.includes(b.transition)) refuse("unsupported-version", String(b.transition));
   exactKeys(b, ["v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-    "people", "recoveryDelaySec", "servers", "credentials"], ["policy"]);
+    "people", "recoveryDelaySec", "servers", "credentials"], ["policy", "slots"]);
   if (!isLowerHex(b.accountId, 16) || !isPosInt(b.version) || !isLowerHex(b.prevHash, 32) || !isTime(b.issuedAt) || !isPosInt(b.umkEpoch)) refuse("bad-encoding");
   parseSignerKey(b.umkProofKey);
   const r = b.accountBackupRecipient;
@@ -219,6 +234,7 @@ function parseBody(b, opts) {
   }
   if (!sorted(b.servers.map((s) => s.serverId))) refuse("bad-encoding");
   parseEntries(b.credentials, AUTH_CAPS.credentials);
+  if (b.slots !== undefined) parseSlots(b.slots);
   if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
   if (b.policy !== undefined) {
     if (!isObj(b.policy)) refuse("bad-encoding");
@@ -369,7 +385,8 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
   const hop = parseHopOrThrow(hopJson, opts);
   const body = hop.body;
   const { merged, fresh } = resolveRecords(body.credentials, prev?.body.credentials ?? [], hop.records, store);
-  if (!sigKeyOk(body.umkProofKey.edPub, body.umkProofKey.mldsaPub) || !body.servers.every((s) => sigKeyOk(s.stkEd, s.stkMldsa))) refuse("bad-public-key");
+  if (!sigKeyOk(body.umkProofKey.edPub, body.umkProofKey.mldsaPub) || !body.servers.every((s) => sigKeyOk(s.stkEd, s.stkMldsa)) ||
+    !(body.slots ?? []).every((s) => sigKeyOk(s.enrolKey.edPub, s.enrolKey.mldsaPub))) refuse("bad-public-key");
   for (const p of body.people) if (p.recovery) recoverySetKeysOk(p.recovery);
   try {
     parseHybridSealPublicKey(hexToBytes(body.accountBackupRecipient.xwingPub));
@@ -385,6 +402,12 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
       !(body.issuedAt > p.issuedAt)) refuse("auth-state-chain");
   }
   if (body.issuedAt > now + AUTH_SKEW_MS) refuse("not-yet-valid");
+  if (body.transition === "server-join") {
+    checkServerJoin(prev, body, hop.sigs);
+    checkKindsAndPeople(body);
+    checkInvariants(body);
+    return { body, stateHash: stateHash(body), records: merged };
+  }
   checkSigners(prev, body, hop.sigs, merged);
   checkScope(prev ? prev.body : null, body, hop.sigs);
   checkInvariants(body);
@@ -413,7 +436,9 @@ function checkSigners(prev, body, sigs, merged) {
   };
   const credSig = sigs.find((s) => s.role === "credential");
   if (body.transition === "genesis") {
-    if (!only(["credential", "recovery-authority"])) refuse("auth-state-signers");
+    // The founder's person may start without recovery factors [P48]: then only its credential signs.
+    const set = credSig ? recoverySetOfSigner(body, credSig.cred, body.issuedAt) : undefined;
+    if (!only(set ? ["credential", "recovery-authority"] : ["credential"])) refuse("auth-state-signers");
   } else if (body.transition === "change") {
     const prevSet = credSig ? recoverySetOfSigner(prev.body, credSig.cred, body.issuedAt) : undefined;
     const newSet = credSig ? recoverySetOfSigner(body, credSig.cred, body.issuedAt, prev.body) : undefined;
@@ -451,10 +476,70 @@ function checkSigners(prev, body, sigs, merged) {
     refuse("auth-state-signers");
   }
   const raSig = sigs.find((s) => s.role === "recovery-authority" || s.role === "recovery-authority-new");
-  if (body.transition === "genesis" || (body.transition === "change" && raSig)) {
+  if (raSig && (body.transition === "genesis" || body.transition === "change")) {
     if (!signerEntry || raSig.person !== signerEntry.person) refuse("auth-state-signers");
   }
 }
+export const serverJoinMessage = (role, accountId, joinStateHash) => te.encode(`${TAG_SERVER_JOIN}|${role}|${accountId}|${joinStateHash}`);
+
+/** §28.12: the state a server-join makes from `prev`, computed the same by every verifier. */
+export function applyServerJoin(prev, entry, issuedAt) {
+  const slot = (prev.slots ?? []).find((s) => s.domain === entry.domain);
+  if (!slot) refuse("slot-unavailable");
+  const gone = slot.replaces;
+  const servers = [...prev.servers.filter((s) => s.domain !== entry.domain && s.serverId !== gone), { ...entry }]
+    .sort((a, b) => (a.serverId < b.serverId ? -1 : 1));
+  const lease = entry.unlockMode === "lease" ? `lease:${entry.serverId}` : null;
+  const credentials = [];
+  for (const c of prev.credentials) {
+    let permissions = gone ? c.permissions.filter((p) => parsePermission(p)?.server !== gone) : c.permissions;
+    if (lease && c.id === slot.by && !permissions.includes(lease)) permissions = [...permissions, lease].sort();
+    const shared = c.servers?.filter((s) => s !== gone);
+    if (permissions.length === 0 || (shared && shared.length === 0)) continue;
+    credentials.push({ ...c, permissions, ...(shared ? { servers: shared } : {}) });
+  }
+  const slots = prev.slots.filter((s) => s !== slot);
+  const { slots: _s, ...rest } = prev;
+  return { ...rest, version: prev.version + 1, prevHash: stateHash(prev), transition: "server-join", issuedAt, servers, credentials, ...(slots.length ? { slots } : {}) };
+}
+
+/** §28.12: one slot filled, unexpired, its reserver still admin; signed by the slot key and the new STK. */
+function checkServerJoin(prev, body, sigs) {
+  const left = new Set((body.slots ?? []).map((s) => s.domain));
+  const filled = (prev.body.slots ?? []).filter((s) => !left.has(s.domain));
+  if (filled.length !== 1) refuse("slot-unavailable");
+  const slot = filled[0];
+  if (body.issuedAt > slot.expiresAt) refuse("expired");
+  if (!credentialIn(prev.body, slot.by, body.issuedAt)?.permissions.includes("admin")) refuse("permission-denied");
+  const entry = body.servers.find((s) => s.domain === slot.domain);
+  const held = prev.body.servers.find((s) => s.domain === slot.domain);
+  if (!entry) refuse("auth-state-scope");
+  const roles = sigs.map((s) => s.role);
+  if (roles.length !== 2 || !roles.includes("join-slot") || !roles.includes("server")) refuse("auth-state-signers");
+  const hash = stateHash(body);
+  for (const s of sigs) {
+    requireHalves(s);
+    const server = s.role === "server";
+    const keys = server ? { edPub: entry.stkEd, mldsaPub: entry.stkMldsa } : slot.enrolKey;
+    const r = verifyCredentialSignature(keys, TAG_SERVER_JOIN, serverJoinMessage(server ? "server" : "slot", body.accountId, hash), s);
+    if (r !== "ok") refuse(r);
+  }
+  if (held?.serverId !== slot.replaces || entry.unlockMode !== slot.unlockMode) refuse("auth-state-scope");
+  if (prev.body.servers.some((s) => s.serverId === entry.serverId && s.domain !== slot.domain)) refuse("auth-state-scope");
+  if (!same(applyServerJoin(prev.body, entry, body.issuedAt), body)) refuse("auth-state-scope");
+}
+
+/** §28.12: the slots a change adds or alters. */
+function checkNewSlots(prev, next, signer) {
+  const before = new Map((prev.slots ?? []).map((s) => [s.domain, s]));
+  for (const s of next.slots ?? []) {
+    if (same(before.get(s.domain), s)) continue;
+    const held = next.servers.find((x) => x.domain === s.domain);
+    if (s.by !== signer || held?.serverId !== s.replaces || !(s.expiresAt > next.issuedAt) ||
+      s.expiresAt > next.issuedAt + JOIN_SLOT_MAX_MS + AUTH_SKEW_MS) refuse("auth-state-scope");
+  }
+}
+
 function checkKindsAndPeople(b) {
   const ids = new Set(b.servers.map((s) => s.serverId));
   const people = new Map(b.people.map((p) => [p.id, p]));
@@ -489,7 +574,7 @@ const withoutRecovery = (people, id) => people.map((p) => {
 function checkScope(prev, b, sigs) {
   checkKindsAndPeople(b);
   if (prev === null) {
-    if (b.umkEpoch !== 1) refuse("auth-state-scope");
+    if (b.umkEpoch !== 1 || b.slots !== undefined) refuse("auth-state-scope");
     const founder = b.credentials.find((c) => c.id === sigs.find((s) => s.role === "credential").cred);
     for (const p of b.people) if (p.recovery && p.id !== founder?.person) refuse("auth-state-scope");
     return;
@@ -505,8 +590,9 @@ function checkScope(prev, b, sigs) {
       if (p.id === signer.person) continue;
       if (!same(prevPeople.get(p.id)?.recovery, p.recovery)) refuse("auth-state-scope");
     }
+    checkNewSlots(prev, b, signer.id);
   } else if (b.transition === "umk-rotate") {
-    keep("servers", "policy", "recoveryDelaySec", "people");
+    keep("servers", "slots", "policy", "recoveryDelaySec", "people");
     if (b.umkEpoch !== prev.umkEpoch + 1 || b.umkProofKey.id === prev.umkProofKey.id || b.accountBackupRecipient.keyId === prev.accountBackupRecipient.keyId) refuse("auth-state-scope");
   } else if (b.transition === "recovery-retire") {
     const removed = prev.people.filter((p) => p.recovery && !personIn(b, p.id)?.recovery);

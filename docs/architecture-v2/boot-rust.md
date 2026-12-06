@@ -1,4 +1,4 @@
-# Rust early boot (BO01): v1 parity, swap plan, v2 hook
+# Rust early boot (BO01): v1 parity, swap plan, unlock v3
 
 Status: **candidate, not shipped.** `rust/crates/flagship-boot` reproduces the
 early-boot unlock. Nothing that ships to a box calls it yet; the Go helper and
@@ -239,46 +239,16 @@ still unlocks that disk; what it no longer yields is the STK, which authorizes
 everything the box does after boot (SWK/CGK deposits, tunnel, orders). Real
 protection of the boot key needs TPM sealing (plan N10).
 
-## 6. v2: what milestone 6 built (`pq-suites.md` §19)
+## 6. Unlock v3: what the crate runs (`pq-suites.md` §30)
 
-Built (draft, unreviewed, never run on metal): the boot key's ML-DSA half and an X-Wing lease
-key (TPM-sealed when a TPM answers), a fresh X-Wing reply key per request, hybrid-signed v2
-requests, hybrid-sealed replies and v3 leases signed by the owner's hybrid key, and the unlock
-policy on /boot that makes a strict box refuse every classical reply and lease. In the Go helper
-(`--v2-request`, `--reply-kem-key`, `--lease-kem-key`, `--owner-pq-pub-file`,
-`--unlock-policy-file`, `--time-floor-file`), the Rust compat CLI (same flags, same output; the
-Go/Rust parity corpus covers the v2 refusals), the Rust `unlock` flow (`PqBoot`, `v2.rs`,
-`tpm.rs`) and the generated premount (TPM unseal with tpm2-tools into a pipe). Not built: the
-TPM quote over a fresh challenge (no attestation), suspension and authority generations in the
-request, measured `/boot` (UKI), a migration that rewrites the premount on existing boxes (they
-keep the v1 premount until reburned). The sketch below is kept for those parts.
-
-## 6a. Where the rest of v2 plugs in (design sketch only)
-
-Depends on the PQ suite selection (another agent's draft), security N10's TPM
-policy review, keyd custody, and Q03. Nothing below is implemented.
-
-- **Request.** Per boot, generate in memory an ephemeral hybrid KEM key pair
-  (X25519 plus the approved ML-KEM parameter set), a nonce, and read the boot,
-  authority and suspension generations and the policy digest. Sign
-  `flagship/boot-session/v2|…` with the STK (and the approved PQ signature once
-  the box holds one). On the verified profile, add a TPM quote over a fresh
-  phone challenge and the request hash, with the event log, bound to the
-  enrolled attestation identity and the measured UKI and boot policy (BO02).
-- **Response.** The phone (or the reviewed unattended-release policy)
-  encapsulates to the ephemeral keys and seals the disk secret with AEAD whose
-  associated data is the transcript hash. It opens once: the ephemeral private
-  key is zeroized after the first open, so a captured reply is useless and no
-  reusable blob exists. Today's box-sealed lease does not survive in this
-  profile; unattended release becomes the TPM policy N10 approves.
-- **Downgrade.** A box enrolled in v2 refuses v1 replies and leases unless the
-  owner's signed policy selects compatibility (§3.1 opt-out); the selection is
-  part of the measured boot configuration, not a file the network can change.
-- **Code.** `canonical` gains the v2 transcript; `seal` gains the hybrid open;
-  `unlock::flow` gains `via_session_v2` behind the same `Transport`, `Clock`
-  and hand-off; the CLI gains `--protocol v1|v2` (default from policy). The
-  worker stays ciphertext-only on new `/api/boot/v2/*` routes. Vectors go in
-  `test-vectors/boot-session-v2` with the same three-language gate.
+The v2 request/reply flow (milestone 6) is replaced by unlock v3. `flagship-boot` and the Go helper verify a v3 request they made, open a
+`flagship/boot-reply/v3` (kind `unlock`: `P = S XOR K_boot`; kind `restore`: `P = secret`) or a `flagship/auto-unlock-lease/v4` against the `/boot`
+projection (`flagship/unlock-authority`, floor, `bootNow` from the CA-signed time floor), and hand `P` to cryptsetup. Both talk to the boot worker
+only at `/api/boot/unlock/{request,reply/<domain>/<nonce>,lease/<domain>}`; the generated premount carries the same flow in shell around the helper.
+Single use rests on the claim (`rename` of the reply key) and, for leases, on a durable use count before the seal is opened (TPM NV counter per lease
+slot, else `/boot/flagship-lease-uses/<leaseId>`); see §30.8-§30.9. The boot key keeps its ML-DSA half and X-Wing lease key (TPM-sealed when a TPM
+answers). Strictness is read from the projection's assurance policy, not a flag. Not built: a TPM quote over a fresh challenge, measured `/boot` (UKI), and a
+migration that rewrites the premount on boxes that already shipped (they keep theirs until reburned).
 
 ## 7. Commands
 

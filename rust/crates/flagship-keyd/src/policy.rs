@@ -74,6 +74,8 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/certificate-order/v1",
     "flagship/relay-attachment/v1",
     "flagship/box-claim-receipt/v1",
+    // The server join (pq-suites.md §28.12): hybrid only, the "server" role only.
+    "flagship/server-join/v1",
     "pb-put",
     "pb-resp",
     "pb/request-peers/v1",
@@ -198,6 +200,7 @@ pub const HYBRID_ONLY_PURPOSES: &[&str] = &[
     "flagship/pq-session-finish/v1",
     "flagship/box-claim-receipt/v1",
     "flagship/app-sync-crown-request/v1",
+    "flagship/server-join/v1",
 ];
 
 fn receipt_text_ok(s: &str) -> bool {
@@ -335,6 +338,17 @@ fn check_sign_inner(
         if parts.len() != 3 || !parts.get(1).is_some_and(|d| session_domain_ok(d)) || !digest_ok {
             return Err(KeydError::forbidden(
                 "a session signature names a server and one transcript digest",
+            ));
+        }
+    }
+    if purpose == "flagship/server-join/v1" {
+        // tag|server|<accountId 32 hex>|<state hash 64 hex>: one join, as the box.
+        let text = String::from_utf8_lossy(msg);
+        let parts: Vec<&str> = text.split('|').collect();
+        let ok = matches!(parts.as_slice(), [_, "server", account, hash] if lower_hex_len(account, 32) && lower_hex_len(hash, 64));
+        if !ok {
+            return Err(KeydError::forbidden(
+                "a server join names one account and one state, as the box",
             ));
         }
     }

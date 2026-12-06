@@ -39,6 +39,7 @@ import { canonicalJson, canonicalJsonBytes, hexToBytes, isLowerHex } from "./web
 import type { Bytes } from "./types.js";
 
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
+export const TAG_SERVER_JOIN = "flagship/server-join/v1";
 export const TAG_UNLOCK_AUTHORITY = "flagship/unlock-authority/v1";
 export const TAG_RECOVERY_PROPOSAL = "flagship/recovery-proposal/v1";
 export const TAG_RECOVERY_CANCEL = "flagship/recovery-cancel/v1";
@@ -49,6 +50,8 @@ export const RECEIPT_MAX_AGE_MS = 86_400_000;
 /** §28.1: exactly 72 h; only a gym build accepts another value. */
 export const RECOVERY_DELAY_SEC = 259_200;
 export const ZERO_HASH = "0".repeat(64);
+/** §28.12: a join slot lives no longer than the longest recipe (24 h). */
+export const JOIN_SLOT_MAX_MS = 86_400_000;
 
 /** §26.8 caps (`bad-encoding` above them). */
 export const AUTH_CAPS = {
@@ -58,12 +61,13 @@ export const AUTH_CAPS = {
   permissions: 64,
   records: 16,
   sigs: 3,
+  slots: 16,
   bodyBytes: 256 * 1024,
 } as const;
 
-export const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire"] as const;
+export const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire", "server-join"] as const;
 export type AuthTransition = (typeof TRANSITIONS)[number];
-export const SIGNER_ROLES = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new"] as const;
+export const SIGNER_ROLES = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new", "join-slot", "server"] as const;
 export type AuthSignerRole = (typeof SIGNER_ROLES)[number];
 export const PERSON_LEVELS = ["admin", "member"] as const;
 export type PersonLevel = (typeof PERSON_LEVELS)[number];
@@ -123,7 +127,8 @@ export type AuthStateCode =
   | "expired"
   | "wrong-server"
   | "not-yet-valid"
-  | "unlock-below-floor";
+  | "unlock-below-floor"
+  | "slot-unavailable";
 
 export interface AuthRefusal {
   ok: false;
@@ -182,6 +187,21 @@ export interface AuthServerEntry {
   custody: "tpm" | "software";
   unlockMode: "approve" | "lease";
 }
+/**
+ * §28.12: a reserved slot for one server that does not exist yet. An admin's `change` adds it; the box that holds the
+ * recipe's enrolment key fills it once, with its own keys, by a `server-join` hop, which removes it.
+ */
+export interface AuthJoinSlot {
+  domain: string;
+  /** The one-time hybrid key derived from the recipe's enrolment secret (serverJoin.ts). */
+  enrolKey: AuthSignerKey;
+  expiresAt: number;
+  unlockMode: "approve" | "lease";
+  /** The admin credential that reserved it; the slot is void once it no longer holds `admin`. */
+  by: string;
+  /** The serverId this reservation replaces: required exactly when the domain already has a server. */
+  replaces?: string;
+}
 export interface AuthCredentialEntry {
   id: string;
   kind: CredentialKind;
@@ -209,6 +229,8 @@ export interface AuthStateBody {
   recoveryDelaySec: number;
   servers: AuthServerEntry[];
   credentials: AuthCredentialEntry[];
+  /** §28.12, sorted by domain; absent when nothing is reserved. */
+  slots?: AuthJoinSlot[];
   policy?: { minCustody: Record<string, Custody> };
 }
 /** §28.3 R2: a `recovery-replace` hop's body, a delta for one person applied at effect onto the then-effective head. */
@@ -408,6 +430,22 @@ function parseCredentialEntries(x: unknown, cap: number): AuthCredentialEntry[] 
   return creds as AuthCredentialEntry[];
 }
 
+function parseSlots(x: unknown): void {
+  if (!Array.isArray(x) || x.length === 0 || x.length > AUTH_CAPS.slots) refuse("bad-encoding");
+  const slots = x as unknown[];
+  for (const s of slots) {
+    if (!isObj(s)) refuse("bad-encoding");
+    const e = s as Record<string, unknown>;
+    exactKeys(e, ["domain", "enrolKey", "expiresAt", "unlockMode", "by"], ["replaces"]);
+    if (typeof e.domain !== "string" || !DNS_NAME.test(e.domain) || !isTime(e.expiresAt) || (e.unlockMode !== "approve" && e.unlockMode !== "lease") ||
+      !isLowerHex(e.by, CREDENTIAL_ID_LEN) || (e.replaces !== undefined && !isLowerHex(e.replaces, 32))) {
+      refuse("bad-encoding");
+    }
+    parseSignerKey(e.enrolKey);
+  }
+  if (!strictlySorted(slots.map((s) => (s as AuthJoinSlot).domain))) refuse("bad-encoding");
+}
+
 function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
   if (!isObj(x)) refuse("bad-encoding");
   const b = x as Record<string, unknown>;
@@ -417,7 +455,7 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
     b,
     ["v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
       "people", "recoveryDelaySec", "servers", "credentials"],
-    ["policy"],
+    ["policy", "slots"],
   );
   if (!isLowerHex(b.accountId, 16) || !isPosInt(b.version) || !isLowerHex(b.prevHash, 32) || !isTime(b.issuedAt) || !isPosInt(b.umkEpoch)) {
     refuse("bad-encoding");
@@ -452,6 +490,7 @@ function parseBody(x: unknown, opts: AuthVerifyOptions): AuthStateBody {
   if (!strictlySorted(servers.map((s) => (s as AuthServerEntry).serverId))) refuse("bad-encoding");
 
   parseCredentialEntries(b.credentials, AUTH_CAPS.credentials);
+  if (b.slots !== undefined) parseSlots(b.slots);
   if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
 
   if (b.policy !== undefined) {
@@ -628,6 +667,7 @@ function checkKeys(body: AuthStateBody, fresh: Map<string, CredentialRecord>): v
       parseHybridSealPublicKey(hexToBytes(p.recovery.escrowKemPub));
     }
     for (const s of body.servers) parseHybridSigPublicKey(hexToBytes(s.stkEd + s.stkMldsa));
+    for (const s of body.slots ?? []) parseHybridSigPublicKey(hexToBytes(s.enrolKey.edPub + s.enrolKey.mldsaPub));
     parseHybridSealPublicKey(hexToBytes(body.accountBackupRecipient.xwingPub));
   } catch {
     refuse("bad-public-key");
@@ -675,6 +715,12 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
   // 3. time.
   if (body.issuedAt > now + AUTH_SKEW_MS) refuse("not-yet-valid");
 
+  if (body.transition === "server-join") {
+    checkServerJoin(prev!, body, hop.sigs);
+    checkKindsAndPeople(body);
+    checkStateInvariants(body);
+    return { body, stateHash: stateHash(body), records: merged };
+  }
   // 4. signatures: exactly the transition's set, each verifying.
   checkSigners(prev, body, hop.sigs, merged);
 
@@ -697,9 +743,12 @@ function checkSigners(prev: AuthState | null, body: AuthStateBody, sigs: AuthHop
   const credSig = sigs.find((s) => s.role === "credential");
   let signerEntry: AuthCredentialEntry | undefined;
   switch (body.transition) {
-    case "genesis":
-      if (!only(["credential", "recovery-authority"])) refuse("auth-state-signers");
+    case "genesis": {
+      // The founder's person may start without recovery factors [P48]: then only its credential signs.
+      const set = credSig ? recoverySetOfSigner(body, credSig.cred!, body.issuedAt) : undefined;
+      if (!only(set ? ["credential", "recovery-authority"] : ["credential"])) refuse("auth-state-signers");
       break;
+    }
     case "change": {
       const prevSet = credSig ? recoverySetOfSigner(prev!.body, credSig.cred!, body.issuedAt) : undefined;
       const newSet = credSig ? recoverySetOfSigner(body, credSig.cred!, body.issuedAt, prev!.body) : undefined;
@@ -745,10 +794,10 @@ function checkSigners(prev: AuthState | null, body: AuthStateBody, sigs: AuthHop
   if (signerEntry && !signerEntry.permissions.includes("admin") && !(body.transition === "change" && isSelfRemoval(prev!.body, body, signerEntry.id))) {
     refuse("auth-state-signers");
   }
-  // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+  // The person rules: a factor-setting genesis or change binds the authority to the credential signer's person.
   const raSig = sigs.find((s) => s.role === "recovery-authority" || s.role === "recovery-authority-new");
-  if (body.transition === "genesis" || (body.transition === "change" && raSig)) {
-    if (!signerEntry || raSig!.person !== signerEntry.person) refuse("auth-state-signers");
+  if (raSig && (body.transition === "genesis" || body.transition === "change")) {
+    if (!signerEntry || raSig.person !== signerEntry.person) refuse("auth-state-signers");
   }
 }
 
@@ -768,6 +817,94 @@ function recoverySetOfSigner(body: AuthStateBody, credId: string, at: number, pr
   const e = credentialIn(prevBody ?? body, credId, at);
   if (!e?.person) return undefined;
   return personIn(body, e.person)?.recovery;
+}
+
+/**
+ * The bytes the two signers of a `server-join` sign (purpose `flagship/server-join/v1`): the new state's hash, so the
+ * entry's keys, the domain and everything else in it. The role keeps one signature from standing in for the other.
+ */
+export function serverJoinMessage(role: "slot" | "server", accountId: string, joinStateHash: string): Bytes {
+  return enc.encode(`${TAG_SERVER_JOIN}|${role}|${accountId}|${joinStateHash}`);
+}
+
+const byServerId = (a: AuthServerEntry, b: AuthServerEntry): number => (a.serverId < b.serverId ? -1 : a.serverId > b.serverId ? 1 : 0);
+const sortStrings = (a: string[]): string[] => [...a].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+
+/**
+ * The state a `server-join` makes from `prev` (§28.12), computed the same by every verifier: `entry` fills the slot of
+ * its domain, the slot goes, a replaced server and every grant naming it go with it, and an unattended server gives the
+ * reserving admin `lease:<serverId>`.
+ */
+export function applyServerJoin(prev: AuthStateBody, entry: AuthServerEntry, issuedAt: number): AuthStateBody {
+  const slot = (prev.slots ?? []).find((s) => s.domain === entry.domain);
+  if (!slot) refuse("slot-unavailable");
+  const gone = slot!.replaces;
+  const servers = [...prev.servers.filter((s) => s.domain !== entry.domain && s.serverId !== gone), { ...entry }].sort(byServerId);
+  const lease = entry.unlockMode === "lease" ? `lease:${entry.serverId}` : null;
+  const credentials: AuthCredentialEntry[] = [];
+  for (const c of prev.credentials) {
+    let permissions = gone ? c.permissions.filter((p) => parsePermission(p)?.server !== gone) : c.permissions;
+    if (lease && c.id === slot!.by && !permissions.includes(lease)) permissions = sortStrings([...permissions, lease]);
+    const shared = c.servers?.filter((s) => s !== gone);
+    if (permissions.length === 0 || (shared && shared.length === 0)) continue;
+    credentials.push({ ...c, permissions, ...(shared ? { servers: shared } : {}) });
+  }
+  const slots = (prev.slots ?? []).filter((s) => s !== slot);
+  const { slots: _s, ...rest } = prev;
+  return {
+    ...rest,
+    version: prev.version + 1,
+    prevHash: stateHash(prev),
+    transition: "server-join",
+    issuedAt,
+    servers,
+    credentials,
+    ...(slots.length ? { slots } : {}),
+  };
+}
+
+/**
+ * §28.12: exactly one slot of `prev` is filled; it is unexpired at the hop's `issuedAt` and its reserver still holds
+ * `admin`; the hop is signed by the slot's enrolment key and by the new entry's own STK (both halves); and the body is
+ * exactly `applyServerJoin`. A filled slot is gone from the state, so a second fill of it is `slot-unavailable`.
+ */
+function checkServerJoin(prev: AuthState, body: AuthStateBody, sigs: AuthHopSig[]): void {
+  const left = new Set((body.slots ?? []).map((s) => s.domain));
+  const filled = (prev.body.slots ?? []).filter((s) => !left.has(s.domain));
+  if (filled.length !== 1) refuse("slot-unavailable");
+  const slot = filled[0]!;
+  if (body.issuedAt > slot.expiresAt) refuse("expired");
+  const by = credentialIn(prev.body, slot.by, body.issuedAt);
+  if (!by || !by.permissions.includes("admin")) refuse("permission-denied");
+  const entry = body.servers.find((s) => s.domain === slot.domain);
+  const held = prev.body.servers.find((s) => s.domain === slot.domain);
+  if (!entry) refuse("auth-state-scope");
+  const roles = sigs.map((s) => s.role);
+  if (roles.length !== 2 || !roles.includes("join-slot") || !roles.includes("server")) refuse("auth-state-signers");
+  const hash = stateHash(body);
+  for (const s of sigs) {
+    requireHalves(s);
+    const server = s.role === "server";
+    const keys = server ? { edPub: entry!.stkEd, mldsaPub: entry!.stkMldsa } : slot.enrolKey;
+    const r = verifySig(keys, TAG_SERVER_JOIN, serverJoinMessage(server ? "server" : "slot", body.accountId, hash), s);
+    if (r !== "ok") refuse(r as AuthStateCode);
+  }
+  if (held?.serverId !== slot.replaces || entry!.unlockMode !== slot.unlockMode) refuse("auth-state-scope");
+  if (prev.body.servers.some((s) => s.serverId === entry!.serverId && s.domain !== slot.domain)) refuse("auth-state-scope");
+  if (!same(applyServerJoin(prev.body, entry!, body.issuedAt), body)) refuse("auth-state-scope");
+}
+
+/** §28.12: the slots a `change` adds or alters: reserved by its signer, short-lived, naming what they replace. */
+function checkNewSlots(prev: AuthStateBody, next: AuthStateBody, signer: string): void {
+  const before = new Map((prev.slots ?? []).map((s) => [s.domain, s]));
+  for (const s of next.slots ?? []) {
+    if (same(before.get(s.domain), s)) continue;
+    const held = next.servers.find((x) => x.domain === s.domain);
+    if (s.by !== signer || held?.serverId !== s.replaces || !(s.expiresAt > next.issuedAt) ||
+      s.expiresAt > next.issuedAt + JOIN_SLOT_MAX_MS + AUTH_SKEW_MS) {
+      refuse("auth-state-scope");
+    }
+  }
 }
 
 /** §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state. */
@@ -814,7 +951,7 @@ const withoutRecovery = (people: AuthPerson[], id: string): AuthPerson[] =>
 function checkScope(prev: AuthStateBody | null, b: AuthStateBody, sigs: AuthHopSig[]): void {
   checkKindsAndPeople(b);
   if (prev === null) {
-    if (b.umkEpoch !== 1) refuse("auth-state-scope");
+    if (b.umkEpoch !== 1 || b.slots !== undefined) refuse("auth-state-scope");
     // Only the founder's own person may carry a factor set at genesis: nobody sets factors for another person.
     const founder = b.credentials.find((c) => c.id === sigs.find((s) => s.role === "credential")!.cred);
     for (const p of b.people) if (p.recovery && p.id !== founder?.person) refuse("auth-state-scope");
@@ -835,10 +972,11 @@ function checkScope(prev: AuthStateBody | null, b: AuthStateBody, sigs: AuthHopS
         const old = prevPeople.get(p.id);
         if (!same(old?.recovery, p.recovery)) refuse("auth-state-scope");
       }
+      checkNewSlots(prev, b, signer.id);
       break;
     }
     case "umk-rotate":
-      keep("servers", "policy", "recoveryDelaySec", "people");
+      keep("servers", "slots", "policy", "recoveryDelaySec", "people");
       if (b.umkEpoch !== prev.umkEpoch + 1 || b.umkProofKey.id === prev.umkProofKey.id ||
         b.accountBackupRecipient.keyId === prev.accountBackupRecipient.keyId) {
         refuse("auth-state-scope");

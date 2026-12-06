@@ -148,7 +148,8 @@ class AccountRenameReHome(
             mintGrant(new, grantJson(id, new, dev, pub, s, at, exp), HexUtil.encode(if (admin) k.adminSign(bytes) else k.irkSign(bytes)))
         }
 
-        putProfiles(d, p, k, device, devicePub)
+        // A credential's names are sealed against the accountId, so a rename leaves none to sign again.
+        if (!com.flagshipserver.app.keystore.PhoneCredentialStore.shared.hasCredential()) putProfiles(d, p, k, device, devicePub)
     }
 
     /** True when the profile already opens under the new name (a settle that ran before). */

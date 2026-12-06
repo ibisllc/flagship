@@ -409,6 +409,7 @@ import {
   handlePutLeaseV3,
   handleGetLeasesV3,
   handleDeleteLeasesV3,
+  handleListPendingV3,
   type BootUnlockV3Deps,
 } from "@flagship/control-plane";
 import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
@@ -790,8 +791,6 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * `release/head-receipt-keys.json` (`scripts/head-receipt-key.mjs`). Unset: `.com` issues no receipts.
    */
   HEAD_RECEIPT_KEY?: string;
-  /** Gym only: extra receipt-key certificates (JSON array) under the gym CA. */
-  HEAD_RECEIPT_KEY_CERTS?: string;
   /** "1" only in the gym: auth-state genesis may carry a recoveryDelaySec other than 3 days (pq-suites.md §28.1). */
   AUTH_STATE_GYM?: string;
 
@@ -1058,6 +1057,7 @@ const ROUTE_RE = {
   ACME_ACCOUNT_KEY_DELIVERY: /^\/api\/server\/([^/]+)\/acme-account-key$/,
   USER_PODS: /^\/api\/users\/([^/]+)\/pods$/,
   USER_SECRET_REQUESTS: /^\/api\/users\/([^/]+)\/secret-requests$/,
+  USER_BOOT_REQUESTS: /^\/api\/users\/([^/]+)\/boot-requests$/,
   // Unified live-update channel — a single foreground long-poll that returns
   // the same payload as /pods PLUS a change-detection `cursor`, holding until
   // the user's meaningful state changes (or ~25s). Unauthenticated, like /pods.
@@ -1379,7 +1379,7 @@ function bootUnlockV3Port(x: {
     pqTrust: x.storage.pqTrust,
     accountForDomain: async (domain) => {
       const user = await x.directory.usernameForDomain(domain);
-      return user ? authStates.accountIdFor(user) : null;
+      return user ? ((await authStates.accountIdFor(user)) ?? null) : null;
     },
     isSuspended: async (domain) => (await x.storage.bootSuspensions.get(await x.directory.canonicalDomain(domain)))?.suspended === true,
     notify: async (n) => {
@@ -3126,6 +3126,17 @@ export async function tryControlPlane(
     const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
     if (gate) return gate;
     return finishRead(await handleReadSecretRequests({ secretMailbox: storage.secretMailbox }, decodeURIComponent(m[1]!)));
+  }
+  // Boot unlock v3 (pq-suites.md §30.4): the unexpired requests of the account's servers that have no reply yet, each the
+  // box's hybrid-signed wire; the app verifies it itself. Account read token, like the stream.
+  if (method === "GET" && (m = path.match(ROUTE_RE.USER_BOOT_REQUESTS))) {
+    const account = decodeURIComponent(m[1]!);
+    const gate = await gateAccountRead(storage, env, request, account);
+    if (gate) return gate;
+    const authStates = new D1AuthStateStorage(env.DB as D1Database);
+    const accountId = await authStates.accountIdFor(account.toLowerCase());
+    if (!accountId) return finishRead({ status: 404, body: { error: "account-not-found", code: "account-not-found" } });
+    return finishRead(await handleListPendingV3({ mailbox: new D1BootUnlockV3Storage(env.DB as D1Database) } as BootUnlockV3Deps, accountId));
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.USER_STREAM))) {
     const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
@@ -5006,6 +5017,7 @@ export async function tryControlPlane(
         authCodes: storage.authCodes,
         hetzner: demoCloud.client,
         demoIrkKek: hexDecode(env.DEMO_IRK_KEK),
+        authState: authStateDeps(storage, env),
         pqTrust: storage.pqTrust,
         defaultRegion: demoCloud.defaultRegion,
         defaultSize: demoCloud.defaultSize,
@@ -5030,6 +5042,7 @@ export async function tryControlPlane(
         provisioning: storage.demoAccountProvisioning,
         demos: storage.demoUsers,
         destroyServer: (serverId) => demoServers.destroyServer(serverId),
+        authStates: new D1AuthStateStorage(env.DB as D1Database),
         voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) },
         ...(demoDns ? {
           cleanupDns: async (username: string) => {
@@ -5378,19 +5391,12 @@ function migrationDecommission(storage: D1Storage, env: ControlPlaneEnv) {
   };
 }
 
-/** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
-/** Receipt-key certificates: the committed ones, plus the gym's (`HEAD_RECEIPT_KEY_CERTS`). */
-export function receiptKeyCerts(env: ControlPlaneEnv): unknown[] {
-  let extra: unknown[] = [];
-  try {
-    const parsed = env.HEAD_RECEIPT_KEY_CERTS ? (JSON.parse(env.HEAD_RECEIPT_KEY_CERTS) as unknown) : [];
-    if (Array.isArray(parsed)) extra = parsed;
-  } catch {
-    extra = [];
-  }
-  return [...(committedReceiptKeys as { certs: unknown[] }).certs, ...extra];
+/** Receipt-key certificates: `release/head-receipt-keys.json` (the gym branch commits the gym key's own there). */
+export function receiptKeyCerts(_env: ControlPlaneEnv): unknown[] {
+  return [...(committedReceiptKeys as { certs: unknown[] }).certs];
 }
 
+/** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
 export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
   const store = new D1AuthStateStorage(env.DB as D1Database);
   const forwarder = buildOptionalPushForwarder(env);
@@ -5405,6 +5411,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     grantRecipient: (accountId, personId) =>
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id, pid) => !!(await recoveryTotpSecretFor(storage.recoveryTotp, id, pid)), accountId, personId),
     umk: new D1UmkRotationStorage(env.DB as D1Database),
+    registeredServer: async (domain) => (await storage.servers.get(domain)) ?? undefined,
     dropRevoked: async (accountId, credIds) => {
       await new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
       await new D1UmkRotationStorage(env.DB as D1Database).dropCredentials(accountId, credIds);

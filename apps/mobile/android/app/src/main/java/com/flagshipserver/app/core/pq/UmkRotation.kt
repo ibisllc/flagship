@@ -33,7 +33,7 @@ object UmkRotation {
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
     private fun u64be(n: Long) = ByteBuffer.allocate(8).putLong(n).array()
 
-    private fun derive(umk: ByteArray, info: String): ByteArray {
+    internal fun derive(umk: ByteArray, info: String): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(ByteArray(32), "HmacSHA256"))
         val prk = mac.doFinal(umk)

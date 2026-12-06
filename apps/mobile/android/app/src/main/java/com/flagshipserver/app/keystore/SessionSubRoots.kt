@@ -34,6 +34,9 @@ object SessionSubRoots {
         fun session(): CredentialSession?
         suspend fun kemBackupSeed(reason: String): ByteArray
         fun kemBackupSeedIfOpen(): ByteArray?
+        /** The founding phone's own sub-root key (nothing was delivered to it); null on any other device. */
+        suspend fun founderSrk(reason: String): ByteArray? = null
+        fun founderSrkIfOpen(): ByteArray? = null
         suspend fun legacyUmk(reason: String): ByteArray
         fun legacyUmkIfOpen(): ByteArray?
         fun now(): Long = System.currentTimeMillis()
@@ -45,6 +48,8 @@ object SessionSubRoots {
             if (PhoneCredentialStore.shared.hasCredential()) PhoneCredentialStore.shared.session() else null
         override suspend fun kemBackupSeed(reason: String) = PhoneCredentialStore.shared.kemBackupSeed(reason)
         override fun kemBackupSeedIfOpen() = PhoneCredentialStore.shared.kemBackupSeedIfOpen()
+        override suspend fun founderSrk(reason: String) = PhoneCredentialStore.shared.founderSrk(reason)
+        override fun founderSrkIfOpen() = PhoneCredentialStore.shared.founderSrkIfOpen()
         override suspend fun legacyUmk(reason: String): ByteArray {
             Keystore.ensureUnlocked(reason)
             return Keystore.loadOrCreateUmkSeed()
@@ -71,6 +76,34 @@ object SessionSubRoots {
     private fun cached(s: CredentialSession): Map<String, ByteArray>? =
         held?.takeIf { it.profile == source.profileTag() && it.credId == s.credId }?.roots
 
+    /**
+     * The delivered secrets by their §34.4 names: the founder's own sub-root key and UMK, else the stored enrolment seals
+     * re-verified against the chain (§31.5) and opened with the kemBackup seed.
+     */
+    suspend fun secrets(s: CredentialSession, reason: String): Map<String, ByteArray> {
+        if (s.chain.enrolSecrets == null) {
+            source.founderSrk(reason)?.let { return mapOf("srk" to it, "umk" to source.legacyUmk(reason)) }
+        }
+        val seed = source.kemBackupSeed(reason)
+        return try {
+            s.openEnrolSecrets(seed, source.now())
+        } finally {
+            seed.fill(0)
+        }
+    }
+
+    private fun secretsIfOpen(s: CredentialSession): Map<String, ByteArray>? {
+        if (s.chain.enrolSecrets == null) {
+            source.founderSrkIfOpen()?.let { srk -> return source.legacyUmkIfOpen()?.let { mapOf("srk" to srk, "umk" to it) } }
+        }
+        val seed = source.kemBackupSeedIfOpen() ?: return null
+        return try {
+            runCatching { s.openEnrolSecrets(seed, source.now()) }.getOrNull()
+        } finally {
+            seed.fill(0)
+        }
+    }
+
     private fun keep(s: CredentialSession, opened: Map<String, ByteArray>): Map<String, ByteArray> {
         try {
             val roots = SubRoots.heldSubRoots(opened)
@@ -86,30 +119,14 @@ object SessionSubRoots {
     suspend fun heldRoots(reason: String): Map<String, ByteArray>? {
         val s = source.session() ?: return null
         cached(s)?.let { return it }
-        return lock.withLock {
-            cached(s) ?: run {
-                val seed = source.kemBackupSeed(reason)
-                val opened = try {
-                    s.openEnrolSecrets(seed, source.now())
-                } finally {
-                    seed.fill(0)
-                }
-                keep(s, opened)
-            }
-        }
+        return lock.withLock { cached(s) ?: keep(s, secrets(s, reason)) }
     }
 
     /** The roots when they can be had without a prompt (open already, or the wrap key's window is open). */
     fun heldRootsIfOpen(): Map<String, ByteArray>? {
         val s = runCatching { source.session() }.getOrNull() ?: return null
         cached(s)?.let { return it }
-        val seed = source.kemBackupSeedIfOpen() ?: return null
-        val opened = try {
-            runCatching { s.openEnrolSecrets(seed, source.now()) }.getOrNull() ?: return null
-        } finally {
-            seed.fill(0)
-        }
-        return keep(s, opened)
+        return secretsIfOpen(s)?.let { keep(s, it) }
     }
 
     private fun fromUmk(umk: ByteArray, name: String): ByteArray = try {

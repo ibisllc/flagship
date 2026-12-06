@@ -174,9 +174,11 @@ Owner steps, once, before the round (an agent does not create buckets or set sec
    lifts the ban the previous run left, has `.com` check it on demand, reads the list under the CA key the gym Worker
    serves at `/api/ca/cert` (`GYM_CA_KEYS` overrides), and bans the operator again at the end. Without the key file
    the kit runs in the harness process and the check, list and pick SKIP.
-3. Nothing else: strict-pq (now also on `home3`, which its hybrid decommission retires at the end, phase 12.5) and
-   key-rotation (R1 and A's `home`, phase 12.7) build their PQ channel, re-keys and rollovers in the harness
-   (`lib/pqPhone.ts`, `lib/rekeyClient.ts`, `lib/shareWith.ts`) and need no setup beyond `gym-0.5`.
+3. The `strict-pq` and `key-rotation` groups were retired (server join work, 2026-12): the `.com` routes they drove
+   (device grants, legacy recovery records, PQ key bindings) were deleted by the Q01 cutover. Rotation returns as
+   `umk-rotate` (Q01 P27).
+4. **Head receipts.** A gym box adopts the account history only under a head receipt, so it takes owner commands only
+   while the gym Worker has `HEAD_RECEIPT_KEY` with a certificate the gym boxes accept (`gym-refresh.sh` phase 3).
 
 After the round: `bash scripts/gym-relays.sh off` (also stops the community relay). To retire the relay:
 `flyctl apps destroy flagship-services-gym-ohttp-community --yes`.

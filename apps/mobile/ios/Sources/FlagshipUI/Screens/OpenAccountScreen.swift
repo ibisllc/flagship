@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 #endif
 import FlagshipAPI
+import FlagshipCore
 
 /// **Open account** — the create-onboarding step that decouples account
 /// identity from server provisioning (Phase 2 of the login redesign).
@@ -98,7 +99,8 @@ public struct OpenAccountScreen: View {
                 vm = OpenAccountViewModel(
                     username: username,
                     server: server,
-                    defaultDeviceName: OpenAccountScreen.osDeviceName()
+                    defaultDeviceName: OpenAccountScreen.osDeviceName(),
+                    directoryClient: server is LiveFlagshipServerClient ? AuthStateClient() : nil
                 )
             }
         }

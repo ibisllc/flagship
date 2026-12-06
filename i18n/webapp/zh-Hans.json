@@ -4564,6 +4564,11 @@
   "This server isn't in the account yet. Try again in a minute.": "此服务器尚未加入账户。请一分钟后重试。",
   "This browser is still on your account": "此浏览器仍在你的账户中",
   "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "它的密钥已删除，但无法连接 Flagship 将其移除。请在管理员设备上移除它：设置、受信任的设备。",
+  "Sign in to approve a server.": "请登录后再批准服务器。",
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": "此浏览器无权批准该服务器启动。请使用管理员设备。",
+  "This isn't one of your servers.": "这不是你的服务器。",
+  "This server hasn't published its start-up key yet.": "该服务器尚未发布其启动密钥。",
+  "This server's start-up key changed. Wait a moment and try again.": "该服务器的启动密钥已更改。请稍候再试。",
   "Can open this server's backups": "可以打开此服务器的备份",
   "Can restore onto this server": "可以恢复到此服务器",
   "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "恢复备份需要目标服务器的密钥。目前请使用手机上的 Flagship 应用。"

@@ -915,7 +915,12 @@ their devices; the transparency inbox route on `.com`. Depends on P02R. P04R and
 
 (The veto-passkey package proposed during the revision is dropped: the owner chose factor-proved cancels.)
 
-**P47. Server join (added 2026-12-05; partly built, blocked on decisions).** How a `servers` entry enters the
+**P47. Server join (added 2026-12-05; BUILT with the reserved slot, 2026-12-05, RESUME §10; pq-suites §28.12).**
+The description below records the earlier stop. Left: `server.migrate` (next: sign it once the new server joined, with
+the migrate flow's own create), the browser create through one recovery-window passkey step (after P34, signing the same
+slot `change`), `tools/live-e2e` groups still on old order forms, and a live gym run.
+
+**P47 history (partly built, blocked on decisions).** How a `servers` entry enters the
 authorization state. P29b found that nothing builds that hop, so a box refuses every command.
 
 *Built:* `serverJoinChange` (`packages/protocol/src/serverJoin.ts`): the next `servers` and `credentials` of the admin's
@@ -954,6 +959,31 @@ UX. Options:
 
 Order once decided: native genesis, recipe pin and IRK-free server creation (parts of P10/P33/P34), then the join in
 the box, `.com`, every client, the demo provisioner and the gym. `server.migrate` stays unbuilt until then.
+
+**P48. Release blockers on the create path (added 2026-12-05; 1 and 3 built, 2 stopped for a decision, 4 left).**
+
+1. *Native genesis: built* (iOS, Android). A phone founds the account with its own credential, a random sub-root key
+   and a genesis with no recovery factors (pq-suites §28.3 [P48]; reviewer to see). Native factor setup stays P26.
+2. *Server creation for web-signup accounts: not built, owner decision needed.* It is more than three IRK checks. The
+   webapp's create view derives from the UMK, which a browser never holds (§34.5): the IRK that signs the AuthCode, the
+   recipe, the pairing order, the offline-secrets commitment and the debug grant; the box SWK; the disk-key and CGK
+   deposits. The box takes that IRK as its root (config, registration, RootEntitlement at the relay, orders). And a
+   browser never holds `admin` (D1), so `com.server-create`, `com.rck-register` and the pin need the recovery window or
+   an admin phone: a visible change to the create flow. Parts of P10, P19, P24, P29-P34. Choices: (a) a web-signup
+   account creates servers from an admin phone only (add one through the recovery window), the webapp says so;
+   (b) build browser creation with the recovery window signing the reservation at create (one more window and passkey
+   prompt) after P34 and the join.
+3. *Recipe account pin: built.* `authPin` (`flagship/recipe-auth-pin/v1`, pq-suites §31.6 [P48]), signed by the
+   creating phone; engine, install blob, bootstrap config and `seal-disk-backup` check. The webapp signs none (item 2).
+   The demo cloud-init has none until item 4.
+4. *Demo and gym genesis: built with the server join (2026-12-05).* Was: not built. `.com`'s demo provisioner must make a genesis (a KEK-derived admin credential and
+   UMK), bind it in the auth-state store, put `accountId`/`authGenesisHash` in the cloud-init `config.json` and sign an
+   `authPin` into the demo install blob; the gym fleet must stop using `/api/username/claim` alone. It only pays off
+   with the join (nothing else lets a gym box take an order). Never touch `playstore-test-0725` live.
+
+For the reserved slot (owner, RESUME §7): `authPin`'s signature covers every member but `sig`, so the slot
+`{ domain, enrolment key, expiry }` is one more signed member; the creating phone already signs with its admin
+credential at create time. Revocation of the creating credential already refuses the pin.
 
 #### Order and totals
 

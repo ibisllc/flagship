@@ -110,13 +110,15 @@ const isRefusal = (x: ServerContext | HandlerResponseWithHeaders): x is HandlerR
 /** POST /api/boot/request: the box parks its request (heartbeat while it waits). No Authorization header. */
 export async function handlePostRequestV3(deps: BootUnlockV3Deps, body: unknown): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
-  const domain = (body as { serverDomain?: unknown } | null)?.serverDomain;
+  // The box sends `{ request, deviceInfo? }`: the signed wire, and a display hint nothing here keeps.
+  const wireIn = (body as { request?: unknown } | null)?.request;
+  const domain = (wireIn as { serverDomain?: unknown } | null)?.serverDomain;
   if (typeof domain !== "string") return refuse("bad-encoding", "serverDomain");
   const ctx = await serverContext(deps, domain, now);
   if (isRefusal(ctx)) return ctx;
   let req: SecretRequestV3Wire;
   try {
-    req = verifySecretRequestV3(body, ctx.bootHybridPub, now);
+    req = verifySecretRequestV3(wireIn, ctx.bootHybridPub, now);
   } catch (e) {
     return codeOf(e);
   }
@@ -172,7 +174,7 @@ export async function handleGetReplyV3(deps: BootUnlockV3Deps, serverDomain: str
   if (isRefusal(ctx)) return ctx;
   const row = await deps.mailbox.getRequest(ctx.serverId, nonce);
   if (!row || row.expiresAt <= now || row.replyJson === null) return refuse("not-found", "no reply ready");
-  return out(200, { reply: JSON.parse(row.replyJson) as unknown });
+  return out(200, JSON.parse(row.replyJson) as unknown);
 }
 
 /** The pending requests of an account, as the apps list them. */
@@ -211,7 +213,7 @@ export async function handlePutLeaseV3(deps: BootUnlockV3Deps, serverDomain: str
   }
 }
 
-/** GET /api/boot/lease/:serverDomain (the box): its live leases; 423 while suspended. */
+/** GET /api/boot/unlock/lease/:serverDomain (the box): its newest live lease (the box opens one); 423 while suspended. */
 export async function handleGetLeasesV3(deps: BootUnlockV3Deps, serverDomain: string): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
   let suspended = true;
@@ -224,7 +226,7 @@ export async function handleGetLeasesV3(deps: BootUnlockV3Deps, serverDomain: st
   const ctx = await serverContext(deps, serverDomain, now);
   if (isRefusal(ctx)) return ctx;
   const rows = await deps.mailbox.leasesFor(ctx.serverId, now);
-  return out(200, { leases: rows.map((r) => JSON.parse(r.leaseJson) as unknown) });
+  return rows[0] ? out(200, JSON.parse(rows[0].leaseJson) as unknown) : refuse("not-found", "no lease");
 }
 
 /** DELETE /api/boot/lease/:serverDomain[/:leaseId]: the owner takes one lease or every lease away. */

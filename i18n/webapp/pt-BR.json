@@ -4564,6 +4564,11 @@
   "This server isn't in the account yet. Try again in a minute.": "Este servidor ainda não está na conta. Tente de novo em um minuto.",
   "This browser is still on your account": "Este navegador ainda está na sua conta",
   "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": "As chaves dele foram apagadas, mas não foi possível acessar o Flagship para removê-lo. Remova-o em um dispositivo administrador: Ajustes, Dispositivos confiáveis.",
+  "Sign in to approve a server.": "Entre para aprovar um servidor.",
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": "Este navegador não pode aprovar a inicialização deste servidor. Use um dispositivo de administrador.",
+  "This isn't one of your servers.": "Este não é um dos seus servidores.",
+  "This server hasn't published its start-up key yet.": "Este servidor ainda não publicou sua chave de inicialização.",
+  "This server's start-up key changed. Wait a moment and try again.": "A chave de inicialização deste servidor mudou. Aguarde um momento e tente novamente.",
   "Can open this server's backups": "Pode abrir os backups deste servidor",
   "Can restore onto this server": "Pode restaurar neste servidor",
   "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "Restaurar um backup exige a chave do servidor de destino. Por enquanto, use o app do Flagship no seu celular."

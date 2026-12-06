@@ -152,8 +152,8 @@ mod tests {
         let p = EndpointPolicy::default();
         let e = p.resolve("https://boot.flagshipserver.com").unwrap();
         assert_eq!(
-            e.url("/api/boot/request"),
-            "https://boot.flagshipserver.com/api/boot/request"
+            e.url("/api/boot/unlock/request"),
+            "https://boot.flagshipserver.com/api/boot/unlock/request"
         );
         assert!(p.resolve("https://BOOT.gym.flagshipserver.com").is_ok());
         for bad in [

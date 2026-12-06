@@ -134,7 +134,7 @@ fn short() -> RelayTiming {
 fn lease_paths(r: &Run) -> usize {
     r.calls()
         .iter()
-        .filter(|(_, p, _)| p.starts_with("/api/boot/lease/"))
+        .filter(|(_, p, _)| p.starts_with("/api/boot/unlock/lease/"))
         .count()
 }
 
@@ -276,7 +276,10 @@ fn the_relay_posts_a_self_signed_v3_request_and_opens_the_reply() {
     let key = r.unlock(Mode::Approve, short()).unwrap();
     assert_eq!(key, r.fx.expected_p("reply-unlock-ok"));
     let calls = r.calls();
-    assert_eq!(calls[0], (Method::Post, "/api/boot/request".into(), false));
+    assert_eq!(
+        calls[0],
+        (Method::Post, "/api/boot/unlock/request".into(), false)
+    );
     assert!(calls[1..].iter().all(|c| c.0 == Method::Get && c.2));
     let w = r.worker.0.borrow();
     assert!(w.refusals.is_empty(), "{:?}", w.refusals);

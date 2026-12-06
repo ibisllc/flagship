@@ -25,6 +25,10 @@ pub const TAG_AUTH_STATE: &str = "flagship/auth-state/v1";
 pub const TAG_UNLOCK_AUTHORITY: &str = "flagship/unlock-authority/v1";
 pub const TAG_RECOVERY_PROPOSAL: &str = "flagship/recovery-proposal/v1";
 pub const TAG_RECOVERY_CANCEL: &str = "flagship/recovery-cancel/v1";
+/// §28.12: purpose of both signatures of a `server-join` hop.
+pub const TAG_SERVER_JOIN: &str = "flagship/server-join/v1";
+/// §28.12: a join slot lives no longer than the longest recipe (24 h).
+pub const JOIN_SLOT_MAX_MS: u64 = 86_400_000;
 /// §26.2: every freshness rule allows 5 minutes into the future.
 pub const AUTH_SKEW_MS: u64 = 300_000;
 /// §26.7.3: a head receipt counts for 24 hours of the holder's elapsed time.
@@ -39,22 +43,26 @@ pub const CAP_SERVERS: usize = 64;
 pub const CAP_PERMISSIONS: usize = 64;
 pub const CAP_RECORDS: usize = 16;
 pub const CAP_SIGS: usize = 3;
+pub const CAP_SLOTS: usize = 16;
 pub const CAP_BODY_BYTES: usize = 256 * 1024;
 const SUITE_TAG: &str = "flagship/hybrid-sig/ed25519-mldsa65/v1";
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
-const TRANSITIONS: [&str; 5] = [
+const TRANSITIONS: [&str; 6] = [
     "genesis",
     "change",
     "recovery-replace",
     "umk-rotate",
     "recovery-retire",
+    "server-join",
 ];
-const ROLES: [&str; 5] = [
+const ROLES: [&str; 7] = [
     "credential",
     "recovery-authority",
     "recovery-authority-new",
     "umk-proof",
     "umk-proof-new",
+    "join-slot",
+    "server",
 ];
 const KINDS: [&str; 5] = ["phone", "watch", "browser", "key-surface", "share"];
 const CUSTODY: [&str; 3] = ["software", "hardware-wrapped", "hardware"];
@@ -569,6 +577,32 @@ fn is_dns_name(d: &str) -> bool {
         })
 }
 
+/// §28.12 reserved join slots, sorted by domain.
+fn parse_slots(x: Option<&Value>) -> Result<(), Refusal> {
+    let slots = arr(x)?;
+    check(!slots.is_empty() && slots.len() <= CAP_SLOTS)?;
+    for e in slots {
+        let m = obj(Some(e))?;
+        exact(
+            m,
+            &["domain", "enrolKey", "expiresAt", "unlockMode", "by"],
+            &["replaces"],
+        )?;
+        check(
+            m.get("domain")
+                .and_then(Value::as_str)
+                .is_some_and(is_dns_name)
+                && time(m.get("expiresAt"))
+                && ["approve", "lease"].contains(&s(e, "unlockMode"))
+                && is_lower_hex(m.get("by"), Some(32))
+                && m.get("replaces")
+                    .is_none_or(|r| is_lower_hex(Some(r), Some(32))),
+        )?;
+        parse_signer_key(m.get("enrolKey"), &[])?;
+    }
+    check(sorted_by(slots, "domain"))
+}
+
 fn parse_body(b: Option<&Value>, gym: bool) -> Result<&Value, Refusal> {
     let o = obj(b)?;
     let b = b.unwrap_or(&Value::Null);
@@ -595,7 +629,7 @@ fn parse_body(b: Option<&Value>, gym: bool) -> Result<&Value, Refusal> {
             "servers",
             "credentials",
         ],
-        &["policy"],
+        &["policy", "slots"],
     )?;
     check(
         is_lower_hex(o.get("accountId"), Some(16))
@@ -655,6 +689,9 @@ fn parse_body(b: Option<&Value>, gym: bool) -> Result<&Value, Refusal> {
     }
     check(sorted_by(servers, "serverId"))?;
     parse_credential_entries(o.get("credentials"), CAP_CREDENTIALS)?;
+    if o.contains_key("slots") {
+        parse_slots(o.get("slots"))?;
+    }
     check(canonical_json(b)?.len() <= CAP_BODY_BYTES)?;
     if let Some(p) = o.get("policy") {
         let pm = obj(Some(p))?;
@@ -845,7 +882,13 @@ pub fn is_self_removal(prev: &Value, next: &Value, cred_id: &str) -> bool {
     if let Some(o) = expect.as_object_mut() {
         o.insert(
             "credentials".into(),
-            Value::Array(creds.iter().filter(|c| s(c, "id") != cred_id).cloned().collect()),
+            Value::Array(
+                creds
+                    .iter()
+                    .filter(|c| s(c, "id") != cred_id)
+                    .cloned()
+                    .collect(),
+            ),
         );
     }
     for x in [&mut expect, &mut got] {
@@ -931,6 +974,12 @@ fn check_keys(body: &Value, fresh: &BTreeMap<String, Value>) -> Result<(), Refus
             return Err(bad());
         }
     }
+    for slot in list(body, "slots") {
+        let k = slot.get("enrolKey").unwrap_or(&Value::Null);
+        if !sig_key_ok(s(k, "edPub"), s(k, "mldsaPub")) {
+            return Err(bad());
+        }
+    }
     let abr = body.get("accountBackupRecipient").unwrap_or(&Value::Null);
     HybridSealPublicKey::from_bytes(&unhex(s(abr, "xwingPub"))).map_err(|_| bad())?;
     for r in fresh.values() {
@@ -991,8 +1040,20 @@ pub fn verify_hop(
     if n(body, "issuedAt") > now.saturating_add(AUTH_SKEW_MS) {
         return Err(no("not-yet-valid"));
     }
-    // 4. signatures; 5. scope, an admin left, custody policy.
     let sigs = list(hop, "sigs");
+    if let Some(p) = prev
+        && transition == "server-join"
+    {
+        check_server_join(p, body, sigs)?;
+        check_kinds_and_people(body)?;
+        check_state_invariants(body)?;
+        return Ok(AuthState {
+            body: body.clone(),
+            state_hash: state_hash(body)?,
+            records: merged,
+        });
+    }
+    // 4. signatures; 5. scope, an admin left, custody policy.
     check_signers(prev, body, sigs, &merged)?;
     check_scope(prev.map(|p| &p.body), body, sigs)?;
     check_state_invariants(body)?;
@@ -1058,7 +1119,16 @@ fn check_signers(
     };
     let cred_sig = sigs.iter().find(|x| s(x, "role") == "credential");
     let ok = match transition {
-        "genesis" => only(&["credential", "recovery-authority"]),
+        // The founder's person may start without recovery factors [P48]: then only its credential signs.
+        "genesis" => {
+            let set = cred_sig
+                .and_then(|c| recovery_set_of_signer(body, s(c, "cred"), issued, None));
+            if set.is_some() {
+                only(&["credential", "recovery-authority"])
+            } else {
+                only(&["credential"])
+            }
+        }
         "change" => {
             let prev_set = cred_sig
                 .and_then(|c| recovery_set_of_signer(prev_body, s(c, "cred"), issued, None));
@@ -1118,14 +1188,14 @@ fn check_signers(
     }) {
         return Err(signers());
     }
-    // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+    // The person rules: a factor-setting genesis or change binds the authority to the credential signer's person.
     let ra = sigs.iter().find(|x| {
         matches!(
             s(x, "role"),
             "recovery-authority" | "recovery-authority-new"
         )
     });
-    if genesis || (transition == "change" && ra.is_some()) {
+    if ra.is_some() && (genesis || transition == "change") {
         let bound = signer_entry.is_some_and(|e| {
             e.get("person")
                 .and_then(Value::as_str)
@@ -1133,6 +1203,181 @@ fn check_signers(
         });
         if !bound {
             return Err(signers());
+        }
+    }
+    Ok(())
+}
+
+/// The bytes a `server-join` signer signs (§28.12): `role` is `slot` or `server`.
+#[must_use]
+pub fn server_join_message(role: &str, account_id: &str, join_state_hash: &str) -> Vec<u8> {
+    format!("{TAG_SERVER_JOIN}|{role}|{account_id}|{join_state_hash}").into_bytes()
+}
+
+/// §28.12: the state a `server-join` makes from `prev`, computed the same by every verifier.
+///
+/// # Errors
+/// `slot-unavailable` when `prev` reserves nothing for the entry's domain.
+pub fn apply_server_join(prev: &Value, entry: &Value, issued_at: u64) -> Result<Value, Refusal> {
+    let domain = s(entry, "domain");
+    let slot = list(prev, "slots")
+        .iter()
+        .find(|x| s(x, "domain") == domain)
+        .ok_or_else(|| no("slot-unavailable"))?;
+    let gone = slot.get("replaces").and_then(Value::as_str);
+    let mut servers: Vec<Value> = list(prev, "servers")
+        .iter()
+        .filter(|x| s(x, "domain") != domain && Some(s(x, "serverId")) != gone)
+        .cloned()
+        .collect();
+    servers.push(entry.clone());
+    servers.sort_by(|a, b| s(a, "serverId").cmp(s(b, "serverId")));
+    let lease = (s(entry, "unlockMode") == "lease").then(|| format!("lease:{}", s(entry, "serverId")));
+    let mut credentials = Vec::new();
+    for c in list(prev, "credentials") {
+        let mut permissions: Vec<String> = perms(c)
+            .into_iter()
+            .filter(|p| gone.is_none_or(|g| parse_permission(p).and_then(|(_, sv)| sv) != Some(g)))
+            .map(str::to_owned)
+            .collect();
+        if let Some(l) = &lease
+            && s(c, "id") == s(slot, "by")
+            && !permissions.contains(l)
+        {
+            permissions.push(l.clone());
+            permissions.sort();
+        }
+        let shared: Option<Vec<Value>> = c.get("servers").map(|_| {
+            list(c, "servers")
+                .iter()
+                .filter(|x| x.as_str() != gone || gone.is_none())
+                .cloned()
+                .collect()
+        });
+        if permissions.is_empty() || shared.as_ref().is_some_and(Vec::is_empty) {
+            continue;
+        }
+        let mut next = c.clone();
+        if let Some(o) = next.as_object_mut() {
+            o.insert(
+                "permissions".into(),
+                Value::Array(permissions.into_iter().map(Value::from).collect()),
+            );
+            if let Some(sv) = shared {
+                o.insert("servers".into(), Value::Array(sv));
+            }
+        }
+        credentials.push(next);
+    }
+    let slots: Vec<Value> = list(prev, "slots")
+        .iter()
+        .filter(|x| s(x, "domain") != domain)
+        .cloned()
+        .collect();
+    let mut body = prev.clone();
+    let hash = state_hash(prev)?;
+    if let Some(o) = body.as_object_mut() {
+        o.insert(
+            "version".into(),
+            Value::from(n(prev, "version").saturating_add(1)),
+        );
+        o.insert("prevHash".into(), Value::from(hash));
+        o.insert("transition".into(), Value::from("server-join"));
+        o.insert("issuedAt".into(), Value::from(issued_at));
+        o.insert("servers".into(), Value::Array(servers));
+        o.insert("credentials".into(), Value::Array(credentials));
+        if slots.is_empty() {
+            o.remove("slots");
+        } else {
+            o.insert("slots".into(), Value::Array(slots));
+        }
+    }
+    Ok(body)
+}
+
+/// §28.12: exactly one slot filled, unexpired, its reserver still `admin`; signed by the slot key and by the new
+/// entry's own STK; the body is exactly [`apply_server_join`].
+fn check_server_join(prev: &AuthState, body: &Value, sigs: &[Value]) -> Result<(), Refusal> {
+    let scope = || no("auth-state-scope");
+    let left: BTreeSet<&str> = list(body, "slots").iter().map(|x| s(x, "domain")).collect();
+    let filled: Vec<&Value> = list(&prev.body, "slots")
+        .iter()
+        .filter(|x| !left.contains(s(x, "domain")))
+        .collect();
+    let [slot] = filled.as_slice() else {
+        return Err(no("slot-unavailable"));
+    };
+    let issued = n(body, "issuedAt");
+    if issued > n(slot, "expiresAt") {
+        return Err(no("expired"));
+    }
+    if !credential_in(&prev.body, s(slot, "by"), issued).is_some_and(|c| perms(c).contains(&"admin"))
+    {
+        return Err(no("permission-denied"));
+    }
+    let domain = s(slot, "domain");
+    let entry = list(body, "servers")
+        .iter()
+        .find(|x| s(x, "domain") == domain)
+        .ok_or_else(scope)?;
+    let held = list(&prev.body, "servers")
+        .iter()
+        .find(|x| s(x, "domain") == domain);
+    let roles: Vec<&str> = sigs.iter().map(|x| s(x, "role")).collect();
+    if roles.len() != 2 || !roles.contains(&"join-slot") || !roles.contains(&"server") {
+        return Err(no("auth-state-signers"));
+    }
+    let hash = state_hash(body)?;
+    let stk = serde_json::json!({ "edPub": s(entry, "stkEd"), "mldsaPub": s(entry, "stkMldsa") });
+    for x in sigs {
+        require_halves(x)?;
+        let server = s(x, "role") == "server";
+        let keys = if server {
+            &stk
+        } else {
+            slot.get("enrolKey").unwrap_or(&Value::Null)
+        };
+        let msg = server_join_message(
+            if server { "server" } else { "slot" },
+            s(body, "accountId"),
+            &hash,
+        );
+        verify_sig(keys, TAG_SERVER_JOIN, &msg, x)?;
+    }
+    if held.map(|h| s(h, "serverId")) != slot.get("replaces").and_then(Value::as_str)
+        || s(entry, "unlockMode") != s(slot, "unlockMode")
+        || list(&prev.body, "servers")
+            .iter()
+            .any(|x| s(x, "serverId") == s(entry, "serverId") && s(x, "domain") != domain)
+    {
+        return Err(scope());
+    }
+    let expect = apply_server_join(&prev.body, entry, issued)?;
+    if !same(Some(&expect), Some(body)) {
+        return Err(scope());
+    }
+    Ok(())
+}
+
+/// §28.12: the slots a `change` adds or alters.
+fn check_new_slots(prev: &Value, next: &Value, signer: &str) -> Result<(), Refusal> {
+    let issued = n(next, "issuedAt");
+    for slot in list(next, "slots") {
+        let domain = s(slot, "domain");
+        let before = list(prev, "slots").iter().find(|x| s(x, "domain") == domain);
+        if before.is_some() && same(before, Some(slot)) {
+            continue;
+        }
+        let held = list(next, "servers")
+            .iter()
+            .find(|x| s(x, "domain") == domain)
+            .map(|x| s(x, "serverId"));
+        if s(slot, "by") != signer
+            || held != slot.get("replaces").and_then(Value::as_str)
+            || n(slot, "expiresAt") <= issued
+            || n(slot, "expiresAt") > issued.saturating_add(JOIN_SLOT_MAX_MS + AUTH_SKEW_MS)
+        {
+            return Err(no("auth-state-scope"));
         }
     }
     Ok(())
@@ -1250,7 +1495,7 @@ fn check_scope(prev: Option<&Value>, b: &Value, sigs: &[Value]) -> Result<(), Re
         .find(|x| s(x, "role") == "credential")
         .map(|x| s(x, "cred"));
     let Some(p) = prev else {
-        if n(b, "umkEpoch") != 1 {
+        if n(b, "umkEpoch") != 1 || b.get("slots").is_some() {
             return Err(scope());
         }
         // Only the founder's own person may carry a factor set at genesis.
@@ -1295,10 +1540,10 @@ fn check_scope(prev: Option<&Value>, b: &Value, sigs: &[Value]) -> Result<(), Re
                     return Err(scope());
                 }
             }
-            Ok(())
+            check_new_slots(p, b, cred.unwrap_or_default())
         }
         "umk-rotate" => {
-            let ok = keep(&["servers", "policy", "recoveryDelaySec", "people"])
+            let ok = keep(&["servers", "slots", "policy", "recoveryDelaySec", "people"])
                 && Some(n(b, "umkEpoch")) == n(p, "umkEpoch").checked_add(1)
                 && id(b, "umkProofKey", "id") != id(p, "umkProofKey", "id")
                 && id(b, "accountBackupRecipient", "keyId")

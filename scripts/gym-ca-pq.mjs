@@ -22,6 +22,14 @@
 //   node scripts/gym-ca-pq.mjs check --worktree <gym wt>    fails unless the worktree's pin, binding, lease companion and
 //        statement verify, and a feature-rights document the Worker would sign with these seeds verifies at a gym box
 //   node scripts/gym-ca-pq.mjs seed-hex                     the CA ML-DSA seed, for `wrangler secret put` (gym only)
+//   node scripts/gym-ca-pq.mjs receipt-secret-hex           the gym head-receipt key (HEAD_RECEIPT_KEY), derived from
+//        the gym CA seed
+//
+// The receipt key's certificate (under the gym holder, 90 days from an hour ago) is written by `ensure` into the
+// worktree's release/head-receipt-keys.json, where production keeps its own: gym boxes read it from their checkout and
+// the gym Worker serves it, so they adopt account history (a server's join, §28.12) under head receipts. It is rewritten
+// only when missing, for another key, or within 20 days of its end. (A Worker secret cannot hold it: 15 kB against
+// Cloudflare's 5.1 kB limit.)
 //
 // Env: GYM_CA_PQ_KEY_FILE (default ~/.config/flagship/gym-ca-pq-key.json), GYM_PQ_RELEASE_KEY_FILE (gym-pq-release-key.mjs).
 // Exit codes: 0 ok, 1 error or failed check, 2 usage.
@@ -32,6 +40,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { hkdf } from "@noble/hashes/hkdf";
+import { sha256 } from "@noble/hashes/sha256";
 import * as p from "@flagship/protocol";
 import { UsageError, signSubjectBinding, writeCaPqBundle } from "./pq-release-key.mjs";
 import { readKey as readReleaseKey } from "./gym-pq-release-key.mjs";
@@ -90,6 +100,26 @@ export function cmdInit({ keyFile = DEFAULT_CA_KEY_FILE } = {}, out = console.lo
   const r = readCaKey(keyFile);
   out(r.keyId);
   return r;
+}
+
+/** The gym's head-receipt key (pq-suites §26.7.1): derived from the gym CA seed, so it needs no file of its own. */
+export function receiptSecretOf(caKey) {
+  return hkdf(sha256, unhex(caKey.mldsaSeedHex), new Uint8Array(32), new TextEncoder().encode("flagship-gym/head-receipt-key/v1"), 64);
+}
+
+/** The receipt key's certificate, signed by the gym holder (K + the gym release ML-DSA key) and checked under its pin. */
+export async function receiptCerts({ keyFile = DEFAULT_CA_KEY_FILE, releaseKeyFile, now = Date.now() } = {}) {
+  const releaseKey = readReleaseKey(releaseKeyFile);
+  const k = gymK();
+  const pub = p.receiptKeyFromSecret(receiptSecretOf(readCaKey(keyFile))).publicKey;
+  const notBefore = now - 3_600_000;
+  const statement = p.receiptKeyCertStatement(pub, notBefore, notBefore + p.RECEIPT_KEY_MAX_SPAN_MS);
+  const holderSeed = unhex(releaseKey.seedHex);
+  const cert = await p.signReceiptKeyCertExternal(statement, { edPub: k.pubHex, mldsaPub: releaseKey.mldsaPubHex }, k.sign, holderSeed);
+  holderSeed.fill(0);
+  const v = p.verifyReceiptKeyCert(cert, { keyIds: [holderOf(releaseKey).keyId] }, now);
+  if (!v.ok) throw new Error(`the gym receipt certificate does not verify (${v.code})`);
+  return [cert];
 }
 
 /** The holder's hybrid public key: K's Ed25519 half and the gym release key's ML-DSA half. */
@@ -172,6 +202,23 @@ export function inspect(wt, { caKey, releaseKey, now = Date.now() }) {
   return { lease, holder, pin, binding: bindingOk ? binding.j : null, leaseOk, statement: statementOk ? st : null, bundleOk, pinOk };
 }
 
+const RECEIPT_CERTS_FILE = path.join("release", "head-receipt-keys.json");
+const RECEIPT_RENEW_MS = 20 * 86_400_000;
+
+/** release/head-receipt-keys.json in the worktree holds a certificate for the gym receipt key with 20+ days left. */
+export async function ensureReceiptCerts(wt, { keyFile = DEFAULT_CA_KEY_FILE, releaseKeyFile, now = Date.now() } = {}) {
+  const f = path.join(wt, RECEIPT_CERTS_FILE);
+  const doc = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { about: "", certs: [] };
+  const keyId = p.receiptKeyFromSecret(receiptSecretOf(readCaKey(keyFile))).keyId;
+  const holderKeyId = holderOf(readReleaseKey(releaseKeyFile)).keyId;
+  const fresh = (doc.certs ?? []).some((c) => c.keyId === keyId && p.verifyReceiptKeyCert(c, { keyIds: [holderKeyId] }, now + RECEIPT_RENEW_MS).ok);
+  if (fresh) return [];
+  const certs = await receiptCerts({ keyFile, releaseKeyFile, now });
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ about: doc.about || "Head-receipt key certificates (gym: signed by the gym holder, scripts/gym-ca-pq.mjs).", certs }, null, 2) + "\n");
+  return [RECEIPT_CERTS_FILE];
+}
+
 export async function cmdEnsure({ wt, keyFile = DEFAULT_CA_KEY_FILE, releaseKeyFile, now = Date.now() }, out = console.log) {
   const caKey = fs.existsSync(keyFile) ? readCaKey(keyFile) : cmdInit({ keyFile }, () => {});
   const releaseKey = readReleaseKey(releaseKeyFile);
@@ -210,6 +257,7 @@ export async function cmdEnsure({ wt, keyFile = DEFAULT_CA_KEY_FILE, releaseKeyF
   if (fs.readFileSync(path.join(root, "ca-pq", "bundle.json"), "utf8") !== bundleBefore) changed.push(".maintainers/ca-pq/bundle.json");
   changed.push(...renderPins(wt, s.holder.keyId));
   holderSeed.fill(0);
+  changed.push(...(await ensureReceiptCerts(wt, { keyFile, releaseKeyFile, now })));
   const r = await cmdCheck({ wt, keyFile, releaseKeyFile, now }, () => {});
   if (!r.ok) throw new Error(`after writing, the gym CA PQ material still fails: ${r.problems.join("; ")}`);
   out(changed.length ? `changed: ${changed.join(", ")}` : "unchanged");
@@ -268,12 +316,13 @@ async function main() {
   const o = parse(process.argv.slice(2));
   if (o.cmd === "init") return void cmdInit();
   if (o.cmd === "seed-hex") return void process.stdout.write(readCaKey().mldsaSeedHex);
+  if (o.cmd === "receipt-secret-hex") return void process.stdout.write(hex(receiptSecretOf(readCaKey())));
   if (o.cmd === "ensure") return void (await cmdEnsure({ wt: o.wt }));
   if (o.cmd === "check") {
     const r = await cmdCheck({ wt: o.wt });
     process.exit(r.ok ? 0 : 1);
   }
-  throw new UsageError("usage: gym-ca-pq.mjs init | ensure --worktree <wt> | check --worktree <wt> | seed-hex");
+  throw new UsageError("usage: gym-ca-pq.mjs init | ensure --worktree <wt> | check --worktree <wt> | seed-hex | receipt-secret-hex");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

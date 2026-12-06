@@ -169,7 +169,7 @@ impl Drop for TempDir {
     }
 }
 
-/// What GET /api/boot/response returns on the next polls.
+/// What GET /api/boot/unlock/reply returns on the next polls.
 #[derive(Clone)]
 pub enum Poll {
     Pending,
@@ -255,7 +255,7 @@ impl Transport for MockTransport {
         w.calls
             .push((method, path.clone(), authorization.is_some()));
         if method == Method::Post {
-            assert_eq!(path, "/api/boot/request");
+            assert_eq!(path, "/api/boot/unlock/request");
             let body = json_body.unwrap().to_owned();
             if let Err(e) = w.check_request(&body) {
                 w.refusals.push(e.clone());
@@ -275,7 +275,7 @@ impl Transport for MockTransport {
             w.refusals.push(format!("{e:?}"));
             return Worker::reply(401, "{\"error\":\"auth\"}");
         }
-        if path.starts_with("/api/boot/lease/") {
+        if path.starts_with("/api/boot/unlock/lease/") {
             return match &w.lease {
                 Some((s, b)) => Ok(HttpResponse {
                     status: *s,
@@ -284,7 +284,7 @@ impl Transport for MockTransport {
                 None => Worker::reply(404, "{\"error\":\"no lease\"}"),
             };
         }
-        assert!(path.starts_with("/api/boot/response/"), "{path}");
+        assert!(path.starts_with("/api/boot/unlock/reply/"), "{path}");
         match w.polls.pop_front().unwrap_or(Poll::Pending) {
             Poll::Pending => Worker::reply(404, "{\"error\":\"pending\"}"),
             Poll::Reply(b) => Ok(HttpResponse {

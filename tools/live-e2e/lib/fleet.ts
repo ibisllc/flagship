@@ -25,6 +25,15 @@ import {
   signAuthCodeAdmin,
   signClaimUsername,
   signDeviceCapabilityGrant,
+  deriveAccountProfileKey,
+  deriveDeviceDirectoryKey,
+  encryptAccountProfile,
+  encryptDeviceProfile,
+  founderGenesis,
+  generateCredentialSecrets,
+  signAccountProfile,
+  signDeviceSelfProfile,
+  type CredentialSecrets,
   signInstallBlob,
   signPhoneOrder,
   type AuthCode,
@@ -34,6 +43,7 @@ import {
   type PhoneOrder,
 } from "@flagship/protocol";
 import { accountReadHeaders } from "../readToken.js";
+import { reserveServer } from "./accountHistory.js";
 import { ADMIN, CONTROL, KEK, SERVICES, adminHeaders, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
 export interface Box {
@@ -63,6 +73,8 @@ export interface DemoKeys {
   delegated: Keypair;
   rck: Keypair;
   primaryDevice: Keypair;
+  /** The admin credential in the account history (real accounts only; demo ones derive it from the KEK). */
+  authCred?: Required<CredentialSecrets>;
 }
 
 export class Account {
@@ -183,20 +195,53 @@ export async function createRealAccount(opts: { appKeys?: boolean } = {}): Promi
     delegated: keypair(randomBytes(32)),
     rck: keypair(randomBytes(32)),
     primaryDevice: keypair(deriveAccountDeviceKeySeed(umk, username, REAL_PRIMARY_DEVICE_ID)),
+    authCred: generateCredentialSecrets("phone") as Required<CredentialSecrets>,
   };
-  const issuedAt = Date.now();
-  const c = await postJson(`https://${CONTROL}/api/username/claim`, {
-    request: { username, irkPub: bytesToHex(keys.irk.publicKey), issuedAt },
-    signature: bytesToHex(signClaimUsername({ username, irkPub: keys.irk.publicKey, aidPub: keys.aid.publicKey, adminRootPub: keys.adminRoot.publicKey, issuedAt }, keys.irk)),
-    adminRootPub: bytesToHex(keys.adminRoot.publicKey),
-    aidPub: bytesToHex(keys.aid.publicKey),
-  });
-  assert(c.status === 200, `claim ${c.status}: ${short(c.text)}`);
   const acct = new Account(username, keys, false);
-  const d = await mintDeviceGrant(acct, REAL_PRIMARY_DEVICE_ID, keys.primaryDevice, ["admin", "view-directory", "browse", "install-service", "vibe-code"], keys.adminRoot);
-  assert(d.status === 200, `primary device grant ${d.status}: ${short(d.text)}`);
+  const issuedAt = Date.now();
+  const c = await postJson(`https://${CONTROL}/api/accounts`, bootstrapBody(acct, issuedAt));
+  assert(c.status === 200, `account bootstrap ${c.status}: ${short(c.text)}`);
   realAccounts.set(username, keys.irk);
   return acct;
+}
+
+/** What a phone posts to open an account (POST /api/accounts): the claim, its admin device, profiles and genesis. */
+function bootstrapBody(acct: Account, issuedAt: number): Record<string, unknown> {
+  const { keys, username } = acct;
+  const grant: DeviceCapabilityGrant = {
+    grantId: randomBytes(16).toString("hex"),
+    username,
+    deviceId: REAL_PRIMARY_DEVICE_ID,
+    devicePubKey: keys.primaryDevice.publicKey,
+    scopes: ["admin", "view-directory", "browse", "install-service", "vibe-code"] as DeviceCapabilityGrant["scopes"],
+    issuedAt,
+    expiresAt: issuedAt + 7 * 24 * 3_600_000,
+  };
+  const accountUnsigned = {
+    ...encryptAccountProfile(`Gym ${username}`, deriveAccountProfileKey(keys.umk), { accountId: username, revision: 1, keyVersion: 1, nonce: randomBytes(12) }),
+    issuedAt,
+    signerPubHex: bytesToHex(keys.adminRoot.publicKey),
+  };
+  const deviceUnsigned = {
+    ...encryptDeviceProfile("Gym phone", deriveDeviceDirectoryKey(keys.umk), { accountId: username, deviceId: REAL_PRIMARY_DEVICE_ID, revision: 1, keyVersion: 1, nonce: randomBytes(12) }),
+    deviceId: REAL_PRIMARY_DEVICE_ID,
+    issuedAt,
+    signerPubHex: bytesToHex(keys.primaryDevice.publicKey),
+  };
+  const genesis = founderGenesis({ accountId: randomBytes(16).toString("hex"), personId: randomBytes(16).toString("hex"), umk: keys.umk, founder: keys.authCred!, issuedAt });
+  return {
+    claim: {
+      request: { username, irkPub: bytesToHex(keys.irk.publicKey), issuedAt },
+      signature: bytesToHex(signClaimUsername({ username, irkPub: keys.irk.publicKey, aidPub: keys.aid.publicKey, adminRootPub: keys.adminRoot.publicKey, issuedAt }, keys.irk)),
+    },
+    aidPub: bytesToHex(keys.aid.publicKey),
+    adminRootPub: bytesToHex(keys.adminRoot.publicKey),
+    device: { deviceId: REAL_PRIMARY_DEVICE_ID, devicePubHex: bytesToHex(keys.primaryDevice.publicKey), platformClass: "other" },
+    grant: { ...grant, devicePubKey: undefined, devicePubHex: bytesToHex(grant.devicePubKey), signatureHex: bytesToHex(signDeviceCapabilityGrant(grant, keys.adminRoot)) },
+    accountProfile: { ...accountUnsigned, signatureHex: signAccountProfile(accountUnsigned, keys.adminRoot) },
+    deviceProfile: { ...deviceUnsigned, signatureHex: signDeviceSelfProfile(deviceUnsigned, keys.primaryDevice) },
+    authState: genesis.hop,
+  };
 }
 
 /** Registers a loaded real account again (`--reuse`). */
@@ -280,10 +325,12 @@ export async function addBox(acct: Account, serverName: string, opts: AddBoxOpti
     rckPubKey: rck.publicKey,
   };
   const blobSignature = signInstallBlob(blob, irk);
+  // As a phone does at create (§28.12): reserve the box's slot and pin the recipe to the history that holds it.
+  const join = await reserveServer(acct, serverDomain, authCode.serial, authCode.expiresAt);
   const provision = () => postJson(
     `https://${CONTROL}/api/gym/provision`,
     {
-      installBlob: { ...JSON.parse(installBlobJsonShortString(blob, blobSignature)), ...(opts.blobExtras ?? {}) },
+      installBlob: { ...JSON.parse(installBlobJsonShortString(blob, blobSignature)), ...join, ...(opts.blobExtras ?? {}) },
       blobSignature: bytesToHex(blobSignature),
       irkPrivHex: bytesToHex(irk.privateKey),
       adminRootPrivHex: bytesToHex(adminRoot.privateKey),

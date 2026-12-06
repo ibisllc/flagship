@@ -352,7 +352,7 @@ ohttp_call() {
 # The request carries its own hybrid signature (§30.4) and goes unsigned here;
 # every other box call is signed with the boot key, an access check only.
 box_auth() {
-    case "$1 $2" in "POST /api/boot/request"|"POST /api/time") return 0;; esac
+    case "$1 $2" in "POST /api/boot/unlock/request"|"POST /api/time") return 0;; esac
     sign_box_auth_header "$1" "$2"
 }
 
@@ -377,7 +377,7 @@ direct_call() {
 with_relay_note() {
     if [ -z "$3" ]; then printf '%s' "$2"; return 0; fi
     case "$1" in
-        /api/boot/request) ;;
+        /api/boot/unlock/request) ;;
         *) printf '%s' "$2"; return 0;;
     esac
     case "$2" in
@@ -512,7 +512,7 @@ unlock_via_box_lease() {
         log_line "the TPM counter could not be read; asking the phone"
         return 1
     fi
-    LEASE_PATH="/api/boot/lease/\${SERVER_DOMAIN}"
+    LEASE_PATH="/api/boot/unlock/lease/\${SERVER_DOMAIN}"
     LEASE_RESP="$R/run/flagship-lease.json"
     boot_http GET "$LEASE_PATH" "$LEASE_RESP"
     LEASE_CODE="$HTTP_CODE"
@@ -545,7 +545,7 @@ abandon_request() {
 }
 
 unlock_via_relay() {
-    REQ_PATH="/api/boot/request"
+    REQ_PATH="/api/boot/unlock/request"
     RELAY_DEADLINE=$(( $(date +%s) + RELAY_WINDOW_SECS ))
     REQUESTS=0
     while [ "$(date +%s)" -lt "$RELAY_DEADLINE" ]; do
@@ -571,7 +571,7 @@ unlock_via_relay() {
             continue
         fi
         log_line "asked the phone to approve (request $REQUESTS)"
-        POLL_PATH="/api/boot/response/\${SERVER_DOMAIN}/\${NONCE}"
+        POLL_PATH="/api/boot/unlock/reply/\${SERVER_DOMAIN}/\${NONCE}"
         LAST_ANNOUNCE=$(date +%s)
         ATTEMPT=0
         while [ "$(date +%s)" -lt "$REQUEST_END" ]; do

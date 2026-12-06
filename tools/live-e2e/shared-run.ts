@@ -107,7 +107,8 @@ function saveFleet(dir: string, accounts: Account[]): void {
     accounts: accounts.map((a) => ({
       username: a.username,
       boxes: a.boxes,
-      ...(a.demo ? {} : { real: { umk: bytesToHex(a.keys.umk), ...Object.fromEntries(SEEDED.map((k) => [k, bytesToHex(a.keys[k].privateKey)])) } }),
+      ...(a.demo ? {} : { real: { umk: bytesToHex(a.keys.umk), ...Object.fromEntries(SEEDED.map((k) => [k, bytesToHex(a.keys[k].privateKey)])),
+        ...(a.keys.authCred ? { authCred: JSON.stringify(Object.fromEntries(Object.entries(a.keys.authCred).map(([k, v]) => [k, bytesToHex(v!)]))) } : {}) } }),
     })),
   };
   writeJson(dir, "fleet.json", data);
@@ -120,6 +121,7 @@ function loadFleet(path: string): Account[] {
     if (a.real) {
       const kp = (h: string) => ({ privateKey: hexToBytes(h), publicKey: ed.getPublicKey(hexToBytes(h)) });
       const keys = { umk: hexToBytes(a.real.umk!), ...Object.fromEntries(SEEDED.map((k) => [k, kp(a.real![k]!)])) } as Account["keys"];
+      if (a.real.authCred) keys.authCred = Object.fromEntries(Object.entries(JSON.parse(a.real.authCred) as Record<string, string>).map(([k, v]) => [k, hexToBytes(v)])) as Account["keys"]["authCred"];
       acct = new Account(a.username, keys, false);
       rememberRealAccount(acct);
     } else {

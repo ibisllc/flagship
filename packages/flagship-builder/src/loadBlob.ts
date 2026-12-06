@@ -76,6 +76,11 @@ export interface LoadedBlob {
    */
   enrollmentKeyHex?: string;
   /**
+   * The account pin the creating phone signed for this order (`authPin`, protocol recipeAuthPin.ts, pq-suites §31.6),
+   * as its JSON string. The box checks the signature on the chain it verifies from the pinned genesis.
+   */
+  authPin?: string;
+  /**
    * The owner-signed outbound proxy order (`{proxy, signature}` JSON,
    * docs/outbound-proxy.md) and, only when the owner typed them into the
    * recipe, its credentials (`{username, password}` JSON). Unsigned siblings
@@ -244,5 +249,7 @@ export function loadBlobFromString(
   }
   const rawEnrollment = (parsed as Record<string, unknown>).enrollmentKeyHex;
   const enrollmentKeyHex = typeof rawEnrollment === "string" && /^[0-9a-f]{64}$/i.test(rawEnrollment) ? rawEnrollment.toLowerCase() : undefined;
-  return { blob, blobSignatureHex: sigHex, pairingOrder, swkHex, offlineSecrets, debugGrant, ...(enrollmentKeyHex ? { enrollmentKeyHex } : {}), ...(outboundProxy ? { outboundProxy } : {}), ...(outboundProxyCredentials ? { outboundProxyCredentials } : {}), source };
+  const rawPin = (parsed as Record<string, unknown>).authPin;
+  const authPin = rawPin && typeof rawPin === "object" ? JSON.stringify(rawPin) : undefined;
+  return { blob, blobSignatureHex: sigHex, pairingOrder, swkHex, offlineSecrets, debugGrant, ...(authPin ? { authPin } : {}), ...(enrollmentKeyHex ? { enrollmentKeyHex } : {}), ...(outboundProxy ? { outboundProxy } : {}), ...(outboundProxyCredentials ? { outboundProxyCredentials } : {}), source };
 }

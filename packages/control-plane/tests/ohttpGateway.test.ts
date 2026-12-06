@@ -84,7 +84,7 @@ describe("the OHTTP gateway", () => {
 
   it("serves the boot-unlock calls on the boot host", async () => {
     const n = network();
-    const res = await sendPrivately({ url: "https://boot.flagshipserver.com/api/boot/lease/home.a.flagship.services", method: "GET" }, { relay, fetch: n.fetch });
+    const res = await sendPrivately({ url: "https://boot.flagshipserver.com/api/boot/unlock/lease/home.a.flagship.services", method: "GET" }, { relay, fetch: n.fetch });
     expect(res.path).toBe("ohttp");
     expect(JSON.parse(new TextDecoder().decode(res.body)).host).toBe(BOOT);
   });
@@ -163,9 +163,9 @@ describe("the OHTTP gateway", () => {
     const ok = (m: string, a: string, p: string) => isOhttpTargetAllowed(m, a, p, APEX, BOOT);
     expect(ok("POST", APEX, "/api/server/home.a.flagship.services/sealed-luks-key")).toBe(true);
     expect(ok("GET", APEX, "/api/server/register")).toBe(false);
-    expect(ok("POST", BOOT, "/api/boot/request")).toBe(true);
-    expect(ok("GET", BOOT, "/api/boot/response/home.a.flagship.services/abc_DEF-1")).toBe(true);
-    expect(ok("GET", BOOT, "/api/boot/lease/../../x")).toBe(false);
+    expect(ok("POST", BOOT, "/api/boot/unlock/request")).toBe(true);
+    expect(ok("GET", BOOT, "/api/boot/unlock/reply/home.a.flagship.services/abc_DEF-1")).toBe(true);
+    expect(ok("GET", BOOT, "/api/boot/unlock/lease/../../x")).toBe(false);
   });
 });
 

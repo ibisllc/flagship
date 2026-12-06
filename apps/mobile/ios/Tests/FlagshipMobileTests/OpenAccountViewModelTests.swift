@@ -57,6 +57,31 @@ final class OpenAccountViewModelTests: XCTestCase {
         XCTAssertTrue(server.registeredRcks.isEmpty, "open-account must not register an RCK")
     }
 
+    /// Q01 P48: `.com` refuses a new account without the authorization state's genesis. It names this phone's own
+    /// credential, which the phone keeps (with the sub-root key) before sending it.
+    func test_openAccount_sendsTheGenesisOfThisPhonesCredential() async throws {
+        Keystore.wipe()
+        let server = makeServer()
+        let vm = OpenAccountViewModel(username: "harry", server: server)
+        await vm.openAccount()
+        guard case .opened = vm.phase else { return XCTFail("expected .opened, got \(vm.phase)") }
+
+        let sent = try XCTUnwrap(server.bootstrappedAccounts["harry"]?.authState)
+        let hop = try XCTUnwrap(JSONValue.parse(sent))
+        let state = try AuthState.verifyHop(nil, hop, now: Int64(Date().timeIntervalSince1970 * 1000))
+        let session = try XCTUnwrap(try PhoneCredentialStore.shared.session())
+        XCTAssertEqual(session.state.stateHash, state.stateHash)
+        XCTAssertTrue(session.isAdmin)
+        XCTAssertEqual(PhoneCredentialStore.shared.current()?.accountId, state.body["accountId"]?.string)
+        let secrets = try await PhoneCredentialStore.shared.enrolSecrets(reason: "test")
+        XCTAssertEqual(secrets["srk"]?.count, 32)
+        XCTAssertEqual(secrets["umk"]?.count, 32)
+
+        // A retry (a lost answer) sends the same genesis, never a second one.
+        let again = try await AccountFounder.genesis(username: "harry", umk: Data(try XCTUnwrap(secrets["umk"])), reason: "test")
+        XCTAssertEqual(again, sent)
+    }
+
     func test_openAccount_thenHostCompletesOnboarding_withZeroServers() async throws {
         Keystore.wipe()
         let server = makeServer()

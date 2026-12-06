@@ -43,7 +43,7 @@ import { importX25519Private } from "./x25519.js";
 import { accountReadFetch } from "./accountRead.js";
 import { BoxKeyChangedError, observePods, requirePinnedBoxKey } from "./boxKeyPins.js";
 import { bootKeyFor, bootPqMaterial, sharedBootKeyFor } from "./bootKey.js";
-import { buildBootReplyV2, verifySecretRequestV2 } from "./bootUnlockV2.js";
+import { fetchBootRequestsV3, respondUnlockV3 } from "./bootUnlockV3Flow.js";
 
 import { pinnedStk, pinServerKey, sealingStk, noteKeyChanged, forgetFirstContactSecrets } from "./serverPins.js";
 import { classifyFirstContact, grantAppNames, refusalText, KEY_CHANGED } from "./firstContact.js";
@@ -234,7 +234,7 @@ async function irkPubHex(umk) {
  * @param {{ fetch?: typeof fetch, comBase?: string, signWithIrk?: Function, now?: () => number }} [deps]
  * @returns {Promise<VerifiedBootRequest[]>}
  */
-export async function fetchVerifiedRequests(deps = {}) {
+async function fetchLegacyRequests(deps = {}) {
   const session = getSession();
   const username = session.username;
   if (!username) throw new Error("sign in to approve a box");
@@ -501,75 +501,10 @@ export function ownerSignerFor() {
   return null;
 }
 
+/** The `unlock-key` responder: boot unlock v3 (lib/bootUnlockV3Flow.js), answered by this browser's own credential. */
 async function respondUnlock(req, deps = {}) {
-  const session = getSession();
-  if (!session.umk) throw new Error("unlock the webapp first");
-  const f = deps.fetch || fetch;
-  const comBase = deps.comBase || controlApex();
-  const sign = deps.signWithIrk || defaultSignWithIrk;
-  const now = (deps.now || Date.now)();
-
-  const stkHex = await keyForReply(req);
-  const bootHex = await recipientForReply(req, stkHex, { fetch: f, comBase, ...deps });
-
-  // 1. Boot unlock v2 (pq-suites.md §19): the box's material verified under the STK this reply is for, its request
-  // under the boot key's hybrid key, and the account key's hybrid signer, all before the disk key is read.
-  if (!req.pq || bootHex === stkHex) throw quantumSafeRefusal("box-has-no-v2");
-  let material;
-  try {
-    material = await (deps.pqMaterial || bootPqMaterial)(req.serverDomain, stkHex, bootHex, { fetch: f, comBase, ...deps });
-  } catch {
-    material = null;
-  }
-  if (!material) throw quantumSafeRefusal("box-has-no-v2");
-  const replyKemPubHex = verifySecretRequestV2(
-    { serverDomain: req.serverDomain, bootPubHex: bootHex, purpose: req.purpose, nonceHex: req.requestNonceHex, issuedAt: req.requestIssuedAt },
-    req.pq,
-    material,
-  );
-  const owner = await (deps.ownerSigner || ownerSignerFor)(session, { fetch: f, comBase, now: () => now });
-  if (!owner) throw quantumSafeRefusal("phone-cannot-sign-hybrid");
-
-  try {
-    // 2. The disk key (never `.com`'s backup copy, §31.2).
-    const luksKey = await (deps.readDiskKey || readDiskKey)(req.serverDomain);
-
-    // 3. Seal it to the request's reply key with the account key's hybrid signature inside; POST it.
-    const sealed = await buildBootReplyV2({
-      ctx: { serverDomain: req.serverDomain, bootPubHex: bootHex, nonceHex: req.requestNonceHex, replyKemPubHex },
-      diskKey: luksKey, ownerHybridPublicKey: owner.publicKey, sign: owner.sign, issuedAt: now,
-    });
-    luksKey.fill(0);
-    await postBootResponse(req, bytesToHex(sealed), deps);
-  } finally {
-    owner.wipe();
-  }
-
-  // The device that made the recipe waits for the box's proof, which only its entitlement request
-  // can carry (the start-up unlock is asked before the disk, and the secret on it, is open): no
-  // deposit, so the box asks for its entitlement next and the code is checked there.
-  if (req.firstContact?.pinState === "awaiting-proof") return { ok: true };
-  await grantAfterPin(req);
-
-  // 4. Fold "authorize it to serve" INTO this unlock approval (the primary
-  // layer). Best-effort — a failure never fails the unlock; the box can still
-  // request the entitlement via the inbox fallback.
-  try {
-    // Slice D: route the folded-in RootEntitlement deposit through the gated
-    // signer so its carrier signs under the admin master root when present. The
-    // gate is tag-routed, so the co-signed IRK mailbox-auth still falls back to
-    // `sign` (the membership IRK the deposit lane needs).
-    await depositEntitlement(
-      { serverDomain: req.serverDomain, stkPubHex: stkHex },
-      { fetch: f, comBase, signWithIrk: sensitiveSigner(sign), now: () => now },
-    );
-  } catch (e) {
-    console.warn(
-      "[box-inbox] entitlement deposit failed (the box will request it via the inbox):",
-      e?.message || e,
-    );
-  }
-  return { ok: true };
+  if (!req.v3) throw new Error("unsupported request: start-up unlocks are answered as boot unlock v3");
+  return respondUnlockV3(req, deps);
 }
 
 /**
@@ -623,6 +558,18 @@ async function respondEntitlement(req, deps = {}) {
  * wording). The deposit still fires on every approval — harmless on reboots — so
  * this is copy only.
  */
+/**
+ * The verified requests for the account: start-up unlocks from the v3 mailbox (each checked under the boot key the account's
+ * own chain vouches for), and the box's other request types from the earlier mailbox.
+ */
+export async function fetchVerifiedRequests(deps = {}) {
+  const [v3, rest] = await Promise.all([
+    fetchBootRequestsV3(deps),
+    fetchLegacyRequests(deps).then((r) => r.filter((x) => x.purpose !== "unlock-key")),
+  ]);
+  return [...v3, ...rest];
+}
+
 export const BOX_REQUEST_TYPES = {
   "unlock-key": {
     title: (ctx = {}) =>

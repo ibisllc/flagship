@@ -86,6 +86,9 @@ public final class AccountRenameFinisher {
         public var moveSlot: @MainActor (_ old: String, _ new: String) -> Void
         /// Keep the registered device key, and the device id, under the new name; forget the old name's read token.
         public var keepDeviceKey: @MainActor (_ old: String, _ new: String, _ deviceId: String, _ key: Curve25519.Signing.PrivateKey) -> Void
+        /// This phone signs with its own credential: its profile and device names are keyed by the accountId, so a
+        /// rename has none to sign again.
+        public var holdsCredential: @MainActor () -> Bool = { PhoneCredentialStore.shared.current() != nil }
 
         public init(moveSlot: @escaping @MainActor (String, String) -> Void,
                     keepDeviceKey: @escaping @MainActor (String, String, String, Curve25519.Signing.PrivateKey) -> Void) {
@@ -146,7 +149,7 @@ public final class AccountRenameFinisher {
             store.save(rec)
         }
         if rec.stage == .grantSwapped {
-            try await putProfiles(rec, keys: keys, devicePub: devicePub)
+            if !local.holdsCredential() { try await putProfiles(rec, keys: keys, devicePub: devicePub) }
             rec.stage = .profilesDone
             store.save(rec)
         }

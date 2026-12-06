@@ -309,7 +309,7 @@ describe("bootstrap sets up + enables the daemon (parity with the fixed demo)", 
     const b = bootstrap();
     expect(b).toContain("mkdir -p /etc/systemd/system/multi-user.target.wants");
     expect(b).toContain(
-      "for _u in flagship-daemon flagship-first-boot-register flagship-data-services; do",
+      "for _u in flagship-daemon flagship-first-boot-register flagship-server-join flagship-data-services; do",
     );
     expect(b).toContain('ln -sf "/etc/systemd/system/${_u}.service"');
     expect(b).toContain(
@@ -461,7 +461,7 @@ describe("two-tier boot-unlock policy (docs §7a.1) — auto default + approve",
     expect(b).not.toContain('echo "approve" > /boot/flagship-boot-unlock-mode');
     // box-lease helper present + GETs the box-sealed lease from the boot worker.
     expect(b).toContain("unlock_via_box_lease()");
-    expect(b).toContain('LEASE_PATH="/api/boot/lease/${SERVER_DOMAIN}"');
+    expect(b).toContain('LEASE_PATH="/api/boot/unlock/lease/${SERVER_DOMAIN}"');
     // The legacy .com lease-v2 + secret-request/-response paths are GONE.
     expect(b).not.toContain("/unlock-key/lease-v2");
     expect(b).not.toContain("/api/server/${SERVER_DOMAIN}/secret-request");
@@ -600,15 +600,15 @@ describe("boot worker repoint — boot.flagshipserver.com + box-STK Flagship-Boo
   it("hits the FIXED /api/boot/* contract with the box-STK Authorization header", () => {
     const b = bootstrap();
     // Lease (auto), request + response (relay) all hit the boot worker paths.
-    expect(b).toContain('LEASE_PATH="/api/boot/lease/${SERVER_DOMAIN}"');
-    expect(b).toContain('REQ_PATH="/api/boot/request"');
-    expect(b).toContain('POLL_PATH="/api/boot/response/${SERVER_DOMAIN}/${NONCE}"');
+    expect(b).toContain('LEASE_PATH="/api/boot/unlock/lease/${SERVER_DOMAIN}"');
+    expect(b).toContain('REQ_PATH="/api/boot/unlock/request"');
+    expect(b).toContain('POLL_PATH="/api/boot/unlock/reply/${SERVER_DOMAIN}/${NONCE}"');
     // Every call goes through boot_http (over the private relay or directly: tools/unseal-crosscheck/tests/premount.test.ts
     // runs both). The request carries its own hybrid signature (pq-suites §30.4); the reads are signed by the boot key.
     expect(b).toContain('boot_http GET "$LEASE_PATH" "$LEASE_RESP"');
     expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
     expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
-    expect(b).toContain('case "$1 $2" in "POST /api/boot/request") return 0;; esac');
+    expect(b).toContain('case "$1 $2" in "POST /api/boot/unlock/request"|"POST /api/time") return 0;; esac');
     expect(b).toContain('_da="$(box_auth "$1" "$2")"');
     expect(b).toContain('${_da:+-H} ${_da:+"Authorization: $_da"}');
     // The legacy .com unlock endpoints are gone, and so is the classical request signature.
@@ -704,8 +704,8 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     expect(b).not.toContain("unlock_via_plaintext_consume");
     expect(b).toContain('if [ "$EFFECTIVE_MODE" = "auto" ] && unlock_via_box_lease; then');
     // Repointed to the dedicated boot worker via the boot-key auth header.
-    expect(b).toContain('REQ_PATH="/api/boot/request"');
-    expect(b).toContain('POLL_PATH="/api/boot/response/${SERVER_DOMAIN}/${NONCE}"');
+    expect(b).toContain('REQ_PATH="/api/boot/unlock/request"');
+    expect(b).toContain('POLL_PATH="/api/boot/unlock/reply/${SERVER_DOMAIN}/${NONCE}"');
     expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
     expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
     expect(b).toContain("flagship/boot-auth/v1|box|");
@@ -1184,7 +1184,7 @@ describe("INITRAMFS Wi-Fi (phone-gated unlock needs network in early boot)", () 
     const b = encBootstrap({ wifiSSID: "HomeNet", wifiPassword: "s3cret" });
     const wifiAt = b.indexOf("init-premount/flagship-wifi");
     const unlockDir = b.indexOf("scripts/local-top/flagship-unlock");
-    const relayAt = b.search(/\/api\/boot\/(request|lease)/);
+    const relayAt = b.search(/\/api\/boot\/unlock\/(request|lease)/);
     expect(wifiAt).toBeGreaterThanOrEqual(0);
     expect(unlockDir).toBeGreaterThanOrEqual(0);
     // Wi-Fi premount is in init-premount (runs first); unlock is in local-top.
@@ -1348,7 +1348,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // the org registration route and writes an org config (orgId + genesis, no IRK).
       // Re-pinned 2026-12-05 (Q01 P17, P23, then P18): step C2 hands keyd the disk passphrase and puts the first boot
       // share on /boot; step B seals the disk-key backup; the initramfs carries the unlock v3 files.
-      "88af5110156df1b4c796e9b9aa5ebc537d59f40c55279efd6b1637ce910a2f73",
+      "19bab2289feb1fd38113ab37649e2081b309e15b840de5ff2f6182aed4ba5790",
     );
   });
 

@@ -277,12 +277,12 @@ mod tests {
             &id,
             "home.alice.flagship.services",
             "GET",
-            "/api/boot/lease/home.alice.flagship.services",
+            "/api/boot/unlock/lease/home.alice.flagship.services",
             &nonce,
             1_760_000_000_000,
         )
         .unwrap();
-        let path = "/api/boot/lease/home.alice.flagship.services";
+        let path = "/api/boot/unlock/lease/home.alice.flagship.services";
         assert!(
             verify_box_auth(
                 &h,

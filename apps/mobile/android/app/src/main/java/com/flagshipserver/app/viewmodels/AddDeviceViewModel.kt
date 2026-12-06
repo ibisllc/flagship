@@ -98,12 +98,7 @@ class AddDeviceViewModel(
         suspend fun secretsOnThisPhone(s: CredentialSession, kind: String, permissions: List<String>): Map<String, ByteArray> {
             val allowed = EnrolmentV3.secretsAllowed(kind, permissions)
             if (allowed.isEmpty()) return emptyMap()
-            val seed = PhoneCredentialStore.shared.kemBackupSeed(FSStrings.get(R.string.approve_the_new_device))
-            val mine = try {
-                s.openEnrolSecrets(seed, QrPipeV3.nowMs())
-            } finally {
-                seed.fill(0)
-            }
+            val mine = com.flagshipserver.app.keystore.SessionSubRoots.secrets(s, FSStrings.get(R.string.approve_the_new_device))
             val umk = mine["umk"] ?: throw CredentialSessionException("needs-admin-device")
             val srk = mine["srk"] ?: throw CredentialSessionException("needs-admin-device")
             val sub = EnrolmentV3.deriveSubRoots(srk)

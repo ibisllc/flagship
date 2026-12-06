@@ -18549,6 +18549,26 @@
     "en": "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.",
     "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
   },
+  "Sign in to approve a server.": {
+    "en": "Sign in to approve a server.",
+    "ctx": "webapp/lib/bootUnlockV3Flow.js"
+  },
+  "This browser isn't allowed to approve this server's start-up. Use an admin device.": {
+    "en": "This browser isn't allowed to approve this server's start-up. Use an admin device.",
+    "ctx": "webapp/lib/bootUnlockV3Flow.js"
+  },
+  "This isn't one of your servers.": {
+    "en": "This isn't one of your servers.",
+    "ctx": "webapp/lib/bootUnlockV3Flow.js"
+  },
+  "This server hasn't published its start-up key yet.": {
+    "en": "This server hasn't published its start-up key yet.",
+    "ctx": "webapp/lib/bootUnlockV3Flow.js"
+  },
+  "This server's start-up key changed. Wait a moment and try again.": {
+    "en": "This server's start-up key changed. Wait a moment and try again.",
+    "ctx": "webapp/lib/bootUnlockV3Flow.js"
+  },
   "Can open this server's backups": {
     "en": "Can open this server's backups",
     "ctx": "webapp/views/trusted-devices.js"

@@ -414,7 +414,7 @@ describe("buildDebianPreseed — first-boot bootstrap ", () => {
     expect(b).toContain("unlock_via_relay()");
     expect(b).toContain("unlock_via_box_lease()");
     expect(b).toContain("flagship/boot-auth/v1|box|");
-    expect(b).toContain('REQ_PATH="/api/boot/request"');
+    expect(b).toContain('REQ_PATH="/api/boot/unlock/request"');
     // LVM-on-LUKS specifics (Debian only): stage lvm, vgchange after luksOpen,
     // discover the raw LUKS partition by TYPE (label is inside the container).
     expect(b).toContain("copy_exec /sbin/lvm /sbin/lvm");

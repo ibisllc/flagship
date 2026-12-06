@@ -77,10 +77,7 @@ class JoinDeviceViewModel(
          * the approver may grant (§34.4: granted ⊆ requested); the approver's review starts at member level and adds the
          * admin-level ones only with "Make this an admin phone".
          */
-        val PHONE_REQUESTED = listOf(
-            "admin", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-unlock", "unlock:*",
-            "use:apps", "use:calls", "use:directory", "use:household", "use:vault", "wallet",
-        )
+        val PHONE_REQUESTED = com.flagshipserver.app.core.pq.AccountGenesis.PHONE_PERMISSIONS
 
         fun isJoinLink(raw: String): Boolean = EnrolJoinV3.parseLink(raw) != null
 

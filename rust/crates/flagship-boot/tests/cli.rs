@@ -98,7 +98,7 @@ fn handle(
     let _ = tx.send((method, path.clone(), auth.is_some()));
     let (status, extra, body) = if let (Some(loc), true) = (
         redirect,
-        path.starts_with("/api/boot/lease") || path == "/api/boot/request",
+        path.starts_with("/api/boot/unlock/lease") || path == "/api/boot/unlock/request",
     ) {
         (302, format!("Location: {loc}\r\n"), Vec::new())
     } else {
@@ -210,10 +210,20 @@ fn approve_posts_a_self_signed_request_and_polls_with_box_auth() {
     );
     assert!(log.contains("no phone reply within 2s"), "{log}");
     let calls: Vec<_> = seen.try_iter().collect();
-    assert_eq!(calls[0], (Method::Post, "/api/boot/request".into(), false));
-    assert!(calls[1].1.starts_with("/api/boot/response/"), "{calls:?}");
+    assert_eq!(
+        calls[0],
+        (Method::Post, "/api/boot/unlock/request".into(), false)
+    );
+    assert!(
+        calls[1].1.starts_with("/api/boot/unlock/reply/"),
+        "{calls:?}"
+    );
     assert!(calls[1].2, "the poll carries box auth");
-    assert!(calls.iter().all(|c| !c.1.starts_with("/api/boot/lease")));
+    assert!(
+        calls
+            .iter()
+            .all(|c| !c.1.starts_with("/api/boot/unlock/lease"))
+    );
     assert!(out.stdout.is_empty());
     let run: Vec<String> = std::fs::read_dir(dir.join("run"))
         .unwrap()
@@ -234,7 +244,10 @@ fn auto_reads_the_lease_only_from_the_live_partition() {
     let log = log_of(&out);
     assert_eq!(out.status.code(), Some(75), "{log}");
     assert!(log.contains("cannot be counted"), "{log}");
-    assert!(seen.try_iter().all(|c| !c.1.starts_with("/api/boot/lease")));
+    assert!(
+        seen.try_iter()
+            .all(|c| !c.1.starts_with("/api/boot/unlock/lease"))
+    );
 
     let (port, seen) = serve(true, None);
     let dir = boot_dir("auto-live", port, "auto", true);
@@ -252,7 +265,7 @@ fn auto_reads_the_lease_only_from_the_live_partition() {
     let calls: Vec<_> = seen.try_iter().collect();
     assert_eq!(calls[0].0, Method::Get);
     assert!(
-        calls[0].1.starts_with("/api/boot/lease/") && calls[0].2,
+        calls[0].1.starts_with("/api/boot/unlock/lease/") && calls[0].2,
         "{calls:?}"
     );
 }
@@ -269,7 +282,10 @@ fn a_lock_once_marker_on_the_live_partition_forces_the_relay() {
         log.contains("boot-unlock mode = approve (baseline=auto, lock-once=yes)"),
         "{log}"
     );
-    assert!(seen.try_iter().all(|c| !c.1.starts_with("/api/boot/lease")));
+    assert!(
+        seen.try_iter()
+            .all(|c| !c.1.starts_with("/api/boot/unlock/lease"))
+    );
 }
 
 #[test]
@@ -277,7 +293,7 @@ fn redirects_are_never_followed() {
     let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
     elsewhere.set_nonblocking(true).unwrap();
     let loc = format!(
-        "http://127.0.0.1:{}/api/boot/lease/x",
+        "http://127.0.0.1:{}/api/boot/unlock/lease/x",
         elsewhere.local_addr().unwrap().port()
     );
     let (port, _seen) = serve(true, Some(loc));
@@ -353,7 +369,10 @@ fn an_unknown_or_missing_mode_file_asks_the_phone() {
             log.contains("unreadable or unknown; asking the phone"),
             "{log}"
         );
-        assert!(seen.try_iter().all(|c| !c.1.starts_with("/api/boot/lease")));
+        assert!(
+            seen.try_iter()
+                .all(|c| !c.1.starts_with("/api/boot/unlock/lease"))
+        );
     }
 }
 

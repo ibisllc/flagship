@@ -105,7 +105,8 @@ public struct ChooseAccountNameScreen: View {
             }
             if vm == nil {
                 let open = OpenAccountViewModel(username: suggested, server: server,
-                                                defaultDeviceName: UIDevice.current.name, deferPqBinding: true)
+                                                defaultDeviceName: UIDevice.current.name, deferPqBinding: true,
+                                                directoryClient: server is LiveFlagshipServerClient ? AuthStateClient() : nil)
                 let model = ChooseAccountNameViewModel(
                     suggested: suggested,
                     grant: grant,

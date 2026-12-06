@@ -350,7 +350,12 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: &[("migrationId", Id16, false), ("toEpoch", Uint, false), ("compromise", Bool, false), ("keyDigest", H32, false)],
+        fields: &[
+            ("migrationId", Id16, false),
+            ("toEpoch", Uint, false),
+            ("compromise", Bool, false),
+            ("keyDigest", H32, false),
+        ],
     },
     OpSpec {
         op: "server.reencrypt",
@@ -360,7 +365,10 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: &[("migrationId", Id16, false), ("action", Field::Enum(&["start", "decline"]), false)],
+        fields: &[
+            ("migrationId", Id16, false),
+            ("action", Field::Enum(&["start", "decline"]), false),
+        ],
     },
     OpSpec {
         op: "debug.grant",
@@ -625,7 +633,11 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::Routine,
         sensitive: true,
         routine_when: None,
-        fields: &[("proofId", H32, false), ("headVersion", Uint, false), ("headHash", H32, false)],
+        fields: &[
+            ("proofId", H32, false),
+            ("headVersion", Uint, false),
+            ("headHash", H32, false),
+        ],
     },
     OpSpec {
         op: "com.read-token",

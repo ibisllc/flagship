@@ -111,10 +111,10 @@ describe("boot unlock v3 mailbox", () => {
   it("parks a request, heartbeats without a second push, takes a reply from a credential with unlock and serves it", async () => {
     const w = await world();
     const { wire } = request(w);
-    const first = await handlePostRequestV3(w.deps, wire);
+    const first = await handlePostRequestV3(w.deps, { request: wire });
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({ ok: true, nonce: wire.nonce });
-    const again = await handlePostRequestV3(w.deps, wire);
+    const again = await handlePostRequestV3(w.deps, { request: wire });
     expect(again.body).toMatchObject({ deduped: true });
     expect(w.pushes).toEqual([wire.nonce]);
     const pending = await handleListPendingV3(w.deps, w.c.accountId);
@@ -126,16 +126,16 @@ describe("boot unlock v3 mailbox", () => {
     const posted = await handlePostReplyV3(w.deps, { serverId, nonce: wire.nonce, reply });
     expect(posted.status).toBe(200);
     const got = await handleGetReplyV3(w.deps, w.domain, wire.nonce);
-    expect(got.body).toEqual({ reply });
+    expect(got.body).toEqual(reply);
     expect(((await handleListPendingV3(w.deps, w.c.accountId)).body as { requests: unknown[] }).requests).toHaveLength(0);
   });
 
   it("refuses a request not signed by the boot key, and a reply that is not the request's", async () => {
     const w = await world();
     const { wire } = request(w);
-    expect((await handlePostRequestV3(w.deps, { ...wire, nonce: hex(randomBytes(32)) })).status).toBe(403);
-    expect((await handlePostRequestV3(w.deps, { ...wire, v: 2 })).status).toBe(400);
-    await handlePostRequestV3(w.deps, wire);
+    expect((await handlePostRequestV3(w.deps, { request: { ...wire, nonce: hex(randomBytes(32)) } })).status).toBe(403);
+    expect((await handlePostRequestV3(w.deps, { request: { ...wire, v: 2 } })).status).toBe(400);
+    await handlePostRequestV3(w.deps, { request: wire });
     const serverId = w.c.server.entry.serverId;
     const reply = buildBootReplyV3({ kind: "unlock", accountId: w.c.accountId, serverId, request: wire, signer: w.c.admin.id, secret: randomBytes(64), issuedAt: w.now }, signAs(w.c.admin));
     const forged = { ...reply, sig: { ...reply.sig, ed: "00".repeat(64) } };
@@ -172,9 +172,10 @@ describe("boot unlock v3 mailbox", () => {
     for (let i = 0; i < 4; i++) expect((await handlePutLeaseV3(w.deps, w.domain, { lease: mk(w) })).status).toBe(200);
     expect((await handlePutLeaseV3(w.deps, w.domain, { lease: mk(w) })).status).toBe(409);
     const list = await handleGetLeasesV3(w.deps, w.domain);
-    expect((list.body as { leases: unknown[] }).leases).toHaveLength(4);
+    expect(list.status).toBe(200);
+    expect(await w.mailbox.leasesFor(w.c.server.entry.serverId, w.now)).toHaveLength(4);
     expect((await handleGetLeasesV3({ ...w.deps, isSuspended: async () => true }, w.domain)).status).toBe(423);
-    const first = (list.body as { leases: { leaseId: string }[] }).leases[0]!.leaseId;
+    const first = (list.body as { leaseId: string }).leaseId;
     expect((await handleDeleteLeasesV3(w.deps, w.domain, first)).body).toMatchObject({ removed: 1 });
     expect((await handleDeleteLeasesV3(w.deps, w.domain, null)).body).toMatchObject({ removed: 3 });
   });

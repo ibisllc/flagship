@@ -5,7 +5,8 @@ import FlagshipAPI
 import FlagshipCore
 
 /// Cancel a pending order: release the reserved name (`.com` drops the routing
-/// claim so the name can be used again), then revoke the install auth-code.
+/// claim so the name can be used again), revoke the install auth-code, then
+/// take back the server's join slot from the account history (pq-suites §28.12).
 ///
 /// A failure comes back as the reason in plain words (`UserErrorText`) instead
 /// of one fixed "check your connection" line, so a refusal `.com` sent and a
@@ -23,6 +24,21 @@ public enum CancelPendingOrder {
 
     /// The sensitive-order key (the admin root when this device holds one).
     public typealias ReleaseKey = @MainActor (_ reason: String) async throws -> Curve25519.Signing.PrivateKey
+    /// Removes the join slot held for the server's name. Best effort: the released name and revoked code already stop
+    /// a registration, and the slot expires with the recipe.
+    public typealias RevokeSlot = @MainActor (_ serverDomain: String, _ reason: String) async -> Void
+
+    @MainActor
+    public static func revokeAccountSlot(serverDomain: String, reason: String) async {
+        guard let session = try? PhoneCredentialStore.shared.session(), session.isAdmin,
+              session.state.body["slots"]?.array?.contains(where: { $0["domain"]?.string == serverDomain }) == true else { return }
+        try? await session.revokeServerSlot(
+            domain: serverDomain, client: AuthStateClient(),
+            signer: { try await PhoneCredentialStore.shared.signer(reason: reason) },
+            now: { Int64(Date().timeIntervalSince1970 * 1000) },
+            persist: { chain in try? PhoneCredentialStore.shared.saveChain(chain) })
+    }
+
     /// The auth-code revoke is an owner-IRK order; nil when it can't be had.
     public typealias RevokeKey = @MainActor (_ reason: String, _ orderKey: Curve25519.Signing.PrivateKey) async -> Curve25519.Signing.PrivateKey
 
@@ -35,6 +51,7 @@ public enum CancelPendingOrder {
         revokeKey: RevokeKey = { reason, orderKey in
             Keystore.hasAdminRoot ? ((try? await Keystore.deriveIRK(reason: reason)) ?? orderKey) : orderKey
         },
+        revokeSlot: RevokeSlot = { domain, reason in await CancelPendingOrder.revokeAccountSlot(serverDomain: domain, reason: reason) },
         now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) async -> Outcome {
         if !Endpoints.isWellFormedServerFqdn(pod.fqdn) { return .cancelled(releasedName: false) }
@@ -62,6 +79,7 @@ public enum CancelPendingOrder {
                     ))
                 }
             }
+            await revokeSlot(pod.fqdn, reason)
             return .cancelled(releasedName: true)
         } catch is CancellationError {
             return .failed(failureSentence(CancellationError()))

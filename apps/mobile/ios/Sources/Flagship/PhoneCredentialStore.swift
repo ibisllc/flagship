@@ -26,6 +26,9 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         var ephemeralPub: Data
         /// `SecureEnclave.MLDSA65` key blob when the ML-DSA half lives in the enclave.
         var enclaveMldsa: Data?
+        /// The phone that founded the account keeps the sub-root key (§26.3.1) at the end of `sealed`: nobody delivered
+        /// it, so there is no stored enrolment seal to open.
+        var holdsSrk: Bool?
     }
 
     /// A credential made for an enrolment and not yet kept: its secrets in memory.
@@ -44,7 +47,13 @@ public final class PhoneCredentialStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private var opened: [String: (signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8])] = [:]
+    private struct Opened {
+        let signer: CredentialSigner
+        let kemUnlock: [UInt8]
+        let kemBackup: [UInt8]
+        let srk: [UInt8]?
+    }
+    private var opened: [String: Opened] = [:]
 
     /// This credential's sub-roots for the unlocked session (Q01 P15), erased with the session.
     public private(set) lazy var subRoots = SubRootProvider(
@@ -111,17 +120,19 @@ public final class PhoneCredentialStore: @unchecked Sendable {
     // MARK: keeping and opening
 
     /// Keeps `pending` for `accountId` in the ACTIVE profile (set it first): one prompt the first time, to make the
-    /// profile's wrapping key.
-    public func save(_ pending: Pending, accountId: String, reason: String) async throws {
+    /// profile's wrapping key. `founderSrk` is the sub-root key of an account this phone just founded.
+    public func save(_ pending: Pending, accountId: String, founderSrk: [UInt8]? = nil, reason: String) async throws {
         try await Keystore.ensureWrappingKey(reason: reason)
         let s = pending.seeds
         let mldsa = pending.enclave == nil ? s.mldsaSeed : []
-        let blob = Data(s.edSeed + s.kemUnlockSeed + (s.kemBackupSeed ?? []) + mldsa)
+        if let founderSrk, founderSrk.count != 32 { throw CredentialError("bad-secret-key") }
+        let blob = Data(s.edSeed + s.kemUnlockSeed + (s.kemBackupSeed ?? []) + mldsa + (founderSrk ?? []))
         let sealed = try Keystore.pqSealSeed(blob, aad: Self.aad(accountId, pending.record.credIdHex))
         let stored = Stored(v: 1, accountId: accountId, credId: pending.record.credIdHex, record: pending.record.canonicalJson,
-                            sealed: sealed.sealed, ephemeralPub: sealed.ephemeralPub, enclaveMldsa: pending.enclave)
+                            sealed: sealed.sealed, ephemeralPub: sealed.ephemeralPub, enclaveMldsa: pending.enclave,
+                            holdsSrk: founderSrk == nil ? nil : true)
         try Keystore.q01CredentialWrite(try JSONEncoder().encode(stored))
-        remember(accountId, (pending.signerImpl, s.kemUnlockSeed, s.kemBackupSeed ?? []))
+        remember(accountId, Opened(signer: pending.signerImpl, kemUnlock: s.kemUnlockSeed, kemBackup: s.kemBackupSeed ?? [], srk: founderSrk))
     }
 
     private func load() -> Stored? {
@@ -135,12 +146,12 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         return (s.accountId, s.credId, r)
     }
 
-    private func remember(_ accountId: String, _ v: (signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8])) {
+    private func remember(_ accountId: String, _ v: Opened) {
         lock.lock(); defer { lock.unlock() }
         opened[accountId] = v
     }
 
-    private func cached(_ accountId: String) -> (signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8])? {
+    private func cached(_ accountId: String) -> Opened? {
         lock.lock(); defer { lock.unlock() }
         return opened[accountId]
     }
@@ -153,10 +164,16 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         subRoots.clear()
     }
 
-    private func open(reason: String) async throws -> (accountId: String, signer: CredentialSigner, kemUnlock: [UInt8], kemBackup: [UInt8]) {
+    private func open(reason: String) async throws -> Opened {
         guard let s = load() else { throw CredentialError("no-credential") }
-        if let c = cached(s.accountId) { return (s.accountId, c.signer, c.kemUnlock, c.kemBackup) }
-        let blob = [UInt8](try await Keystore.pqOpenSeed(s.sealed, ephemeralPub: s.ephemeralPub, aad: Self.aad(s.accountId, s.credId), reason: reason))
+        if let c = cached(s.accountId) { return c }
+        var blob = [UInt8](try await Keystore.pqOpenSeed(s.sealed, ephemeralPub: s.ephemeralPub, aad: Self.aad(s.accountId, s.credId), reason: reason))
+        var srk: [UInt8]?
+        if s.holdsSrk == true {
+            guard blob.count >= 32 else { throw CredentialError("bad-secret-key") }
+            srk = Array(blob.suffix(32))
+            blob.removeLast(32)
+        }
         guard blob.count == 96 || blob.count == 128 else { throw CredentialError("bad-secret-key") }
         let ed = Array(blob[0..<32]), ku = Array(blob[32..<64]), kb = Array(blob[64..<96])
         let signer: CredentialSigner
@@ -167,8 +184,9 @@ public final class PhoneCredentialStore: @unchecked Sendable {
         }
         let record = try Credential.parseRecord(s.record)
         guard signer.edPub == record.edPub, signer.mldsaPub == record.mldsaPub else { throw CredentialError("bad-secret-key") }
-        remember(s.accountId, (signer, ku, kb))
-        return (s.accountId, signer, ku, kb)
+        let opened = Opened(signer: signer, kemUnlock: ku, kemBackup: kb, srk: srk)
+        remember(s.accountId, opened)
+        return opened
     }
 
     private func enclaveSigner(ed: [UInt8], blob: Data?) throws -> CredentialSigner {
@@ -193,13 +211,21 @@ public final class PhoneCredentialStore: @unchecked Sendable {
     /// the session is unlocked). Empty when this phone holds no credential.
     public func enrolSecrets(reason: String) async throws -> [String: [UInt8]] {
         guard let session = try session() else { return [:] }
-        let seed = try await kemBackupSeed(reason: reason)
-        return try session.openEnrolSecrets(kemBackupSeed: seed, now: Int64(Date().timeIntervalSince1970 * 1000))
+        let mine = try await open(reason: reason)
+        if let srk = mine.srk, session.chain.enrolSecrets == nil {
+            let umk = try await Keystore.currentUMK(reason: reason)
+            return ["srk": srk, "umk": umk.withUnsafeBytes { [UInt8]($0) }]
+        }
+        return try session.openEnrolSecrets(kemBackupSeed: mine.kemBackup, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
 
     /// The same without a prompt: nil unless this session already opened the credential.
     public func enrolSecretsIfOpen() -> [String: [UInt8]]? {
         guard let s = load(), let c = cached(s.accountId), let session = try? session() else { return nil }
+        if let srk = c.srk, session.chain.enrolSecrets == nil {
+            guard let umk = Keystore.accountDeviceUMKIfCached() else { return nil }
+            return ["srk": srk, "umk": [UInt8](umk)]
+        }
         return try? session.openEnrolSecrets(kemBackupSeed: c.kemBackup, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
 
@@ -225,6 +251,14 @@ public final class PhoneCredentialStore: @unchecked Sendable {
     public func saveChain(_ chain: CredentialChainRecord) throws {
         guard let u = Self.chainURL(profile: Keystore.activeProfileId) else { throw CredentialError("no-storage") }
         try JSONEncoder().encode(chain).write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// The chain file is named after the profile, so a rename of the account moves it with the keystore's slot.
+    func moveChain(from old: String, to new: String) {
+        guard let o = Self.chainURL(profile: old), let n = Self.chainURL(profile: new), o != n,
+              FileManager.default.fileExists(atPath: o.path) else { return }
+        try? FileManager.default.removeItem(at: n)
+        try? FileManager.default.moveItem(at: o, to: n)
     }
 
     func forgetChain(profile: String) {
