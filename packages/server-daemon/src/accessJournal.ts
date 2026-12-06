@@ -16,9 +16,11 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { keepCorruptAside, writeFileDurable } from "./durableFile.js";
-import type { Command } from "@flagship/protocol";
-import type { AccessWrites, AppFacts, JournalApp } from "./accessWrites.js";
+import { keepCorruptAside, withFileLock, writeFileDurable } from "./durableFile.js";
+import type { AccessExecutionReceipt, Command } from "@flagship/protocol";
+import type { AccessWrites, AppFacts } from "./accessWrites.js";
+
+export type AccessOrderEntry = { kind: "rank" | "mode" | "remove"; command: Command; receipt?: AccessExecutionReceipt };
 
 export type AccessEntry =
   /**
@@ -26,7 +28,7 @@ export type AccessEntry =
    * relays: each box checks the command itself against the account history at the state it names
    * (`authState/holder.ts` `verifyRelayedBoxCommand`), so a sibling never takes the lead's word for who the admin is.
    */
-  | { kind: "rank" | "mode" | "remove"; command: Command }
+  | AccessOrderEntry
   | {
       kind: "join";
       create: Record<string, unknown>;
@@ -146,7 +148,9 @@ export function parseEntry(v: unknown): AccessEntry | null {
       const c = r.command;
       if (!obj(c) || typeof c.op !== "string" || !obj(c.payload) || typeof c.issuedAt !== "number" || typeof c.serverId !== "string" || !obj(c.sig)) return null;
       const want = r.kind === "rank" ? "members.rank" : r.kind === "mode" ? "members.access-mode" : "members.remove";
-      if (c.op !== want || typeof c.payload.ref !== "string") return null;
+      const receipt = r.receipt;
+      if (c.op !== want || typeof c.payload.ref !== "string" || (receipt !== undefined && !obj(receipt))) return null;
+      if (Object.keys(r).length !== (receipt === undefined ? 2 : 3)) return null;
       if (r.kind !== "mode" && typeof c.payload.target !== "string") return null;
       return r as unknown as AccessEntry;
     }
@@ -263,9 +267,11 @@ export class AccessJournal {
     const w = this.writes;
     if (w?.writes.mode === "rust") {
       // Rust verifies the entry's proof against the box's own people before it keeps it, and writes the file.
-      const r = await w.writes.journalAdd(serviceRef, e, w.facts(serviceRef));
-      this.adoptApp(serviceRef, r.app);
-      return r.kept;
+      return withFileLock(this.path, async () => {
+        const kept = await w.writes.journalAdd(serviceRef, e, w.facts(serviceRef));
+        if (kept) this.app(serviceRef).entries[entryKey(e)] = e;
+        return kept;
+      });
     }
     const pre = w ? this.text() : "";
     const kept = await this.tsAdd(serviceRef, e);
@@ -311,8 +317,11 @@ export class AccessJournal {
   /** Remember the other servers running an app (union; capped). */
   async notePeers(serviceRef: string, fqdns: readonly string[]): Promise<void> {
     if (fqdns.length === 0) return;
-    if (this.writes?.writes.mode === "rust") {
-      this.adoptApp(serviceRef, await this.writes.writes.journalPeers(serviceRef, fqdns));
+    const w = this.writes;
+    if (w?.writes.mode === "rust") {
+      await withFileLock(this.path, async () => {
+        this.app(serviceRef).peers = await w.writes.journalPeers(serviceRef, fqdns);
+      });
       return;
     }
     const j = this.app(serviceRef);
@@ -335,9 +344,12 @@ export class AccessJournal {
   }
 
   async forget(serviceRef: string): Promise<void> {
-    if (this.writes?.writes.mode === "rust") {
-      await this.writes.writes.journalForget(serviceRef);
-      this.byApp.delete(serviceRef);
+    const w = this.writes;
+    if (w?.writes.mode === "rust") {
+      await withFileLock(this.path, async () => {
+        await w.writes.journalForget(serviceRef);
+        this.byApp.delete(serviceRef);
+      });
       return;
     }
     if (this.byApp.delete(serviceRef)) await this.persist();
@@ -350,15 +362,6 @@ export class AccessJournal {
   /** `rust`: Rust verifies, keeps and writes; this journal is the read copy. `shadow`: Rust is compared. */
   setWrites(w: { writes: AccessWrites; facts: (serviceRef: string) => AppFacts; stateText: () => string } | null): void {
     this.writes = w;
-  }
-
-  private adoptApp(serviceRef: string, app: JournalApp): void {
-    const entries: Record<string, AccessEntry> = {};
-    for (const v of Object.values(app?.entries ?? {})) {
-      const e = parseEntry(v);
-      if (e) entries[entryKey(e)] = e;
-    }
-    this.byApp.set(serviceRef, { entries, peers: Array.isArray(app?.peers) ? [...app.peers] : [] });
   }
 
   /** The file's text as this journal holds it. */

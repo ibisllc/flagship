@@ -28,6 +28,7 @@ import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   AUTH_SKEW_MS,
+  CA_LEASE_PQ_PIN,
   canonicalJson,
   commandVerdict,
   crossCheck,
@@ -42,6 +43,7 @@ import {
   proposalHash,
   receiptPending,
   recoveryStep,
+  verifyAccessExecutionReceipt,
   verifyHeadReceipt,
   verifyProposal,
   verifyRecoveryCancel,
@@ -56,6 +58,7 @@ import {
   type CommandRefusal,
   type EquivocationProof,
   type HeadReceiptFields,
+  type ReceiptCaPin,
   type ReceiptKey,
   type RecoveryPendingRecord,
   type VerifiedRecoveryDecision,
@@ -130,6 +133,7 @@ export interface BoxAuthStateHolderOptions {
   elapsed?: () => number;
   /** The certified receipt keys (receiptKeys.ts); none ⇒ no receipt or decision verifies. */
   receiptKeys?: () => readonly ReceiptKey[];
+  accessReceiptCaPin?: ReceiptCaPin;
   /** Gym builds accept another recoveryDelaySec (§28.1). */
   gym?: boolean;
   alert?: (a: AuthStateAlert) => void;
@@ -450,32 +454,23 @@ export class BoxAuthStateHolder {
     return v.ok ? "ok" : v.code;
   }
 
-  /**
-   * A box command another server of the account ran and relays to this one (an app's access list is one list across the
-   * account's servers, access-sync entries): the signer, its permission, the signature and the named server's membership
-   * of the account under the state the command names (`authVersion`, at or below this box's head), judged as the server
-   * the command is addressed to and at the command's own `issuedAt` (§28.11 historical validation). The executing box
-   * judged freshness and ran it once; a sibling does not repeat either, it checks that the owner really signed it.
-   */
-  verifyRelayedBoxCommand(input: unknown): { ok: true; cmd: Command } | { ok: false; code: CommandRefusal | "auth-state-unknown" } {
-    const h = this.head();
-    if (!h) return { ok: false, code: "auth-state-unknown" };
-    const c = input as { authVersion?: unknown; issuedAt?: unknown; serverId?: unknown } | null;
-    if (!c || typeof c !== "object" || typeof c.authVersion !== "number" || typeof c.issuedAt !== "number" || typeof c.serverId !== "string") return { ok: false, code: "bad-encoding" };
-    if (c.authVersion > h.body.version) return { ok: false, code: "auth-state-unknown" };
+  /** A sibling's access command, verified at keyd's recorded acceptance under the account state it names. */
+  verifyRelayedBoxCommand(input: unknown, receipt: unknown): { ok: true; cmd: Command } | { ok: false; code: CommandRefusal | "auth-state-unknown" } {
+    const head = this.head();
+    if (!head) return { ok: false, code: "auth-state-unknown" };
+    const c = input as { authVersion?: unknown; serverId?: unknown } | null;
+    if (!c || typeof c !== "object" || typeof c.authVersion !== "number" || typeof c.serverId !== "string") return { ok: false, code: "bad-encoding" };
+    if (c.authVersion > head.body.version) return { ok: false, code: "auth-state-unknown" };
     const st = this.stateAt(c.authVersion);
     if (!st) return { ok: false, code: "auth-state-unknown" };
-    if (!st.body.servers.some((s) => s.serverId === c.serverId)) return { ok: false, code: "wrong-server" };
-    const records: Record<string, { edPub: string; mldsaPub: string }> = {};
-    for (const [k, r] of st.records) records[k] = { edPub: r.edPub, mldsaPub: r.mldsaPub };
-    const v = commandVerdict(input, {
-      head: { body: { accountId: st.body.accountId, version: st.body.version, credentials: st.body.credentials, servers: st.body.servers }, stateHash: st.stateHash },
-      records,
-      serverId: c.serverId,
-      now: c.issuedAt,
-      freshness: () => "fresh",
-    });
-    return v.ok ? { ok: true, cmd: v.cmd } : { ok: false, code: v.code };
+    const server = st.body.servers.find((s) => s.serverId === c.serverId);
+    if (!server) return { ok: false, code: "wrong-server" };
+    const cmd = verifyAccessExecutionReceipt(input, receipt, {
+      head: st,
+      records: Object.fromEntries(st.records),
+      serverId: server.serverId,
+    }, { ed: server.stkEd, mldsa: server.stkMldsa }, this.opts.accessReceiptCaPin ?? CA_LEASE_PQ_PIN, this.now());
+    return cmd ? { ok: true, cmd } : { ok: false, code: "bad-signature" };
   }
 
   /** The state at `version` on the held chain (the head itself when it is the head), or null. */

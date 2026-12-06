@@ -5,7 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CA_LEASE_PQ_PIN, receiptKeysFrom, type ReceiptCaPin, type ReceiptKey } from "@flagship/protocol";
+import { CA_LEASE_PQ_PIN, receiptKeysFrom, verifyReceiptKeyCert, type ReceiptCaPin, type ReceiptKey, type ReceiptKeyCertWire } from "@flagship/protocol";
 
 export const RECEIPT_KEYS_FILE = "release/head-receipt-keys.json";
 export const RECEIPT_KEYS_REFRESH_MS = 6 * 3_600_000;
@@ -56,6 +56,15 @@ export class ReceiptKeyRing {
     } catch (e) {
       this.opts.log?.(`[receipts] could not read .com's receipt keys (${(e as Error).message})`);
     }
+  }
+
+  certificate(keyId: string): ReceiptKeyCertWire | null {
+    const now = this.opts.now();
+    for (const cert of [...this.committed, ...this.served]) {
+      const checked = verifyReceiptKeyCert(cert, this.opts.caPin ?? CA_LEASE_PQ_PIN, now);
+      if (checked.ok && checked.key.keyId === keyId) return cert as ReceiptKeyCertWire;
+    }
+    return null;
   }
 
   /** The certified keys at the box's clock (re-verified each minute). */

@@ -48,6 +48,7 @@ export const ACCESS_SYNC_TAG = "flagship/access-sync/v1";
 const KEY_INFO = "flagship/access-sync/key/v1";
 const MAX_SKEW_MS = 5 * 60_000;
 const MAX_ENTRIES_PER_PUSH = 2000;
+const MAX_PUSH_ENTRY_BYTES = 1_500_000;
 
 export type AccessScope = "account" | "server";
 
@@ -143,6 +144,7 @@ export interface AccessSyncOptions {
 export interface AccessSync {
   /** A change this box accepted: keep it and hand it to the leader (or, leading, to the others). */
   record(serviceRef: string, entry: AccessEntry): void;
+  recordDurable(serviceRef: string, entry: AccessEntry): Promise<void>;
   /** `/api/access-sync/push` and `/api/access-sync/pull`. */
   handle(req: HttpRequest): Promise<HttpResponse | null>;
   /** Hold an app until its list is pulled from the leader (or the next live server). */
@@ -231,10 +233,21 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
   }
 
   async function push(to: string, ref: string, entries: AccessEntry[]): Promise<boolean> {
-    for (let i = 0; i < entries.length; i += MAX_ENTRIES_PER_PUSH) {
-      const r = await post("push", to, ref, { entries: entries.slice(i, i + MAX_ENTRIES_PER_PUSH) });
-      if (!r || !r.ok) return false;
+    let batch: AccessEntry[] = [];
+    let size = 0;
+    const send = async () => (await post("push", to, ref, { entries: batch }))?.ok === true;
+    for (const entry of entries) {
+      const bytes = Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes > MAX_PUSH_ENTRY_BYTES) return false;
+      if (batch.length === MAX_ENTRIES_PER_PUSH || size + bytes > MAX_PUSH_ENTRY_BYTES) {
+        if (!(await send())) return false;
+        batch = [];
+        size = 0;
+      }
+      batch.push(entry);
+      size += bytes;
     }
+    if (batch.length > 0 && !(await send())) return false;
     // A box whose changes all start here never receives the leader's fan-out (it skips the sender), so
     // a server that took our hand-over is remembered here: after a restart this box waits for the list.
     await opts.journal.notePeers(ref, [to]);
@@ -286,13 +299,12 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
     if (theirs && theirs !== ours && theirs.split(":")[0] === ours.split(":")[0]) opts.planRefresh?.();
   }
 
+  async function recordDurable(ref: string, entry: AccessEntry): Promise<void> {
+    if (await opts.journal.add(ref, entry)) background(forward(ref, [entry]).catch(failed(ref)));
+  }
+
   function record(ref: string, entry: AccessEntry): void {
-    background(
-      (async () => {
-        if (!(await opts.journal.add(ref, entry))) return;
-        await forward(ref, [entry]);
-      })().catch(failed(ref)),
-    );
+    background(recordDurable(ref, entry).catch(failed(ref)));
   }
 
   /** Apply what a peer handed over; returns the entries new to this box. */
@@ -559,6 +571,7 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
 
   return {
     record,
+    recordDurable,
     handle,
     pending,
     catchUp: async (ref) => {

@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+flagship-protocol = { path = "../flagship-protocol" }
 flagship-crypto = { path = "../flagship-crypto" }
 rustix = { version = "=1.1.6", features = ["fs", "net"] }
 serde_json = "=1.0.151"

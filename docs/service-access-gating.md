@@ -649,6 +649,13 @@ access state and the journal; the daemon keeps a read copy and still
 distributes. The TypeScript store, applier and resolver are the `ts`/`shadow`
 fallback. Both are held to `packages/server-daemon/test-vectors/access-writes.json`.
 
+**Access execution receipts (0.5).** For an admin credential command that changes a rank, access mode or removes a
+member, the executing box's keyd verifies the signed command and the CA-certified account head against its account
+pin. It durably records the signed command and a hybrid STK receipt before the mutation. The journal carries both
+within the account's boxes. A receiving box verifies the historical account state, the certified head and the
+executing box's signature before applying the command. A credential later removed from the account cannot create a
+catch-up entry by backdating its own command. The journal and keyd records do not go to `.com`.
+
 **Per-server lists.** `scope(serviceRef)` is `"account"` for every app on
 `main`. The Pro option that returns `"server"` is built on `feat/marketplace`
 only: "Separate lists per server (Pro)", below.

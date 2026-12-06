@@ -33,6 +33,28 @@ fn run() -> Result<(), String> {
         "FLAGSHIP_ACCESS_SOCKET",
         "/run/flagship-access/access.sock",
     ));
+    let mut writes = flagship_access::writes::WritePaths::new(
+        env_or(
+            "FLAGSHIP_ACCESS_STATE",
+            "/var/flagship/data/flagship-access/service-access.json",
+        )
+        .into(),
+        env_or(
+            "FLAGSHIP_ACCESS_JOURNAL",
+            "/var/flagship/data/flagship-access/access-journal.json",
+        )
+        .into(),
+        env_or("FLAGSHIP_ACCESS_BOOK", "/var/flagship/account-devices.json").into(),
+        env_or(
+            "FLAGSHIP_ACCESS_REVOCATIONS",
+            "/var/flagship/data/flagship-access/device-revocations.json",
+        )
+        .into(),
+        env_or("FLAGSHIP_ACCESS_SHARES", "/var/flagship/shares.json").into(),
+    );
+    if let Ok(path) = std::env::var("FLAGSHIP_DATA_DIR") {
+        writes.auth_chain = PathBuf::from(path).join("auth-chain.json");
+    }
     let ctx = Context {
         state_path: env_or(
             "FLAGSHIP_ACCESS_STATE",
@@ -44,27 +66,7 @@ fn run() -> Result<(), String> {
             "/var/flagship/service-sessions.json",
         )
         .into(),
-        writes: Some(std::sync::Arc::new(
-            flagship_access::writes::WritePaths::new(
-                env_or(
-                    "FLAGSHIP_ACCESS_STATE",
-                    "/var/flagship/data/flagship-access/service-access.json",
-                )
-                .into(),
-                env_or(
-                    "FLAGSHIP_ACCESS_JOURNAL",
-                    "/var/flagship/data/flagship-access/access-journal.json",
-                )
-                .into(),
-                env_or("FLAGSHIP_ACCESS_BOOK", "/var/flagship/account-devices.json").into(),
-                env_or(
-                    "FLAGSHIP_ACCESS_REVOCATIONS",
-                    "/var/flagship/data/flagship-access/device-revocations.json",
-                )
-                .into(),
-                env_or("FLAGSHIP_ACCESS_SHARES", "/var/flagship/shares.json").into(),
-            ),
-        )),
+        writes: Some(std::sync::Arc::new(writes)),
     };
     let allowed: Vec<u32> = env_or("FLAGSHIP_ACCESS_ALLOW_UIDS", "0")
         .split(',')

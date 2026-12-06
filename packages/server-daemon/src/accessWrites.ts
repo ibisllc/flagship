@@ -25,6 +25,7 @@ export interface AccessAnchors {
   ownerAidHex?: string;
   serverDomain: string;
   strict?: boolean;
+  authState?: { accountId: string; genesisHash: string; headVersion?: number; headHash?: string };
 }
 
 /** The facts of one app the daemon holds in memory (installed, catching up). */
@@ -44,12 +45,6 @@ export interface StateMirror {
   snapshotText(): string;
   /** Take Rust's state as the read copy. */
   adoptState(state: unknown): void;
-}
-
-export interface JournalApp {
-  entries: Record<string, AccessEntry>;
-  peers: string[];
-  digest: string;
 }
 
 /** Equal as state files: key order aside, numbers by value. */
@@ -161,9 +156,14 @@ export class AccessWrites {
 
   // ── the journal ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  async journalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts): Promise<{ kept: boolean; app: JournalApp }> {
-    const r = await this.ask<{ result: string; app: JournalApp }>("journal-add", { serviceRef, entry, ...facts });
-    return { kept: r.result === "kept", app: r.app };
+  async journalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts): Promise<boolean> {
+    const r = await this.ask<{ result: string }>("journal-add", { serviceRef, entry, ...facts, compact: true });
+    if (r.result === "kept") return true;
+    if (r.result === "held") return false;
+    if (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") {
+      throw new Error("the access authority did not verify the recorded order");
+    }
+    return false;
   }
 
   shadowJournalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts, preJournal: string, state: string, tsKept: boolean): void {
@@ -175,12 +175,12 @@ export class AccessWrites {
       .catch(() => {});
   }
 
-  async journalPeers(serviceRef: string, fqdns: readonly string[]): Promise<JournalApp> {
-    return (await this.ask<{ app: JournalApp }>("journal-note-peers", { serviceRef, fqdns })).app;
+  async journalPeers(serviceRef: string, fqdns: readonly string[]): Promise<string[]> {
+    return (await this.ask<{ app: { peers: string[] } }>("journal-note-peers", { serviceRef, fqdns, compact: true })).app.peers;
   }
 
   async journalForget(serviceRef: string): Promise<void> {
-    await this.ask("journal-forget", { serviceRef });
+    await this.ask("journal-forget", { serviceRef, compact: true });
   }
 
   // ── the people ──────────────────────────────────────────────────────────────────────────────────────────────────

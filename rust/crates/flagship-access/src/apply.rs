@@ -401,6 +401,20 @@ fn apply_rank(
         return EntryResult::Refused;
     }
     let evidence = format!("{}:{canonical}", sig.to_ascii_lowercase());
+    apply_verified_rank(store, people, f, &order, Some(&evidence))
+}
+
+pub(crate) fn apply_verified_rank(
+    store: &mut Store,
+    people: &People,
+    f: &Facts<'_>,
+    order: &AppRankOrder,
+    evidence: Option<&str>,
+) -> EntryResult {
+    let target = order.target.as_str();
+    let rank = order.rank.as_str();
+    let at = order.issued_at;
+    let r = order.service_ref.as_str();
     let stale_or_applied = |s: &str| {
         if s == "stale" {
             EntryResult::Stale
@@ -410,17 +424,13 @@ fn apply_rank(
     };
     match parse_app_rank_target(target) {
         Some(AppRankTarget::Device { pub_hex }) => match people.classify(&pub_hex) {
-            Some(p @ Person::Device { .. }) => stale_or_applied(store.set_account_rank(
-                r,
-                &rank_key(&p),
-                rank,
-                at,
-                Some(&evidence),
-            )),
+            Some(p @ Person::Device { .. }) => {
+                stale_or_applied(store.set_account_rank(r, &rank_key(&p), rank, at, evidence))
+            }
             _ => EntryResult::Refused,
         },
         Some(AppRankTarget::Share { .. }) => {
-            stale_or_applied(store.set_account_rank(r, target, rank, at, Some(&evidence)))
+            stale_or_applied(store.set_account_rank(r, target, rank, at, evidence))
         }
         Some(t) => {
             let Some(role) =
@@ -453,7 +463,7 @@ fn apply_rank(
                 }
                 RoleTarget::Invite(_) => {}
             }
-            stale_or_applied(store.set_role(r, &rt, target, role, at, Some(&evidence)))
+            stale_or_applied(store.set_role(r, &rt, target, role, at, evidence))
         }
         None => EntryResult::Refused,
     }

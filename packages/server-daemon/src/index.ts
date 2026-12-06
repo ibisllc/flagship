@@ -482,7 +482,7 @@ function rotationPq(): RotationPq | null {
   return a ? { policy: a.policy(), bindingFor: (pub) => a.bindingFor(pub), now: trustedNow() } : null;
 }
 import { PqChannelServer, SiblingPqPins, pqSessionFetch, pqStrictGuard, siblingChainRefusal } from "./pqChannel.js";
-import { AccessJournal, type AccessEntry } from "./accessJournal.js";
+import { AccessJournal, type AccessEntry, type AccessOrderEntry } from "./accessJournal.js";
 import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSync } from "./accessSync.js";
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
@@ -6751,6 +6751,7 @@ async function wireOwnerHandlers(deps: {
     ...(cfg.ownerAidPub ? { ownerAidHex: bytesToHexStr(cfg.ownerAidPub) } : {}),
     serverDomain: env.serverFqdn.toLowerCase(),
     strict: strictInForce(assurance.policy()),
+    ...(cfg.authState ? { authState: cfg.authState } : {}),
   });
   const accessWrites = accessAuthority === "ts" ? null : new AccessWrites(accessAuthority, accessAnchors);
   accessAuthorityStatus.mode = accessAuthority;
@@ -6786,12 +6787,30 @@ async function wireOwnerHandlers(deps: {
   const householdHex =
     process.env.FLAGSHIP_HOUSEHOLD_KEY_HEX ??
     (await tryReadFile("/var/flagship/household-key.hex"));
-  const verifyBoxCommandEntry = (command: unknown) => {
-    const r = authStateRef.current?.holder.verifyRelayedBoxCommand(command);
+  const verifyBoxCommandEntry = (command: unknown, receipt: unknown) => {
+    const r = authStateRef.current?.holder.verifyRelayedBoxCommand(command, receipt);
     return r?.ok ? r.cmd : null;
+  };
+  const recordAccessExecution = (command: AccessOrderEntry["command"]) => {
+    const run = authStateRef.current;
+    const chain = run?.holder.chain();
+    const receipt = run?.holder.newestReceipt() as { sig?: { key?: string } } | null | undefined;
+    const keyId = receipt?.sig?.key;
+    const cert = keyId && run?.receiptKeys.certificate(keyId);
+    if (!chain || !cert || !(deps.custodian instanceof KeydCustodian)) {
+      throw new CommandEffectError("auth-state-stale", "access change needs a fresh account head in keyd");
+    }
+    return deps.custodian.recordAccessExecution(chain, command, receipt, cert);
+  };
+  const recordAccessEntry = async (ref: string, entry: AccessEntry): Promise<void> => {
+    const sync = deps.accessSyncRef.current;
+    if (!sync) throw new CommandEffectError("access-unavailable", "the access journal is unavailable");
+    await sync.recordDurable(ref, entry);
   };
   const access = buildServiceAccessHttp({
     verifyCommand: verifyBoxCommandEntry,
+    recordExecution: recordAccessExecution,
+    onOrderEntry: recordAccessEntry,
     drafts: restoredAccess,
     serverId: env.serverFqdn,
     verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
@@ -6839,7 +6858,7 @@ async function wireOwnerHandlers(deps: {
     const applyRank = buildRankEntryApplier({ ...rankOpts, verify: verifyBoxCommandEntry });
     // The admin's access commands (Q01 P30): the box command gate judged each one; these are their effects. They also
     // go to the app's other servers as journal entries, which each of them checks against the account history itself.
-    commandRouterRef.current?.register("members.rank", rankCommandExecutor({ ...rankOpts, onEntry: (ref, e) => deps.accessSyncRef.current?.record(ref, e) }));
+    commandRouterRef.current?.register("members.rank", rankCommandExecutor({ ...rankOpts, recordExecution: recordAccessExecution, onEntry: recordAccessEntry }));
     commandRouterRef.current?.register("members.access-mode", (cmd) => access.executeMode(cmd));
     commandRouterRef.current?.register("members.remove", (cmd) => access.executeRemove(cmd));
     // Separate lists per server (feat/marketplace): honoured only while the

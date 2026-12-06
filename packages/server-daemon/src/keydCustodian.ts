@@ -16,6 +16,9 @@ import {
   signBootSuspension as protocolSignBootSuspension,
   signInstallService as protocolSignInstallService,
   signSecretRequest as protocolSignSecretRequest,
+  type AccessExecutionReceipt,
+  type Command,
+  type ReceiptKeyCertWire,
   type BootAuthEnvelope,
   type BootSuspensionOrder,
   type Bytes,
@@ -259,6 +262,10 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   gossipMac(canonical: Bytes): string {
     return String(this.#client.call("cgk.gossipMac", { msg: hex(canonical) }).mac);
   }
+  recordAccessExecution(chain: unknown[], command: Command, headReceipt: unknown, receiptKey: ReceiptKeyCertWire): AccessExecutionReceipt {
+    return this.#client.call("access.record", { chain, command, headReceipt, receiptKey }).receipt as AccessExecutionReceipt;
+  }
+
   accessSyncMac(canonical: Bytes): string {
     return String(this.#client.call("cgk.accessSyncMac", { msg: hex(canonical) }).mac);
   }

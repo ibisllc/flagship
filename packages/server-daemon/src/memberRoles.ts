@@ -43,7 +43,7 @@ import {
   type EntryResult,
   type ServiceAccessStore,
 } from "./serviceAccess.js";
-import type { AccessEntry } from "./accessJournal.js";
+import type { AccessEntry, AccessOrderEntry } from "./accessJournal.js";
 
 export const MEMBER_ROLE_MAX_SKEW_MS = 10 * 60_000;
 
@@ -117,14 +117,14 @@ type RankOptions = Omit<MemberRolesHttpOptions, "serverDomain" | "onEntry">;
  * holder, `verifyRelayedBoxCommand`), latest change wins per target, no freshness window.
  */
 export function buildRankEntryApplier(
-  opts: RankOptions & { verify: (command: unknown) => Command | null },
+  opts: RankOptions & { verify: (command: unknown, receipt: unknown) => Command | null },
 ): (serviceRef: string, entry: AccessEntry) => Promise<EntryResult> {
   // A share target from another server: that server holds the share, this one may not (the command is admin-signed
   // and per app, so it holds anyway).
   const core = rankCore(opts, { anyShare: true });
   return async (serviceRef, entry) => {
     if (entry.kind !== "rank") return "skipped";
-    const cmd = opts.verify(entry.command);
+    const cmd = opts.verify(entry.command, entry.receipt);
     if (!cmd || cmd.op !== "members.rank" || cmd.payload.ref !== serviceRef || !opts.app(serviceRef)) return "refused";
     const r = await core.applyRank(serviceRef, { target: cmd.payload.target as string, rank: cmd.payload.rank as string, issuedAt: cmd.issuedAt });
     if (r === null) return "applied";
@@ -136,7 +136,10 @@ export function buildRankEntryApplier(
  * The effect of a verified `members.rank` command: the rank is applied here, then handed to the app's other servers
  * (`onEntry`). The gate already checked `admin`, the receipt and the window; what is left is that the target exists.
  */
-export function rankCommandExecutor(opts: RankOptions & { onEntry?: (serviceRef: string, entry: AccessEntry) => void }): (cmd: Command) => Promise<CommandExecution> {
+export function rankCommandExecutor(opts: RankOptions & {
+  recordExecution?: (command: Command) => AccessOrderEntry["receipt"];
+  onEntry?: (serviceRef: string, entry: AccessEntry) => void | Promise<void>;
+}): (cmd: Command) => Promise<CommandExecution> {
   const core = rankCore(opts);
   return async (cmd) => {
     const p = cmd.payload as { ref: string; target: string; rank: string };
@@ -146,12 +149,13 @@ export function rankCommandExecutor(opts: RankOptions & { onEntry?: (serviceRef:
     if (p.rank === "refused" && target.kind !== "device" && target.kind !== "share") {
       throw new CommandEffectError("bad-target", "only a device or a co-manager can be refused");
     }
+    const receipt = opts.recordExecution?.(cmd);
     const refused = await core.applyRank(p.ref, { target: p.target, rank: p.rank, issuedAt: cmd.issuedAt });
     if (refused) {
       const detail = (JSON.parse(refused.body as string) as { error?: string }).error ?? "refused";
       throw new CommandEffectError(refused.status === 409 ? "stale" : "target-refused", detail);
     }
-    opts.onEntry?.(p.ref, { kind: "rank", command: cmd });
+    await opts.onEntry?.(p.ref, { kind: "rank", command: cmd, ...(receipt ? { receipt } : {}) });
     opts.log?.(`[members] ${p.ref}: ${p.target.split(":")[0]} rank set to ${p.rank}`);
     return { outcome: { target: p.target, rank: p.rank } };
   };

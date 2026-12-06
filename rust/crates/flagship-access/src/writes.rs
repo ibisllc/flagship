@@ -11,8 +11,9 @@
 //! The anchors come from the caller (its boot resolution of config, rotation chain and re-home); the people are
 //! always read here from the device book, the revocations and the share list.
 
+use crate::access_execution::{rank_order, verify_order};
 use crate::access_journal::{AccessJournal, parse_entry};
-use crate::apply::{EntryResult, Facts, admissible, apply_entry};
+use crate::apply::{EntryResult, Facts, admissible, apply_entry, apply_verified_rank};
 use crate::people::{Anchors, People};
 use crate::store::{CoManagerRecord, RoleTarget, Store};
 use serde_json::{Number, Value, json};
@@ -30,6 +31,7 @@ pub struct WritePaths {
     pub book: PathBuf,
     pub revocations: PathBuf,
     pub shares: PathBuf,
+    pub auth_chain: PathBuf,
     /// One writer at a time for the state file and the journal.
     pub lock: Mutex<()>,
     /// The people last verified, keyed by the anchors and the three files' size and time: a decision per request
@@ -46,10 +48,12 @@ impl WritePaths {
         revocations: PathBuf,
         shares: PathBuf,
     ) -> Self {
+        let auth_chain = book.with_file_name("auth-chain.json");
         Self {
             state,
             journal,
             book,
+            auth_chain,
             revocations,
             shares,
             lock: Mutex::new(()),
@@ -181,6 +185,39 @@ fn finish_store(
     Ok(json!({ "result": result, "state": state }))
 }
 
+fn apply_execution(
+    store: &mut Store,
+    people: &People,
+    facts: &Facts<'_>,
+    service_ref: &str,
+    command: &flagship_crypto::command::Command,
+) -> EntryResult {
+    match command.op.as_str() {
+        "members.rank" => rank_order(command).map_or(EntryResult::Refused, |order| {
+            apply_verified_rank(store, people, facts, &order, None)
+        }),
+        "members.access-mode" => {
+            let restricted = command.payload.get("mode").and_then(Value::as_str) == Some("members");
+            if store.apply_mode_order(service_ref, restricted, command.issued_at) == "ok" {
+                EntryResult::Applied
+            } else {
+                EntryResult::Stale
+            }
+        }
+        "members.remove" => {
+            let Some(target) = command.payload.get("target").and_then(Value::as_str) else {
+                return EntryResult::Refused;
+            };
+            match store.apply_remove_order(service_ref, target, command.issued_at) {
+                "stale" => EntryResult::Stale,
+                "removed" => EntryResult::Applied,
+                _ => EntryResult::Unchanged,
+            }
+        }
+        _ => EntryResult::Refused,
+    }
+}
+
 /// `apply-entry`: verify and apply one handed-over entry.
 ///
 /// # Errors
@@ -201,6 +238,20 @@ pub fn handle_apply_entry(p: &WritePaths, a: &Value) -> Result<Value, String> {
     let before = load_store(p, a)?;
     let mut store = before.clone();
     let result = match a.get("entry").and_then(parse_entry) {
+        Some(e)
+            if matches!(e.kind(), "rank" | "mode" | "remove")
+                && a.pointer("/anchors/authState").is_some() =>
+        {
+            let pin = a.pointer("/anchors/authState").unwrap_or(&Value::Null);
+            if !f.installed {
+                EntryResult::Refused
+            } else {
+                verify_order(e.as_json(), &p.auth_chain, pin, r, now_ms())
+                    .map_or(EntryResult::Refused, |command| {
+                        apply_execution(&mut store, &people, &f, r, &command)
+                    })
+            }
+        }
         Some(e) => apply_entry(&mut store, &people, &f, r, &e),
         None => EntryResult::Refused,
     };
@@ -387,7 +438,12 @@ fn finish_journal(
         write_durable(&p.journal, &j.to_json())
             .map_err(|e| format!("{}: {e}", p.journal.display()))?;
     }
-    Ok(json!({ "result": result, "app": app_json(j, r) }))
+    let app = if a.get("compact").and_then(Value::as_bool) == Some(true) {
+        json!({ "peers": j.peers(r) })
+    } else {
+        app_json(j, r)
+    };
+    Ok(json!({ "result": result, "app": app }))
 }
 
 /// `journal-add`: keep an entry whose proof verifies here (one per key, the newer order wins).
@@ -414,7 +470,13 @@ pub fn handle_journal_add(p: &WritePaths, a: &Value) -> Result<Value, String> {
     let Some(e) = a.get("entry").and_then(parse_entry) else {
         return finish_journal(p, a, false, &j, r, json!("malformed"));
     };
-    if !admissible(&store, &people, &f, r, &e) {
+    let accepted = match a.pointer("/anchors/authState") {
+        Some(pin) if matches!(e.kind(), "rank" | "mode" | "remove") => {
+            f.installed && verify_order(e.as_json(), &p.auth_chain, pin, r, now_ms()).is_some()
+        }
+        _ => admissible(&store, &people, &f, r, &e),
+    };
+    if !accepted {
         return finish_journal(p, a, false, &j, r, json!("unverified"));
     }
     let kept = j.add(r, e);

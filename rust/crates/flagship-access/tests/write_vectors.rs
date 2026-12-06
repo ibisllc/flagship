@@ -157,15 +157,19 @@ fn the_socket_writes_the_files_it_is_authoritative_for() {
     let on_disk: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
     assert!(same_state(&on_disk, &first["expect"]["state"]));
-    // The same order again is stale and the file is unchanged.
-    assert_eq!(handle_apply_entry(&p, &args).unwrap()["result"], "stale");
+    // The same join is idempotent.
+    assert_eq!(
+        handle_apply_entry(&p, &args).unwrap()["result"],
+        sc["steps"][1]["expect"]["result"]
+    );
     let j = handle_journal_add(&p, &args).unwrap();
     assert_eq!(j["result"], "kept");
     assert_eq!(j["app"]["digest"], first["expect"]["digest"]);
     assert!(dir.join("journal.json").exists());
     // A forged entry is never kept, whoever hands it over.
-    let forged = &sc["steps"][2];
-    let j = handle_journal_add(&p, &json!({ "anchors": sc["anchors"], "serviceRef": sc["installedApp"], "installed": true, "entry": forged["entry"], "now": sc["now"] })).unwrap();
+    let mut forged = sc["steps"][2]["entry"].clone();
+    forged["redeem"]["aidSig"] = json!("00".repeat(64));
+    let j = handle_journal_add(&p, &json!({ "anchors": sc["anchors"], "serviceRef": sc["installedApp"], "installed": true, "entry": forged, "now": sc["now"] })).unwrap();
     assert_eq!(j["result"], "unverified");
     // The people are this side's own; a caller-supplied list is not read.
     let ppl = handle_people(&p, &json!({ "anchors": sc["anchors"] })).unwrap();

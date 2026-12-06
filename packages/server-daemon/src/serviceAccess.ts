@@ -76,7 +76,7 @@ import { CommandEffectError, type CommandExecution } from "./commandRoute.js";
 import { rolloverChainOk } from "./shares/shareStore.js";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { Principal, PrincipalResolver } from "./accessPrincipals.js";
-import { entryHash, type AccessEntry } from "./accessJournal.js";
+import { entryHash, type AccessEntry, type AccessOrderEntry } from "./accessJournal.js";
 import type { AccessWrites } from "./accessWrites.js";
 import { serialFileWriter } from "./serialFileWriter.js";
 import { keepCorruptAside } from "./durableFile.js";
@@ -1611,7 +1611,9 @@ export interface ServiceAccessHttpOptions {
    * Checks a `members.*` command another of the account's servers ran against the account history at the state it
    * names (the box's holder, `verifyRelayedBoxCommand`); null when it does not verify. Absent: such entries are refused.
    */
-  verifyCommand?: (command: unknown) => Command | null;
+  verifyCommand?: (command: unknown, receipt: unknown) => Command | null;
+  recordExecution?: (command: Command) => AccessOrderEntry["receipt"];
+  onOrderEntry?: (serviceRef: string, entry: AccessOrderEntry) => Promise<void>;
   /** `.com`'s word on a rollover key (the box's CA chain and trusted clock); absent: app id rollovers are refused. */
   verifyRolloverAttestation?: (s: SignedRollover<AppAidRollover>) => { ok: true } | { ok: false; reason: string };
   /** Someone new joined an app through an invite redeemed on this box (an Activity entry for the owner). */
@@ -2017,18 +2019,24 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
   async function executeMode(cmd: Command): Promise<CommandExecution> {
     const p = cmd.payload as { ref: string; mode: "open" | "members" };
     if (!opts.serviceInstalled(p.ref)) throw new CommandEffectError("no-such-app", "unknown service");
+    const receipt = opts.recordExecution?.(cmd);
     if ((await opts.store.applyModeOrder(p.ref, p.mode === "members" ? "restricted" : "open", cmd.issuedAt)) === "stale") {
       throw new CommandEffectError("stale", "a newer change was already made: sign it again");
     }
-    opts.onEntry?.(p.ref, { kind: "mode", command: cmd });
+    const entry: AccessOrderEntry = { kind: "mode", command: cmd, ...(receipt ? { receipt } : {}) };
+    if (opts.onOrderEntry) await opts.onOrderEntry(p.ref, entry);
+    else opts.onEntry?.(p.ref, entry);
     return { outcome: { ref: p.ref, mode: opts.store.mode(p.ref) } };
   }
 
   async function executeRemove(cmd: Command): Promise<CommandExecution> {
     const p = cmd.payload as { ref: string; target: string };
+    const receipt = opts.recordExecution?.(cmd);
     const r = await opts.store.applyRemoveOrder(p.ref, p.target, cmd.issuedAt);
     if (r === "stale") throw new CommandEffectError("stale", "a newer change was already made: sign it again");
-    opts.onEntry?.(p.ref, { kind: "remove", command: cmd });
+    const entry: AccessOrderEntry = { kind: "remove", command: cmd, ...(receipt ? { receipt } : {}) };
+    if (opts.onOrderEntry) await opts.onOrderEntry(p.ref, entry);
+    else opts.onEntry?.(p.ref, entry);
     // Idempotent: a no-op prune (AID already absent) still succeeds. The next request from that AID is denied
     // regardless (decide re-checks the list).
     return { outcome: { ref: p.ref, removed: r === "removed" } };
@@ -2475,12 +2483,12 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
         return opts.store.noteCoManager(serviceRef, v.shareId, v.rec);
       }
       case "mode": {
-        const c = opts.verifyCommand?.(e.command);
+        const c = opts.verifyCommand?.(e.command, e.receipt);
         if (!c || c.op !== "members.access-mode" || c.payload.ref !== serviceRef || !opts.serviceInstalled(serviceRef)) return "refused";
         return (await opts.store.applyModeOrder(serviceRef, c.payload.mode === "members" ? "restricted" : "open", c.issuedAt)) === "ok" ? "applied" : "stale";
       }
       case "remove": {
-        const c = opts.verifyCommand?.(e.command);
+        const c = opts.verifyCommand?.(e.command, e.receipt);
         if (!c || c.op !== "members.remove" || c.payload.ref !== serviceRef) return "refused";
         const r = await opts.store.applyRemoveOrder(serviceRef, c.payload.target as string, c.issuedAt);
         return r === "stale" ? "stale" : r === "removed" ? "applied" : "unchanged";

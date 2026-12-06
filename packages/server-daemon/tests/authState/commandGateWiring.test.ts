@@ -8,10 +8,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { commandOpId, signCommand, stateHash, type CommandUnsigned } from "@flagship/protocol";
+import { accessExecutionBytes, commandOpId, hybridSign, signCommand, stateHash, TAG_ACCESS_EXECUTION, type AccessExecutionBody, type CommandUnsigned } from "@flagship/protocol";
 import { BoxAuthStateHolder } from "../../src/authState/holder.js";
 import { BoxCommandGate } from "../../src/commandGate.js";
-import { Chain, FakeSource, type Cred } from "./fixture.js";
+import { Chain, FakeSource, newServer, type Cred } from "./fixture.js";
 
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
@@ -44,7 +44,7 @@ function command(c: Chain, by: Cred, op: string, payload: Record<string, unknown
 }
 
 async function setup(c: Chain, src: FakeSource) {
-  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, receiptKeys: () => c.authority.keys(now) });
+  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, receiptKeys: () => c.authority.keys(now), accessReceiptCaPin: c.authority.caPin });
   await holder.load();
   await holder.sync();
   const gate = new BoxCommandGate({
@@ -58,6 +58,30 @@ async function setup(c: Chain, src: FakeSource) {
 }
 
 describe("command gate on the holder's head", () => {
+  it("catches up after revocation only with the executing box's receipt", async () => {
+    const c = new Chain(T0, newServer("home", { ed: new Uint8Array(32).fill(14), mldsa: new Uint8Array(32).fill(15) }));
+    const old = c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.softAdmin, ["admin", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+    const accepted = command(c, c.softAdmin, "members.access-mode", { ref: "alice--notes", mode: "open" }, old);
+    const executedAt = now + 1;
+    const body: AccessExecutionBody = {
+      v: 1, executedAt,
+      headReceipt: c.authority.receipt({ accountId: c.accountId, version: old.body.version, stateHash: stateHash(old.body), pending: "none", issuedAt: now }) as AccessExecutionBody["headReceipt"],
+      receiptKey: c.authority.cert as AccessExecutionBody["receiptKey"],
+    };
+    const secret = new Uint8Array(64).fill(14, 0, 32).fill(15, 32);
+    const signature = Buffer.from(hybridSign(secret, TAG_ACCESS_EXECUTION, accessExecutionBytes(accepted, body))).toString("hex");
+    const backdated = command(c, c.softAdmin, "members.access-mode", { ref: "alice--notes", mode: "members" }, old);
+    c.change({ credentials: [c.entry(c.admin, ["admin", "unlock:*"])] }, now + HOUR);
+    now += 30 * 24 * HOUR;
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
+    const { holder } = await setup(c, src);
+    expect(holder.head()?.body.version).toBe(3);
+    expect(holder.verifyRelayedBoxCommand(accepted, { ...body, signature })).toEqual({ ok: true, cmd: accepted });
+    expect(holder.verifyRelayedBoxCommand(backdated, undefined)).toMatchObject({ ok: false });
+    expect(holder.verifyRelayedBoxCommand(backdated, { ...body, signature })).toMatchObject({ ok: false });
+  });
+
   it("an F order needs a head receipt younger than 24 h; routine orders do not", async () => {
     const c = new Chain(T0);
     c.change({
