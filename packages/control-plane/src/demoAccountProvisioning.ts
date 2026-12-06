@@ -6,13 +6,16 @@ import {
   canonicalPqKeyBinding, hybridSign, mldsa65PublicKey, signAccountProfile, signAuthCode, signDeviceCapabilityGrant,
   signDeviceGrantPq, signDeviceSelfProfile, signInstallBlob, TAG_PQ_KEY_BINDING,
   validateProfileDisplayName, type AuthCode, type DeviceCapabilityGrant, type DeviceScope, type InstallBlob,
+  deriveJoinKey, founderGenesis, reserveJoinSlots, signRecipeAuthPin, slotsChange,
 } from "@flagship/protocol";
+import { handlePostAuthState, loadAuthHead, storeGenesis, type AuthStateServiceDeps } from "./authStateService.js";
 import type { AuthCodeStorage, DemoAccountProvisioningStorage, DemoUsersStorage, PqTrustStorage } from "@flagship/storage";
 import { bytesToHex } from "./hex.js";
 import { validateUserLabel } from "./labels.js";
 import {
   deriveDemoAdminRoot, deriveDemoAdminRootMldsaSeed, deriveDemoDelegatedKey, deriveDemoPrimaryDeviceMldsaSeed, deriveDemoPrimaryDeviceId, deriveDemoPrimaryDeviceKey,
   deriveDemoRckKey, deriveDemoUmk, deriveDemoUserAid, deriveDemoUserIrk,
+  deriveDemoAdminCredential, deriveDemoEnrolmentSecret,
 } from "./demoIdentity.js";
 import { buildCloudConfigUserData, installBlobJsonShortString } from "./demoCloudConfig.js";
 import type { ProvisioningHetznerClient } from "./demoProvisioningProvider.js";
@@ -46,6 +49,8 @@ export interface CleanupDemoAccountDeps {
   demos: DemoUsersStorage;
   destroyServer(serverId: string): Promise<void>;
   cleanupDns?: (username: string) => Promise<void>;
+  /** The authorization state goes with the account, so the name can be founded again. */
+  authStates?: AuthStateServiceDeps["store"];
   /** voi.ci pages and Messages: the page, its public index, mailbox, drafts and state go before the name is freed. */
   voiciPages?: { deleteAccount(username: string): Promise<unknown> };
 }
@@ -58,6 +63,8 @@ export interface DemoAccountProvisioningDeps {
     findServerByName(name: string): Promise<{ serverId: string; ipv4: string | null } | null>;
   };
   demoIrkKek: Uint8Array;
+  /** The authorization-state service: the demo account's genesis and the box's reserved slot (pq-suites §28.12). */
+  authState: AuthStateServiceDeps;
   /** Where the demo admin root's binding goes, so boxes can check its hybrid grant companions. */
   pqTrust?: PqTrustStorage;
   defaultRegion: string;
@@ -233,8 +240,10 @@ export async function handleCreateDemoAccount(
     installerGitRef: deps.installerGitRef ?? BOX_RELEASE.commit, rckPubKey: rck.publicKey,
   };
   const blobSignature = signInstallBlob(blob, irk);
+  const join = await reserveDemoSlot(deps, { username, serverDomain, serial, umk, expiresAt: persistedAuth.expiresAt });
+  if (!join.ok) return { status: 502, body: { error: `demo account state: ${join.code}` } };
   const userData = buildCloudConfigUserData({
-    installBlobJson: installBlobJsonShortString(blob, blobSignature),
+    installBlobJson: JSON.stringify({ ...(JSON.parse(installBlobJsonShortString(blob, blobSignature)) as object), ...join.recipe }),
     installerGitRef: blob.installerGitRef,
     demoUserIrkPrivHex: bytesToHex(irk.privateKey),
     ownerAidPubHex: bytesToHex(aid.publicKey),
@@ -269,6 +278,45 @@ export async function handleCreateDemoAccount(
     });
     return { status: 502, body: { error: "demo provisioning failed; retry with the same idempotency key" } };
   }
+}
+
+/**
+ * What a phone does at create (pq-suites §28.12, §31.6), for the demo account: its genesis once (the admin credential
+ * derived from the KEK), a slot reserved for this order, and the recipe's account pin and enrolment secret.
+ */
+async function reserveDemoSlot(
+  deps: DemoAccountProvisioningDeps,
+  a: { username: string; serverDomain: string; serial: string; umk: Uint8Array; expiresAt: number },
+): Promise<{ ok: true; recipe: Record<string, unknown> } | { ok: false; code: string }> {
+  const clock = deps.now ?? (() => Date.now());
+  const founder = deriveDemoAdminCredential(deps.demoIrkKek, a.username);
+  const secret = deriveDemoEnrolmentSecret(deps.demoIrkKek, a.username, a.serial);
+  const auth = { ...deps.authState, now: clock };
+  let accountId = await auth.store.accountIdFor(a.username);
+  if (!accountId) {
+    const rand = deps.random ?? randomBytes;
+    const g = founderGenesis({ accountId: bytesToHex(rand(16)), personId: bytesToHex(rand(16)), umk: a.umk, founder, issuedAt: clock() });
+    const stored = await storeGenesis(auth, a.username, g.hop);
+    if (!stored.ok) return { ok: false, code: stored.code };
+    accountId = stored.accountId;
+  }
+  const id = accountId;
+  let head = await loadAuthHead(auth.store, id);
+  const genesis = await auth.store.stateAt(id, 1);
+  if (!head || !genesis) return { ok: false, code: "auth-state-unknown" };
+  const credId = head.body.credentials[0]!.id;
+  const key = deriveJoinKey(secret).pub;
+  const held = head.body.slots?.find((s) => s.domain === a.serverDomain && s.enrolKey.id === key.id && s.expiresAt > clock());
+  if (!held) {
+    const now = clock();
+    const slots = reserveJoinSlots(head.body, { domain: a.serverDomain, enrolKey: key, expiresAt: a.expiresAt, unlockMode: "approve", signer: credId }, now);
+    const r = await handlePostAuthState(auth, id, { hops: [slotsChange(head, slots, { credId, secrets: founder }, now)] });
+    if (r.status !== 200) return { ok: false, code: String((r.body as { code?: string }).code ?? r.status) };
+    head = (await loadAuthHead(auth.store, id))!;
+  }
+  const pin = { accountId: id, genesisHash: genesis.stateHash, headVersion: head.body.version, headHash: head.stateHash };
+  const authPin = signRecipeAuthPin({ v: 1, ...pin, serverDomain: a.serverDomain, serial: a.serial, joinKeyId: key.id, issuedAt: clock() }, founder);
+  return { ok: true, recipe: { ...pin, authPin, enrollmentKeyHex: bytesToHex(secret) } };
 }
 
 export const _demoProvisioningInternals = { stableHex, PRIMARY_SCOPES };
@@ -317,6 +365,8 @@ export async function handleCleanupDemoAccount(
     }
     voiciCleanup = "failed";
   }
+  const accountId = await deps.authStates?.accountIdFor(username);
+  if (accountId) await deps.authStates!.deleteAccount(accountId);
   if (!(await deps.provisioning.cleanup(username, body.idempotencyKey))) {
     return conflict("demo cleanup target changed");
   }

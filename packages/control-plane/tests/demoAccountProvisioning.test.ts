@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { decryptAccountProfile, deriveAccountProfileKey, legacyPolicyState, verifyDeviceGrantPq, verifyPqKeyBinding, type DeviceScope } from "@flagship/protocol";
-import { InMemoryStorage } from "@flagship/storage";
+import { deriveJoinKey, verifyRecipeAuthPin, decryptAccountProfile, deriveAccountProfileKey, legacyPolicyState, verifyDeviceGrantPq, verifyPqKeyBinding, type DeviceScope } from "@flagship/protocol";
+import { InMemoryStorage, InMemoryAuthStateStorage } from "@flagship/storage";
 import { handleAccountResolve } from "../src/accountResolve.js";
 import { handleGetDemoUser, runDemoProvisioningPoller } from "../src/demoUsers.js";
 import {
@@ -8,7 +8,8 @@ import {
   handleCleanupDemoAccount,
   type DemoAccountProvisioningDeps,
 } from "../src/demoAccountProvisioning.js";
-import { deriveDemoUmk } from "../src/demoIdentity.js";
+import { deriveDemoEnrolmentSecret, deriveDemoUmk } from "../src/demoIdentity.js";
+import { loadAuthHead } from "../src/authStateService.js";
 
 const now = 1_900_000_000_000;
 const kek = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
@@ -30,6 +31,7 @@ function harness(createImpl?: () => Promise<{ serverId: string; ipv4: string | n
     authCodes: storage.authCodes,
     hetzner: { createServerWithUserData, findServerByName },
     demoIrkKek: kek,
+    authState: { store: new InMemoryAuthStateStorage(), replay: () => { throw new Error("no commands"); } },
     defaultRegion: "fsn1",
     defaultSize: "cpx11",
     now: () => now,
@@ -56,6 +58,21 @@ describe("atomic demo account provisioning", () => {
     expect(JSON.stringify(profile)).not.toContain(body.accountName);
     expect(decryptAccountProfile(profile!, deriveAccountProfileKey(deriveDemoUmk(kek, body.username))).displayName)
       .toBe(body.accountName);
+  });
+
+  it("founds the account history and reserves the box's slot, with the recipe pinned to it (pq-suites §28.12)", async () => {
+    const { deps, createServerWithUserData } = harness();
+    expect((await handleCreateDemoAccount(deps, body)).status).toBe(202);
+    const userData = (createServerWithUserData.mock.calls[0] as unknown as [{ userData: string }])[0].userData;
+    const blob = JSON.parse(Buffer.from(userData.split("install-blob.json")[1]!.match(/content: (\S+)/)![1]!, "base64").toString()) as Record<string, any>;
+    const accountId = (await deps.authState.store.accountIdFor(body.username))!;
+    const head = (await loadAuthHead(deps.authState.store, accountId))!;
+    const secret = deriveDemoEnrolmentSecret(kek, body.username, blob.authCode.serial);
+    expect(blob.enrollmentKeyHex).toBe(Buffer.from(secret).toString("hex"));
+    expect(blob.accountId).toBe(accountId);
+    expect(blob.headHash).toBe(head.stateHash);
+    expect(head.body.slots).toEqual([expect.objectContaining({ domain: blob.serverDomain, enrolKey: deriveJoinKey(secret).pub, unlockMode: "approve" })]);
+    expect(verifyRecipeAuthPin(blob.authPin, { serverDomain: blob.serverDomain, serial: blob.authCode.serial }, head, now)).toBe("ok");
   });
 
   it("signs the primary grant's hybrid companion and stores the admin root's binding (pq-suites.md §20)", async () => {

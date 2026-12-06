@@ -5019,6 +5019,7 @@ export async function tryControlPlane(
         authCodes: storage.authCodes,
         hetzner: demoCloud.client,
         demoIrkKek: hexDecode(env.DEMO_IRK_KEK),
+        authState: authStateDeps(storage, env),
         pqTrust: storage.pqTrust,
         defaultRegion: demoCloud.defaultRegion,
         defaultSize: demoCloud.defaultSize,
@@ -5043,6 +5044,7 @@ export async function tryControlPlane(
         provisioning: storage.demoAccountProvisioning,
         demos: storage.demoUsers,
         destroyServer: (serverId) => demoServers.destroyServer(serverId),
+        authStates: new D1AuthStateStorage(env.DB as D1Database),
         voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) },
         ...(demoDns ? {
           cleanupDns: async (username: string) => {

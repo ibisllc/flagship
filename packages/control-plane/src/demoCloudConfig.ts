@@ -315,6 +315,10 @@ flagship-tsx scripts/install-helper.ts gen-identity \\
 chmod 600 /var/flagship/identity/identity.priv.hex /boot/identity.pem
 SERVER_IDENTITY_PRIV_HEX="$(tr -d '\\n' < /var/flagship/identity/identity.priv.hex)"
 SERVER_IDENTITY_PUB_HEX="$(tr -d '\\n' < /var/flagship/identity/identity.pub.hex)"
+# The server join (pq-suites §28.12): the ML-DSA and receive-key seeds made now, for flagship-keyd to move in.
+for _seed in identity-mldsa identity-kem; do
+    (umask 077; head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \\n' > "/var/flagship/identity/$_seed.priv.hex")
+done
 report_phase downloading
 
 # 6b. Mint the IRK-signed entitlement bundle the daemon presents on
@@ -392,9 +396,14 @@ mkdir -p /etc/flagship
 # the phone-delegated key — a valid 32-byte pub, and it's NOT on the owner-verify
 # path (that's irkPublicKey). A malformed config fails closed (daemon falls back
 # to no-cfg), so this never blocks the cert/serving bring-up.
+# The account pin the recipe carries (pq-suites §28.5): the box runs its auth-state holder from it.
+ACCOUNT_PIN_JSON="$(jq -c 'if ((.accountId | type) == "string") and ((.genesisHash | type) == "string")
+    then {accountId, authGenesisHash: .genesisHash} + (if (.headVersion | type) == "number" then {authHeadVersion: .headVersion, authHeadHash: .headHash} else {} end)
+    else {} end' "$BLOB_JSON")"
 cat > /etc/flagship/config.json <<CFGEOF
 {"serverId":"$SERVER_DOMAIN","userId":"$USERNAME","bakPublicKey":"$PHONE_DELEGATED_PUBKEY","irkPublicKey":"$USER_IRK_PUB"${ownerAidConfigField}${adminRootConfigField}}
 CFGEOF
+jq -c --argjson pin "$ACCOUNT_PIN_JSON" '. + $pin' /etc/flagship/config.json > /etc/flagship/config.json.new && mv /etc/flagship/config.json.new /etc/flagship/config.json
 chmod 600 /etc/flagship/config.json
 # Sealing key (SWK). The daemon constructs the ServicePlatform — i.e. the whole
 # services / build / deploy / screens / vibe surface — ONLY when it has
@@ -490,6 +499,15 @@ curl -fsS -X POST -H "content-type: application/json" \
     --data @/run/register-payload.json \
     "$REGISTRATION_URL"
 CTRL_BASE=$(echo "$REGISTRATION_URL" | sed 's|/api/server/register$||')
+# The server join (pq-suites §28.12): fill the slot reserved for this order, so the account history holds this box's
+# keys. Without it the box takes no owner command.
+if [ -n "$(jq -r '.enrollmentKeyHex // empty' /var/flagship/install-blob.json)" ]; then
+    flagship-tsx scripts/install-helper.ts join-server "\${ID_ARGS[@]}" \\
+        --control-plane "$CTRL_BASE" --username "$USERNAME" --server-domain "$SERVER_DOMAIN" \\
+        --blob /var/flagship/install-blob.json --wait-ms 300000 \\
+        && date > /var/flagship/server-joined.flag \\
+        || echo "[register] WARNING: the server did not join the account"
+fi
 # The account's copy of the disk key (pq-suites.md §31.2): sealed to the recipient of the account's verified
 # authorization state (the recipe pins its genesis). Best effort on a demo box: without a pinned account the box
 # keeps no copy on .com and logs why.
