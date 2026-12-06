@@ -460,6 +460,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * name is open to everyone. During the window a name whose `<name>.com` is
    * registered is reserved for that domain's holder.
    */
+  /** "1": a real account may register an RCK only by a `com.rck-register` command (Q01 P34). */
+  COM_REQUIRE_COMMAND_AUTH?: string;
   DIBS_WINDOW_START?: string;
   DIBS_WINDOW_END?: string;
   DB?: D1Database;
@@ -1979,7 +1981,7 @@ export async function tryControlPlane(
   if (method === "GET" && (m = path.match(ROUTE_RE.SERVER_LOOKUP))) {
     return finish(
       await handleServerLookup(
-        { authCodes: storage.authCodes, servers: storage.servers },
+        { authCodes: storage.authCodes, servers: storage.servers, ...(storage.pqTrust ? { pqTrust: storage.pqTrust } : {}) },
         decodeURIComponent(m[1]!),
       ),
     );
@@ -2423,6 +2425,8 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           grants: storage.deviceCapabilityGrants,
           apex: env.SERVICES_APEX,
+          authState: authStateDeps(storage, env),
+          requireCommand: env.COM_REQUIRE_COMMAND_AUTH === "1",
         },
         await readJson(request),
       ),

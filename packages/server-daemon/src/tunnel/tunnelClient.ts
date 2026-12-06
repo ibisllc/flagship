@@ -56,6 +56,7 @@ import {
   serviceEntitlementCertId,
   rootEntitlementCertId,
   signTunnelHelloV2,
+  signTunnelHelloV3,
   type ServiceEntitlement,
   type Bytes,
   type Keypair,
@@ -167,7 +168,13 @@ export interface TunnelClientOptions {
    * pod can pick up rotated certs on the fly. The serverId for HELLO
    * is taken from `bundle.rootEntitlement.podCanonical`.
    */
-  getEntitlements: () => EntitlementBundle | Promise<EntitlementBundle>;
+  getEntitlements?: () => EntitlementBundle | Promise<EntitlementBundle>;
+  /**
+   * The hybrid hello (pq-suites.md §36). While `ready()` is true (`.com` holds the STK's hybrid binding and keyd signs
+   * with both keys) the HELLO is version 3: no certificates, one statement signed by the STK's two keys. Otherwise the
+   * version 2 hello from `getEntitlements` is sent, as before.
+   */
+  hybridHello?: { serverId: string; stkPubHex: string; signHybrid: (msg: Bytes) => Bytes; /** The box-stk binding as `.com` holds it; the relay checks it against what `.com` committed. */ binding: () => unknown; ready: () => boolean; /** Set when a relay refused version 3 as unsupported; version 2 is used from then on (when there is a bundle). */ unsupported?: boolean };
   /** Given an SNI hostname, return the local backend to forward to. */
   resolveBackend: BackendResolver;
   /**
@@ -430,14 +437,42 @@ export function startTunnelClient(opts: TunnelClientOptions): TunnelClient {
     }
   }
 
+  let sentV3 = false;
   async function sendHello(): Promise<void> {
-    const bundle = await opts.getEntitlements();
+    const hybrid = opts.hybridHello?.ready() && !(opts.hybridHello.unsupported && opts.getEntitlements) ? opts.hybridHello : null;
+    sentV3 = hybrid !== null;
+    if (!hybrid && !opts.getEntitlements) throw new Error("tunnel client requires `getEntitlements` or a ready `hybridHello`");
+    const bundle = hybrid ? null : await opts.getEntitlements!();
     const nonce = new Uint8Array(32);
     crypto.getRandomValues(nonce);
     lastHelloNonce = nonce;
     let issuedAt = Date.now();
     if (issuedAt <= lastIssuedAt) issuedAt = lastIssuedAt + 1;
     lastIssuedAt = issuedAt;
+    if (hybrid) {
+      const serverId = hybrid.serverId.toLowerCase();
+      const env = signTunnelHelloV3({ serverId, nonce, issuedAt }, hybrid.stkPubHex.toLowerCase(), hybrid.signHybrid);
+      send({
+        streamId: 0,
+        type: FRAME_HELLO,
+        payload: new TextEncoder().encode(
+          JSON.stringify({
+            version: 3,
+            serverId,
+            nonce: bytesToHex(nonce),
+            issuedAt,
+            signature: env.signature,
+            binding: hybrid.binding(),
+            ...(opts.onDrain || opts.mesh
+              ? { capabilities: [...(opts.onDrain ? [CAPABILITY_DRAIN_V1] : []), ...(opts.mesh ? [CAPABILITY_MESH_V1] : [])] }
+              : {}),
+            ...servingFields(),
+          }),
+        ),
+      });
+      return;
+    }
+    if (!bundle) throw new Error("no entitlement bundle");
     const rootCertId = await rootEntitlementCertId(bundle.rootEntitlement);
     const appCertId = bundle.serviceEntitlement
       ? await serviceEntitlementCertId(bundle.serviceEntitlement)
@@ -621,6 +656,8 @@ export function startTunnelClient(opts: TunnelClientOptions): TunnelClient {
           announceTimer = setIntervalFn(announceMailboxes, 60 * 60_000);
         }
       } else {
+        // A relay that predates version 3 answers "HELLO version must be 2": use the certificates from now on.
+        if (sentV3 && opts.hybridHello && /version must be 2|hybrid hello is not supported/.test(body.reason ?? "")) opts.hybridHello.unsupported = true;
         rejectReady(new Error(body.reason ?? "HELLO_ACK rejected"));
         if (!meshHandled) {
           meshHandled = true;
@@ -1083,7 +1120,8 @@ export function superviseTunnelClient(
       hubUrl: url,
       ...(opts.sign ? { sign: opts.sign } : {}),
       ...(opts.signingKey ? { signingKey: opts.signingKey } : {}),
-      getEntitlements: opts.getEntitlements,
+      ...(opts.getEntitlements ? { getEntitlements: opts.getEntitlements } : {}),
+      ...(opts.hybridHello ? { hybridHello: opts.hybridHello } : {}),
       resolveBackend: opts.resolveBackend,
       onDomainGranted: opts.onDomainGranted,
       onHelloAckTrust: opts.onHelloAckTrust,

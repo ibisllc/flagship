@@ -1120,6 +1120,21 @@
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
+      "check": "test-vectors",
+      "key": "swift:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:tunnel-hello-v3",
+      "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
+    },
+    {
       "check": "signed-tags",
       "key": "ios:flagship/auto-unlock-lease/v3",
       "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."

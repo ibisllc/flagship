@@ -42,6 +42,13 @@ pub struct AppGrant {
     pub routes: Vec<GrantRoute>,
 }
 
+/// What a version 3 (hybrid) hello adds: the box's hybrid signature and its `box-stk` binding as sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HelloV3 {
+    pub signature_hex: String,
+    pub binding: Value,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedHello {
     pub server_id: String,
@@ -55,6 +62,8 @@ pub struct ParsedHello {
     pub issued_at: f64,
     pub signature_hex: String,
     pub app_grants: Vec<AppGrant>,
+    /// `Some` for version 3: the entitlement fields above are then placeholders the hub fills from `.com`'s answer.
+    pub v3: Option<HelloV3>,
     /// Extension capabilities the box offers (`stream-credit-v1`, `drain-v1`). Not covered
     /// by the STK signature: only ever used to enable features both ends implement.
     pub capabilities: Vec<String>,
@@ -194,7 +203,8 @@ pub fn parse_hello(payload: &[u8]) -> Result<ParsedHello, &'static str> {
         return Err("HELLO version must be 2");
     }
     let o = v.as_object().ok_or("HELLO not object")?;
-    if num(o.get("version")) != Some(2.0) {
+    let version = num(o.get("version"));
+    if version != Some(2.0) && version != Some(3.0) {
         return Err("HELLO version must be 2");
     }
     let server_id = o
@@ -206,6 +216,9 @@ pub fn parse_hello(payload: &[u8]) -> Result<ParsedHello, &'static str> {
         .filter(|n| n.is_finite())
         .ok_or("HELLO.issuedAt must be a number")?;
     let nonce = hex_ok(o.get("nonce"), 64).ok_or("HELLO.nonce must be 32-byte hex")?;
+    if version == Some(3.0) {
+        return parse_v3(o, server_id, issued_at, nonce, &v);
+    }
     let signature = hex_ok(o.get("signature"), 128).ok_or("HELLO.signature must be 64-byte hex")?;
     let re = o
         .get("rootEntitlement")
@@ -277,10 +290,59 @@ pub fn parse_hello(payload: &[u8]) -> Result<ParsedHello, &'static str> {
         issued_at,
         signature_hex: signature,
         app_grants,
+        v3: None,
         capabilities,
         serving_admin_key: hex_ok(o.get("servingAdminKey"), 64),
         serving_policy: o.get("servingPolicy").filter(|p| p.is_object()).cloned(),
         raw: v.clone(),
+    })
+}
+
+fn capabilities_of(o: &Map<String, Value>) -> Vec<String> {
+    o.get("capabilities")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Version 3 (`tunnelHub.ts` `parseHello`): no entitlements; the hub learns the account, name and key from `.com`.
+fn parse_v3(
+    o: &Map<String, Value>,
+    server_id: &str,
+    issued_at: f64,
+    nonce: String,
+    raw: &Value,
+) -> Result<ParsedHello, &'static str> {
+    let sig = o
+        .get("signature")
+        .and_then(Value::as_str)
+        .filter(|s| s.len() == flagship_crypto::sig::SIGNATURE_LEN * 2 && is_lower_hex(s, s.len()))
+        .ok_or("HELLO.signature must be a hybrid signature in hex")?;
+    Ok(ParsedHello {
+        server_id: server_id.to_owned(),
+        root_entitlement: RootEntitlement {
+            username: String::new(),
+            pod_pub_key_hex: String::new(),
+            pod_canonical: server_id.to_lowercase(),
+            issued_at,
+        },
+        root_entitlement_sig_hex: String::new(),
+        root_entitlement_cert_id: String::new(),
+        service_entitlement: None,
+        service_entitlement_sig_hex: None,
+        service_entitlement_cert_id: String::new(),
+        nonce_hex: nonce,
+        issued_at,
+        signature_hex: String::new(),
+        app_grants: Vec::new(),
+        v3: Some(HelloV3 {
+            signature_hex: sig.to_owned(),
+            binding: o.get("binding").cloned().unwrap_or(Value::Null),
+        }),
+        capabilities: capabilities_of(o),
+        serving_admin_key: hex_ok(o.get("servingAdminKey"), 64),
+        serving_policy: o.get("servingPolicy").filter(|p| p.is_object()).cloned(),
+        raw: raw.clone(),
     })
 }
 
@@ -350,6 +412,9 @@ pub fn structural_checks(
             "HELLO issuedAt is stale or in the future",
             1008,
         ));
+    }
+    if h.v3.is_some() {
+        return Ok(());
     }
     if h.server_id.to_lowercase() != h.root_entitlement.pod_canonical {
         return Err(AuthFailure::new(

@@ -928,7 +928,31 @@ impl Session {
         trust
     }
 
-    async fn admit(&self, h: &ParsedHello) -> Result<Vec<String>, AuthFailure> {
+    async fn admit(&self, h: &mut ParsedHello) -> Result<Vec<String>, AuthFailure> {
+        if let Some(v3) = &h.v3 {
+            // v3 carries no entitlements: the name gives the account, the binding names the key the authority checks
+            // against `.com`'s registration.
+            let apex = &self.ctx.cfg.apex;
+            let id = h.server_id.to_lowercase();
+            if !hello::pod_canonical_shape_ok(&id, apex) {
+                return Err(AuthFailure::new(
+                    "serverId is not a valid pod name under the data-plane apex",
+                    1008,
+                ));
+            }
+            let user = hello::middle_label(&id, apex)
+                .ok_or_else(|| AuthFailure::new("serverId does not live in a user zone", 1008))?;
+            let key = v3
+                .binding
+                .get("ed25519PubHex")
+                .and_then(serde_json::Value::as_str)
+                .filter(|k| crate::json::is_lower_hex(k, 64))
+                .ok_or_else(|| AuthFailure::new("hybrid hello refused: hello-binding", 1008))?
+                .to_owned();
+            h.root_entitlement.username = user;
+            h.root_entitlement.pod_pub_key_hex = key;
+        }
+        let h = &*h;
         hello::structural_checks(
             h,
             now_ms(),
@@ -1057,14 +1081,14 @@ impl Session {
             self.ack(false, Some("expected HELLO as first frame"), None, &[]);
             return Step::Close(1002, "no HELLO".into());
         }
-        let h = match hello::parse_hello(&f.payload) {
+        let mut h = match hello::parse_hello(&f.payload) {
             Ok(h) => h,
             Err(r) => {
                 self.ack(false, Some(r), None, &[]);
                 return Step::Close(1002, "bad HELLO".into());
             }
         };
-        let canonicals = match self.admit(&h).await {
+        let canonicals = match self.admit(&mut h).await {
             Ok(c) => c,
             Err(e) => {
                 self.ack(false, Some(&e.reason), None, &[]);
@@ -1153,7 +1177,7 @@ impl Session {
     }
 
     async fn on_hello_refresh(&mut self, pc: &str, payload: &[u8]) -> Step {
-        let h = match hello::parse_hello(payload) {
+        let mut h = match hello::parse_hello(payload) {
             Ok(h) => h,
             Err(r) => {
                 self.ack(false, Some(r), None, &[]);
@@ -1173,7 +1197,7 @@ impl Session {
             );
             return Step::Continue;
         }
-        let canonicals = match self.admit(&h).await {
+        let canonicals = match self.admit(&mut h).await {
             Ok(c) => c,
             Err(e) if e.reason == "replaced" => {
                 self.ack(false, Some("replaced"), None, &[]);

@@ -107,6 +107,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/box-claim-receipt/v1",
   // The server join (pq-suites.md §28.12): the box signs its own `server-join` hop. Hybrid only, the "server" role only.
   "flagship/server-join/v1",
+  // The tunnel hello (pq-suites.md §36): the box proves at the relay that it is the server `.com` registered. Hybrid only.
+  "flagship/tunnel-hello/v3",
   // Older peer-backup messages that predate the tag convention.
   "pb-put",
   "pb-resp",
@@ -124,6 +126,7 @@ export const HYBRID_ONLY_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/box-claim-receipt/v1",
   "flagship/app-sync-crown-request/v1",
   "flagship/server-join/v1",
+  "flagship/tunnel-hello/v3",
 ]);
 
 /** The only workload-key derivations keyd hands to the daemon (both unsalted). */
@@ -234,6 +237,19 @@ export function checkSign(
     const parts = new TextDecoder().decode(msg).split("|");
     if (parts.length !== 4 || parts[1] !== "server" || !/^[0-9a-f]{32}$/.test(parts[2]!) || !/^[0-9a-f]{64}$/.test(parts[3]!)) {
       throw new KeydError("forbidden", "a server join names one account and one state, as the box");
+    }
+  }
+  if (purpose === "flagship/tunnel-hello/v3") {
+    // tag|<server domain>|<stk pub 64 hex>|<nonce 64 hex>|<issuedAt ms>: one hello, for this box's own key.
+    const parts = new TextDecoder().decode(msg).split("|");
+    if (
+      parts.length !== 5 ||
+      !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(parts[1]!) ||
+      parts[2] !== publicKeyHex ||
+      !/^[0-9a-f]{64}$/.test(parts[3]!) ||
+      !/^(?:0|[1-9][0-9]{0,15})$/.test(parts[4]!)
+    ) {
+      throw new KeydError("forbidden", "a tunnel hello names one server and this box's own key");
     }
   }
   if (purpose === "flagship/rescue-hello/v1") {

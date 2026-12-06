@@ -47,6 +47,10 @@ import {
   verifyServiceGrant,
   verifyRootEntitlement,
   verifyTunnelHelloV2,
+  verifyTunnelHelloV3,
+  verifyHelloBinding,
+  legacyPolicyState,
+  HYBRID_SIG_LEN,
   type ServiceEntitlement,
   type ServiceGrant,
   type ServiceGrantRoute,
@@ -144,6 +148,13 @@ export interface TunnelHubOptions {
    * If omitted, STK signature verification is SKIPPED (v0 dev only).
    */
   authLookup?: TunnelAuthLookup;
+  /**
+   * What `.com` (or the relay log) commits to for a server's hybrid STK key: the SHA-256 of its ML-DSA public key, hex
+   * (pq-suites.md §36). A version 3 hello carries its binding and is accepted only when that key is the committed one;
+   * once a server has a commitment, its version 2 hello is refused (`hybrid-required`). `null` means none on file.
+   * Without this lookup version 3 is refused and version 2 behaves as before.
+   */
+  bindingLookup?: (serverId: string) => Promise<string | null>;
   /**
    * Required in production: supplies the account IRK for service
    * entitlements, grants, and the legacy RootEntitlement fallback. Tests pass
@@ -871,6 +882,8 @@ interface ParsedHelloV2 {
   nonce: Bytes;
   issuedAt: number;
   signature: Bytes;
+  /** A version 3 hello: the hybrid signature (hex) and no certificates; `authenticateHello` fills the identity in. */
+  v3?: { signatureHex: string; binding: unknown };
   /**
    * Optional list of AppGrants the daemon also presents (#6). Each
    * grant carries its IRK signature; the hub verifies it against the
@@ -908,7 +921,7 @@ function parseHello(payload: Uint8Array): HelloParse {
   }
   if (typeof obj !== "object" || obj === null) return { ok: false, reason: "HELLO not object" };
   const o = obj as Record<string, unknown>;
-  if (o.version !== 2) return { ok: false, reason: "HELLO version must be 2" };
+  if (o.version !== 2 && o.version !== 3) return { ok: false, reason: "HELLO version must be 2 or 3" };
   if (typeof o.serverId !== "string" || !o.serverId.length) {
     return { ok: false, reason: "HELLO.serverId missing" };
   }
@@ -917,6 +930,28 @@ function parseHello(payload: Uint8Array): HelloParse {
   }
   if (typeof o.nonce !== "string" || !/^[0-9a-f]{64}$/.test(o.nonce)) {
     return { ok: false, reason: "HELLO.nonce must be 32-byte hex" };
+  }
+  if (o.version === 3) {
+    if (typeof o.signature !== "string" || o.signature.length !== HYBRID_SIG_LEN * 2 || !/^[0-9a-f]+$/.test(o.signature)) {
+      return { ok: false, reason: "HELLO.signature must be a hybrid signature in hex" };
+    }
+    const id = o.serverId.toLowerCase();
+    return {
+      ok: true,
+      serverId: o.serverId,
+      rootEntitlement: { username: "", podPubKey: new Uint8Array(32), podCanonical: id, issuedAt: o.issuedAt },
+      rootEntitlementSig: new Uint8Array(64),
+      rootEntitlementCertId: "",
+      serviceEntitlement: null,
+      serviceEntitlementSig: null,
+      serviceEntitlementCertId: "",
+      nonce: hexToBytes(o.nonce),
+      issuedAt: o.issuedAt,
+      signature: new Uint8Array(0),
+      v3: { signatureHex: o.signature, binding: o.binding },
+      appGrants: [],
+      ...helloExtras(o),
+    };
   }
   if (typeof o.signature !== "string" || !/^[0-9a-f]{128}$/.test(o.signature)) {
     return { ok: false, reason: "HELLO.signature must be 64-byte hex" };
@@ -995,6 +1030,13 @@ function parseHello(payload: Uint8Array): HelloParse {
     issuedAt: o.issuedAt,
     signature: hexToBytes(o.signature),
     appGrants,
+    ...helloExtras(o),
+  };
+}
+
+/** The fields both hello versions carry outside the signed statement. */
+function helloExtras(o: Record<string, unknown>): Pick<ParsedHelloV2, "capabilities" | "servingAdminKey" | "servingPolicy" | "servingLeases"> {
+  return {
     capabilities: Array.isArray(o.capabilities)
       ? o.capabilities
           .slice(0, MAX_OFFERED_CAPABILITIES)
@@ -1127,6 +1169,45 @@ function parseServiceEntitlement(o: unknown): { ok: true; value: ServiceEntitlem
   };
 }
 
+/**
+ * A version 3 hello: no certificates. The account and the keys come from `.com`'s registration of the server (made by a
+ * command from a credential holding `admin`); the box proves itself with one fresh statement signed by both halves of
+ * its STK. The relay checks the registered STK, the server's verified binding and the hybrid signature.
+ */
+async function authenticateHelloV3(
+  hello: ParsedHelloV2,
+  v3: { signatureHex: string; binding: unknown },
+  opts: TunnelHubOptions,
+  now: () => number,
+): Promise<{ ok: true; validatedGrants: ServiceGrant[] } | { ok: false; reason: string; closeCode: number }> {
+  const refuse = (reason: string, closeCode = 1008) => ({ ok: false as const, reason, closeCode });
+  const id = hello.serverId.toLowerCase();
+  if (!opts.authLookup || !opts.bindingLookup) return refuse("hybrid hello is not supported here");
+  if (!podCanonicalShapeOk(id, opts.apex)) return refuse("serverId is not a valid pod name under the data-plane apex");
+  const user = extractMiddleLabel(id, opts.apex);
+  if (!user) return refuse("serverId does not live in a user zone");
+  const stkPub = await opts.authLookup(id);
+  if (!stkPub) return refuse("serverId not registered with .com");
+  const digestHex = await opts.bindingLookup(id);
+  if (!digestHex) return refuse("no hybrid binding on file");
+  const stkHex = bytesToHex(stkPub);
+  try {
+    const binding = verifyHelloBinding(v3.binding, { serverId: id, stkEd25519PubHex: stkHex, digestHex, now: now() });
+    verifyTunnelHelloV3({
+      hello: { serverId: id, nonce: hello.nonce, issuedAt: hello.issuedAt },
+      envelope: { suite: "hybrid-ed25519-mldsa65/v1", signature: v3.signatureHex },
+      stkEd25519PubHex: stkHex,
+      binding,
+      policy: legacyPolicyState({ kind: "installation", id }),
+      now: now(),
+    });
+  } catch (e) {
+    return refuse(`hybrid hello refused: ${(e as { code?: string }).code ?? "invalid"}`);
+  }
+  hello.rootEntitlement = { username: user, podPubKey: stkPub, podCanonical: id, issuedAt: hello.issuedAt };
+  return { ok: true, validatedGrants: [] };
+}
+
 async function authenticateHello(
   hello: ParsedHelloV2,
   opts: TunnelHubOptions,
@@ -1139,6 +1220,11 @@ async function authenticateHello(
   const age = now() - hello.issuedAt;
   if (age > maxHelloAgeMs || age < -60_000) {
     return { ok: false, reason: "HELLO issuedAt is stale or in the future", closeCode: 1008 };
+  }
+  if (hello.v3) return authenticateHelloV3(hello, hello.v3, opts, now);
+  // Downgrade rule (pq-suites.md §36): a server whose hybrid binding `.com` holds speaks version 3 only.
+  if (opts.bindingLookup && (await opts.bindingLookup(hello.serverId.toLowerCase()))) {
+    return { ok: false, reason: "hybrid-required", closeCode: 1008 };
   }
   // serverId must match the rootEntitlement's podCanonical (the pod's
   // own URL is the only thing it can serverId-as).

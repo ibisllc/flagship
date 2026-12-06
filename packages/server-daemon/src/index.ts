@@ -1632,6 +1632,8 @@ async function main(): Promise<void> {
   const stkHybridRef: { current: ((msg: Uint8Array) => Uint8Array) | null } = { current: null };
   // The box's side of the PQ session (pqChannel.ts): its verified STK binding and keyd's signer.
   const stkPqIdentityRef: { current: PqSessionIdentity | null } = { current: null };
+  // The same binding as it travels: the hybrid tunnel hello carries it (pq-suites.md §36).
+  const stkBindingWireRef: { current: unknown } = { current: null };
   if (env.controlPlaneBaseUrl) {
     const base = env.controlPlaneBaseUrl;
     const serverDomain = env.serverFqdn;
@@ -1658,6 +1660,7 @@ async function main(): Promise<void> {
           } else {
             console.warn("[pq] keyd holds no receive key: the owner's SWK, CGK and re-keys cannot reach this box");
           }
+          stkBindingWireRef.current = r.wire;
           stkPqIdentityRef.current = { binding: r.binding, sign: (_purpose, payload) => stkHybrid(payload) };
         } catch (e) {
           console.warn(`[pq] STK key binding not checked: ${(e as Error).message}`);
@@ -2656,6 +2659,17 @@ async function main(): Promise<void> {
       wildcard: env.wildcard,
       dataDir,
       entitlements: () => entitlementBundle,
+      ...(keyd?.pqPublicKeyHex() && process.env.FLAGSHIP_HYBRID_HELLO !== "0"
+        ? {
+            hybridHello: {
+              serverId: env.serverFqdn,
+              stkPubHex: Buffer.from(identityKeypair.publicKey).toString("hex"),
+              signHybrid: (m: Uint8Array) => keyd.signHybridAsBox(m),
+              binding: () => stkBindingWireRef.current,
+              ready: () => stkPqIdentityRef.current !== null && stkBindingWireRef.current !== null,
+            },
+          }
+        : {}),
       ...(peerEngine
         ? { peerMail: { announcements: (relayId?: string) => peerEngine.mailboxAnnouncements(relayId), onMail: (id: string, e: Uint8Array) => peerEngine.handleMail(id, e) } }
         : {}),
