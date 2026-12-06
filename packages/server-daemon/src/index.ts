@@ -44,6 +44,7 @@ import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js"
 import { StrangerDirectController } from "./transport/strangerDirect.js";
 import { fetchUdpEchoEndpoints, pinnedOverlayBinary } from "./transport/overlayUdp.js";
 import { buildRescue } from "./rescue/rescue.js";
+import { CredentialFirstSeen } from "./rescue/firstSeen.js";
 import { exportNotice } from "./rescue/exportNotice.js";
 import { DeviceRevocations, type SignedRevocation } from "./deviceRevocations.js";
 import { makeRelayTrustExceptionResolver } from "./relayTrustExceptions.js";
@@ -336,7 +337,7 @@ import { buildRestoreMergeService, restoringPage } from "./serverArchive/merge/s
 import { SAVED_DATA_FILE, SavedBackups } from "./serverArchive/saved.js";
 import { legacyOrigin } from "./appLineage.js";
 import { authorizeRestoreOrder } from "./serverArchive/merge/authorize.js";
-import { parseServiceId as parseServiceIdForMerge } from "@flagship/protocol";
+import { parseServiceId as parseServiceIdForMerge, TAG_RESCUE_HISTORY, verifyCredentialSignature } from "@flagship/protocol";
 import { orgNewestRingFor, type OrgKeyRings } from "@flagship/protocol";
 import { verifyNameChange, type NameChange } from "@flagship/protocol";
 import { buildRestoreWait, type RestoreWait } from "./serverArchive/restoreWait.js";
@@ -498,6 +499,8 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
 const doorbellRef: { current: Doorbell | null } = { current: null };
 /** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
 const authStateRef: { current: RunningAuthState | null } = { current: null };
+/** When this box first saw each credential (rescue's 24-hour cooling of a newly enrolled admin). */
+const rescueFirstSeenRef: { current: CredentialFirstSeen | null } = { current: null };
 /** Set once the box's keys are loaded; until then no entry in the state is recognised as this box. */
 const ownStkRef: { current: OwnServerKeys | null } = { current: null };
 /** The `server.restore` commands the box gate has verified, waiting for their key envelopes (Q01 P24). */
@@ -5600,6 +5603,9 @@ async function wireRuntimeSurfaces(deps: {
   runtime.setDownloadTracker((req, cancel, label) => trackWork(req, label, () => cancel("session ended")));
   // The owner's way in when `.com` is gone (docs/data-sovereignty.md): a `server.rescue` command checked by the box's own
   // gate on its last confirmed head, bound to this box's own certificate, no call to anyone (Q01 P29c).
+  const rescueFirstSeen = new CredentialFirstSeen({ dataDir: process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship", now: () => trustedNow(), log: (m) => console.warn(m) });
+  await rescueFirstSeen.load();
+  rescueFirstSeenRef.current = rescueFirstSeen;
   const rescue =
     cfg && env.serverFqdn
       ? buildRescue({
@@ -5608,6 +5614,26 @@ async function wireRuntimeSurfaces(deps: {
         signHybridAsBox: deps.stkHybridSigner,
         certSha256: () => (liveCertPemRef.current ? leafCertSha256(liveCertPemRef.current) : null),
         submit: (command) => commandRouterRef.current?.submit(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
+        firstSeenAt: (id) => {
+          const h = authStateRef.current?.holder.head();
+          if (h) void rescueFirstSeen.observe(h);
+          return rescueFirstSeen.firstSeenAt(id);
+        },
+        history: (after, limit) => {
+          const h = authStateRef.current?.holder;
+          const chain = h?.chain();
+          const head = h?.head();
+          if (!chain || !head) return null;
+          return { headVersion: head.body.version, after, entries: chain.slice(after, after + limit), more: chain.length > after + limit };
+        },
+        verifyRequester: (payload, sig) => {
+          const st = authStateRef.current?.holder.commandState();
+          if (!st) return false;
+          const id = (sig as { cred?: unknown } | null)?.cred;
+          const entry = st.head.body.credentials.find((c) => c.id === id && (c.expiresAt === undefined || trustedNow() <= c.expiresAt));
+          const keys = entry ? st.records[entry.recordHash] : undefined;
+          return keys !== undefined && verifyCredentialSignature(keys, TAG_RESCUE_HISTORY, payload, sig) === "ok";
+        },
         archive: serverArchiveService,
         apps: () => (runtime.servicePlatform?.list() ?? []).map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
         appStates: (ids) => rescueAppStatus.statuses(ids),
@@ -6419,6 +6445,7 @@ async function wireOwnerHandlers(deps: {
         readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
         repoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship",
         keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
+        onAcceptedHead: (st) => void rescueFirstSeenRef.current?.observe(st),
         stkHybridPub: () => {
           if (!(deps.custodian instanceof KeydCustodian)) return null;
           const ml = deps.custodian.pqPublicKeyHex();

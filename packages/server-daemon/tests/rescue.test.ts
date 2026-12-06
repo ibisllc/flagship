@@ -31,9 +31,12 @@ import {
   rescueHelloCanonicalBytes,
   rescueHelloDigest,
   rescueHelloFromBody,
+  rescueHistoryBytes,
+  TAG_RESCUE_HISTORY,
   signCommand,
   signInstallService,
   stateHash,
+  verifyCredentialSignature,
   verifyCriticalSignature,
   verifyInstallService,
   type CommandUnsigned,
@@ -45,7 +48,7 @@ import { BoxCommandRouter, serverIdForDomain } from "../src/commandRoute.js";
 import { exportNotice } from "../src/rescue/exportNotice.js";
 import type { PhoneAlert } from "../src/phoneAlerts.js";
 import { FilePairedSessionStore } from "../src/pairedSessionStore.js";
-import { buildRescue, RESCUE_SESSION_TTL_MS } from "../src/rescue/rescue.js";
+import { buildRescue, RESCUE_ADMIN_COOLING_MS, RESCUE_SESSION_TTL_MS } from "../src/rescue/rescue.js";
 import { buildServerArchiveService } from "../src/serverArchive/service.js";
 import { RestoreAuthorizations } from "../src/serverArchive/restoreAuth.js";
 import { AppCopyOps } from "../src/appCopy/ops.js";
@@ -194,7 +197,7 @@ function commandFor(c: Chain, by: Cred, op: string, payload: Record<string, unkn
 }
 
 /** A box: real TLS in front of the daemon's own screens handler; the owner's admin phone and a member phone are in the chain. */
-async function startBox(opts: { expiredCert?: boolean; hybridHello?: boolean } = {}): Promise<Rig> {
+async function startBox(opts: { expiredCert?: boolean; hybridHello?: boolean; firstSeen?: (id: string) => number | null } = {}): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), "rescue-"));
   const chain = new Chain(T0);
   chain.change({ credentials: [chain.entry(chain.admin, ["admin", "order:lifecycle", "unlock:*"]), chain.entry(chain.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
@@ -220,6 +223,18 @@ async function startBox(opts: { expiredCert?: boolean; hybridHello?: boolean } =
     signAsBox: (m) => box.signAsBox(m),
     certSha256: () => leafCertSha256(tlsMaterial.cert),
     submit: (command) => router.submit(command),
+    firstSeenAt: opts.firstSeen ?? (() => clock - RESCUE_ADMIN_COOLING_MS - 1),
+    history: (after, limit) => {
+      const c = holder.chain();
+      const h = holder.head();
+      return c && h ? { headVersion: h.body.version, after, entries: c.slice(after, after + limit), more: c.length > after + limit } : null;
+    },
+    verifyRequester: (payload, sig) => {
+      const st = holder.commandState();
+      const entry = st?.head.body.credentials.find((c) => c.id === (sig as { cred?: string } | null)?.cred);
+      const keys = entry ? st?.records[entry.recordHash] : undefined;
+      return keys !== undefined && verifyCredentialSignature(keys, TAG_RESCUE_HISTORY, payload, sig) === "ok";
+    },
     archive: svc,
     apps: () => platform.list().map((a) => ({ serviceId: a.serviceId, name: a.manifest.name })),
     appStates: async (ids) => new Map(ids.map((id) => [id, stopped.has(id) ? ("stopped" as const) : ("running" as const)])),
@@ -460,6 +475,48 @@ describe("rescue session with .com unreachable", () => {
     expect(stale.reply.status).toBeGreaterThanOrEqual(400);
     expect(stale.reply.json.reason ?? stale.reply.json.code).toBeTruthy();
     expect(rig.rescue.openSessions()).toBe(0);
+  });
+
+  it("an admin added less than 24 hours ago, or one the box has never seen, cannot open a session; the same one can after the cooling", async () => {
+    let seen: number | null = clock - RESCUE_ADMIN_COOLING_MS + 1000;
+    rig = await startBox({ firstSeen: () => seen });
+    const cooling = await openSession(rig);
+    expect(cooling.reply.status).toBe(403);
+    expect(cooling.reply.json.reason ?? cooling.reply.json.code).toBe("admin-cooling");
+    expect(rig.rescue.openSessions()).toBe(0);
+    seen = null;
+    expect((await openSession(rig)).reply.status).toBe(403);
+    seen = clock - RESCUE_ADMIN_COOLING_MS;
+    const ok = await openSession(rig);
+    expect(ok.reply.status).toBe(200);
+    expect(rig.rescue.openSessions()).toBe(1);
+  });
+
+  it("serves the accepted history to a device of the account before any session, and to nobody else", async () => {
+    rig = await startBox();
+    const h = await request(rig.port, "POST", "/api/rescue/hello", { body: { clientNonce: nonce() } });
+    const hello = rescueHelloFromBody(h.json.hello, FQDN)!;
+    const exchange = { clientNonce: hello.clientNonce, boxNonce: hello.boxNonce, issuedAt: hello.issuedAt };
+    const sign = (by: Cred, after: number) => {
+      const sk = new Uint8Array(64);
+      sk.set(by.secret.subarray(0, 32), 0);
+      sk.set(by.secret.subarray(32), 32);
+      const sg = hybridSign(sk, TAG_RESCUE_HISTORY, rescueHistoryBytes(rescueHelloDigest(hello), after));
+      return { cred: by.id, ed: Buffer.from(sg.subarray(0, 64)).toString("hex"), mldsa: Buffer.from(sg.subarray(64)).toString("hex") };
+    };
+    const member = await request(rig.port, "POST", "/api/rescue/history", { body: { exchange, after: 0, sig: sign(rig.chain.member, 0) } });
+    expect(member.status).toBe(200);
+    expect(member.json.headVersion).toBe(rig.chain.head.body.version);
+    expect(member.json.entries.length).toBe(rig.chain.head.body.version);
+    const above = await request(rig.port, "POST", "/api/rescue/history", { body: { exchange, after: 1, sig: sign(rig.chain.member, 1) } });
+    expect(above.json.entries.length).toBe(rig.chain.head.body.version - 1);
+    // A signature for another `after`, a stranger's key and no signature are refused.
+    expect((await request(rig.port, "POST", "/api/rescue/history", { body: { exchange, after: 1, sig: sign(rig.chain.member, 0) } })).status).toBe(403);
+    expect((await request(rig.port, "POST", "/api/rescue/history", { body: { exchange, after: 0, sig: { ...sign(rig.chain.member, 0), cred: "ab".repeat(32) } } })).status).toBe(403);
+    expect((await request(rig.port, "POST", "/api/rescue/history", { body: { exchange, after: 0 } })).status).toBe(403);
+    // The same hello still opens the session afterwards (a history request spends nothing).
+    const cmd = commandFor(rig.chain, rig.chain.admin, "server.rescue", { helloDigest: rescueHelloDigest(hello) });
+    expect((await request(rig.port, "POST", "/api/rescue/session", { body: { command: cmd, exchange } })).status).toBe(200);
   });
 
   it("a machine in the middle is caught by the phone before it signs anything", async () => {

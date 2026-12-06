@@ -2874,11 +2874,26 @@ network before the gate (`refuseRescueOffLan`). Every open session is an Activit
 signing credential's id prefix) and an alert to the admin devices, so the owner sees it at reconnect; so is every
 offline control, and refusals (throttled to one a ten seconds). `server.offline-control` binds to the open session by the
 same `helloDigest` and is run once by the gate; `target` is the app's service id for an app action and the server's own
-domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the 24-hour cooling of
-a newly granted admin device (the account history records no time a credential became an admin, and the order is `-`),
-the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
+domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
 `/api/rescue/admin-root-rotation` (a box adopts account-history hops only under a head receipt, §28.5, so a phone cannot
 hand one over without `.com`). Both are listed for the reviewer in the P29c report.
+
+**[P36 step 1, rescue follow-ups as built (2026-12-06)]** *Cooling.* The 24-hour cooling of a newly enrolled admin is back,
+counted on the box and from nothing a signer or `.com` says: `CredentialFirstSeen` (`rescue/firstSeen.ts`,
+`<dataDir>/rescue-first-seen.json`) stamps each credential the first time the box's accepted head lists it (every head
+the holder adopts, the head held at start, and a lookup at rescue time as a backstop) and forgets one the head drops (a
+credential re-enrolled cools again). `executeRescue` refuses a signer first seen less than 24 h ago, or never seen, with
+`admin-cooling` (403), after the gate verified the command, so the refusal is recorded like any executor refusal. A box with no
+record (new, upgraded, or a damaged file set aside) counts every credential as first seen now: rescue waits one cooling
+period, which fails safe; the first 24 h after an update cannot rescue. The stamp uses `trustedNow()`. *History.* A phone
+whose copy of the account lags the box head met `signer-stale-state` and had no way to catch up offline.
+`POST /api/rescue/history {exchange, after, sig}` (no session yet) returns up to 64 entries of the box's accepted chain
+above `after`, with `headVersion` and `more`. It answers only a credential of the head (any kind, unexpired): `sig` is that
+credential's hybrid signature, purpose `flagship/rescue-history/v1`, over `flagship/rescue-history/v1|<helloDigest>|<after>`,
+bound to a hello the box issued, unexpired, on its current certificate, and spending nothing (the same hello then opens the
+session). A stranger on the network learns nothing about the account. The phone replays the entries it lacks through its own
+chain verification, signs the command against the new head, and opens the session. Phones (P19/P20 for iOS/Android) do not
+call it yet.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`
