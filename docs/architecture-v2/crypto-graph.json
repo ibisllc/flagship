@@ -996,19 +996,20 @@
    ]
   },
   {
-   "id": "key.archive-kek",
+   "id": "key.backup-content-key",
    "kind": "key",
-   "label": "Server archive keys (account slot / KEK pool)",
+   "label": "Server backup content key (one per backup, wrapped per recipient)",
    "algorithms": [
-    "HKDF(UMK)",
-    "AES-256-GCM"
+    "X-Wing hybrid seal",
+    "AES-256-GCM",
+    "HKDF-SHA256"
    ],
-   "location": "phone mints; box holds pool plaintext",
-   "pq": "symmetric",
+   "location": "box keyd; wraps for the account recipient and each granted device",
+   "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/protocol/src/keys.ts:141",
-    "packages/protocol/src/archiveKeys.ts:57"
+    "packages/protocol/src/serverBackupV3.ts:144",
+    "packages/protocol/src/serverBackupV3.ts:358"
    ]
   },
   {
@@ -1025,21 +1026,6 @@
    "evidence": [
     "packages/protocol/src/peerBackupNet.ts:87"
    ]
-  },
-  {
-   "id": "env.server-archive-keys",
-   "kind": "storage-envelope",
-   "label": "Archive key batch order (flagship/server-archive-keys/v1)",
-   "algorithms": [
-    "Ed25519"
-   ],
-   "location": "app → box",
-   "pq": "classical-only",
-   "owner": "unassigned (security/protocol)",
-   "evidence": [
-    "packages/protocol/src/archiveKeys.ts:57"
-   ],
-   "notes": "Signature authorizes; KEKs travel inside the box TLS channel."
   },
   {
    "id": "env.luks-deposit",
@@ -1971,10 +1957,10 @@
   },
   {
    "from": "key.umk",
-   "to": "key.archive-kek",
+   "to": "key.backup-content-key",
    "type": "unwraps",
    "evidence": [
-    "packages/protocol/src/keys.ts:141"
+    "packages/protocol/src/serverBackupV3.ts:358"
    ]
   },
   {
@@ -2184,11 +2170,11 @@
    ]
   },
   {
-   "from": "key.archive-kek",
+   "from": "key.backup-content-key",
    "to": "data.backups",
    "type": "unwraps",
    "evidence": [
-    "packages/protocol/src/archiveKeys.ts:57"
+    "packages/protocol/src/serverBackupV3.ts:311"
    ]
   },
   {

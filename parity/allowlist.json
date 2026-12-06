@@ -1083,6 +1083,71 @@
       "check": "signed-tags",
       "key": "android:flagship/disk-unlock-wrap/v1",
       "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); android moves to it in P20, which removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/server-archive/v1",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/server-backup-body/v2",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/server-backup-slot/v2",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-backup-body/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-backup-body/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-backup-data/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-backup-data/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-backup-slot/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-backup-slot/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/server-backup-wrap/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-backup-wrap/v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:server-backup-v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:server-backup-v3",
+      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     }
   ]
 }

@@ -14,7 +14,6 @@ const INFO_ACCOUNT_ID = "flagship/account-id/v1";
 const INFO_CONTACT_ID = "flagship/contact-aid/v1";
 const INFO_APP_ACCOUNT_ID = "flagship/app-aid/v2";
 const INFO_HOUSEHOLD_KEY = "flagship/household-key/v1";
-const INFO_SERVER_ARCHIVE = "flagship/server-archive/v1";
 
 export function generateUMK(rng: () => Bytes = randomBytes): UserMasterKey {
   const seed = rng();

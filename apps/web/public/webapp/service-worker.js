@@ -708,8 +708,9 @@
 //  v322: Q01 P48: a genesis with no recovery factors (a phone-founded account) verifies.
 //  v321: Q01 P29: the backup policy and Back up now are box commands; Remove this device says when the account could
 //        not be told.
+//  v325: Q01 P24: backups are v3 (lib/serverBackupV3.js, lib/accountBackupRecipient.js); no archive-key pool or account-slot key.
 //  v324: Q01 server join (pq-suites §28.12): the chain verifier reads reserved slots and server-join hops.
-const SHELL_VERSION = "v324";
+const SHELL_VERSION = "v325";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -739,6 +740,8 @@ const ESSENTIAL_PATHS = [
 // network (and then cache whatever it gets). Keeps the webapp's
 // offline launch path resilient while a deploy rolls forward.
 const OPTIONAL_SHELL = [
+  "/lib/accountBackupRecipient.js",
+  "/lib/serverBackupV3.js",
   "/welcome-day.webp",
   "/welcome-night.webp",
   "/lib/nameChange.js",
