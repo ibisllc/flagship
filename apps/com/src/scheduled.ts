@@ -19,7 +19,7 @@ import { paymentsConfigFromEnv, runRecoveryTick, runVoucherRateAlarm } from "@fl
 import { authStateDeps, type ControlPlaneEnv } from "./controlPlaneRoutes.js";
 import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
-import { D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
+import { D1BootUnlockV3Storage, D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
 import {
   buildPushForwarder,
   wrapForwarderAsV12Fanout,
@@ -191,6 +191,8 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return env.DB ? pruneUpdateReceipts(env.DB, now) : null;
     case "prune-box-claim-mailbox":
       return env.DB ? new D1Storage(env.DB).boxClaims.sweep(now.getTime()) : null;
+    case "prune-boot-unlock":
+      return env.DB ? new D1BootUnlockV3Storage(env.DB as D1Database).cleanup(now.getTime()) : null;
     case "relay-probe":
       return runRelayProbeCron(env, now, { apex: env.CONTROL_APEX ?? "flagshipserver.com" });
     case "ohttp-community":

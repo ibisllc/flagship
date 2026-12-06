@@ -417,8 +417,15 @@ import {
   comAccountCommandState,
   type AuthStateServiceDeps,
   type BoxCommandLaneDeps,
+  handlePostRequestV3,
+  handlePostReplyV3,
+  handleGetReplyV3,
+  handlePutLeaseV3,
+  handleGetLeasesV3,
+  handleDeleteLeasesV3,
+  type BootUnlockV3Deps,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
 import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
@@ -426,6 +433,7 @@ import {
   AUTH_HEADER,
   D1NonceStore,
   type BootRouteDeps,
+  type UnlockV3Port,
 } from "@flagship/boot-core";
 import { InProcessDirectoryClient, InProcessNotifyPipe } from "./bootInProcess.js";
 import { buildPushUserDevices } from "./pushUserDevices.js";
@@ -1375,6 +1383,7 @@ export async function tryBootHost(
     notify,
     gate: { directory, nonces: new D1NonceStore(env.DB) },
     canonicalDomain: (d: string) => directory.canonicalDomain(d),
+    ...(storage.pqTrust ? { unlockV3: bootUnlockV3Port({ env, storage, directory, notify }) } : {}),
     ...(storage.pqTrust?.putRequestPq
       ? { requestPq: { put: (d: string, n: string, j: string, e: number) => storage.pqTrust!.putRequestPq!(d, n, j, e) } }
       : {}),
@@ -1385,6 +1394,39 @@ export async function tryBootHost(
   const result = await routeBoot(deps, request.method, path, authHeader, body);
   if (!result) return bootJson({ error: "not found" }, 404);
   return bootJson(result.body, result.status);
+}
+
+/** The boot unlock v3 mailbox (pq-suites.md §30; D1 0192) behind `/api/boot/unlock/*` on the boot host. */
+function bootUnlockV3Port(x: {
+  env: ControlPlaneEnv;
+  storage: D1Storage;
+  directory: InProcessDirectoryClient;
+  notify: InProcessNotifyPipe;
+}): UnlockV3Port {
+  const authStates = new D1AuthStateStorage(x.env.DB as D1Database);
+  const deps: BootUnlockV3Deps = {
+    mailbox: new D1BootUnlockV3Storage(x.env.DB as D1Database),
+    authStates,
+    servers: x.storage.servers,
+    serverBootKeys: x.storage.serverBootKeys,
+    pqTrust: x.storage.pqTrust,
+    accountForDomain: async (domain) => {
+      const user = await x.directory.usernameForDomain(domain);
+      return user ? authStates.accountIdFor(user) : null;
+    },
+    isSuspended: async (domain) => (await x.storage.bootSuspensions.get(await x.directory.canonicalDomain(domain)))?.suspended === true,
+    notify: async (n) => {
+      await x.notify.notifyOwner({ serverDomain: n.serverDomain, purpose: "unlock-key", signedRequest: { request: { serverDomain: n.serverDomain, nonce: n.nonce } } });
+    },
+  };
+  return {
+    postRequest: (b) => handlePostRequestV3(deps, b),
+    postReply: (b) => handlePostReplyV3(deps, b),
+    getReply: (d, n) => handleGetReplyV3(deps, d, n),
+    putLease: (d, b) => handlePutLeaseV3(deps, d, b),
+    getLeases: (d) => handleGetLeasesV3(deps, d),
+    deleteLeases: (d, id) => handleDeleteLeasesV3(deps, d, id),
+  };
 }
 
 /** Boot responses are single-use + account-scoped — never cache (rule 5). */
@@ -2086,7 +2128,7 @@ export async function tryControlPlane(
           pushTokens: storage.pushTokens,
           serverOrders: storage.serverOrders,
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
-          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database), recoveryRecordsV4: new D1RecoveryRecordV4Storage(env.DB as D1Database),
+          voiciPages: { deleteAccount: (u: string) => deleteAccountPagesAndWallet(env, storage, u) }, authStates: new D1AuthStateStorage(env.DB as D1Database), bootUnlockV3: new D1BootUnlockV3Storage(env.DB as D1Database), recoveryRecordsV4: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           // §5 box-side delivery (Q01 P29): the `server.self-delete` command goes into the box command lane, which
           // outlives the account; every server reads and verifies it.
           depositSelfDelete: async (username: string, command: unknown) => {

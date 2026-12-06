@@ -19,7 +19,7 @@
  * by WHO SIGNED IT (gate.ts), not the verb.
  */
 
-export { routeBoot, type BootRouteDeps, type BootResponse } from "./routes.js";
+export { routeBoot, type BootRouteDeps, type BootResponse, type UnlockV3Port } from "./routes.js";
 export {
   gate,
   signBootRequest,

@@ -122,10 +122,10 @@ describe("boot unlock v3 mailbox", () => {
 
     const serverId = w.c.server.entry.serverId;
     const reply = buildBootReplyV3({ kind: "unlock", accountId: w.c.accountId, serverId, request: wire, signer: w.c.admin.id, secret: randomBytes(64), issuedAt: w.now }, signAs(w.c.admin));
-    expect((await handleGetReplyV3(w.deps, serverId, wire.nonce)).status).toBe(404);
+    expect((await handleGetReplyV3(w.deps, w.domain, wire.nonce)).status).toBe(404);
     const posted = await handlePostReplyV3(w.deps, { serverId, nonce: wire.nonce, reply });
     expect(posted.status).toBe(200);
-    const got = await handleGetReplyV3(w.deps, serverId, wire.nonce);
+    const got = await handleGetReplyV3(w.deps, w.domain, wire.nonce);
     expect(got.body).toEqual({ reply });
     expect(((await handleListPendingV3(w.deps, w.c.accountId)).body as { requests: unknown[] }).requests).toHaveLength(0);
   });

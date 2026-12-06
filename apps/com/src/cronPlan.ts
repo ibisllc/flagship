@@ -59,6 +59,7 @@ export type CronJobId =
   | "issuance-sweep"
   | "prune-update-receipts"
   | "prune-box-claim-mailbox"
+  | "prune-boot-unlock"
   | "relay-probe"
   | "ohttp-community"
   | "direct-names"
@@ -104,7 +105,7 @@ const MINOR_GROUPS: CronJobId[][] = [
 export function cronPlan(cron: string, scheduledTime: number): CronPlan {
   if (cron === SIX_HOURLY_CRON) {
     return {
-      jobs: ["custom-domain-verify", "ca-lease-warning", "prune-rate-limit-log", "relay-directory", "names", "prune-update-receipts", "prune-box-claim-mailbox"],
+      jobs: ["custom-domain-verify", "ca-lease-warning", "prune-rate-limit-log", "relay-directory", "names", "prune-update-receipts", "prune-box-claim-mailbox", "prune-boot-unlock"],
     };
   }
   if (cron === TEN_MINUTE_CRON) {

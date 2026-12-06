@@ -65,7 +65,22 @@ const PURPOSES: ReadonlySet<SecretMailboxPurpose> = new Set<SecretMailboxPurpose
   "entitlement",
 ]);
 
+/**
+ * `.com`'s boot-unlock v3 mailbox (pq-suites.md §30.4-§30.9), behind the routes under `/api/boot/unlock/`. The port is
+ * the control plane's `bootUnlockV3Service`; this package keeps only the routing and the box/owner gate.
+ */
+export interface UnlockV3Port {
+  postRequest(body: unknown): Promise<BootResponse>;
+  postReply(body: unknown): Promise<BootResponse>;
+  getReply(serverDomain: string, nonce: string): Promise<BootResponse>;
+  putLease(serverDomain: string, body: unknown): Promise<BootResponse>;
+  getLeases(serverDomain: string): Promise<BootResponse>;
+  deleteLeases(serverDomain: string, leaseId: string | null): Promise<BootResponse>;
+}
+
 export interface BootRouteDeps {
+  /** Boot unlock v3. Absent: its routes answer 404. */
+  unlockV3?: UnlockV3Port;
   boxSealedLeases: BoxSealedLeaseStorage;
   /**
    * The disk key sealed to a watch's boot-only key, so a start-up can be approved from the watch with the
@@ -121,6 +136,11 @@ export interface BootResponse {
 }
 
 const ROUTE_RE = {
+  V3_REQUEST: /^\/api\/boot\/unlock\/request$/,
+  V3_REPLY_POST: /^\/api\/boot\/unlock\/reply$/,
+  V3_REPLY_GET: /^\/api\/boot\/unlock\/reply\/([^/]+)\/([^/]+)$/,
+  V3_LEASE: /^\/api\/boot\/unlock\/lease\/([^/]+)$/,
+  V3_LEASE_ONE: /^\/api\/boot\/unlock\/lease\/([^/]+)\/([^/]+)$/,
   LEASE_DEPOSIT: /^\/api\/boot\/lease$/,
   LEASE_GET: /^\/api\/boot\/lease\/([^/]+)$/,
   LEASE_REVOKE: /^\/api\/boot\/lease\/([^/]+)\/([^/]+)$/,
@@ -151,6 +171,8 @@ export async function routeBoot(
 ): Promise<BootResponse | null> {
   const m = method.toUpperCase();
   let g: RegExpMatchArray | null;
+
+  if (path.startsWith("/api/boot/unlock/")) return routeUnlockV3(deps, m, path, authHeader, body);
 
   if (m === "PUT" && ROUTE_RE.LEASE_DEPOSIT.test(path)) {
     return handleDepositLease(deps, path, authHeader, body);
@@ -209,6 +231,38 @@ export async function routeBoot(
   }
   if (m === "GET" && (g = path.match(ROUTE_RE.SHARE_KEY))) {
     return handleShareKey(deps, path, authHeader, decodeURIComponent(g[1]!));
+  }
+  return null;
+}
+
+/**
+ * Boot unlock v3. The request, the reply and the lease deposit carry their own authority (the boot key's, a
+ * credential's), so they take no Authorization header; the box's reads and the owner's revokes go through the gate.
+ */
+async function routeUnlockV3(deps: BootRouteDeps, m: string, path: string, authHeader: string | null, body: unknown): Promise<BootResponse | null> {
+  const port = deps.unlockV3;
+  if (!port) return { status: 404, body: { error: "not available" } };
+  let g: RegExpMatchArray | null;
+  if (m === "POST" && ROUTE_RE.V3_REQUEST.test(path)) return port.postRequest(body);
+  if (m === "POST" && ROUTE_RE.V3_REPLY_POST.test(path)) return port.postReply(body);
+  if (m === "GET" && (g = path.match(ROUTE_RE.V3_REPLY_GET))) {
+    const domain = decodeURIComponent(g[1]!);
+    const auth = await gate(deps.gate, { role: "box", serverDomain: domain, method: "GET", path, allowBootKey: true }, authHeader);
+    if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
+    return port.getReply(await stored(deps, domain), decodeURIComponent(g[2]!).toLowerCase());
+  }
+  if (m === "PUT" && (g = path.match(ROUTE_RE.V3_LEASE))) return port.putLease(await stored(deps, decodeURIComponent(g[1]!)), body);
+  if (m === "GET" && (g = path.match(ROUTE_RE.V3_LEASE))) {
+    const domain = decodeURIComponent(g[1]!);
+    const auth = await gate(deps.gate, { role: "box", serverDomain: domain, method: "GET", path, allowBootKey: true }, authHeader);
+    if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
+    return port.getLeases(await stored(deps, domain));
+  }
+  if (m === "DELETE" && ((g = path.match(ROUTE_RE.V3_LEASE_ONE)) || (g = path.match(ROUTE_RE.V3_LEASE)))) {
+    const domain = decodeURIComponent(g[1]!);
+    const auth = await gate(deps.gate, { role: "owner", serverDomain: domain, method: "DELETE", path }, authHeader);
+    if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
+    return port.deleteLeases(await stored(deps, domain), g[2] === undefined ? null : decodeURIComponent(g[2]).toLowerCase());
   }
   return null;
 }

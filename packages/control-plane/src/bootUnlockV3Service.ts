@@ -165,9 +165,12 @@ export async function handlePostReplyV3(deps: BootUnlockV3Deps, body: unknown): 
 }
 
 /** GET /api/boot/reply/:serverDomain/:nonce (the box, authenticated by the route): the reply, kept until its request expires. */
-export async function handleGetReplyV3(deps: BootUnlockV3Deps, serverId: string, nonce: string): Promise<HandlerResponseWithHeaders> {
+export async function handleGetReplyV3(deps: BootUnlockV3Deps, serverDomain: string, nonce: string): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
-  const row = await deps.mailbox.getRequest(serverId, nonce);
+  if (!/^[0-9a-f]{64}$/.test(nonce)) return refuse("bad-encoding", "nonce");
+  const ctx = await serverContext(deps, serverDomain, now);
+  if (isRefusal(ctx)) return ctx;
+  const row = await deps.mailbox.getRequest(ctx.serverId, nonce);
   if (!row || row.expiresAt <= now || row.replyJson === null) return refuse("not-found", "no reply ready");
   return out(200, { reply: JSON.parse(row.replyJson) as unknown });
 }

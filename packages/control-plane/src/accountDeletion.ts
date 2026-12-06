@@ -68,6 +68,8 @@ export interface AccountDeletionDeps {
   usernames: UsernameStorage;
   /** The account's authorization state (D1 0185): dropped with the account, so the name's next claim starts fresh. */
   authStates?: AuthStateStorage;
+  /** The account's parked boot unlock requests and leases (D1 0192). */
+  bootUnlockV3?: { deleteAccount(accountId: string): Promise<void> };
   /** The account's recovery record v4 (D1 0186): the escrow goes with the account. */
   recoveryRecordsV4?: RecoveryRecordV4Storage;
   servers: ServerStorage;
@@ -386,6 +388,7 @@ async function commitAccountHardDelete(
   const authId = await deps.authStates?.accountIdFor(username);
   if (authId !== undefined) {
     await deps.recoveryRecordsV4?.delete(authId);
+    await deps.bootUnlockV3?.deleteAccount(authId);
     await deps.authStates!.deleteAccount(authId);
   }
   return { serversTornDown };
