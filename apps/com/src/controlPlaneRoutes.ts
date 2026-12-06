@@ -791,8 +791,6 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * `release/head-receipt-keys.json` (`scripts/head-receipt-key.mjs`). Unset: `.com` issues no receipts.
    */
   HEAD_RECEIPT_KEY?: string;
-  /** Gym only: extra receipt-key certificates (JSON array) under the gym CA. */
-  HEAD_RECEIPT_KEY_CERTS?: string;
   /** "1" only in the gym: auth-state genesis may carry a recoveryDelaySec other than 3 days (pq-suites.md §28.1). */
   AUTH_STATE_GYM?: string;
 
@@ -5393,19 +5391,12 @@ function migrationDecommission(storage: D1Storage, env: ControlPlaneEnv) {
   };
 }
 
-/** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
-/** Receipt-key certificates: the committed ones, plus the gym's (`HEAD_RECEIPT_KEY_CERTS`). */
-export function receiptKeyCerts(env: ControlPlaneEnv): unknown[] {
-  let extra: unknown[] = [];
-  try {
-    const parsed = env.HEAD_RECEIPT_KEY_CERTS ? (JSON.parse(env.HEAD_RECEIPT_KEY_CERTS) as unknown) : [];
-    if (Array.isArray(parsed)) extra = parsed;
-  } catch {
-    extra = [];
-  }
-  return [...(committedReceiptKeys as { certs: unknown[] }).certs, ...extra];
+/** Receipt-key certificates: `release/head-receipt-keys.json` (the gym branch commits the gym key's own there). */
+export function receiptKeyCerts(_env: ControlPlaneEnv): unknown[] {
+  return [...(committedReceiptKeys as { certs: unknown[] }).certs];
 }
 
+/** The authorization-state service (pq-suites.md §28, §32), with content-free pushes to the account's devices. */
 export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
   const store = new D1AuthStateStorage(env.DB as D1Database);
   const forwarder = buildOptionalPushForwarder(env);

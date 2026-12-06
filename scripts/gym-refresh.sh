@@ -215,7 +215,7 @@ else
   ca_pq="$(cd "$WT" && node scripts/gym-ca-pq.mjs ensure --worktree "$WT")" || die "could not make the gym CA's PQ half"
   say "$ca_pq"
   if [ "$ca_pq" != "unchanged" ]; then
-    (cd "$WT" && git add .maintainers/ca-pq packages/protocol/src/caLeasePq.ts apps/web/public/webapp/lib/maintainerTrust.js \
+    (cd "$WT" && git add .maintainers/ca-pq release/head-receipt-keys.json packages/protocol/src/caLeasePq.ts apps/web/public/webapp/lib/maintainerTrust.js \
         apps/mobile/shared/Sources/FlagshipCore/CaLeasePq.swift apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/CaLeasePq.kt \
       && git -c user.name="flagship-gym" -c user.email="gym@flagshipserver.com" commit -q -m "gym: the gym CA's PQ half (scripts/gym-ca-pq.mjs)" \
         -m "Gym boxes verify hybrid crowns and feature-rights documents under the gym's ca-track holder, as production boxes do under theirs.") \
@@ -287,8 +287,7 @@ else
     && say "set FLAGSHIP_CA_MLDSA_SEED_HEX (the gym CA's ML-DSA seed)" || die "could not set FLAGSHIP_CA_MLDSA_SEED_HEX on the gym Worker"
   # Head receipts (pq-suites §26.7): gym boxes adopt their join (§28.12), and so take owner commands, only under them.
   put_gym_secret HEAD_RECEIPT_KEY "$(cd "$WT" && node scripts/gym-ca-pq.mjs receipt-secret-hex)" \
-    && put_gym_secret HEAD_RECEIPT_KEY_CERTS "$(cd "$WT" && node scripts/gym-ca-pq.mjs receipt-certs)" \
-    && say "set HEAD_RECEIPT_KEY and its certificate (90 days)" || die "could not set the gym head-receipt key"
+    && say "set HEAD_RECEIPT_KEY (its certificate is release/head-receipt-keys.json on the gym branch, phase 2b)" || die "could not set the gym head-receipt key"
   prod_names="$(secret_names)"
   gym_names="$(secret_names --config "$CFG")"
   [ -n "$prod_names" ] || die "could not list prod secret names (wrangler not authed?)"

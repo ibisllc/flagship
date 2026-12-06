@@ -108,4 +108,18 @@ describe("gym CA PQ half", () => {
     const keys = receiptKeysFrom(certs, pin, Date.now());
     expect(keys.map((k) => k.keyId)).toEqual([receiptKeyFromSecret(receiptSecretOf(readCaKey(caKeyFile))).keyId]);
   });
+
+  it("commits the receipt certificate to release/head-receipt-keys.json once, and renews it only when it runs short", async () => {
+    const wt = worktree("receipt");
+    const file = join(wt, "release/head-receipt-keys.json");
+    const first = await cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet);
+    expect(first.changed).toContain("release/head-receipt-keys.json");
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    const pin = { keyIds: [holderOf(readReleaseKey(releaseKeyFile)).keyId] };
+    expect(receiptKeysFrom(doc.certs, pin, Date.now()).map((k) => k.keyId)).toEqual([receiptKeyFromSecret(receiptSecretOf(readCaKey(caKeyFile))).keyId]);
+    const again = await cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet);
+    expect(again.changed).toEqual([]);
+    const later = await cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile, now: Date.now() + 75 * 86_400_000 }, quiet);
+    expect(later.changed).toContain("release/head-receipt-keys.json");
+  });
 });
