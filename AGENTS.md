@@ -230,6 +230,11 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > anything below. Keep this section short: it loads into every agent session.
 > Last updated **2026-12-06**.
 
+### Resume 0.5
+
+Fetch `origin`, then read the release branch's resume runbook and work register. Reuse the isolated candidate listed
+there if it exists. Preserve the handoff and owner checkouts. The test and deployment checklists are in the same runbook.
+
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
 When the owner says "post 0.4", "pre 0.5", "next release" or "start 0.5", or both stores have accepted 0.4: open
