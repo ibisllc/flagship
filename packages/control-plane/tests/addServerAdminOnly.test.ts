@@ -101,14 +101,14 @@ function expectRefused(r: { status: number; body: unknown }) {
 }
 
 describe("auth-code issue: creating a server is admin-only", () => {
-  it("the vectors' admin approval issues", async () => {
+  it("refuses the vectors' admin approval too: a real account issues only by com.server-create", async () => {
     const s = await storageWith("pinned");
     const r = await issue(s, {
       code: F,
       signature: V.authCode.irkSignatureHex,
       adminSignature: V.authCode.adminSignatureHex,
     });
-    expect(r.status).toBe(200);
+    expectRefused(r);
   });
 
   it("refuses an IRK-only issue, an IRK or device approval, and an approval of the plain AuthCode", async () => {
@@ -164,10 +164,10 @@ describe("RCK registration: admin-only on real accounts", () => {
     );
   }
 
-  it("takes the admin root and refuses the IRK and a device key", async () => {
+  it("refuses the IRK, a device key and the admin root: a real account registers only by com.rck-register", async () => {
     expectRefused(await register(await storageWith("pinned"), irk));
     expectRefused(await register(await storageWith("pinned"), device));
-    expect((await register(await storageWith("pinned"), admin)).status).toBe(200);
+    expectRefused(await register(await storageWith("pinned"), admin));
   });
 
   it("refuses a legacy account; a demo account keeps its gate", async () => {
@@ -181,7 +181,11 @@ describe("RCK registration: admin-only on real accounts", () => {
 describe("server register: the box presents the AuthCode `.com` admitted", () => {
   async function issued(s: InMemoryStorage): Promise<AuthCode> {
     const c = code(admin);
+    // Issue as a demo account (the only IRK-signed issue left), then make the account real again.
+    const real = (await s.usernames.get("harry"))!;
+    await s.usernames.put({ ...real, isDemo: true });
     expect((await issue(s, issueBody(c, admin))).status).toBe(200);
+    await s.usernames.put(real);
     return c;
   }
   function registerBody(c: AuthCode) {

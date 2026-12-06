@@ -48,7 +48,7 @@ import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import { deriveSWK, signAuthCode, signInstallBlob, signInstallService, type InstallBlob, type InstallServiceRequest } from "@flagship/protocol";
 import type * as ControlPlane from "@flagship/control-plane";
-import { createRealAccount, issueAuthCode, newAuthCode, pair, teardown, waitOnline, type Account, type Box } from "../lib/fleet.js";
+import { COMMAND_AUTH_CODE_SIGNATURE, createRealAccount, issueAuthCode, newAuthCode, pair, teardown, waitOnline, type Account, type Box } from "../lib/fleet.js";
 import { ADMIN, CONTROL, Recorder, SERVICES, assert, http, postJson, runDir, short, sleep, tryHttp, writeJson } from "../lib/harness.js";
 import { qemuArgs, noCloudMetaData, releaseListsArch } from "../lib/arm64Box.js";
 import { describeStatus, rustServedProblem, tsServedProblem, gymStack, type ComponentStatus } from "../lib/rustCustody.js";
@@ -128,7 +128,7 @@ async function main(): Promise<number> {
     const serverName = "home";
     const fqdn = `${serverName}.${a.username}.${SERVICES}`;
     const code = newAuthCode(a, serverName);
-    const issued = await issueAuthCode(code, a.keys.irk, a.keys.adminRoot);
+    const issued = await issueAuthCode(a, code);
     assert(issued.status === 200, `auth-code issue ${issued.status}: ${short(issued.text)}`);
     const blob: InstallBlob = {
       version: 2,
@@ -138,7 +138,7 @@ async function main(): Promise<number> {
       phoneDelegatedPubKey: a.keys.delegated.publicKey,
       registrationUrl: `https://${CONTROL}/api/server/register`,
       authCode: code,
-      authCodeUserSignature: signAuthCode(code, a.keys.irk),
+      authCodeUserSignature: COMMAND_AUTH_CODE_SIGNATURE,
       installerGitRef: commit,
       rckPubKey: a.keys.rck.publicKey,
     };

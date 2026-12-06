@@ -50,6 +50,7 @@ async function withUser(
     username,
     irkPubHex: hex(irk.publicKey),
     adminRootPubHex: hex(admin.publicKey),
+    isDemo: true,
     claimedAt: 1_000,
   });
   return { usernames, irk, admin };

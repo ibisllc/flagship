@@ -8,13 +8,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHmac } from "node:crypto";
-import { InMemoryCommandReplayStore } from "@flagship/protocol";
+import { createHash, createHmac } from "node:crypto";
+import { InMemoryCommandReplayStore, verifyChain, verifyRecipeAuthPin } from "@flagship/protocol";
 import { receiptKeyFromSecret, signHeadReceipt } from "../../../packages/protocol/src/headReceipt.js";
 import { InMemoryAuthStateStorage, InMemoryRecoveryRecordV4Storage, InMemoryStorage } from "@flagship/storage";
 import { setMldsaWasmBytesForTests as webMldsa } from "../public/webapp/lib/mldsaWasm.js";
 import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/lib/mldsaWasm.js";
-import { addDeviceThroughSurface, editThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
+import { addDeviceThroughSurface, createServerThroughSurface, editThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
 import { deriveAccountProfileKey, decryptProfile } from "../public/webapp/lib/accountMetadata.js";
 import { openCredentialLabel } from "../public/webapp/lib/subRoots.js";
 import { InMemoryCredentialDirectoryStorage, InMemoryUmkRotationStorage } from "@flagship/storage";
@@ -24,7 +24,7 @@ import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
 import { actionState } from "../public/webapp/lib/browserSession.js";
 import { setReceiptKeysForTests } from "../public/webapp/lib/receiptStore.js";
 import { credentialFromSecrets, generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
-import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
+import { runAddDevice, runCheckRecovery, runCredentialEdit, runEnrol, runServerCreate, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
 import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
 import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState } from "../../../packages/control-plane/src/authStateService.js";
@@ -792,5 +792,102 @@ describe("the session's head receipt (P46, §26.7)", () => {
     } finally {
       setReceiptKeysForTests([]);
     }
+  });
+});
+
+
+/** The webapp's `createServerThroughSurface` against the surface's `runServerCreate` over a stand-in window. */
+async function createViaSurface(w: ReturnType<typeof com>, prev: { auth: ReturnType<typeof authenticator>; store: ReturnType<typeof idbStandIn> }, create: Record<string, unknown>, opts: { seen?: unknown[]; confirm?: boolean; apex?: string } = {}) {
+  let handler: (m: unknown) => void = () => {};
+  const win = {
+    post(msg: any) {
+      if (msg.type !== "flagship-recovery-create") return;
+      void runServerCreate({
+        account: msg.account,
+        request: msg.msg,
+        confirm: async (view: unknown) => (opts.seen?.push(view), opts.confirm ?? true),
+        deps: { api: w.api, webauthn: prev.auth.webauthn, store: prev.store, now: () => Date.now(), servicesApex: opts.apex ?? "flagship.services" },
+        tx: newTx(),
+      }).then(
+        (out) => queueMicrotask(() => handler({ type: "flagship-recovery-created", authPin: out.authPin, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash })),
+        (e) => queueMicrotask(() => handler({ type: "flagship-recovery-status", op: "create", ok: false, code: e.code ?? "failed" })),
+      );
+    },
+    onMessage(h: (m: unknown) => void) {
+      handler = h;
+      queueMicrotask(() => h({ type: "flagship-recovery-ready", mode: "create" }));
+      return () => {};
+    },
+    close() {},
+  };
+  return createServerThroughSurface({ account: "quiet-harbour", create: create as never, win });
+}
+
+describe("a browser-only owner creates a server (Q01 P34; owner decision 2026-12-05)", () => {
+  const newRequest = async () => {
+    const secret = crypto.getRandomValues(new Uint8Array(32));
+    const { joinKeyPublic } = await import("../public/webapp/lib/browserCreate.js");
+    const now = Date.now();
+    return {
+      secret,
+      create: {
+        name: "home", serial: "01ABCDEF0123456789", delegatedPubKey: "11".repeat(32), issuedAt: now, expiresAt: now + 3_600_000, unlockMode: "approve",
+        joinKey: await joinKeyPublic(secret), rckPub: "22".repeat(32),
+      },
+    };
+  };
+
+  it("one passkey confirmation reserves the slot, pins the recipe and signs both commands, which .com admits", async () => {
+    const w = com();
+    const prev = await signUp(w);
+    const before = prev.auth.calls.get;
+    const { create } = await newRequest();
+    const seen: any[] = [];
+    const out = await createViaSurface(w, prev, create, { seen });
+    expect(prev.auth.calls.get - before).toBe(1);
+    expect(seen[0]).toMatchObject({ domain: "home.quiet-harbour.flagship.services", unlockMode: "approve", username: "quiet-harbour" });
+
+    const head = (await w.store.head(prev.out.accountId))!;
+    expect(head.version).toBe(out.version);
+    const body = JSON.parse(head.hopJson).body;
+    expect(body.slots).toHaveLength(1);
+    expect(body.slots[0]).toMatchObject({ domain: "home.quiet-harbour.flagship.services", unlockMode: "approve", expiresAt: create.expiresAt });
+    expect(out.authPin).toMatchObject({ v: 1, accountId: prev.out.accountId, headVersion: out.version, headHash: out.stateHash, serial: create.serial, joinKeyId: body.slots[0].enrolKey.id });
+    // The account has no account key: the code carries its no-key marker, and the pin verifies on the head it names.
+    expect(out.authCode.userPubKey).toBe(Buffer.from(createHash("sha256").update(`flagship/no-account-key/v1|${prev.out.accountId}`).digest()).toString("hex"));
+    const chain = ((await w.api.chain(prev.out.accountId, "x".repeat(24))).body as { hops: Array<{ body: { issuedAt: number } }> }).hops;
+    const verified = verifyChain(chain, Date.now(), { gym: true });
+    const first = verifyChain(chain.slice(0, 1), Date.now(), { gym: true });
+    if (!verified.ok || !first.ok) throw new Error("the served chain does not verify");
+    expect(out.authPin.genesisHash).toBe(first.state.stateHash);
+    expect(verifyRecipeAuthPin(out.authPin, { serverDomain: out.authCode.serverDomain, serial: create.serial }, verified.state, Date.now())).toBe("ok");
+    expect(verifyRecipeAuthPin({ ...out.authPin, serial: "other" }, { serverDomain: out.authCode.serverDomain, serial: create.serial }, verified.state, Date.now())).toBe("wrong-order");
+
+    // `.com` admits both commands: the code is stored with the zero marker, the routing key is registered.
+    const replay = new InMemoryCommandReplayStore();
+    const { handleAuthCodeIssue, COMMAND_AUTH_CODE_SIGNATURE } = await import("../../../packages/control-plane/src/authCode.js");
+    const { handleRegisterRck } = await import("../../../packages/control-plane/src/routing.js");
+    const issued = await handleAuthCodeIssue({ storage: w.storage.authCodes, usernames: w.storage.usernames, authState: { store: w.store, replay: () => w.authState.replay("") }, now: () => Date.now() }, { code: out.authCode as never, command: out.serverCreate });
+    expect(issued.status).toBe(200);
+    expect((await w.storage.authCodes.get(create.serial))?.userSignatureHex).toBe(COMMAND_AUTH_CODE_SIGNATURE);
+    const reg = await handleRegisterRck({ routing: w.storage.routing, usernames: w.storage.usernames, authState: { store: w.store, replay: () => replay }, now: () => Date.now() }, { command: out.rckRegister, subdomain: out.authCode.serverDomain });
+    expect(reg.status).toBe(200);
+    void replay;
+  });
+
+  it("holds the app origin to the account it holds: no other domain, no long recipe, no bad keys, no consent no signature", async () => {
+    const w = com();
+    const prev = await signUp(w);
+    const { create } = await newRequest();
+    const version = (await w.store.head(prev.out.accountId))!.version;
+    const refused = (over: Record<string, unknown>, code: string, opts = {}) => expect(createViaSurface(w, prev, { ...create, ...over }, opts)).rejects.toMatchObject({ code });
+    await refused({ name: "Home.evil" }, "bad-encoding");
+    await refused({ expiresAt: (create.issuedAt as number) + 25 * 3_600_000 }, "bad-encoding");
+    await refused({ unlockMode: "never" }, "bad-encoding");
+    await refused({ joinKey: { ...(create.joinKey as object), mldsaPub: "00" } }, "bad-encoding");
+    await refused({ issuedAt: (create.issuedAt as number) - 10 * 60_000 }, "expired");
+    await expect(createViaSurface(w, prev, create, { apex: "evil.example" })).rejects.toMatchObject({ code: "bad-encoding" });
+    await expect(createViaSurface(w, prev, create, { confirm: false })).rejects.toMatchObject({ code: "cancelled" });
+    expect((await w.store.head(prev.out.accountId))!.version).toBe(version);
   });
 });

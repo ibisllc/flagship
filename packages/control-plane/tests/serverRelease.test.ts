@@ -49,6 +49,8 @@ async function setUpClaimedHarry() {
       adminRootPub: bytesToHex(harryAdmin.publicKey),
     },
   );
+  const rec = await storage.usernames.get("harry");
+  await storage.usernames.put({ ...rec!, isDemo: true });
   return storage;
 }
 

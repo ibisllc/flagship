@@ -6,6 +6,7 @@
 import { BOX_RELEASE } from "@flagship/protocol";
 import { randomBytes } from "node:crypto";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { sha256 } from "@noble/hashes/sha256";
 import {
   deriveDemoAdminRoot,
   deriveDemoDelegatedKey,
@@ -21,8 +22,8 @@ import {
   deriveAidSeed,
   deriveIrkSeedInScheme,
   ed,
+  authCodeCanonicalBytes,
   signAuthCode,
-  signAuthCodeAdmin,
   signClaimUsername,
   signDeviceCapabilityGrant,
   deriveAccountProfileKey,
@@ -43,7 +44,7 @@ import {
   type PhoneOrder,
 } from "@flagship/protocol";
 import { accountReadHeaders } from "../readToken.js";
-import { readWithCredential, reserveServer } from "./accountHistory.js";
+import { readWithCredential, reserveServer, signCreateCommand } from "./accountHistory.js";
 import { ADMIN, CONTROL, KEK, SERVICES, adminHeaders, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
 export interface Box {
@@ -282,14 +283,20 @@ export function newAuthCode(acct: Account, serverName: string): AuthCode {
   };
 }
 
-/** POST /api/auth-code/issue: the IRK signs the code; `approver` (when given) is the admin approval. */
-export function issueAuthCode(c: AuthCode, irk: Keypair, approver?: Keypair) {
+/**
+ * POST /api/auth-code/issue as a phone does since Q01 P34 (pq-suites.md §36.3): the account's admin credential signs a
+ * `com.server-create` command that names the label and commits to the exact code; the code's signature field is the
+ * 64-zero-byte marker (`COMMAND_AUTH_CODE_SIGNATURE`) wherever the recipe carries it.
+ */
+export async function issueAuthCode(acct: Account, c: AuthCode) {
   return postJson(`https://${CONTROL}/api/auth-code/issue`, {
     code: authCodeWire(c),
-    signature: bytesToHex(signAuthCode(c, irk)),
-    ...(approver ? { adminSignature: bytesToHex(signAuthCodeAdmin(c, approver)) } : {}),
+    command: await signCreateCommand(acct, "com.server-create", { name: c.serverName, authCodeDigest: bytesToHex(sha256(authCodeCanonicalBytes(c))) }),
   });
 }
+
+/** The AuthCode signature field of a code a command admitted. */
+export const COMMAND_AUTH_CODE_SIGNATURE = new Uint8Array(64);
 
 export interface AddBoxOptions {
   /** Extra fields written verbatim into the box's install-blob.json (e.g. an embedded `pairingOrder`). */
@@ -310,7 +317,7 @@ export async function addBox(acct: Account, serverName: string, opts: AddBoxOpti
   const serverDomain = `${serverName}.${acct.username}.${SERVICES}`;
   const authCode = newAuthCode(acct, serverName);
   if (!acct.demo) {
-    const i = await issueAuthCode(authCode, irk, adminRoot);
+    const i = await issueAuthCode(acct, authCode);
     assert(i.status === 200, `auth-code issue ${i.status}: ${short(i.text)}`);
   }
   const blob: InstallBlob = {
@@ -321,7 +328,7 @@ export async function addBox(acct: Account, serverName: string, opts: AddBoxOpti
     phoneDelegatedPubKey: delegated.publicKey,
     registrationUrl: `https://${CONTROL}/api/server/register`,
     authCode,
-    authCodeUserSignature: signAuthCode(authCode, irk),
+    authCodeUserSignature: acct.demo ? signAuthCode(authCode, irk) : COMMAND_AUTH_CODE_SIGNATURE,
     installerGitRef: opts.installerGitRef ?? (process.env.GYM_INSTALLER_GIT_REF || BOX_RELEASE.commit),
     rckPubKey: rck.publicKey,
   };

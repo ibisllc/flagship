@@ -53,6 +53,7 @@ describe("Slice D — AuthCode adminRootPubKey is persisted at issue", () => {
         adminRootPub: hex(adminRoot.publicKey),
       },
     );
+    await s.usernames.put({ ...(await s.usernames.get(USER))!, isDemo: true });
 
     const issuedAt = now;
     const code: AuthCode = {

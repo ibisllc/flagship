@@ -50,6 +50,26 @@ export async function mintCredentialReadToken(acct: Account): Promise<{ token: s
   return { token: r.json.token, expiresAt: Number(r.json.expiresAt) };
 }
 
+/**
+ * A `.com` command (`com.server-create`, `com.rck-register`) signed by the account's admin credential on the head `.com`
+ * serves (pq-suites.md §36), as a phone sends it at create.
+ */
+export async function signCreateCommand(acct: Account, op: string, payload: Record<string, unknown>, serverId = "*"): Promise<Command> {
+  const signer = adminCredential(acct);
+  const h = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(acct.username)}/auth-state/head`);
+  assert(h.status === 200, `auth-state head ${h.status}: ${short(h.text)}`);
+  const now = Date.now();
+  return signCommand(
+    {
+      v: 1, op, accountId: String(h.json.accountId), serverId, signer: signer.credId, authVersion: Number(h.json.version),
+      stateHash: String(h.json.stateHash), payload: { ...payload, opId: commandOpId(now) }, nonce: bytesToHex(randomBytes(16)),
+      issuedAt: now, expiresAt: now + 240_000,
+    },
+    signer.secrets.edSeed,
+    signer.secrets.mldsaSeed,
+  );
+}
+
 /** Every read of this account's `.com` routes from now on carries a credential-minted token (see readToken.ts). */
 export function readWithCredential(acct: Account): void {
   useCredentialForReads(CONTROL, acct.username, () => mintCredentialReadToken(acct));

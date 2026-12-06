@@ -90,7 +90,10 @@ export function verifiedInstallBlob(o: Record<string, unknown>): { ok: true } | 
     ...(o.bootUnlockMode === "auto" || o.bootUnlockMode === "approve" ? { bootUnlockMode: o.bootUnlockMode } : {}),
     ...(o.diskEncryption === "luks" || o.diskEncryption === "none" ? { diskEncryption: o.diskEncryption } : {}),
   };
-  if (!verifyAuthCode(authCode, blob.authCodeUserSignature, userPub)) return { ok: false, reason: "its AuthCode isn't signed by the owner" };
+  // A code admitted on a `com.server-create` command carries 64 zero bytes (pq-suites.md §36.3): the owner's signature
+  // over the whole blob, which holds the code and this marker, is what binds it.
+  const byCommand = o.authCodeUserSignature === "00".repeat(64);
+  if (!byCommand && !verifyAuthCode(authCode, blob.authCodeUserSignature, userPub)) return { ok: false, reason: "its AuthCode isn't signed by the owner" };
   if (!verifyInstallBlob(blob, hexBytes(o.blobSignatureHex), userPub)) return { ok: false, reason: "it isn't signed by the owner" };
   return { ok: true };
 }

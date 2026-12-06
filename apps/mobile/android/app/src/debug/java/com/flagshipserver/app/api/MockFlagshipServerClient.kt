@@ -105,8 +105,10 @@ class MockFlagshipServerClient(
      *  test see whether a retry re-used the device or minted a second one. */
     val bootstrapDeviceIds: Map<String, List<String>> get() = _bootstrapDeviceIds
     val issuedAuthCodes: Map<String, AuthCodeWire> get() = _issuedAuthCodes
-    private val _issuedAdminSignatures = mutableMapOf<String, String>()  // serial → admin approval hex
-    val issuedAdminSignatures: Map<String, String> get() = _issuedAdminSignatures
+    private val _issuedCommands = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()  // serial → com.server-create
+    val issuedCommands: Map<String, kotlinx.serialization.json.JsonElement> get() = _issuedCommands
+    private val _registeredRckCommands = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()  // domain → com.rck-register
+    val registeredRckCommands: Map<String, kotlinx.serialization.json.JsonElement> get() = _registeredRckCommands
     val revokedAuthCodes: Set<String> get() = _revokedAuthCodes
     val releasedServerNames: List<ReleaseServerNameRequest> get() = _releasedServerNames
     val revokedServers: List<ServerRevocationRequest> get() = _revokedServers
@@ -171,13 +173,18 @@ class MockFlagshipServerClient(
     override suspend fun issueAuthCode(req: AuthCodeIssueRequest) {
         tick()
         _issuedAuthCodes[req.code.serial] = req.code
-        req.adminSignature?.let { _issuedAdminSignatures[req.code.serial] = it }
+        req.command?.let { _issuedCommands[req.code.serial] = it }
     }
 
     override suspend fun registerRck(req: RckRegisterRequest) {
         tick()
-        _registeredRcks[req.request.subdomain] = req.request.rckPubKey
+        val domain = req.request?.subdomain ?: req.subdomain ?: error("no subdomain")
+        _registeredRcks[domain] = req.request?.rckPubKey ?: (req.command?.let { rckPubOf(it) } ?: "")
+        req.command?.let { _registeredRckCommands[domain] = it }
     }
+
+    private fun rckPubOf(command: kotlinx.serialization.json.JsonElement): String? =
+        (((command as? kotlinx.serialization.json.JsonObject)?.get("payload") as? kotlinx.serialization.json.JsonObject)?.get("rckPub") as? kotlinx.serialization.json.JsonPrimitive)?.content
 
     override suspend fun revokeAuthCode(req: AuthCodeRevokeRequest) {
         tick()

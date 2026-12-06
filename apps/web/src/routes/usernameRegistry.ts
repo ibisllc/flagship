@@ -95,6 +95,9 @@ export function adaptRegistryToStorage(
         username: r.username,
         irkPubHex: bytesToHex(r.irkPub),
         claimedAt: r.claimedAt,
+        // This standalone server holds no authorization state, so no account here can send a command: it answers the
+        // pre-0.5 IRK-signed forms `.com` keeps for demo accounts only.
+        isDemo: true,
         ...(r.adminRootPub ? { adminRootPubHex: bytesToHex(r.adminRootPub) } : {}),
       };
     },

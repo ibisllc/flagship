@@ -32,8 +32,7 @@ final class CreateServerRckReuseTests: XCTestCase {
             server: server,
             relay: MockQrRelayClient(),
             rckStore: PendingRckStore(defaults: defaults),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         vm.name = name
         return vm
     }
@@ -63,8 +62,7 @@ final class CreateServerRckReuseTests: XCTestCase {
         let other = CreateServerViewModel(
             username: "harry", server: server, relay: MockQrRelayClient(),
             rckStore: PendingRckStore(defaults: UserDefaults(suiteName: "rck-reuse-\(UUID().uuidString)")!),
-            isDemoAccount: false
-        )
+            isDemoAccount: false, serverCommands: TestServerCommands.stub)
         other.name = "Home"
         do {
             _ = try await other.mintInstallBlob()

@@ -283,7 +283,7 @@ final class OutboundProxyTests: XCTestCase {
     // MARK: - Create flow
 
     private func makeCreateVM() -> CreateServerViewModel {
-        CreateServerViewModel(username: "harry", server: MockFlagshipServerClient(), relay: MockQrRelayClient(), isDemoAccount: false)
+        CreateServerViewModel(username: "harry", server: MockFlagshipServerClient(), relay: MockQrRelayClient(), isDemoAccount: false, serverCommands: TestServerCommands.stub)
     }
 
     func test_createFlowBlocksABadProxyAndResetsWithAdvanced() {
@@ -304,7 +304,7 @@ final class OutboundProxyTests: XCTestCase {
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
         server.accountTierAnswer = "free"
-        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false)
+        let vm = CreateServerViewModel(username: "harry", server: server, relay: MockQrRelayClient(), isDemoAccount: false, serverCommands: TestServerCommands.stub)
         vm.name = "home"
         XCTAssertTrue(vm.proxyAllowed, "an unknown plan doesn't block")
         await vm.loadAccountTier()

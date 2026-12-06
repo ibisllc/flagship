@@ -4575,5 +4575,14 @@
   "Waiting for the new server to pick this up and attach itself.": "正在等待新服务器接手并自动连接。",
   "Move it to": "迁移到",
   "Add the new server first with Add a server. It shows up here once it is online.": "请先用“添加服务器”添加新服务器。它上线后会显示在这里。",
-  "Migration started": "迁移已开始"
+  "Migration started": "迁移已开始",
+  "Sign in to your account first": "请先登录你的账户",
+  "Confirm in the recovery window…": "请在恢复窗口中确认…",
+  "Server key {0}": "服务器密钥 {0}",
+  "Create {0} on your account {1}.": "在你的账户 {1} 上创建 {0}。",
+  "Reserves this server's place in your account for 24 hours at most.": "在你的账户中为此服务器预留位置,最长24小时。",
+  "It asks your phone to approve each start-up.": "每次启动都会请求你的手机批准。",
+  "It starts on its own when it restarts.": "重启时会自动启动。",
+  "Registers its name and its routing key.": "注册其名称和路由密钥。",
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "一次通行密钥确认即可签署以上全部内容。网页应用只会收到公开结果。"
 }

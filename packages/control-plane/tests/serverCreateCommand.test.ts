@@ -77,8 +77,8 @@ describe("com.server-create", () => {
     expect(reg.status).toBe(403);
   });
 
-  it("with requireCommand the IRK-signed issue is refused on a real account", async () => {
-    const { deps } = await setup({ requireCommand: true });
+  it("the IRK-signed issue is refused on a real account", async () => {
+    const { deps } = await setup();
     const c = code();
     const r = await handleAuthCodeIssue(deps, { code: wire(c), signature: "ab".repeat(64) });
     expect(r.status).toBe(403);

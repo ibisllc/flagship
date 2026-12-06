@@ -4428,8 +4428,9 @@ accepted. Closing it needs a `box-binding` log entry kind holding the 32-byte di
 `server` is `sha256("flagship/rck-server/v1|" + subdomain)` (`rckRegisterServerRef`), since a command's server id is 32-byte
 hex and the server joins no state before it exists; `.com` recomputes it from the subdomain in the body, so a captured
 command cannot name another. The account is the command's `accountId` and must own the subdomain's user zone.
-`COM_REQUIRE_COMMAND_AUTH=1` makes `.com` refuse the old request on real accounts (demo accounts keep it). It is off until
-the native clients and Studio send the command.
+A real account registers only by this command: `.com` refuses the IRK / admin-root signed request (403 `add-server-admin-only`); a demo
+account keeps it. iOS, Android, the webapp (through the recovery window) and the live gym send the command; the switch
+`COM_REQUIRE_COMMAND_AUTH` is gone (clean cutover, 2026-12-06).
 
 ### 36.3 Server creation by command
 
@@ -4439,7 +4440,9 @@ There is no IRK signature and no admin-root approval. The stored record, and the
 code, hold 64 zero bytes in the signature field (`COMMAND_AUTH_CODE_SIGNATURE`). `/api/server/register` accepts that marker only
 when the stored record holds the same marker (so only for a code a command admitted), checks the stored canonical bytes as before
 and skips the IRK check and the admin-root pin (the recipe's `authPin` carries the creating credential's signature to the box).
-`COM_REQUIRE_COMMAND_AUTH=1` refuses the IRK-signed issue on a real account.
+`.com` refuses the IRK-signed issue on a real account (403 `add-server-admin-only`); a demo account keeps it. The `userPubKey` of the
+code must equal the account's registered key, which for an account made on the recovery surface is its no-key marker
+(`SHA-256("flagship/no-account-key/v1|" ‖ accountId)`, no key): the equality is the check, not Ed25519 validity.
 
 ### 36.4 Box without an entitlement bundle
 
@@ -4457,8 +4460,7 @@ is signed by the RCK itself (a key an admin registered by command), is called by
 
 The Rust mesh `LogDirectory` has no digest source (needs a `box-binding` relay-log kind with its `.com` producer and vectors), so v3
 is refused in mesh mode and v2 stays. Relay mesh links and the feed seal on X-Wing and hybrid relay blessings (D14) wait on B-8
-and belong with P37. The webapp, iOS and Android still send the IRK-signed `auth-code/issue` and `register-rck`
-(`create-server.js`, `FlagshipServerClient.swift`, `FlagshipServerClient.kt`), so `COM_REQUIRE_COMMAND_AUTH` stays off.
+and belong with P37. 
 
 ## 31. Box-to-box (Q01 P36, built 2026-12-06)
 
@@ -4478,3 +4480,26 @@ that does not offer the hybrid group refuses a box now: the Rust relay (rustls) 
 (Ed25519 + ML-DSA-65 under keyd's `flagship/app-sync-hello/v1`), checked against the caller's keys in the account's own head
 (`stkEd ‖ stkMldsa`), never `.com`'s directory; a box without the ML-DSA key cannot sync (it already could not be crowned).
 **Open (B-19b):** the app-copy hello and the `lan-hint` are still STK Ed25519.
+
+
+### 36.7 Who sends the create commands (2026-12-06)
+
+**Phones.** One create: the phone signs `com.server-create` and `com.rck-register` with its own credential (`admin`), sends them,
+then reserves the slot and signs the account pin (§28.12), all in the create's one unlock. The order matters only in that every
+command is signed on `.com`'s current head (a lower `authVersion` is `signer-stale-state`): the commands go first on iOS, the slot
+first on Android (whose registration runs after the recipe is minted). The recipe's AuthCode and the blob carry the 64-zero-byte
+marker; the blob keeps its IRK signature.
+
+**Browsers.** A browser holds no `admin`, so ONE recovery-window passkey confirmation (`#create`, `rsFlows.js runServerCreate`) signs
+the slot change, the pin and both commands on the new head; the app origin sends `{ name, serial, delegatedPubKey, issuedAt,
+expiresAt, unlockMode, joinKey (public halves of the key derived from the recipe's enrolment secret), rckPub }` and receives the pin
+and the two commands (valid four minutes, one exact code and one routing key). The window rebuilds the AuthCode from the account it
+holds, so the page chooses the label, the box's keys and the unlock mode and nothing about whose account it is; it refuses a
+domain outside `<name>.<account>.<services apex>`, a recipe over 24 hours, a start more than five minutes off, and any request the
+user did not confirm.
+
+**Open (reviewer/owner): an IRK-less recipe.** An account made on the recovery surface has no account key, so the recipe's
+`userPubKey` is the marker and both signatures are 64 zero bytes. Studio (Mac, Windows, the engine copy) and `verifyInstallBlob` check
+the blob signature under `userPubKey`, so they refuse such a recipe until a rule says how it is authenticated. A plain "skip a zero
+signature" loses what the signature protects (`registrationUrl`, `bootUnlockMode`, `diskEncryption`, the installer ref); the pin
+signs none of them. Candidate: the pin's credential signs a digest of the blob (a pin field, vectors in four ports).

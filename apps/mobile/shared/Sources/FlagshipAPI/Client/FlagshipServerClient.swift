@@ -1979,13 +1979,14 @@ public struct AccountBootstrapResponse: Codable, Equatable, Sendable {
 /// authorizes the freshly-booted server to register itself.
 public struct AuthCodeIssueRequest: Codable, Equatable, Sendable {
     public let code: AuthCodeWire
-    public let signature: String        // hex, IRK over canonical bytes
-    /// hex, the admin root over `AuthCode.adminCanonicalBytes()`. Adding a
-    /// server is admin-only: `.com` refuses a code on an admin-pinned account
-    /// without it. Nil only for a demo account (no admin root pinned).
-    public let adminSignature: String?
-    public init(code: AuthCodeWire, signature: String, adminSignature: String? = nil) {
-        self.code = code; self.signature = signature; self.adminSignature = adminSignature
+    /// The canonical JSON of the `com.server-create` command the phone's credential signed (Q01 P34, pq-suites §36.3):
+    /// it names the label and commits to the code by `sha256(authCodeCanonicalBytes)`. The only form a real account
+    /// uses: `.com` stores the code with a 64-zero-byte signature marker and the recipe carries the same marker.
+    public let commandJson: String?
+    /// hex, the IRK over canonical bytes: a demo account's only (it holds no credential; the operator runs it).
+    public let signature: String?
+    public init(code: AuthCodeWire, signature: String? = nil, commandJson: String? = nil) {
+        self.code = code; self.signature = signature; self.commandJson = commandJson
     }
 }
 
@@ -2033,9 +2034,13 @@ public struct RckRegisterRequest: Codable, Equatable, Sendable {
         }
     }
     public let request: Inner
-    public let signature: String         // hex, IRK
-    public init(request: Inner, signature: String) {
-        self.request = request; self.signature = signature
+    /// hex, IRK: a demo account's only.
+    public let signature: String
+    /// The canonical JSON of the `com.rck-register` command (server = `rckRegisterServerRef(subdomain)`): what a real
+    /// account sends, with `subdomain` beside it (Q01 P34, pq-suites §36.2).
+    public let commandJson: String?
+    public init(request: Inner, signature: String, commandJson: String? = nil) {
+        self.request = request; self.signature = signature; self.commandJson = commandJson
     }
 }
 
@@ -2626,7 +2631,8 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
     /// test see whether a retry re-used the device or minted a second one.
     public private(set) var bootstrapDeviceIds: [String: [String]] = [:]
     public private(set) var issuedAuthCodes: [String: AuthCodeWire] = [:]   // serial → wire
-    public private(set) var issuedAdminSignatures: [String: String] = [:]   // serial → admin approval hex
+    public private(set) var issuedCommands: [String: String] = [:]   // serial → the com.server-create command JSON
+    public private(set) var registeredRckCommands: [String: String] = [:]   // serverDomain → the com.rck-register command JSON
     public private(set) var revokedAuthCodes: Set<String> = []        // serial set
     public private(set) var releasedServerNames: [ReleaseServerNameRequest] = [] // recorded releases
     /// Told the server domain of each accepted release, so a mock `/pods` can
@@ -2741,15 +2747,8 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
 
     public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws {
         try await tick()
-        // Adding a server is admin-only on an admin-pinned account.
-        if MockOrderSigners.shared.isEnforcing {
-            try MockOrderSigners.shared.require(.sensitive, kind: "auth-code-admin",
-                                                signatureHex: req.adminSignature ?? "", payload: req)
-        }
         issuedAuthCodes[req.code.serial] = req.code
-        if let adminSignature = req.adminSignature {
-            issuedAdminSignatures[req.code.serial] = adminSignature
-        }
+        if let commandJson = req.commandJson { issuedCommands[req.code.serial] = commandJson }
     }
 
     public func registerRck(_ req: RckRegisterRequest) async throws {
@@ -2763,6 +2762,7 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
             )
         }
         registeredRcks[req.request.subdomain] = req.request.rckPubKey
+        if let commandJson = req.commandJson { registeredRckCommands[req.request.subdomain] = commandJson }
     }
 
     public func revokeAuthCode(_ req: AuthCodeRevokeRequest) async throws {
@@ -4132,14 +4132,23 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
     }
 
     public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws {
-        let body = try JSONEncoder().encode(req)
-        try await postJson("/api/auth-code/issue", body: body)
+        var object: [String: Any] = ["code": try Self.jsonObject(JSONEncoder().encode(req.code))]
+        if let commandJson = req.commandJson { object["command"] = try Self.jsonObject(Data(commandJson.utf8)) }
+        if let signature = req.signature { object["signature"] = signature }
+        try await postJson("/api/auth-code/issue", body: try JSONSerialization.data(withJSONObject: object))
     }
 
     public func registerRck(_ req: RckRegisterRequest) async throws {
+        if let commandJson = req.commandJson {
+            let object: [String: Any] = ["command": try Self.jsonObject(Data(commandJson.utf8)), "subdomain": req.request.subdomain]
+            try await postJson("/api/routing/register-rck", body: try JSONSerialization.data(withJSONObject: object))
+            return
+        }
         let body = try JSONEncoder().encode(req)
         try await postJson("/api/routing/register-rck", body: body)
     }
+
+    private static func jsonObject(_ data: Data) throws -> Any { try JSONSerialization.jsonObject(with: data) }
 
     public func revokeAuthCode(_ req: AuthCodeRevokeRequest) async throws {
         let body = try JSONEncoder().encode(req)

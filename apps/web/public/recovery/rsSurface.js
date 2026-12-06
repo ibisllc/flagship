@@ -167,6 +167,56 @@ export async function buildCredentialChange({ prev, ks, credentials, now }) {
   return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: [] };
 }
 
+// ── server creation (Q01 P34 / owner decision 2026-12-05: browser-only owners create servers here) ───────────
+
+export const TAG_RECIPE_AUTH_PIN = "flagship/recipe-auth-pin/v1";
+const TAG_AUTH_CODE = "flagship/auth-code/v1";
+const TAG_RCK_SERVER = "flagship/rck-server/v1";
+
+/** The `server` of a `com.rck-register` command (packages/protocol routing.ts `rckRegisterServerRef`). */
+export function rckRegisterServerRef(subdomain) {
+  return hex(sha256(te.encode(`${TAG_RCK_SERVER}|${String(subdomain).toLowerCase()}`)));
+}
+
+/** The AuthCode's canonical bytes (packages/protocol `canonicalAuthCode`; no admin root: a surface account pins none). */
+export function authCodeCanonicalBytes(c) {
+  return te.encode([TAG_AUTH_CODE, c.version, c.serial, c.username, c.serverName, c.serverDomain, c.delegatedPubKey, c.userPubKey, c.issuedAt, c.expiresAt].join("|"));
+}
+
+/** `SHA-256("flagship/no-account-key/v1|" ‖ accountId)`: what a surface account's name row holds where the IRK was. */
+export function noAccountKeyMarker(accountId) {
+  return hex(sha256(te.encode(`flagship/no-account-key/v1|${accountId}`)));
+}
+
+/**
+ * The `slots` of the `change` that reserves `domain` (packages/protocol serverJoin.ts `reserveJoinSlots`): replaces the
+ * domain's earlier slot, drops expired ones, and names the server it replaces when the domain already has one.
+ */
+export function reserveJoinSlots(body, { domain, enrolKey, expiresAt, unlockMode, signer }, now) {
+  const held = (body.servers ?? []).find((s) => s.domain === domain);
+  const slot = { domain, enrolKey, expiresAt, unlockMode, by: signer, ...(held ? { replaces: held.serverId } : {}) };
+  const kept = (body.slots ?? []).filter((x) => x.domain !== domain && x.expiresAt > now);
+  return [...kept, slot].sort((a, b) => (a.domain < b.domain ? -1 : 1));
+}
+
+/** A `change` on `prev` whose only difference is `slots`, signed by the key surface (the reserved join slot, §28.12). */
+export async function buildSlotsChange({ prev, ks, slots, now }) {
+  const body = { ...structuredClone(prev.body), version: prev.body.version + 1, prevHash: prev.stateHash, transition: "change", issuedAt: Math.max(now, prev.body.issuedAt + 1) };
+  if (slots.length === 0) delete body.slots;
+  else body.slots = slots;
+  return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: [] };
+}
+
+/**
+ * The recipe's account pin (§28.5, §31.6): this surface's admin credential signs the state the new server starts from,
+ * for this one order. `head` already holds the reserved slot named by `joinKeyId`.
+ */
+export async function signRecipeAuthPin({ head, genesisHash, ks, serverDomain, serial, joinKeyId, now }) {
+  const body = { v: 1, accountId: head.body.accountId, genesisHash, headVersion: head.body.version, headHash: head.stateHash, serverDomain, serial, joinKeyId, issuedAt: now };
+  const s = await signCredential({ edSeed: ks.secrets.edSeed, mldsaSeed: ks.secrets.mldsaSeed }, TAG_RECIPE_AUTH_PIN, te.encode(canonicalJson(body)));
+  return { ...body, sig: { cred: ks.credId, ed: s.ed, mldsa: s.mldsa } };
+}
+
 // ── names sealed under the directory key (§28.1.1; webapp lib/subRoots.js and accountMetadata.js) ─────────────
 
 const NAME_MAX_BYTES = 256;

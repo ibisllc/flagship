@@ -4,6 +4,7 @@
 import { newEnrollmentSecretHex } from "../lib/enrollment.js";
 import { keepEnrollmentSecret, retrustServer } from "../lib/serverPins.js";
 import { BOX_RELEASE_COMMIT } from "../lib/boxRelease.js";
+import { mintBrowserRecipe } from "../lib/browserCreate.js";
 import { $, registerView, show } from "../lib/router.js";
 import { boxErrorText, humanError } from "../lib/humanError.js";
 import { getSession, ensureUsername } from "../lib/state.js";
@@ -546,8 +547,11 @@ async function handleSaveDraft() {
 
 async function handleRecipeDownload() {
   const session = getSession();
+  // This browser's own credential holds no `admin`: the recovery window signs the server's slot, pin and create
+  // commands behind one passkey confirmation (lib/browserCreate.js). A demo account's session still holds its keys.
+  if (session.credential) return handleBrowserRecipeDownload(session);
   if (!session.umk || !session.irk) {
-    return toast(tr("Unlock the webapp first"), "err");
+    return toast(tr("Sign in to your account first"), "err");
   }
   let inputs;
   let outboundProxy;
@@ -609,6 +613,39 @@ async function handleRecipeDownload() {
     followSetupOf({ serial: blobBundle.blob.authCode.serial, fqdn: blobBundle.blob.serverDomain, name: inputs.serverName });
   } catch (e) {
     setStatus("error", String(e.message || e));
+  } finally {
+    creating = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = tr("Create and download recipe");
+    }
+  }
+}
+
+/** A browser-only owner's create: one recovery-window confirmation, then the recipe file for Studio. */
+async function handleBrowserRecipeDownload(session) {
+  let inputs;
+  try {
+    inputs = readInputs();
+  } catch (e) { console.error(e); return toast(humanError(e), "err"); }
+  const btn = $("cs-download-recipe");
+  creating = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = tr("Creating recipe…");
+  }
+  setStatus("active", tr("Confirm in the recovery window…"));
+  try {
+    const bundle = await mintBrowserRecipe({ session, inputs });
+    downloadRecipe(bundle);
+    const saved = await saveDraft({ id: activeDraftId, ...inputs, status: "delivered", deliveredAt: Date.now(), code: bundle.blob.authCode.serial });
+    activeDraftId = saved.id;
+    await refreshDrafts();
+    setStatus("done", tr("Recipe downloaded — open it in Flagship Studio."));
+    followSetupOf({ serial: bundle.blob.authCode.serial, fqdn: bundle.blob.serverDomain, name: inputs.serverName });
+  } catch (e) {
+    console.error(e);
+    setStatus("error", humanError(e));
   } finally {
     creating = false;
     if (btn) {

@@ -254,8 +254,10 @@ public final class CreateServerViewModel {
         },
         // No default: a flow that forgets it refuses demo accounts (the
         // store reviewers' account) as non-admin devices.
-        isDemoAccount: Bool
+        isDemoAccount: Bool,
+        serverCommands: ServerCommandsSigner? = nil
     ) {
+        if let serverCommands { self.serverCommandsFor = serverCommands }
         self.username = username
         self.adminRootPubHex = adminRootPubHex
         self.adminRootSigner = adminRootSigner
@@ -479,6 +481,17 @@ public final class CreateServerViewModel {
         return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial, joinKeyId: keyId)
     }
 
+    /// The two commands that create a server, signed by this phone's own credential (nil on a phone with none).
+    public typealias ServerCommandsSigner = (_ code: AuthCode, _ subdomain: String, _ rckPubHex: String, _ reason: String) async throws -> (create: JSONValue, rck: JSONValue)?
+    var serverCommandsFor: ServerCommandsSigner = { code, subdomain, rckPubHex, reason in
+        guard let session = try PhoneCredentialStore.shared.session() else { return nil }
+        let signer: () async throws -> CredentialSigner = { try await PhoneCredentialStore.shared.signer(reason: reason) }
+        let now: () -> Int64 = { QrPipeV3.nowMs() }
+        let create = try await session.signCommand(op: "com.server-create", payload: ServerCreateCommands.serverCreatePayload(code), now: now, signer: signer)
+        let rck = try await session.signCommand(op: "com.rck-register", payload: ServerCreateCommands.rckRegisterPayload(subdomain: subdomain, rckPubHex: rckPubHex), now: now, signer: signer)
+        return (create.wire, rck.wire)
+    }
+
     /// What the slot reserves for one create.
     struct ServerJoinRequest: Sendable {
         let enrolmentSecret: [UInt8]
@@ -550,32 +563,15 @@ public final class CreateServerViewModel {
             expiresAt: acExpiresAt,
             adminRootPubKey: adminRootHex.flatMap { HexUtil.decode($0) }
         )
-        let acSig = try irk.signature(for: authCode.canonicalBytes())
-        // Adding a server is admin-only, and `.com` checks it: the admin root
-        // approves the AuthCode (which pins it), and the same unsealed key then
-        // signs the RCK and any restore order below. A demo account pins no
-        // root and signs with the IRK alone.
+        // Adding a server is admin-only, and `.com` checks it. A real account sends two commands the phone's own
+        // credential signs (Q01 P34, pq-suites §36): `com.server-create` (names the label, commits to this exact code)
+        // and `com.rck-register`; the code then carries 64 zero bytes where the IRK signature was. A demo account holds
+        // no credential and signs with its IRK as before. The admin root still signs the restore, policy and proxy
+        // orders below (those are P29/P31's).
         let adminKey: Curve25519.Signing.PrivateKey? = adminRootHex == nil
             ? nil
             : try await adminRootSigner(String(localized: "Add \(name) to your account"))
-        let acAdminSig = try adminKey.map { try $0.signature(for: authCode.adminCanonicalBytes()) }
         keepSigner?(adminKey ?? irk)
-        try await server.issueAuthCode(.init(
-            code: .init(
-                version: authCode.version,
-                serial: authCode.serial,
-                username: authCode.username,
-                serverName: authCode.serverName,
-                serverDomain: authCode.serverDomain,
-                delegatedPubKey: HexUtil.encode(authCode.delegatedPubKey),
-                userPubKey: HexUtil.encode(authCode.userPubKey),
-                issuedAt: authCode.issuedAt,
-                expiresAt: authCode.expiresAt,
-                adminRootPubKey: authCode.adminRootPubKey.map { HexUtil.encode($0) }
-            ),
-            signature: HexUtil.encode(acSig),
-            adminSignature: acAdminSig.map { HexUtil.encode($0) }
-        ))
 
         // The phone keeps no RCK secret; only the public key is pinned on
         // `.com`. A pending order for this name keeps its key, so a retry
@@ -584,25 +580,37 @@ public final class CreateServerViewModel {
             HexUtil.encode(Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
         }
         guard let rckPubBytes = HexUtil.decode(rckPubHex) else { throw CocoaError(.coderReadCorrupt) }
-        let rckIssuedAt = Int64(Date().timeIntervalSince1970 * 1000)
-        let rckBytes = RckRegister.canonicalBytes(
-            username: username,
-            subdomain: serverDomain,
-            rckPubHex: rckPubHex,
-            issuedAt: rckIssuedAt
+        let codeWire = AuthCodeWire(
+            version: authCode.version,
+            serial: authCode.serial,
+            username: authCode.username,
+            serverName: authCode.serverName,
+            serverDomain: authCode.serverDomain,
+            delegatedPubKey: HexUtil.encode(authCode.delegatedPubKey),
+            userPubKey: HexUtil.encode(authCode.userPubKey),
+            issuedAt: authCode.issuedAt,
+            expiresAt: authCode.expiresAt,
+            adminRootPubKey: authCode.adminRootPubKey.map { HexUtil.encode($0) }
         )
-        // register-rck is a sensitive routing-authority operation and a step
-        // of adding a server: the admin root signs it (a demo account's IRK).
-        let rckSig = try (adminKey ?? irk).signature(for: rckBytes)
-        try await server.registerRck(.init(
-            request: .init(
-                username: username,
-                subdomain: serverDomain,
-                rckPubKey: rckPubHex,
-                issuedAt: rckIssuedAt
-            ),
-            signature: HexUtil.encode(rckSig)
-        ))
+        let acSig: Data
+        if isDemoAccount {
+            acSig = try irk.signature(for: authCode.canonicalBytes())
+            try await server.issueAuthCode(.init(code: codeWire, signature: HexUtil.encode(acSig)))
+            let rckIssuedAt = Int64(Date().timeIntervalSince1970 * 1000)
+            let rckSig = try (adminKey ?? irk).signature(for: RckRegister.canonicalBytes(
+                username: username, subdomain: serverDomain, rckPubHex: rckPubHex, issuedAt: rckIssuedAt))
+            try await server.registerRck(.init(
+                request: .init(username: username, subdomain: serverDomain, rckPubKey: rckPubHex, issuedAt: rckIssuedAt),
+                signature: HexUtil.encode(rckSig)))
+        } else {
+            guard let commands = try await serverCommandsFor(authCode, serverDomain, rckPubHex,
+                                                             String(localized: "Add \(name) to your account")) else { throw AddServerRefused() }
+            acSig = ServerCreateCommands.authCodeMarker
+            try await server.issueAuthCode(.init(code: codeWire, commandJson: try CanonicalJson.canonicalJson(commands.create)))
+            try await server.registerRck(.init(
+                request: .init(username: username, subdomain: serverDomain, rckPubKey: rckPubHex, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)),
+                signature: "", commandJson: try CanonicalJson.canonicalJson(commands.rck)))
+        }
 
         let blob = InstallBlob(
             serverDomain: serverDomain,

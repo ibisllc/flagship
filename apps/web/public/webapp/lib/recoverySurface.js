@@ -245,3 +245,42 @@ export async function editThroughSurface({ account, edit, win, timeoutMs = DEFAU
 export async function editWithRecoverySurface({ account, edit }) {
   return editThroughSurface({ account, edit, win: openRecoverySurface("edit") });
 }
+
+/**
+ * "Create a server" for a browser-only owner (§28.12, §36; owner decision 2026-12-05): ONE passkey confirmation on the
+ * recovery surface reserves the server's slot, signs the recipe's account pin, `com.server-create` and `com.rck-register`.
+ * `create` = { name, serial, delegatedPubKey, issuedAt, expiresAt, unlockMode, joinKey: { edPub, mldsaPub }, rckPub }
+ * (all public; the surface builds the AuthCode itself and holds the ceiling). Resolves `{ authPin, serverCreate,
+ * rckRegister, authCode, version, stateHash }`: public results, the two commands valid for four minutes.
+ */
+export async function createServerThroughSurface({ account, create, win, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const msg = { t: "server-create", ...create };
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    let unsubscribe = () => {};
+    const timer = setTimeout(() => finish(new RecoverySurfaceError("timeout")), timeoutMs);
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unsubscribe();
+      try {
+        win.close();
+      } catch {
+        /* already closed */
+      }
+      if (err) reject(err);
+      else resolve(value);
+    };
+    unsubscribe = win.onMessage((m) => {
+      if (m?.type === "flagship-recovery-ready") win.post({ type: "flagship-recovery-create", account, msg });
+      else if (m?.type === "flagship-recovery-created") finish(null, { authPin: m.authPin, serverCreate: m.serverCreate, rckRegister: m.rckRegister, authCode: m.authCode, version: m.version, stateHash: m.stateHash });
+      else if (m?.type === "flagship-recovery-status" && m.ok === false) finish(new RecoverySurfaceError(typeof m.code === "string" ? m.code : "refused"));
+    });
+  });
+}
+
+/** `createServerThroughSurface` in a popup of the surface opened at `#create`. */
+export async function createServerWithRecoverySurface({ account, create }) {
+  return createServerThroughSurface({ account, create, win: openRecoverySurface("create") });
+}

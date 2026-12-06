@@ -69,7 +69,7 @@ import {
   type ParsedHelloAck,
 } from "@flagship/tunnel-protocol";
 import type { Account } from "./fleet.js";
-import { authCodeWire, issueAuthCode, newAuthCode } from "./fleet.js";
+import { COMMAND_AUTH_CODE_SIGNATURE, authCodeWire, issueAuthCode, newAuthCode } from "./fleet.js";
 import { CONTROL, SERVICES, assert, postJson, short, type Resp } from "./harness.js";
 
 const hex = (b: Uint8Array): string => bytesToHex(b);
@@ -90,11 +90,11 @@ export function simKey(): Keypair {
 export async function registerSimServer(acct: Account, label = `sim${randomBytes(3).toString("hex")}`, stk: Keypair = simKey()): Promise<SimServer & { status: number; text: string }> {
   const code = newAuthCode(acct, label);
   // Registration takes only an issued serial, demo accounts included (gym 21: "unknown serial").
-  const i = await issueAuthCode(code, acct.keys.irk, acct.keys.adminRoot);
+  const i = await issueAuthCode(acct, code);
   assert(i.status === 200, `auth-code issue ${i.status}: ${short(i.text)}`);
   const request = {
     authCode: code,
-    authCodeUserSignature: signAuthCode(code, acct.keys.irk),
+    authCodeUserSignature: COMMAND_AUTH_CODE_SIGNATURE,
     serverIdentityPubKey: stk.publicKey,
     issuedAt: Date.now(),
     nonce: new Uint8Array(randomBytes(16)),

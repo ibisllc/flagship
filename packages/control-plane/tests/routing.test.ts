@@ -54,6 +54,9 @@ async function setUpClaimedHarry() {
       adminRootPub: bytesToHex(harryAdmin.publicKey),
     },
   );
+  // The IRK / admin-root signed forms are the demo account's only (Q01 P34 cut-over).
+  const rec = await storage.usernames.get("harry");
+  await storage.usernames.put({ ...rec!, isDemo: true });
   return storage;
 }
 
@@ -301,6 +304,7 @@ describe("POST /api/routing/register-rck", () => {
           adminRootPub: bytesToHex(malloryAdmin.publicKey),
         },
       );
+      await storage.usernames.put({ ...(await storage.usernames.get("mallory"))!, isDemo: true });
       const first = freshKeypair(21);
       expect((await post(storage, { username: "harry", subdomain: SUB, rck: first, signer: harryAdmin })).status).toBe(200);
       const evil = freshKeypair(66);
