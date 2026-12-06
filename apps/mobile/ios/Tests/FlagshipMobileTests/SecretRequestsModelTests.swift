@@ -29,24 +29,17 @@ final class SecretRequestsModelTests: XCTestCase {
             if let fetchError { throw fetchError }
             return pending
         }
-        @discardableResult
-        func approve(_ request: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String? {
+        func approve(_ request: SecretRequestCoordinator.VerifiedRequest) async throws {
             if let approveError { throw approveError }
             approved.append(request.id)
             pending.removeAll { $0.id == request.id }
-            return "lease"
         }
-        @discardableResult
-        func approvePendingUnlock(serverDomain: String, depositAutoLease: Bool, expectedStkPubHex: String?) async throws -> String? { nil }
-        @discardableResult
-        func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws -> String? { nil }
+        func approvePendingUnlock(serverDomain: String, expectedStkPubHex: String?) async throws {}
+        func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws {}
     }
 
     private func model(_ source: Source?) -> SecretRequestsModel {
-        SecretRequestsModel(
-            source: { source },
-            bootUnlock: BootUnlockStore(defaults: UserDefaults(suiteName: "approvals-\(UUID().uuidString)")!)
-        )
+        SecretRequestsModel(source: { source })
     }
 
     func test_loadsThePendingRequestsAndCountsThem() async {
@@ -138,7 +131,6 @@ final class SecretRequestsModelTests: XCTestCase {
         let m = SecretRequestsModel(
             source: { Source([self.request("new.u.flagship.services")]) },
             isFirstBoot: { _ in true },
-            bootUnlock: BootUnlockStore(defaults: UserDefaults(suiteName: "approvals-\(UUID().uuidString)")!),
             secondStep: watch
         )
         await m.reload()
@@ -153,7 +145,6 @@ final class SecretRequestsModelTests: XCTestCase {
         let m = SecretRequestsModel(
             source: { Source([self.request("old.u.flagship.services")]) },
             isFirstBoot: { _ in false },
-            bootUnlock: BootUnlockStore(defaults: UserDefaults(suiteName: "approvals-\(UUID().uuidString)")!),
             secondStep: watch
         )
         await m.reload()

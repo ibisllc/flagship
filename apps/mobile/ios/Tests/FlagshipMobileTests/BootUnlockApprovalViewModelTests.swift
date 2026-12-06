@@ -19,27 +19,21 @@ final class BootUnlockApprovalViewModelTests: XCTestCase {
     /// throw. The list-only protocol methods are unused by this card.
     private final class FakeSource: ApprovalSource {
         var approveError: Error?
-        var leaseId: String? = "lease-1"
-        private(set) var approveCalls: [(serverDomain: String, depositAutoLease: Bool)] = []
+        private(set) var approveCalls: [String] = []
         private(set) var entitlementCalls: [String] = []
         private(set) var expectedKeys: [String?] = []
 
         func verifiedRequests() async throws -> [SecretRequestCoordinator.VerifiedRequest] { [] }
-        @discardableResult
-        func approve(_ request: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Bool) async throws -> String? { nil }
-        @discardableResult
-        func approvePendingUnlock(serverDomain: String, depositAutoLease: Bool, expectedStkPubHex: String?) async throws -> String? {
+        func approve(_ request: SecretRequestCoordinator.VerifiedRequest) async throws {}
+        func approvePendingUnlock(serverDomain: String, expectedStkPubHex: String?) async throws {
             if let approveError { throw approveError }
             expectedKeys.append(expectedStkPubHex)
-            approveCalls.append((serverDomain, depositAutoLease))
-            return leaseId
+            approveCalls.append(serverDomain)
         }
-        @discardableResult
-        func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws -> String? {
+        func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String?) async throws {
             if let approveError { throw approveError }
             expectedKeys.append(expectedStkPubHex)
             entitlementCalls.append(serverDomain)
-            return nil
         }
     }
 
@@ -47,11 +41,8 @@ final class BootUnlockApprovalViewModelTests: XCTestCase {
         UserDefaults(suiteName: "boot-unlock-approval-test-\(UUID().uuidString)")!
     }
 
-    private func makeVM(
-        source: FakeSource,
-        store: BootUnlockStore = BootUnlockStore(defaults: BootUnlockApprovalViewModelTests.freshDefaults())
-    ) -> BootUnlockApprovalViewModel {
-        BootUnlockApprovalViewModel(serverDomain: domain, makeCoordinator: { source }, store: store)
+    private func makeVM(source: FakeSource) -> BootUnlockApprovalViewModel {
+        BootUnlockApprovalViewModel(serverDomain: domain, makeCoordinator: { source })
     }
 
     /// A second tap (or another device answering first) gets `.com`'s 409
@@ -116,33 +107,15 @@ final class BootUnlockApprovalViewModelTests: XCTestCase {
 
     // MARK: - approve() — one ceremony
 
-    func test_approve_autoServer_depositsLease_andApproves() async {
+    func test_approve_answersTheLiveRequestOfThisServer() async {
         let source = FakeSource()
-        let store = BootUnlockStore(defaults: Self.freshDefaults())
-        store.setMode(.auto, for: domain)
-        let vm = makeVM(source: source, store: store)
+        let vm = makeVM(source: source)
         vm.setAwaitingUnlock(true)
 
         await vm.approve()
 
         XCTAssertEqual(vm.state, .approved)
-        XCTAssertEqual(source.approveCalls.count, 1)
-        XCTAssertEqual(source.approveCalls[0].serverDomain, domain)
-        XCTAssertTrue(source.approveCalls[0].depositAutoLease, "auto server must deposit a lease")
-    }
-
-    func test_approve_approveModeServer_noLease() async {
-        let source = FakeSource()
-        let store = BootUnlockStore(defaults: Self.freshDefaults())
-        store.setMode(.approve, for: domain)
-        let vm = makeVM(source: source, store: store)
-        vm.setAwaitingUnlock(true)
-
-        await vm.approve()
-
-        XCTAssertEqual(vm.state, .approved)
-        XCTAssertEqual(source.approveCalls.count, 1)
-        XCTAssertFalse(source.approveCalls[0].depositAutoLease, "approve-mode server must not deposit a lease")
+        XCTAssertEqual(source.approveCalls, [domain])
     }
 
     func test_approve_failure_setsFailed() async {

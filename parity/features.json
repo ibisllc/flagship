@@ -4230,13 +4230,9 @@
       "ref": "ios",
       "surfaces": {
         "ios": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift",
-              "lease\\.sign\\(with: irk\\)"
-            ]
-          ]
+          "status": "na",
+          "reason": "Q01 P19: the iPhone keeps its unattended-start lease signed by its own credential (unlock-v3-start-up-approval); the IRK-signed lease is deleted.",
+          "anchors": []
         },
         "android": {
           "status": "present",
@@ -7468,6 +7464,44 @@
             [
               "apps/web/public/webapp/lib/appSync.js",
               "SYNC_CROWN_UNAVAILABLE"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "unlock-v3-start-up-approval",
+      "title": "A start-up request is answered with this credential's own unlock wrap: the reply is sealed to the request's reply key and signed by the credential, and an unattended-start lease is kept deposited while the server is in lease mode (pq-suites.md §30; vectors boot-unlock-v3, disk-unlock-wrap)",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/BootUnlockV3Flow.swift",
+              "func ensureLeaseDeposited"
+            ],
+            [
+              "apps/mobile/shared/Tests/FlagshipSharedTests/BootUnlockV3FlowTests.swift",
+              "testUnderLeaseModeAnApprovalKeepsALeaseDeposited"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/BootUnlockV3Flow.kt",
+              "suspend fun ensureLeaseDeposited"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/bootUnlockV3Flow.js",
+              "respondUnlockV3"
             ]
           ]
         }

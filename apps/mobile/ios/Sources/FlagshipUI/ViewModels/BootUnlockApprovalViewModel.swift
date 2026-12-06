@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Flagship
+import FlagshipAPI
 import FlagshipCore
 
 /// The narrow capability `BootUnlockApprovalViewModel` needs from the

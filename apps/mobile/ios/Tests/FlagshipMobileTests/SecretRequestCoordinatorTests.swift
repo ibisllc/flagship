@@ -144,10 +144,10 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         let other = Curve25519.Signing.PrivateKey()
         let nonce = Data(repeating: 0x34, count: 32)
         let req = SecretRequest(serverDomain: "home.alice.flagship.services", stkPub: other.publicKey.rawRepresentation,
-                                purpose: .unlockKey, nonce: nonce, issuedAt: 1_700_000_000_000)
+                                purpose: .entitlement, nonce: nonce, issuedAt: 1_700_000_000_000)
         mailbox.pending = [PendingSecretRequest(
             serverDomain: "home.alice.flagship.services", requestNonceHex: HexUtil.encode(nonce),
-            stkPub: HexUtil.encode(other.publicKey.rawRepresentation), purpose: "unlock-key", issuedAt: req.issuedAt,
+            stkPub: HexUtil.encode(other.publicKey.rawRepresentation), purpose: "entitlement", issuedAt: req.issuedAt,
             requestSignature: HexUtil.encode(try other.signature(for: req.canonicalBytes())), deviceInfo: nil,
             postedAt: 1, expiresAt: 1_700_000_300_000)]
         let changed = try await coord.fetchVerifiedRequests()

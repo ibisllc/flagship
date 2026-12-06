@@ -963,11 +963,6 @@
     },
     {
       "check": "test-vectors",
-      "key": "swift:disk-unlock-wrap",
-      "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P19 (iOS SecretRequestCoordinator); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
       "key": "kotlin:disk-unlock-wrap",
       "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P20 (Android); that change removes this entry."
     },
@@ -1031,11 +1026,6 @@
     },
     {
       "check": "test-vectors",
-      "key": "swift:boot-unlock-v3",
-      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The iOS client builds replies and leases against these vectors in P19 (SecretRequestCoordinator); that change removes this entry."
-    },
-    {
-      "check": "test-vectors",
       "key": "swift:boot-ca-time",
       "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
     },
@@ -1048,21 +1038,6 @@
       "check": "test-vectors",
       "key": "web:boot-ca-time",
       "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/auto-unlock-lease/v4",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/boot-reply/v3",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/disk-unlock-wrap/v1",
-      "reason": "The webapp answers start-up with unlock v3 (Q01 P18 follow-up); ios moves to it in P19, which removes this entry."
     },
     {
       "check": "signed-tags",
@@ -1168,6 +1143,16 @@
       "check": "test-vectors",
       "key": "kotlin:server-backup-v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/auto-unlock-lease/v3",
+      "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/boot-reply/v2",
+      "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
     }
   ]
 }
