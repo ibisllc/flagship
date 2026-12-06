@@ -4,20 +4,22 @@
 // Port of packages/protocol/src/ohttp.ts, ohttpClient.ts and ohttpPrivacy.ts;
 // tested against packages/protocol/test-vectors/ohttp/*.json.
 //
-// Suite: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM. Synchronous
-// noble primitives (the same vendor bundle the rest of the webapp uses).
+// Suite: the X-Wing KEM (HPKE id 0x647a), HKDF-SHA256, AES-128-GCM; the classical X25519 suite is refused
+// (pq-inventory B-14). Synchronous noble primitives (the same vendor bundle the rest of the webapp uses).
 
-import { gcm, sha256, x25519 } from "../vendor/noble-post-quantum/pq-seal.js";
+import { gcm, ml_kem768_x25519, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
+import { parseHybridSealPublicKey } from "./voiciCore.js";
 
 export const OHTTP_REQUEST_MEDIA_TYPE = "message/ohttp-req";
 export const OHTTP_RESPONSE_MEDIA_TYPE = "message/ohttp-res";
 export const RELAY_FALLBACK_HEADER = "x-flagship-relay-fallback";
-const KEM = 0x0020;
+const KEM = 0x647a;
 const KDF = 0x0001;
 const AEAD = 0x0001;
 const NK = 16;
 const NN = 12;
-const NENC = 32;
+const NPK = 1216;
+const NESEED = 64;
 const te = new TextEncoder();
 
 const concat = (...parts) => {
@@ -53,7 +55,6 @@ function expand(prk, info, len) {
   return out;
 }
 
-const KEM_SUITE = concat(te.encode("KEM"), u16(KEM));
 const HPKE_SUITE = concat(te.encode("HPKE"), u16(KEM), u16(KDF), u16(AEAD));
 const V1 = te.encode("HPKE-v1");
 const labeledExtract = (suite, salt, label, ikm) => extract(salt, concat(V1, suite, te.encode(label), ikm));
@@ -72,14 +73,19 @@ function keySchedule(shared, info) {
 
 /** A key configuration (RFC 9458 §3): `{keyId, publicKey}` when it offers our suite, else null. */
 export function parseOhttpKeyConfig(b) {
-  if (!b || b.length < 3 + NENC + 2) return null;
+  if (!b || b.length < 3 + NPK + 2) return null;
   const keyId = b[0];
   const kem = (b[1] << 8) | b[2];
   if (kem !== KEM) return null;
-  const publicKey = b.slice(3, 3 + NENC);
-  const len = (b[3 + NENC] << 8) | b[4 + NENC];
-  if (len === 0 || len % 4 !== 0 || 5 + NENC + len > b.length) return null;
-  for (let o = 5 + NENC; o < 5 + NENC + len; o += 4) {
+  const publicKey = b.slice(3, 3 + NPK);
+  try {
+    parseHybridSealPublicKey(publicKey);
+  } catch {
+    return null;
+  }
+  const len = (b[3 + NPK] << 8) | b[4 + NPK];
+  if (len === 0 || len % 4 !== 0 || 5 + NPK + len !== b.length) return null;
+  for (let o = 5 + NPK; o < 5 + NPK + len; o += 4) {
     if (((b[o] << 8) | b[o + 1]) === KDF && ((b[o + 2] << 8) | b[o + 3]) === AEAD) return { keyId, publicKey };
   }
   return null;
@@ -92,15 +98,14 @@ export function ohttpKeyConfigFromHex(hex) {
 const REQUEST_LABEL = te.encode("message/bhttp request");
 const RESPONSE_LABEL = te.encode("message/bhttp response");
 
-/** Encrypt a Binary HTTP request for the gateway. `ephemeralSecret` is a test seam. */
-export function encapsulateOhttpRequest(cfg, request, ephemeralSecret) {
-  const skE = ephemeralSecret ?? x25519.utils.randomSecretKey?.() ?? x25519.utils.randomPrivateKey();
-  const enc = x25519.getPublicKey(skE);
-  const dh = x25519.getSharedSecret(skE, cfg.publicKey);
+/** Encrypt a Binary HTTP request for the gateway. `eseed` (64 bytes) is a test seam. */
+export function encapsulateOhttpRequest(cfg, request, eseed) {
+  const seed = eseed ?? crypto.getRandomValues(new Uint8Array(NESEED));
+  if (seed.length !== NESEED) throw new Error("ohttp: eseed must be 64 bytes");
+  const pk = parseHybridSealPublicKey(cfg.publicKey);
+  const { cipherText: enc, sharedSecret } = ml_kem768_x25519.encapsulate(pk, seed);
   const hdr = concat(Uint8Array.of(cfg.keyId), u16(KEM), u16(KDF), u16(AEAD));
-  const eae = labeledExtract(KEM_SUITE, new Uint8Array(0), "eae_prk", dh);
-  const shared = labeledExpand(KEM_SUITE, eae, "shared_secret", concat(enc, cfg.publicKey), 32);
-  const ks = keySchedule(shared, concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
+  const ks = keySchedule(sharedSecret, concat(REQUEST_LABEL, Uint8Array.of(0), hdr));
   const ct = gcm(ks.key, ks.nonce).encrypt(request);
   return { encapsulated: concat(hdr, enc, ct), context: { enc, secret: labeledExpand(HPKE_SUITE, ks.exp, "sec", RESPONSE_LABEL, NK) } };
 }

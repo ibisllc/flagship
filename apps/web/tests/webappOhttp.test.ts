@@ -14,11 +14,10 @@ const te = new TextEncoder();
 const h = O.fromHex;
 
 describe("webapp OHTTP vectors", () => {
-  it("reproduces RFC 9458 Appendix A", () => {
-    const cfg = O.parseOhttpKeyConfig(h(V.rfc9458.keyConfigHex))!;
-    const { encapsulated, context } = O.encapsulateOhttpRequest(cfg, h(V.rfc9458.bhttpRequestHex), h(V.rfc9458.ephemeralSecretHex));
-    expect(O.toHex(encapsulated)).toBe(V.rfc9458.encapsulatedRequestHex);
-    expect(O.toHex(O.decapsulateOhttpResponse(context, h(V.rfc9458.encapsulatedResponseHex)))).toBe(V.rfc9458.bhttpResponseHex);
+  it("the key configuration is an X-Wing key and the classical suite is refused", () => {
+    const cfg = O.ohttpKeyConfigFromHex(V.gateway.keyConfigHex)!;
+    expect(cfg.publicKey.length).toBe(1216);
+    expect(O.parseOhttpKeyConfig(h("01002031e1f05a740102115220e9af918f738674aec95f54db6e04eb705aae8e79815500080001000100010003"))).toBeNull();
   });
 
   for (const c of V.cases) {
@@ -26,7 +25,7 @@ describe("webapp OHTTP vectors", () => {
       const cfg = O.ohttpKeyConfigFromHex(V.gateway.keyConfigHex)!;
       const bh = O.encodeBhttpRequest({ ...c.request, body: te.encode(c.request.bodyText) });
       expect(O.toHex(bh)).toBe(c.bhttpRequestHex);
-      const { encapsulated, context } = O.encapsulateOhttpRequest(cfg, bh, h(c.ephemeralSecretHex));
+      const { encapsulated, context } = O.encapsulateOhttpRequest(cfg, bh, h(c.eseedHex));
       expect(O.toHex(encapsulated)).toBe(c.encapsulatedRequestHex);
       const res = O.decodeBhttpResponse(O.decapsulateOhttpResponse(context, h(c.encapsulatedResponseHex)));
       expect(res.status).toBe(c.response.status);
@@ -38,7 +37,7 @@ describe("webapp OHTTP vectors", () => {
   it("refuses the negatives", () => {
     const cfg = O.ohttpKeyConfigFromHex(V.gateway.keyConfigHex)!;
     const c0 = V.cases[0];
-    const { context } = O.encapsulateOhttpRequest(cfg, h(c0.bhttpRequestHex), h(c0.ephemeralSecretHex));
+    const { context } = O.encapsulateOhttpRequest(cfg, h(c0.bhttpRequestHex), h(c0.eseedHex));
     for (const n of V.negatives.responses) expect(() => O.decapsulateOhttpResponse(context, h(n.encapsulatedResponseHex))).toThrow();
     for (const k of V.negatives.keyConfigs) expect(O.parseOhttpKeyConfig(h(k.hex))).toBeNull();
   });
