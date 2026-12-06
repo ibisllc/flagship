@@ -203,8 +203,8 @@ bucket_name = "flagship-iso-temp"
 # files at attested/<sha256>.json and the signed index chain at index/<n>.json,
 # served through the Worker. Vetting needs the model review (Flagship Inference
 # as .com's own service: FLAGSHIP_INFERENCE_ENDPOINT + FLAGSHIP_INFERENCE_TOKEN_SECRET,
-# src/serviceInference.ts) and the secret ADAPTER_ATTESTATION_SIGNING_KEY (64-hex
-# Ed25519 seed; its public half in release/adapter-vetting-keys.json), and
+# src/serviceInference.ts) and the secret ADAPTER_ATTESTATION_SIGNING_KEY (128-hex
+# hybrid seed: Ed25519 then ML-DSA-65; its public half, 3968 hex, in release/adapter-vetting-keys.json), and
 # ADAPTER_COMPLAINT_SALT for complaints to count toward a withdrawal.
 # Private (no public dev-url). Provision once:
 #   npx wrangler r2 bucket create flagship-adapters

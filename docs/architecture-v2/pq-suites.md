@@ -4358,7 +4358,7 @@ exact key operation, the unlock fallback, software exposure) is what the packet 
 outcomes, reference vectors and pending work. The §26.3 wording "hardware-wrapped" for the UMK on admin phones means
 the platform's key wraps the stored UMK; software-custody admin phones (O-1) hold it in software and are labelled so.
 
-## 31. Box-to-box (Q01 P36, built 2026-12-06)
+## 36. Box-to-box (Q01 P36, built 2026-12-06)
 
 **B-17, peer-backup mail.** `flagship/pb-mail/v2` (`peerBackupMail.ts`): `0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM`, keys
 `HKDF(X-Wing.Encaps(holder key).ss, salt = mailboxId, "flagship/pb-mail/v2|req" / "|resp")`; the holder's `xPub` is the
@@ -4376,3 +4376,32 @@ that does not offer the hybrid group refuses a box now: the Rust relay (rustls) 
 (Ed25519 + ML-DSA-65 under keyd's `flagship/app-sync-hello/v1`), checked against the caller's keys in the account's own head
 (`stkEd ‖ stkMldsa`), never `.com`'s directory; a box without the ML-DSA key cannot sync (it already could not be crowned).
 **Open (B-19b):** the app-copy hello and the `lan-hint` are still STK Ed25519.
+
+## 37. Push seal, adapter vetting keys, Vault control keys (Q01 P39, built 2026-12-06)
+
+**B-15, push inner seal.** `flagship/push-seal/v1` (`pushSeal.ts`): `sealPushPayload(recipientPub, tokenId, payload, issuedAt)` is
+the shared X-Wing seal (`hybridSeal`, envelope v2) with the token id as context, so a payload cannot be replayed to another
+registration; the envelope is the header plus `enc(1120)` plus AES-256-GCM, about 1.2 KB over the payload (at most 2048 bytes),
+inside APNs' 4096. A registration's `pushX25519Pub` is now the 1216-byte X-Wing key (name kept on the wire). `.com` accepts
+a 64-hex legacy key too (`com.push-token` field type `push-key`) because the store builds before 0.5 register 32 random bytes
+nothing ever sealed to; `sealPushPayload` refuses such a key. The webapp registers an X-Wing key (shell v328). **Open:** iOS and
+Android registration and the unseal on the device (P19/P20); until then payloads stay content-free.
+
+**B-16, adapter attestation and index signatures.** A pinned vetting key is a hybrid Ed25519 + ML-DSA-65 key (3968 hex): the box's
+`release/adapter-vetting-keys.json` parser refuses a classical key, `signerPubHex` carries the hybrid public key, and
+attestations and indexes are signed `hybridSign(…, "flagship/adapter-attestation/v1" | "flagship/adapter-index/v1")` and checked
+with `hybridVerify` (both halves). The protocol verifier still accepts a 64-hex pin for the old vectors, but no release pins one.
+`.com`'s secret `ADAPTER_ATTESTATION_SIGNING_KEY` is now 128 hex (Ed25519 seed then ML-DSA seed); a 64-hex value attests nothing.
+The pin list is empty today, so no adapter lookup was ever on: nothing needs migrating. Publisher keys for `eff.app-install`
+were not found as a separate signature in this tree (the install effect is gated by the owner's command, §28).
+
+**B-18, Vault control keys.** An owner or writer key is a legacy Ed25519 key (64 hex, 128-hex signatures) or a hybrid key (3968
+hex, 6746-hex signatures); the key's length says which and a signature of the other form never verifies
+(`vault.ts`: `verify` per purpose tag, `HybridVaultSigner`). `deriveVaultOwnerHybridKey(umk)` derives the hybrid owner key from the
+UMK (`flagship/vault-owner-key/v2`, 64 bytes, independent of the v1 key). A hybrid writer is stored and revoked by its SHA-256
+(`vaultWriterId`), so `writer-revoke`'s 128-character `arg` still fits. `.com` refuses a legacy key with 403 `classical-key` once
+`VAULT_REQUIRE_HYBRID=1`. A new box writer key is hybrid (`writer.json` `hybridSeedHex`); a box that already holds a classical
+`seedHex` keeps it until the writer file goes (a wipe). **Open (P19/P20):** the phones and the webapp still derive and sign the
+legacy owner key; flip `VAULT_REQUIRE_HYBRID` after they sign hybrid, and they must accept a 3968-hex `writerPub` from the box.
+The plan wording "owner becomes a credential" (the owner key chained through the account's credential records, checked by
+`.com`) is NOT built: the owner key stays a UMK-derived key opened first-wins, now hybrid-capable.

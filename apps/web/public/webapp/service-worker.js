@@ -714,7 +714,8 @@
 //  v327: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
 //        the chain verifier refuses a change that adds a server or alters its keys (a server's unlockMode may be switched);
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
-const SHELL_VERSION = "v327";
+//  v328: Q01 P39 B-15: the push registration key is an X-Wing public key (lib/push.js); the seal is protocol/pushSeal.ts.
+const SHELL_VERSION = "v328";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ed, signVaultRequest, VAULT_PAD_BYTES, vaultPaddedBytes, vaultPartsDigest, type VaultOp } from "@flagship/protocol";
+import { ed, hybridSigKeygen, signVaultRequest, type VaultSigner, VAULT_PAD_BYTES, vaultPaddedBytes, vaultPartsDigest, type VaultOp } from "@flagship/protocol";
 import type { PairedSessionGate } from "../alertInboxHttp.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import type { SavedBundle } from "../serverArchive/service.js";
@@ -81,20 +81,30 @@ export function buildVaultClient(opts: VaultClientOptions) {
     await rename(`${path}.tmp`, path);
   }
 
-  async function writer(): Promise<{ privateKey: Uint8Array; publicKey: Uint8Array }> {
+  /**
+   * The box's vault writer key (Q01 P39 B-18): a new one is hybrid (Ed25519 + ML-DSA-65, `hybridSeedHex`, 128 hex).
+   * A box that already holds a classical `seedHex` key keeps it (the owner authorised that key); it moves to a hybrid
+   * writer when the owner removes the writer file (a wipe) or revokes it.
+   */
+  async function writer(): Promise<{ signer: VaultSigner; pubHex: string }> {
     if (!seed) {
       try {
-        const raw = JSON.parse(await readFile(writerPath, "utf8")) as { seedHex?: string };
-        if (typeof raw.seedHex === "string" && /^[0-9a-f]{64}$/.test(raw.seedHex)) seed = Buffer.from(raw.seedHex, "hex");
+        const raw = JSON.parse(await readFile(writerPath, "utf8")) as { seedHex?: string; hybridSeedHex?: string };
+        if (typeof raw.hybridSeedHex === "string" && /^[0-9a-f]{128}$/.test(raw.hybridSeedHex)) seed = Buffer.from(raw.hybridSeedHex, "hex");
+        else if (typeof raw.seedHex === "string" && /^[0-9a-f]{64}$/.test(raw.seedHex)) seed = Buffer.from(raw.seedHex, "hex");
       } catch {
         /* none yet */
       }
       if (!seed) {
-        seed = randomBytes(32);
-        await writeAtomic(writerPath, JSON.stringify({ seedHex: Buffer.from(seed).toString("hex") }));
+        seed = randomBytes(64);
+        await writeAtomic(writerPath, JSON.stringify({ hybridSeedHex: Buffer.from(seed).toString("hex") }));
       }
     }
-    return { privateKey: seed, publicKey: ed.getPublicKey(seed) };
+    if (seed.length === 64) {
+      const k = hybridSigKeygen(seed.subarray(0, 32), seed.subarray(32));
+      return { signer: { hybridSecretKey: seed }, pubHex: Buffer.from(k.publicKey).toString("hex") };
+    }
+    return { signer: { privateKey: seed, publicKey: ed.getPublicKey(seed) }, pubHex: Buffer.from(ed.getPublicKey(seed)).toString("hex") };
   }
 
   async function load(): Promise<Saved> {
@@ -118,8 +128,8 @@ export function buildVaultClient(opts: VaultClientOptions) {
   async function call(op: VaultOp, slot: string, object: string, arg: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const s = await load();
     const w = await writer();
-    const request = { vaultId: s.vaultId!, signerPub: Buffer.from(w.publicKey).toString("hex"), op, slot, object, arg, issuedAt: now() };
-    const signature = signVaultRequest(request, w);
+    const request = { vaultId: s.vaultId!, signerPub: w.pubHex, op, slot, object, arg, issuedAt: now() };
+    const signature = signVaultRequest(request, w.signer);
     const res = await f(`${base}/api/vault/request`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -268,7 +278,7 @@ export function buildVaultClient(opts: VaultClientOptions) {
     const s = await load();
     const w = await writer();
     return {
-      writerPub: Buffer.from(w.publicKey).toString("hex"),
+      writerPub: w.pubHex,
       vaultId: s.vaultId,
       slot: s.slot,
       state,

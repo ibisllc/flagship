@@ -1153,6 +1153,21 @@
       "check": "signed-tags",
       "key": "web:flagship/server-restore/v1",
       "reason": "A server waits for its backup on a server.restore command now (Q01 P29c, pq-suites §31.8); the webapp deleted the create-time order. iOS and Android still sign it until P31/P32 and the backups v3 port; then the tag goes."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:push-seal",
+      "reason": "Q01 P39 B-15: the push inner seal is built and vectored in TypeScript; the webapp only registers the X-Wing key and never opens a push, and iOS/Android register and unseal in P19/P20 (they read these vectors then)."
     }
   ]
 }
