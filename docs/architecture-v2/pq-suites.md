@@ -4381,8 +4381,31 @@ command cannot name another. The account is the command's `accountId` and must o
 `COM_REQUIRE_COMMAND_AUTH=1` makes `.com` refuse the old request on real accounts (demo accounts keep it). It is off until
 the native clients and Studio send the command.
 
-### 36.3 Not done
+### 36.3 Server creation by command
 
-`com.server-create` for `/api/auth-code/issue` (the box's `server/register` re-verifies the AuthCode's IRK signature, so the
-recipe, installer and register path must change together); `set-target` and rotate by command; relay mesh links and the
-feed seal on X-Wing and hybrid relay blessings (blessing waits on B-8); the DNS broker's requests by command.
+`com.server-create` (admin, sensitive) admits an AuthCode: the command names the label and commits to the exact code by
+`authCodeDigest = sha256(authCodeCanonicalBytes)`; the account is the command's `accountId` and must own the code's username.
+There is no IRK signature and no admin-root approval. The stored record, and the recipe and register request that carry the
+code, hold 64 zero bytes in the signature field (`COMMAND_AUTH_CODE_SIGNATURE`). `/api/server/register` accepts that marker only
+when the stored record holds the same marker (so only for a code a command admitted), checks the stored canonical bytes as before
+and skips the IRK check and the admin-root pin (the recipe's `authPin` carries the creating credential's signature to the box).
+`COM_REQUIRE_COMMAND_AUTH=1` refuses the IRK-signed issue on a real account.
+
+### 36.4 Box without an entitlement bundle
+
+A box whose keyd holds an ML-DSA key starts without the IRK-signed entitlement bundle (`FLAGSHIP_HYBRID_HELLO` not `0`): a bundle
+on disk is kept only as the v2 fallback for a relay that predates v3, none is requested from the phone, and a missing or unusable
+one is no longer fatal. Until the box's binding is on `.com` the tunnel client waits and retries.
+
+### 36.5 DNS broker
+
+The broker's `/rpc` (the 0.2 box-signed and IRK-signed requests) answers 410 when `RPC_RETIRED=1`, which `wrangler.toml` sets.
+Nothing calls it: `.com`'s DNS-01 routes answer 410 and its issuance service uses `/service` with a shared secret. `set-target`
+is signed by the RCK itself (a key an admin registered by command), is called by nothing in the repository, and is unchanged.
+
+### 36.6 Not done
+
+The Rust mesh `LogDirectory` has no digest source (needs a `box-binding` relay-log kind with its `.com` producer and vectors), so v3
+is refused in mesh mode and v2 stays. Relay mesh links and the feed seal on X-Wing and hybrid relay blessings (D14) wait on B-8
+and belong with P37. The webapp, iOS and Android still send the IRK-signed `auth-code/issue` and `register-rck`
+(`create-server.js`, `FlagshipServerClient.swift`, `FlagshipServerClient.kt`), so `COM_REQUIRE_COMMAND_AUTH` stays off.
