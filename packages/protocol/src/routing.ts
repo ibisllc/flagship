@@ -9,6 +9,7 @@
  * order, and guards are unchanged, so canonical bytes and signatures remain
  * byte-identical.
  */
+import { sha256 } from "@noble/hashes/sha256";
 import { ed } from "./edSync.js";
 import { hex, legacyFieldGuard, validateNoSepCtrl } from "./canonicalBase.js";
 import type { Bytes, Keypair } from "./types.js";
@@ -221,4 +222,14 @@ export function verifyRevokeRecoverRck(
   } catch {
     return false;
   }
+}
+
+/**
+ * The `server` field of a `com.rck-register` command (pq-suites.md §35): a command's server id is 32-byte hex, and the
+ * server being registered is in no authorization state yet, so the command commits to its name instead:
+ * `sha256("flagship/rck-server/v1|" + subdomain)`. `.com` recomputes it from the subdomain it is asked to register, so a
+ * captured command cannot be pointed at another name.
+ */
+export function rckRegisterServerRef(subdomain: string): string {
+  return hex(sha256(new TextEncoder().encode(`flagship/rck-server/v1|${subdomain.toLowerCase()}`)));
 }

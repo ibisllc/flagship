@@ -1,9 +1,15 @@
 import {
+  rckRegisterServerRef,
   verifyRegisterRck,
   verifySetRoutingTarget,
   type RegisterRck,
   type SetRoutingTarget,
 } from "@flagship/protocol";
+import type { CommandReplayStore } from "@flagship/protocol";
+import type { AuthStateStorage } from "@flagship/storage";
+import { userZoneOf } from "@flagship/services-zone";
+import { comAccountCommandState } from "./authStateService.js";
+import { submitComCommand } from "./commandGate.js";
 import type {
   DeviceCapabilityGrantStorage,
   RoutingStorage,
@@ -72,9 +78,16 @@ export interface RoutingDeps {
   apex?: string;
   freshnessMs?: number;
   now?: () => number;
+  /** The account's authorization state, for `com.rck-register` commands (pq-suites.md §35). */
+  authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
+  /** Refuse the pre-0.5 IRK/admin-root signed request on a real account (a demo account keeps it). */
+  requireCommand?: boolean;
 }
 
 interface RegisterBody {
+  /** The 0.5 form: a `com.rck-register` command whose `server` is `rckRegisterServerRef(subdomain)`. */
+  command?: unknown;
+  subdomain?: string;
   request?: {
     username?: string;
     subdomain?: string;
@@ -102,6 +115,7 @@ export async function handleRegisterRck(
 ): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? (() => Date.now()))();
   const freshnessMs = deps.freshnessMs ?? 5 * 60_000;
+  if (body?.command !== undefined) return registerRckByCommand(deps, body.command, body.subdomain, now);
   const r = body?.request;
   if (
     !r ||
@@ -144,9 +158,65 @@ export async function handleRegisterRck(
     const authz = await authorizeSensitiveComOp(gateDeps, gateArgs);
     if (!authz.ok) return forbidden("invalid signature");
   } else {
+    if (deps.requireCommand) return addServerRefused();
     const authz = await authorizeAddServer(gateDeps, gateArgs);
     if (!authz.ok) return addServerRefused();
   }
+  return registerRckClaim(deps, r.username, r.subdomain, r.rckPubKey, now);
+}
+
+/**
+ * `com.rck-register` (admin, sensitive; Q01 P34, closes D15): the credential's authority replaces the IRK / admin-root
+ * signature. The command names the server and the RCK; the account is the command's `accountId`, which must own the
+ * user zone of the subdomain.
+ */
+async function registerRckByCommand(deps: RoutingDeps, input: unknown, subdomainIn: unknown, now: number): Promise<HandlerResponseWithHeaders> {
+  if (!deps.authState) return { status: 503, body: { error: "authorization state isn't configured" } };
+  const command = input as { op?: unknown; accountId?: unknown; payload?: { server?: unknown; rckPub?: unknown } } | null;
+  if (!command || typeof command !== "object" || command.op !== "com.rck-register") {
+    return { status: 400, body: { error: "unsupported-version", code: "unsupported-version", got: String(command?.op) } };
+  }
+  const accountId = command.accountId;
+  if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return { status: 400, body: { error: "bad-encoding", code: "bad-encoding" } };
+  const subdomain = typeof subdomainIn === "string" ? subdomainIn.toLowerCase() : null;
+  const rck = command.payload?.rckPub;
+  if (subdomain === null || typeof rck !== "string" || !HEX64.test(rck)) return malformed("malformed body");
+  if (command.payload?.server !== rckRegisterServerRef(subdomain)) return malformed("the command names another server");
+  const badRck = badEd25519Key(rck);
+  if (badRck) return badRck;
+  const zone = userZoneOf(subdomain, deps.apex ?? "flagship.services");
+  if (!zone) return malformed("subdomain must be <server>.<user>.<apex>");
+  const username = zone.slice(0, zone.indexOf("."));
+  const userRec = await deps.usernames.get(username);
+  if (!userRec) return notFound("username not registered");
+  const store = deps.authState.store;
+  const state = await comAccountCommandState({ store, replay: deps.authState.replay, now: () => now }, accountId);
+  let reply: HandlerResponseWithHeaders | null = null;
+  const r = await submitComCommand({ store: deps.authState.replay, now: () => now }, state, command, async () => {
+    if ((await store.accountIdFor(username)) !== accountId) {
+      reply = forbidden("the request isn't bound to this account");
+    } else {
+      reply = await registerRckClaim(deps, username, subdomain, rck, now);
+    }
+    return { status: reply.status, body: reply.body };
+  });
+  if (!r.ok) {
+    const status = r.code === "auth-state-unknown" ? 404 : r.code === "bad-encoding" || r.code === "unsupported-version" ? 400 : r.code === "nonce-store-failed" ? 503 : 403;
+    return { status, body: { error: r.code, code: r.code, ...(r.got !== undefined ? { got: r.got } : {}) } };
+  }
+  if (reply) return reply;
+  const prior = r.outcome as { status: number; body: unknown } | undefined;
+  return prior ? { status: prior.status, body: prior.body } : { status: 409, body: { error: "in-progress", code: "in-progress" } };
+}
+
+async function registerRckClaim(
+  deps: RoutingDeps,
+  username: string,
+  subdomain: string,
+  rckPubKey: string,
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
+  const r = { username, subdomain, rckPubKey };
 
   // Subdomain must be `<server>.<user>.<apex>` and the user segment must
   // match the username — defends against claiming someone else's subdomain
