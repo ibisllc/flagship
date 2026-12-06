@@ -93,6 +93,7 @@ describe("buildDeploySession", () => {
       const irk = makeKey();
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: new DataProvisioner({
@@ -153,6 +154,7 @@ describe("buildDeploySession", () => {
       const irk = makeKey();
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: null,
@@ -201,6 +203,7 @@ describe("buildDeploySession", () => {
       const irk = makeKey();
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: null,
@@ -234,6 +237,7 @@ describe("buildDeploySession", () => {
       const irk = makeKey();
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: null,
@@ -320,6 +324,7 @@ describe("buildDeploySession", () => {
 
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(teeingCmd),
         dataProvisioner: new DataProvisioner({
@@ -384,6 +389,7 @@ describe("buildDeploySession", () => {
       });
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: null,
@@ -423,6 +429,7 @@ describe("buildDeploySession", () => {
       const irk = makeKey();
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: new DataProvisioner({
@@ -488,6 +495,7 @@ describe("buildDeploySession", () => {
 
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: new DataProvisioner({
@@ -570,6 +578,7 @@ describe("buildDeploySession", () => {
       };
       const platform = new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: fakeSwk(),
         appRunner: new AppRunner(cmd),
         dataProvisioner: null,

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { verifyPhoneOrder, type AdminGrantView, type PhoneOrder } from "@flagship/protocol";
+import type { Command } from "@flagship/protocol";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
+import { CommandEffectError, type CommandExecution } from "./commandRoute.js";
 import { writeFileDurable } from "./durableFile.js";
 
 /**
@@ -15,10 +15,8 @@ import { writeFileDurable } from "./durableFile.js";
  * trust tier. 302 + no-store, never 301: browsers cache permanent redirects
  * past the owner's change of mind.
  *
- * Set via `POST /api/front-page`, an `{ request, signature }` envelope
- * whose request is the `set-front-page` PhoneOrder, verified against the
- * box's config-pinned owner IRK — the same owner-IRK path as `/api/power`
- * (NOT the dead PSK/orders surface). The redirect itself only intercepts
+ * Set by the owner's `server.front-page` command (`POST /api/commands`, `frontPageExecutor`; Q01 P30): the box
+ * command gate verified the credential, its permission, freshness and execute-once. The redirect itself only intercepts
  * GET/HEAD on "/" for the apex host, so the phone's pinned `/api/*` pipe
  * is untouchable by construction.
  */
@@ -57,29 +55,25 @@ export class FrontPageStore {
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export interface FrontPageHttpOptions {
-  /** The box fqdn — both the order's serverId and the apex host to match. */
+  /** The box fqdn: the apex host to match. */
   serverId: string;
-  ownerIrkPub: Uint8Array;
-  /** Slice D — the pinned admin master root (`ServerConfig.adminRootPub`);
-   *  present ⇒ the set-front-page order is gated by `requireMasterAdmin`, absent
-   *  ⇒ legacy owner-IRK verification (a strict no-op on pre-wipe boxes). */
-  adminRootPub?: Uint8Array;
-  /** This box's owner account (cfg.userId) — for the delegated-grant check. */
-  username?: string;
-  /** Slice D — box-local active admin grants (`[]` box-side today). */
-  activeGrants?: readonly AdminGrantView[];
   store: FrontPageStore;
   /** Whether a service with this url-label is currently installed. */
   resolveLabel: (label: string) => boolean;
-  now?: () => number;
-  /** Replay window for `issuedAt`. Default 5 min — mirrors /api/power. */
-  maxAgeMs?: number;
+}
+
+/** The effect of a verified `server.front-page` command: `label` "" clears it. */
+export function frontPageExecutor(opts: Pick<FrontPageHttpOptions, "store" | "resolveLabel">): (cmd: Command) => Promise<CommandExecution> {
+  return async (cmd) => {
+    const label = (cmd.payload as { label: string }).label;
+    if (label !== "" && !DNS_LABEL.test(label)) throw new CommandEffectError("bad-label", "invalid label");
+    if (label !== "" && !opts.resolveLabel(label)) throw new CommandEffectError("unknown-label", "unknown service label");
+    await opts.store.set(label === "" ? null : label);
+    return { outcome: { label: opts.store.get() } };
+  };
 }
 
 export function buildFrontPageHttp(opts: FrontPageHttpOptions) {
-  const now = opts.now ?? (() => Date.now());
-  const maxAgeMs = opts.maxAgeMs ?? 5 * 60_000;
-
   return async function handle(req: HttpRequest): Promise<HttpResponse | null> {
     if (req.path === "/api/front-page") {
       if (req.method === "GET") {
@@ -93,10 +87,7 @@ export function buildFrontPageHttp(opts: FrontPageHttpOptions) {
           }),
         };
       }
-      if (req.method !== "POST") {
-        return { status: 405, headers: H, body: JSON.stringify({ error: "method not allowed" }) };
-      }
-      return handleSet(req);
+      return { status: 405, headers: H, body: JSON.stringify({ error: "method not allowed" }) };
     }
 
     // Apex redirect — browsing surface only (GET/HEAD on "/"), and only for
@@ -122,75 +113,4 @@ export function buildFrontPageHttp(opts: FrontPageHttpOptions) {
 
     return null;
   };
-
-  async function handleSet(req: HttpRequest): Promise<HttpResponse> {
-    let env: { request?: Record<string, unknown>; signature?: unknown };
-    try {
-      env = JSON.parse(req.body.toString("utf8"));
-    } catch {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "invalid json" }) };
-    }
-    const r = env.request;
-    if (!r || typeof r !== "object" || typeof env.signature !== "string") {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "malformed body" }) };
-    }
-    const order = parseSetFrontPage(r);
-    if (!order) {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "malformed set-front-page order" }) };
-    }
-    if (order.serverId !== opts.serverId) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "serverId mismatch" }) };
-    }
-    if (Math.abs(now() - order.issuedAt) > maxAgeMs) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "stale request" }) };
-    }
-    if (order.label !== "" && !DNS_LABEL.test(order.label)) {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "invalid label" }) };
-    }
-    let sig: Uint8Array;
-    try {
-      sig = hexToBytes(env.signature);
-    } catch {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "invalid signature hex" }) };
-    }
-    if (
-      !authorizeSensitiveOrder({
-        order,
-        signature: sig,
-        verify: verifyPhoneOrder,
-        ownerIrkPub: opts.ownerIrkPub,
-        adminRootPub: opts.adminRootPub,
-        username: opts.username ?? "",
-        activeGrants: opts.activeGrants,
-      })
-    ) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "invalid signature" }) };
-    }
-    if (order.label !== "" && !opts.resolveLabel(order.label)) {
-      return { status: 422, headers: H, body: JSON.stringify({ error: "unknown service label" }) };
-    }
-    await opts.store.set(order.label === "" ? null : order.label);
-    return { status: 200, headers: H, body: JSON.stringify({ ok: true, label: opts.store.get() }) };
-  }
-}
-
-function parseSetFrontPage(
-  r: Record<string, unknown>,
-): Extract<PhoneOrder, { type: "set-front-page" }> | null {
-  if (
-    r.type !== "set-front-page" ||
-    typeof r.serverId !== "string" ||
-    typeof r.label !== "string" ||
-    typeof r.issuedAt !== "number"
-  ) {
-    return null;
-  }
-  return { type: "set-front-page", serverId: r.serverId, label: r.label, issuedAt: r.issuedAt };
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  if (!/^[0-9a-fA-F]*$/.test(hex) || hex.length % 2 !== 0) throw new Error("invalid hex");
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
 }

@@ -135,14 +135,14 @@ function envHarness(seedByte: number) {
     const r = await handle(req({ path: `/api/screens/services/${appId}/env`, headers: { "x-flagship-session": "tok-good" } }));
     return JSON.parse(r!.body as string).names as string[];
   };
-  const set = (appId: string, name: string, value: string) => {
-    const c = change("set", name, value);
-    return post(`/api/screens/services/${appId}/env/set`, { change: c, value, signature: sign(c) });
+  // Setting and unsetting a variable is the owner's `app.env` command now (appCommands.ts); these run its platform effect.
+  const platform = realPlatform(store, irkPub);
+  const apply = async (appId: string, name: string, op: "set" | "unset", value?: string) => {
+    const r = await platform.changeEnv({ command: { opId: "00".repeat(16) }, serviceId: appId, name, op, ...(value !== undefined ? { value } : {}) });
+    return { status: r.ok ? 200 : 400, body: JSON.stringify(r.ok ? { ok: true } : { error: r.reason }) };
   };
-  const unset = (appId: string, name: string) => {
-    const c = change("unset", name);
-    return post(`/api/screens/services/${appId}/env/unset`, { change: c, signature: sign(c) });
-  };
+  const set = (appId: string, name: string, value: string) => apply(appId, name, "set", value);
+  const unset = (appId: string, name: string) => apply(appId, name, "unset");
   return { store, handle, change, sign, post, names, set, unset };
 }
 
@@ -177,44 +177,6 @@ describe("W10 — services env-var KV editor", () => {
     expect(await h.store.get(appId)).toEqual({ B_KEY: "two" });
   });
 
-  it("a replayed unset is refused and can't take away a variable set again", async () => {
-    const h = envHarness(0xa5);
-    await h.set(appId, "A_KEY", "one");
-    const c = h.change("unset", "A_KEY");
-    const body = { change: c, signature: h.sign(c) };
-    expect((await h.post(`/api/screens/services/${appId}/env/unset`, body))?.status).toBe(200);
-    await h.set(appId, "A_KEY", "again");
-    const replay = await h.post(`/api/screens/services/${appId}/env/unset`, body);
-    expect(replay?.status).toBe(400);
-    expect(JSON.parse(replay!.body as string).error).toBe("this change was already applied");
-    expect(await h.store.get(appId)).toEqual({ A_KEY: "again" });
-  });
-
-  it("an unset signed for one name can't remove another", async () => {
-    const h = envHarness(0xa6);
-    await h.set(appId, "A_KEY", "one");
-    await h.set(appId, "B_KEY", "two");
-    const c = h.change("unset", "A_KEY");
-    const r = await h.post(`/api/screens/services/${appId}/env/unset`, { change: { ...c, name: "B_KEY" }, signature: h.sign(c) });
-    expect(r?.status).toBe(400);
-    expect(await h.store.get(appId)).toEqual({ A_KEY: "one", B_KEY: "two" });
-  });
-
-  it("refuses a change for another app, the wrong route's op, or a value that isn't the signed one", async () => {
-    const h = envHarness(0xa2);
-    const other = h.change("set", "FOO", "bar", "alice--other");
-    let r = await h.post(`/api/screens/services/${appId}/env/set`, { change: other, value: "bar", signature: h.sign(other) });
-    expect(r?.status).toBe(400);
-    expect(JSON.parse(r!.body as string).error).toBe("the change names another app");
-    const set = h.change("set", "FOO", "bar");
-    r = await h.post(`/api/screens/services/${appId}/env/unset`, { change: set, signature: h.sign(set) });
-    expect(JSON.parse(r!.body as string).error).toBe("the change is not an unset");
-    r = await h.post(`/api/screens/services/${appId}/env/set`, { change: set, value: "DIFFERENT", signature: h.sign(set) });
-    expect(r?.status).toBe(400);
-    expect(JSON.parse(r!.body as string).error).toBe("the value doesn't match the signed change");
-    expect(r!.body as string).not.toContain("DIFFERENT");
-    expect(await h.names(appId)).toEqual([]);
-  });
 });
 
 describe("W10 — vibe-code session public state + reply", () => {

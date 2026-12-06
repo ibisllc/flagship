@@ -10,7 +10,7 @@
  *            members:[{aid, role, grants:[{inviteId, role, tier}], direct, linkChanged?}],
  *            invites:[{inviteId, role, set, tier, creatorPub, creatorDeviceId,
  *                      creatorShareId, creatorLabel}] }
- *   POST /api/screens/services/:id/members/rank   { order, signature }   (flagship/app-rank/v1)
+ *   a rank change is the admin's `members.rank` command (`POST /api/commands`, `rankCommandExecutor` below)
  *
  * Account members are the devices of the account that owns the box (from the
  * device book: admin devices are Master, the others Manager) and the accounts
@@ -23,24 +23,17 @@
  * ordered and cumulative; there is no owner rank. Apps enforce them: the box
  * never blocks a request by rank.
  *
- * Every order is admin-only: verified under the box's sensitive-order key
- * (the admin root or an admin device on a box with a pinned admin root; the
- * IRK every device holds can't change anyone's rank), at most 10 minutes old
- * and newer than the last order for the same target. Companions get 403 (they
- * could read who the members are).
+ * Every rank change is admin-only: a `members.rank` command (the command gate checked the `admin` permission, the
+ * fresh head receipt and the window), newer than the last change for the same target. Companions get 403 (they could
+ * read who the members are).
  */
 import {
-  appRankCanonicalBytes,
-  parseAppRankOrder,
   parseAppRankTarget,
-  verifyAppRank,
-  type AdminGrantView,
   type AppManifest,
-  type AppRankOrder,
   type AppMemberRoleTarget,
+  type Command,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
-import type { SensitiveAuthority } from "./egress/approvals.js";
+import { CommandEffectError, type CommandExecution } from "./commandRoute.js";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import {
   MEMBER_ROLE_LADDER,
@@ -56,10 +49,9 @@ export const MEMBER_ROLE_MAX_SKEW_MS = 10 * 60_000;
 
 const J = { "content-type": "application/json" } as const;
 const LIST_RE = /^\/api\/screens\/services\/([^/]+)\/members$/;
-const RANK_RE = /^\/api\/screens\/services\/([^/]+)\/members\/rank$/;
 
 export function isMemberRolesPath(path: string): boolean {
-  return LIST_RE.test(path) || RANK_RE.test(path);
+  return LIST_RE.test(path);
 }
 
 /**
@@ -83,8 +75,8 @@ export function offeredRoles(manifest: Pick<AppManifest, "access"> | null): {
   };
 }
 
-export interface MemberRolesHttpOptions extends SensitiveAuthority {
-  /** The box FQDN every v1 order must name. */
+export interface MemberRolesHttpOptions {
+  /** This box's FQDN. */
   serverDomain: string;
   store: Pick<
     ServiceAccessStore,
@@ -107,8 +99,6 @@ export interface MemberRolesHttpOptions extends SensitiveAuthority {
     | "rankOverride"
     | "coManagerRecord"
   >;
-  /** The admin devices' grants from the device book (admin-only orders). */
-  adminGrants?: () => readonly AdminGrantView[];
   /** An installed app's manifest; null when not installed here. */
   app: (serviceId: string) => { manifest: Pick<AppManifest, "access"> } | null;
   /** Did this member join before the account was renamed (renamedMembers.ts)? Their link names the old account. */
@@ -119,54 +109,55 @@ export interface MemberRolesHttpOptions extends SensitiveAuthority {
   log?: (m: string) => void;
 }
 
+type RankOptions = Omit<MemberRolesHttpOptions, "serverDomain" | "onEntry">;
+
 /**
- * Apply a `flagship/app-rank/v1` order another of the account's servers
- * handed over: verified here under this box's admin-only key, latest order
- * wins per target, no freshness window.
+ * Apply a `members.rank` command another of the account's servers ran and handed over (docs/service-access-gating.md
+ * "One list per app"): `verify` checks the command against the account history at the state it names (the box's own
+ * holder, `verifyRelayedBoxCommand`), latest change wins per target, no freshness window.
  */
 export function buildRankEntryApplier(
-  opts: Omit<MemberRolesHttpOptions, "serverDomain" | "onEntry">,
+  opts: RankOptions & { verify: (command: unknown) => Command | null },
 ): (serviceRef: string, entry: AccessEntry) => Promise<EntryResult> {
-  // A share target from another server: that server holds the share, this
-  // one may not (the order is admin-signed and per app, so it holds anyway).
+  // A share target from another server: that server holds the share, this one may not (the command is admin-signed
+  // and per app, so it holds anyway).
   const core = rankCore(opts, { anyShare: true });
   return async (serviceRef, entry) => {
     if (entry.kind !== "rank") return "skipped";
-    const order = parseAppRankOrder(entry.order);
-    if (!order || order.serviceRef !== serviceRef || !opts.app(serviceRef)) return "refused";
-    let sig: Uint8Array;
-    try {
-      sig = Uint8Array.from(Buffer.from(entry.signature, "hex"));
-    } catch {
-      return "refused";
-    }
-    if (!core.adminSigned(order, sig, verifyAppRank)) return "refused";
-    const r = await core.applyRank(serviceRef, order, evidenceOf(order, sig));
+    const cmd = opts.verify(entry.command);
+    if (!cmd || cmd.op !== "members.rank" || cmd.payload.ref !== serviceRef || !opts.app(serviceRef)) return "refused";
+    const r = await core.applyRank(serviceRef, { target: cmd.payload.target as string, rank: cmd.payload.rank as string, issuedAt: cmd.issuedAt });
     if (r === null) return "applied";
     return r.status === 409 ? "stale" : "refused";
   };
 }
 
-/** What keyd needs to sign `master` for this target later: the order's signature and its exact signed text. */
-function evidenceOf(order: AppRankOrder, sig: Uint8Array): string {
-  return `${Buffer.from(sig).toString("hex")}:${new TextDecoder().decode(appRankCanonicalBytes(order))}`;
+/**
+ * The effect of a verified `members.rank` command: the rank is applied here, then handed to the app's other servers
+ * (`onEntry`). The gate already checked `admin`, the receipt and the window; what is left is that the target exists.
+ */
+export function rankCommandExecutor(opts: RankOptions & { onEntry?: (serviceRef: string, entry: AccessEntry) => void }): (cmd: Command) => Promise<CommandExecution> {
+  const core = rankCore(opts);
+  return async (cmd) => {
+    const p = cmd.payload as { ref: string; target: string; rank: string };
+    if (!opts.app(p.ref)) throw new CommandEffectError("no-such-app", "no such app on this server");
+    const target = parseAppRankTarget(p.target);
+    if (!target) throw new CommandEffectError("bad-target", "that is not a rank target");
+    if (p.rank === "refused" && target.kind !== "device" && target.kind !== "share") {
+      throw new CommandEffectError("bad-target", "only a device or a co-manager can be refused");
+    }
+    const refused = await core.applyRank(p.ref, { target: p.target, rank: p.rank, issuedAt: cmd.issuedAt });
+    if (refused) {
+      const detail = (JSON.parse(refused.body as string) as { error?: string }).error ?? "refused";
+      throw new CommandEffectError(refused.status === 409 ? "stale" : "target-refused", detail);
+    }
+    opts.onEntry?.(p.ref, { kind: "rank", command: cmd });
+    opts.log?.(`[members] ${p.ref}: ${p.target.split(":")[0]} rank set to ${p.rank}`);
+    return { outcome: { target: p.target, rank: p.rank } };
+  };
 }
 
-function rankCore(opts: Omit<MemberRolesHttpOptions, "serverDomain" | "onEntry">, flags: { anyShare?: boolean } = {}) {
-  const now = opts.now ?? (() => Date.now());
-  function adminSigned<T>(order: T, sig: Uint8Array, verify: (o: T, s: Uint8Array, p: Uint8Array) => boolean): boolean {
-    return authorizeSensitiveOrder({
-      order,
-      signature: sig,
-      verify,
-      ownerIrkPub: opts.ownerIrkPub,
-      ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-      username: opts.username,
-      activeGrants: [...(opts.activeGrants ?? []), ...(opts.adminGrants?.() ?? [])],
-      now: now(),
-    });
-  }
-
+function rankCore(opts: RankOptions, flags: { anyShare?: boolean } = {}) {
   async function applyInvitedTarget(
     serviceId: string,
     target: AppMemberRoleTarget,
@@ -217,15 +208,12 @@ function rankCore(opts: Omit<MemberRolesHttpOptions, "serverDomain" | "onEntry">
     return applyInvitedTarget(serviceId, target, order.target, order.rank, order.issuedAt, evidence);
   }
 
-  return { adminSigned, applyInvitedTarget, applyRank };
+  return { applyInvitedTarget, applyRank };
 }
 
 export function buildMemberRolesHttp(
   opts: MemberRolesHttpOptions,
 ): (path: string, method: string, req: HttpRequest) => Promise<HttpResponse | null> {
-  const now = opts.now ?? (() => Date.now());
-  const log = opts.log ?? (() => {});
-  const { adminSigned, applyRank } = rankCore(opts);
 
   function list(serviceId: string, manifest: Pick<AppManifest, "access">): HttpResponse {
     const { roles, defaultRole, descriptions } = offeredRoles(manifest);
@@ -297,36 +285,8 @@ export function buildMemberRolesHttp(
     });
   }
 
-  function readBody(req: HttpRequest): { order: unknown; sig: Uint8Array } | HttpResponse {
-    let body: { order?: unknown; signature?: unknown };
-    try {
-      body = JSON.parse(req.body.toString("utf8")) as typeof body;
-    } catch {
-      return err(400, "invalid json");
-    }
-    if (typeof body?.signature !== "string" || !/^[0-9a-f]{128}$/i.test(body.signature)) {
-      return err(400, "invalid signature hex");
-    }
-    return { order: body.order, sig: Uint8Array.from(Buffer.from(body.signature, "hex")) };
-  }
-
-  async function setRank(serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-    const b = readBody(req);
-    if ("status" in b) return b;
-    const order = parseAppRankOrder(b.order);
-    if (!order) return err(400, "malformed order");
-    if (order.serviceRef !== serviceId) return err(400, "the order is for a different app");
-    if (Math.abs(now() - order.issuedAt) > MEMBER_ROLE_MAX_SKEW_MS) return err(403, "the order is stale: sign it again");
-    if (!adminSigned(order, b.sig, verifyAppRank)) return err(403, "only an admin device can change a rank");
-    const refused = await applyRank(serviceId, order, evidenceOf(order, b.sig));
-    if (refused) return refused;
-    opts.onEntry?.(serviceId, { kind: "rank", order, signature: Buffer.from(b.sig).toString("hex") });
-    log(`[members] ${serviceId}: ${order.target.split(":")[0]} rank set to ${order.rank}`);
-    return json(200, { ok: true, target: order.target, rank: order.rank });
-  }
-
   return async function handle(path, method, req) {
-    const m = RANK_RE.exec(path) ?? LIST_RE.exec(path);
+    const m = LIST_RE.exec(path);
     if (!m) return null;
     let serviceId: string;
     try {
@@ -336,10 +296,6 @@ export function buildMemberRolesHttp(
     }
     const app = opts.app(serviceId);
     if (!app) return err(404, "no such service");
-    if (RANK_RE.test(path)) {
-      if (method !== "POST") return err(405, "method not allowed");
-      return setRank(serviceId, req);
-    }
     if (method !== "GET") return err(405, "method not allowed");
     return list(serviceId, app.manifest);
   };

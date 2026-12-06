@@ -1680,8 +1680,6 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     // ---- W10 — per-app env-var KV editor ------------------------------
     //
     // GET  /api/screens/services/:appId/env         → list NAMES (no values)
-    // POST /api/screens/services/:appId/env/set     → IRK-signed set
-    // POST /api/screens/services/:appId/env/unset   → IRK-signed unset
     //
     // Values flow ONLY over the request body of /set. The /get path
     // returns names only (the appEnvStore.names() accessor is the only
@@ -1700,39 +1698,8 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
         return jerr(502, "failed to list env names");
       }
     }
-    // One signed change per call: the URL's op and :appId must be the ones
-    // the signature names. A set's value rides beside the change; only its
-    // hash is signed.
-    const envChangeM = /^\/api\/screens\/services\/([^/]+)\/env\/(set|unset)$/.exec(path);
-    if (envChangeM && method === "POST") {
-      if (!deps.servicePlatform) return jerr(503, "service platform not configured");
-      const appId = decodeURIComponent(envChangeM[1]!);
-      const op = envChangeM[2] as "set" | "unset";
-      const body = parseJson(req.body) as { change?: unknown; value?: unknown; signature?: unknown } | null;
-      const change = parseServiceEnvChange(body?.change);
-      if (!change) return jerr(400, "malformed env change");
-      if (change.serviceId !== appId) return jerr(400, "the change names another app");
-      if (change.op !== op) return jerr(400, `the change is not an ${op}`);
-      if (typeof body!.signature !== "string") return jerr(400, "signature required");
-      if (op === "set" ? typeof body!.value !== "string" : body!.value !== undefined) {
-        return jerr(400, op === "set" ? "value required" : "an unset carries no value");
-      }
-      let signatureBytes: Uint8Array;
-      try {
-        signatureBytes = hexToBytesLocal(body!.signature);
-      } catch {
-        return jerr(400, "invalid hex signature");
-      }
-      const result = await deps.servicePlatform.changeEnv({
-        change,
-        ...(op === "set" ? { value: body!.value as string } : {}),
-        signature: signatureBytes,
-      });
-      // Generic reasons only — never a value.
-      if (!result.ok) return jerr(400, result.reason);
-      const out: ServiceEnvOpResponse = { ok: true };
-      return jok(out);
-    }
+    // Setting or removing a variable is the owner's `app.env` command (`POST /api/commands`, appCommands.ts): the value
+    // rides beside the command as its attachment and the signed payload binds its hash. This route only lists names.
 
     // ---- W10 — vibe-code session public state + reply -----------------
     //

@@ -62,6 +62,7 @@ async function buildPlatformWith(memberKeys: Keypair[]): Promise<ServicePlatform
   const hostIrk = makeKey();
   const platform = new ServicePlatform({
     host: { username: HOST_USERNAME, irkPub: hostIrk.publicKey },
+    hostIdentityPub: hostIrk.publicKey,
     swk: swkOps(fakeSwk()),
     appRunner: fakeRunner(),
     dataProvisioner: new DataProvisioner({
@@ -80,8 +81,7 @@ async function buildPlatformWith(memberKeys: Keypair[]): Promise<ServicePlatform
         addOwnerToMembership: false,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     if (!r.ok) throw new Error(r.reason);
     for (const k of memberKeys) {

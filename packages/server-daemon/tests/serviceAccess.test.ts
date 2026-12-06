@@ -39,6 +39,7 @@ import {
   type ServiceAccessHttp,
 } from "../src/serviceAccess.js";
 import type { HttpRequest, HttpResponse } from "../src/runtime.js";
+import { modeCommand, removeCommand, run } from "./helpers/accessCommands.js";
 
 const FQDN = "home.alice.flagship.services";
 const NOW = 1_700_000_000_000;
@@ -103,11 +104,10 @@ async function establishWithNonce(access: ServiceAccessHttp, body: string): Prom
   );
 }
 
-function setModeBody(mode: "open" | "restricted", at = NOW, serviceRef = SERVICE): Buffer {
-  const order: SetServiceAccessMode = { serverId: FQDN, serviceRef, mode, issuedAt: at };
-  const sig = signSetServiceAccessMode(order, ownerIrk);
-  return Buffer.from(JSON.stringify({ request: order, signature: hex(sig) }));
-}
+/** The admin's `members.access-mode` command, run as the gate would after a verdict of ok (helpers/accessCommands.ts). */
+const setMode = (access: ServiceAccessHttp, mode: "open" | "restricted", at = NOW, serviceRef = SERVICE) =>
+  run(access.executeMode, modeCommand(serviceRef, mode === "restricted" ? "members" : "open", at));
+const removeVia = (access: ServiceAccessHttp, aid: string, at = NOW) => run(access.executeRemove, removeCommand(SERVICE, aid, at));
 
 function visitHeader(aidKeypair = friendAid, signer = friendAid, at = NOW, serviceRef = SERVICE): string {
   const proof: ServiceVisitProof = {
@@ -294,38 +294,24 @@ describe("ServiceAccessStore", () => {
   });
 });
 
-describe("set-mode endpoint (owner-IRK)", () => {
-  it("flips a service to restricted with a valid signature", async () => {
+describe("members.access-mode command", () => {
+  it("flips a service to restricted", async () => {
     const { access, store } = build();
-    const res = await access.handle(
-      req({ method: "POST", path: "/api/service-access", body: setModeBody("restricted") }),
-    );
-    expect(res!.status).toBe(200);
+    expect((await setMode(access, "restricted")).status).toBe(200);
     expect(store.mode(SERVICE)).toBe("restricted");
   });
 
-  it("rejects a bad signature (403)", async () => {
-    const { access } = build();
-    const order: SetServiceAccessMode = { serverId: FQDN, serviceRef: SERVICE, mode: "restricted", issuedAt: NOW };
-    const body = Buffer.from(JSON.stringify({ request: order, signature: "00".repeat(64) }));
-    const res = await access.handle(req({ method: "POST", path: "/api/service-access", body }));
-    expect(res!.status).toBe(403);
-  });
-
-  it("422 for an uninstalled service", async () => {
+  it("refuses an uninstalled service", async () => {
     const { access } = build({ installed: new Set() });
-    const res = await access.handle(
-      req({ method: "POST", path: "/api/service-access", body: setModeBody("restricted") }),
-    );
-    expect(res!.status).toBe(422);
+    expect((await setMode(access, "restricted")).status).toBe(404);
   });
 
-  it("rejects a stale request (403)", async () => {
-    const { access } = build();
-    const res = await access.handle(
-      req({ method: "POST", path: "/api/service-access", body: setModeBody("restricted", NOW - 10 * 60_000) }),
-    );
-    expect(res!.status).toBe(403);
+  it("refuses an older change than the one held (409), and the old signed route is gone", async () => {
+    const { access, store } = build();
+    expect((await setMode(access, "restricted", NOW)).status).toBe(200);
+    expect((await setMode(access, "open", NOW - 1)).status).toBe(409);
+    expect(store.mode(SERVICE)).toBe("restricted");
+    expect(await access.handle(req({ method: "POST", path: "/api/service-access", body: Buffer.from("{}") }))).toBeNull();
   });
 });
 
@@ -531,7 +517,7 @@ describe("end-to-end: restrict → redeem → reach → revoke → denied", () =
     const { access } = build({ store });
 
     // owner restricts
-    await access.handle(req({ method: "POST", path: "/api/service-access", body: setModeBody("restricted") }));
+    await setMode(access, "restricted");
     expect(store.mode(SERVICE)).toBe("restricted");
 
     // friend redeems (allow-list gets the AID)
@@ -867,12 +853,7 @@ describe("ServiceSessionStore", () => {
   });
 });
 
-describe("POST /api/service-access/allow-remove (owner-IRK prune → revoke reaches the box)", () => {
-  function removeBody(aidHex: string, at = NOW, serviceRef = SERVICE, serverId = FQDN): Buffer {
-    const order: RemoveServiceAllow = { serverId, serviceRef, aid: aidHex, issuedAt: at };
-    const sig = signRemoveServiceAllow(order, ownerIrk);
-    return Buffer.from(JSON.stringify({ request: order, signature: hex(sig) }));
-  }
+describe("members.remove command (the admin prunes one AID → revoke reaches the box)", () => {
   const friendHex = hex(friendAid.publicKey);
 
   it("prunes an allow-listed AID so the next request is denied (the wired revoke path)", async () => {
@@ -883,9 +864,9 @@ describe("POST /api/service-access/allow-remove (owner-IRK prune → revoke reac
     const before = access.decide(SERVICE, req({ headers: { host: FQDN, [VISIT_PROOF_HEADER]: visitHeader() } }));
     expect(before).toEqual({ allow: true, reason: "allow-listed" });
     // Owner prunes the AID.
-    const r = await access.handle(req({ method: "POST", path: "/api/service-access/allow-remove", body: removeBody(friendHex) }));
-    expect(r?.status).toBe(200);
-    expect(JSON.parse(String(r?.body)).removed).toBe(true);
+    const r = await removeVia(access, friendHex);
+    expect(r.status).toBe(200);
+    expect((r.body as { removed: boolean }).removed).toBe(true);
     expect(store.isAllowed(SERVICE, friendHex)).toBe(false);
     // Post: the same signed visit is now denied (revocation reached the box).
     const after = access.decide(SERVICE, req({ headers: { host: FQDN, [VISIT_PROOF_HEADER]: visitHeader() } }));
@@ -901,22 +882,17 @@ describe("POST /api/service-access/allow-remove (owner-IRK prune → revoke reac
     const token = await sessions.issue(SERVICE, friendHex, NOW, 60_000);
     const withCookie = () => req({ headers: { host: FQDN, cookie: `${SESSION_COOKIE}=${token}` } });
     expect(access.decide(SERVICE, withCookie())).toEqual({ allow: true, reason: "cookie" });
-    await access.handle(req({ method: "POST", path: "/api/service-access/allow-remove", body: removeBody(friendHex) }));
+    await removeVia(access, friendHex);
     expect(access.decide(SERVICE, withCookie()).allow).toBe(false);
   });
 
-  it("rejects a forged signature (403) and a serverId mismatch (403); idempotent on an absent AID", async () => {
+  it("is idempotent on an absent AID, and a newer change wins over an older one", async () => {
     const { access, store } = build();
     await store.setMode(SERVICE, "restricted");
-    const forged = Buffer.from(JSON.stringify({ request: { serverId: FQDN, serviceRef: SERVICE, aid: friendHex, issuedAt: NOW }, signature: "00".repeat(64) }));
-    const f = await access.handle(req({ method: "POST", path: "/api/service-access/allow-remove", body: forged }));
-    expect(f?.status).toBe(403);
-    const mism = await access.handle(req({ method: "POST", path: "/api/service-access/allow-remove", body: removeBody(friendHex, NOW, SERVICE, "evil.bob.flagship.services") }));
-    expect(mism?.status).toBe(403);
-    // Idempotent: pruning an AID that was never allow-listed still 200s (removed:false).
-    const r = await access.handle(req({ method: "POST", path: "/api/service-access/allow-remove", body: removeBody(friendHex) }));
-    expect(r?.status).toBe(200);
-    expect(JSON.parse(String(r?.body)).removed).toBe(false);
+    const r = await removeVia(access, friendHex, NOW);
+    expect(r.status).toBe(200);
+    expect((r.body as { removed: boolean }).removed).toBe(false);
+    expect((await removeVia(access, friendHex, NOW - 1)).status).toBe(409);
   });
 });
 

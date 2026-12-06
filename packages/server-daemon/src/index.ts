@@ -103,8 +103,9 @@ import { ServingStore } from "./servingStore.js";
 import { buildRelayMeshBox } from "./tunnel/relayMeshWiring.js";
 import { ServingLockController } from "./servingLock.js";
 import { BootSuspensionClient, bootBaseFromControl } from "./bootSuspensionClient.js";
-import { buildFrontPageHttp, FrontPageStore } from "./frontPage.js";
-import { buildJournalHttp, JournalctlReader } from "./journalHttp.js";
+import { buildFrontPageHttp, frontPageExecutor, FrontPageStore } from "./frontPage.js";
+import { appEnvExecutor, appInstallExecutor, appUninstallExecutor } from "./appCommands.js";
+import { buildJournalHttp, journalReadExecutor, JournalctlReader } from "./journalHttp.js";
 import { buildLegacyClientRoutes } from "./legacyClientRoutes.js";
 import {
   buildAccessEnforcementHandler,
@@ -124,7 +125,7 @@ import { ReleaseCatalogGate } from "./releaseCatalogGate.js";
 import { UpdateReceiptReporter, buildUpdateReportsHttp, loadRolloutSalt } from "./canary/updateReceipts.js";
 import { TrustedRootStore, refreshReleaseCatalog } from "./releaseCatalogFeed.js";
 import { buildInvitePage } from "./invitePage.js";
-import { buildMemberRolesHttp, buildRankEntryApplier } from "./memberRoles.js";
+import { buildMemberRolesHttp, buildRankEntryApplier, rankCommandExecutor } from "./memberRoles.js";
 import { buildAppSessionResolver } from "./appMemberSession.js";
 import { matchesPublicRoute } from "./serviceProxy.js";
 import { buildDaemonHttp, type DaemonContext } from "./httpApi.js";
@@ -5765,11 +5766,6 @@ async function wireRuntimeSurfaces(deps: {
             }
             return buildMemberRolesHttp({
               serverDomain: env.serverFqdn,
-              ownerIrkPub: cfg.irkPublicKey,
-              ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-              username: cfg.userId,
-              adminGrants: () => deps.accessPrincipals.book?.adminGrants() ?? [],
-              onEntry: (ref, e) => deps.accessSyncRef.current?.record(ref, e),
               linkChanged: (id, aid) => renamedMembersRef.current?.linkChanged(id, aid) ?? false,
               store,
               app: (id) => {
@@ -6343,31 +6339,30 @@ async function wireOwnerHandlers(deps: {
   commandRouterRef.current?.register("server.power", (cmd) =>
     executePowerCommand({ suppressor: autoUnlockSuppressor, runner: hostPowerRunner, suspender, onLog: (m) => console.log(m) }, cmd),
   );
-  // Owner-assignable apex: GET/POST /api/front-page + the 302 itself.
+  // Owner-assignable apex: GET /api/front-page + the 302 itself; setting it is the `server.front-page` command.
   const frontPage = deps.frontPage;
-  runtime.addHandler(
-    buildFrontPageHttp({
-      serverId: env.serverFqdn,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      store: frontPage,
-      resolveLabel: (l) => deps.servicePlatformRef.current?.byLabel(l) !== undefined,
-    }),
-  );
-  // Owner-only diagnostics: POST /api/journal — an admin-signed read (the IRK
-  // only on a box that pins no admin root) of the flagship units' journal.
-  runtime.addHandler(
-    buildJournalHttp({
-      serverId: env.serverFqdn,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      activeGrants: () => deps.accessPrincipals.book?.adminGrants() ?? [],
-      reader: new JournalctlReader(),
-      usedNonces: fileUsedNonceStore(`${process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship"}/journal-used-nonces.json`, undefined, "Journal reads sent before now are refused; read it again."),
-    }),
-  );
+  const resolveFrontLabel = (l: string) => deps.servicePlatformRef.current?.byLabel(l) !== undefined;
+  runtime.addHandler(buildFrontPageHttp({ serverId: env.serverFqdn, store: frontPage, resolveLabel: resolveFrontLabel }));
+  commandRouterRef.current?.register("server.front-page", frontPageExecutor({ store: frontPage, resolveLabel: resolveFrontLabel }));
+  // Owner-only diagnostics: POST /api/journal carries the `server.journal-read` command (an admin credential, a fresh
+  // head receipt) and answers with the trailing lines of one flagship unit's journal.
+  {
+    const journalReader = new JournalctlReader();
+    commandRouterRef.current?.register("server.journal-read", journalReadExecutor({ reader: journalReader }));
+    runtime.addHandler(
+      buildJournalHttp({
+        reader: journalReader,
+        submit: (command, beside) => commandRouterRef.current?.submit(command, beside) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
+      }),
+    );
+  }
+  // The owner's app commands: install or update, uninstall, one env variable (appCommands.ts).
+  {
+    const appOpts = { platform: () => deps.servicePlatformRef.current ?? undefined, serverFqdn: env.serverFqdn };
+    commandRouterRef.current?.register("app.install", appInstallExecutor(appOpts));
+    commandRouterRef.current?.register("app.uninstall", appUninstallExecutor(appOpts));
+    commandRouterRef.current?.register("app.env", appEnvExecutor(appOpts));
+  }
   // Routes 0.3 retired that a 0.2 app still calls: a sentence telling it to update (F9).
   runtime.addHandler(buildLegacyClientRoutes());
   // Per-service access gating (docs/service-access-gating.md): the owner-IRK
@@ -6721,7 +6716,12 @@ async function wireOwnerHandlers(deps: {
   const householdHex =
     process.env.FLAGSHIP_HOUSEHOLD_KEY_HEX ??
     (await tryReadFile("/var/flagship/household-key.hex"));
+  const verifyBoxCommandEntry = (command: unknown) => {
+    const r = authStateRef.current?.holder.verifyRelayedBoxCommand(command);
+    return r?.ok ? r.cmd : null;
+  };
   const access = buildServiceAccessHttp({
+    verifyCommand: verifyBoxCommandEntry,
     drafts: restoredAccess,
     serverId: env.serverFqdn,
     verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
@@ -6752,38 +6752,26 @@ async function wireOwnerHandlers(deps: {
     // One access list per app across the account's servers (box to box only).
     const journal = new AccessJournal(`${accessDataDir}/data/flagship-access/access-journal.json`);
     await journal.load();
-    // keyd keeps the latest admin rank order per app and target, so it refuses master evidence a later
-    // demotion or refusal took back (identityAssertion.ts noteRevocation); handed every held order at start.
-    const keydCustodian = deps.custodian instanceof KeydCustodian ? deps.custodian : null;
-    if (keydCustodian) {
-      const toKeyd = (_ref: string, e: AccessEntry) => {
-        if (e.kind !== "rank") return;
-        try {
-          keydCustodian.noteEvidence({ statement: new TextDecoder().decode(appRankCanonicalBytes(e.order)), signatureHex: e.signature.toLowerCase() });
-        } catch (err) {
-          if (!/\((bad-signature|no-admin-root)\)/.test((err as Error).message)) console.warn(`[keyd] a rank order was not kept: ${(err as Error).message}`);
-        }
-      };
-      for (const ref of journal.apps()) for (const e of journal.entries(ref)) toKeyd(ref, e);
-      journal.subscribe(toKeyd);
-    }
     const installedIds = () => (deps.servicePlatformRef.current?.list() ?? []).map((a) => a.serviceId);
     const appFacts = (ref: string) => ({
       installed: installedIds().includes(ref),
       catchingUp: installedIds().filter((id) => accessStore.isCatchingUp(id)),
     });
     if (accessWrites) journal.setWrites({ writes: accessWrites, facts: appFacts, stateText: () => accessStore.snapshotText() });
-    const applyRank = buildRankEntryApplier({
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      adminGrants: () => deviceBook.adminGrants(),
+    const rankOpts = {
       store: accessStore,
-      app: (id) => {
+      app: (id: string) => {
         const a = deps.servicePlatformRef.current?.byServiceId(id);
         return a ? { manifest: a.manifest } : null;
       },
-    });
+      log: (m: string) => console.log(m),
+    };
+    const applyRank = buildRankEntryApplier({ ...rankOpts, verify: verifyBoxCommandEntry });
+    // The admin's access commands (Q01 P30): the box command gate judged each one; these are their effects. They also
+    // go to the app's other servers as journal entries, which each of them checks against the account history itself.
+    commandRouterRef.current?.register("members.rank", rankCommandExecutor({ ...rankOpts, onEntry: (ref, e) => deps.accessSyncRef.current?.record(ref, e) }));
+    commandRouterRef.current?.register("members.access-mode", (cmd) => access.executeMode(cmd));
+    commandRouterRef.current?.register("members.remove", (cmd) => access.executeRemove(cmd));
     // Separate lists per server (feat/marketplace): honoured only while the
     // box holds a CA-signed attestation that the account is Pro.
     const selfRepo = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";

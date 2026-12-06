@@ -1,31 +1,22 @@
 import { execFile } from "node:child_process";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
-import { JOURNAL_NONCE_RE, canonicalJournalRequest, verifyJournalRequest, type AdminGrantView, type JournalRequest } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
-import { hybridOrderSignature } from "./pqAuthority.js";
-import type { UsedNonceStore } from "./updateConsumer.js";
+import type { Command } from "@flagship/protocol";
+import { CommandEffectError, commandStatus, type CommandExecution } from "./commandRoute.js";
 
 /**
- * Diagnostics surface — `POST /api/journal`. Rides the same daemon HTTP plane
- * as `/api/power`. Body is an `{ request, signature }` envelope where `request`
- * is a `JournalRequest` `{ serverId, unit, lines, nonce, issuedAt }`
- * (`flagship/journal-read/v2`). Where the box
- * pins an admin root, a request signed by that root (as rotated: the daemon
- * passes the re-pinned root) or by a delegated admin device passes the same
- * gate as the other owner routes (`authorizeSensitiveOrder`); the IRK is
- * refused there, as for every admin-only order. A box that pins no admin root
- * still takes the IRK. Within the 5-minute window, and once per nonce (the box
- * keeps the nonces it took, review 2026-10-25 #15), it returns the trailing
- * `lines` of the unit's systemd journal as a JSON string array.
+ * Diagnostics surface: `POST /api/journal` with `{ command, receipt? }`, the owner's `server.journal-read` command
+ * (`flagship/command/v1`, op table pq-suites §29.5 "P30 as built": `admin`, a fresh head receipt, 10 minute window).
+ * The box command gate verifies the credential, its permission and the receipt and runs it at most once per `opId`;
+ * the lines are the reply of that one run, never stored: the gate records only the line count, so a repeat of the same
+ * command answers "already read" and the owner signs a new one. (Q01 P30; the admin-root/IRK-signed
+ * `journal-read/v2` request and its nonce file are gone.)
  *
- * Privacy: this is served by the daemon over the box's OWN pinned pipe
- * (phone→box direct). `.com` terminates no TLS for it and never sees the
- * logs. Two hard limits keep a valid owner request from over-reaching:
- *   - `unit` is clamped to an allowlist (the flagship units), so a signature
- *     can never be steered at an arbitrary unit's logs.
+ * Privacy: this is served by the daemon over the box's OWN pinned pipe (phone to box direct). `.com` terminates no TLS
+ * for it and never sees the logs. Two hard limits keep a valid owner command from over-reaching:
+ *   - `unit` is clamped to an allowlist (the flagship units), so a command can never be steered at an arbitrary
+ *     unit's logs.
  *   - `lines` is clamped to `maxLines`.
- * `journalctl` is invoked via execFile (argv, no shell) — no shell-injection
- * surface — and the unit is allowlisted before exec regardless.
+ * `journalctl` is invoked via execFile (argv, no shell), and the unit is allowlisted before exec regardless.
  *
  * Returns null for any other path so it falls through the handler chain.
  */
@@ -58,126 +49,63 @@ export class JournalctlReader implements JournalReader {
 }
 
 export interface JournalHttpOptions {
-  serverId: string;
-  ownerIrkPub: Uint8Array;
-  /** The pinned admin root (`ServerConfig.adminRootPub`, after any verified rotation). */
-  adminRootPub?: Uint8Array;
-  /** This box's owner account (cfg.userId), for the delegated-grant check. */
-  username?: string;
-  /** Box-local active admin grants, read on each request. */
-  activeGrants?: readonly AdminGrantView[] | (() => readonly AdminGrantView[]);
+  /** Runs the command through the box command gate (`BoxCommandRouter.submit`). */
+  submit: (command: unknown, beside: { receipt?: unknown }) => Promise<{ ok: true; alreadyDone: boolean } | { ok: false; code: string; detail?: string }>;
   reader: JournalReader;
   /** Units the owner may read. Default: the flagship units. */
   allowedUnits?: string[];
   /** Max lines per request (clamp). Default 500. */
   maxLines?: number;
-  now?: () => number;
-  /** Replay window for `issuedAt`. Default 5 min — mirrors `/api/power`. */
-  maxAgeMs?: number;
-  /** The nonces this box already took (persisted: `journal-used-nonces.json`). */
-  usedNonces: UsedNonceStore;
 }
-
-const JOURNAL_UPDATE_APP = "Reading this server's log needs the newest version of Flagship. Update the app, then try again.";
 
 const DEFAULT_ALLOWED_UNITS = ["flagship-daemon", "flagship-data-services", "flagship-keyd", "flagship-privd", "flagship-broker"];
 
-export function buildJournalHttp(opts: JournalHttpOptions) {
-  const now = opts.now ?? (() => Date.now());
-  const maxAgeMs = opts.maxAgeMs ?? 5 * 60_000;
-  const maxLines = opts.maxLines ?? 500;
-  const allowed = opts.allowedUnits ?? DEFAULT_ALLOWED_UNITS;
+/** The lines a run of `server.journal-read` read, kept in memory until its HTTP reply takes them (never on disk). */
+const taken = new Map<string, string[]>();
 
+/** The effect of a verified `server.journal-read` command. */
+export function journalReadExecutor(opts: Pick<JournalHttpOptions, "reader" | "allowedUnits" | "maxLines">): (cmd: Command) => Promise<CommandExecution> {
+  const allowed = opts.allowedUnits ?? DEFAULT_ALLOWED_UNITS;
+  const maxLines = opts.maxLines ?? 500;
+  return async (cmd) => {
+    const p = cmd.payload as { unit: string; lines: number; opId: string };
+    if (!allowed.includes(p.unit)) throw new CommandEffectError("unit-not-allowed", "unit not allowed");
+    const n = Math.max(1, Math.min(maxLines, Math.floor(p.lines)));
+    let out: string[];
+    try {
+      out = await opts.reader.read(p.unit, n);
+    } catch {
+      throw new CommandEffectError("journal-read-failed", "journal read failed");
+    }
+    taken.set(p.opId, out);
+    // A reply nobody collects does not stay: drop it after a minute.
+    setTimeout(() => taken.delete(p.opId), 60_000).unref?.();
+    return { outcome: { unit: p.unit, lines: out.length } };
+  };
+}
+
+export function buildJournalHttp(opts: JournalHttpOptions) {
   return async function handle(req: HttpRequest): Promise<HttpResponse | null> {
     if (req.path !== "/api/journal") return null;
     if (req.method !== "POST") {
       return { status: 405, headers: H, body: JSON.stringify({ error: "method not allowed" }) };
     }
-    let env: { request?: Record<string, unknown>; signature?: unknown; pqSignature?: unknown };
+    let body: { command?: unknown; receipt?: unknown };
     try {
-      env = JSON.parse(req.body.toString("utf8"));
+      body = JSON.parse(req.body.toString("utf8"));
     } catch {
       return { status: 400, headers: H, body: JSON.stringify({ error: "invalid json" }) };
     }
-    const r = env.request;
-    if (!r || typeof r !== "object" || typeof env.signature !== "string") {
+    if (!body || typeof body !== "object" || body.command === undefined) {
       return { status: 400, headers: H, body: JSON.stringify({ error: "malformed body" }) };
     }
-    if (typeof r.serverId !== "string" || r.serverId !== opts.serverId) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "serverId mismatch" }) };
-    }
-    if (typeof r.issuedAt !== "number") {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "issuedAt must be a number" }) };
-    }
-    if (Math.abs(now() - r.issuedAt) > maxAgeMs) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "stale request" }) };
-    }
-    if (r.nonce === undefined) {
-      // A 0.2 app signs journal-read/v1, which has no nonce: it can't be taken once only, so it is refused
-      // with the sentence the 0.2 apps show (control-plane clientUpdate.ts, owner rule F9).
-      return { status: 400, headers: H, body: JSON.stringify({ error: JOURNAL_UPDATE_APP, code: "app-update-required" }) };
-    }
-    const parsed = parseJournalRequest(r);
-    if (!parsed) {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "malformed journal request" }) };
-    }
-    let sig: Uint8Array;
-    try {
-      sig = hexToBytes(env.signature);
-    } catch {
-      return { status: 400, headers: H, body: JSON.stringify({ error: "invalid signature hex" }) };
-    }
-    // Verify the owner's signature BEFORE touching the journal or even
-    // disclosing the allowlist verdict — `unit` is part of the signed bytes,
-    // so only the owner can choose it.
-    const authorized = authorizeSensitiveOrder({
-      order: parsed,
-      signature: sig,
-      verify: verifyJournalRequest,
-      ownerIrkPub: opts.ownerIrkPub,
-      ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-      username: opts.username ?? "",
-      activeGrants: typeof opts.activeGrants === "function" ? opts.activeGrants() : opts.activeGrants,
-      hybrid: hybridOrderSignature(canonicalJournalRequest(parsed), env.pqSignature),
-    });
-    if (!authorized) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "invalid signature" }) };
-    }
-    if (!allowed.includes(parsed.unit)) {
-      return { status: 403, headers: H, body: JSON.stringify({ error: "unit not allowed" }) };
-    }
-    if (await opts.usedNonces.has(parsed.nonce, parsed.issuedAt)) {
-      return { status: 409, headers: H, body: JSON.stringify({ error: "this request was already used", code: "replayed" }) };
-    }
-    await opts.usedNonces.mark(parsed.nonce);
-    const lines = Math.max(1, Math.min(maxLines, Math.floor(parsed.lines)));
-    let out: string[];
-    try {
-      out = await opts.reader.read(parsed.unit, lines);
-    } catch {
-      return { status: 500, headers: H, body: JSON.stringify({ error: "journal read failed" }) };
-    }
-    return { status: 200, headers: H, body: JSON.stringify({ ok: true, unit: parsed.unit, lines: out }) };
+    const opId = ((body.command as { payload?: { opId?: unknown } } | null)?.payload ?? {}).opId;
+    const r = await opts.submit(body.command, body.receipt !== undefined ? { receipt: body.receipt } : {});
+    if (!r.ok) return { status: commandStatus(r), headers: H, body: JSON.stringify(r) };
+    if ("state" in r && r.state !== "done") return { status: commandStatus(r as never), headers: H, body: JSON.stringify(r) };
+    const lines = typeof opId === "string" ? taken.get(opId) : undefined;
+    if (typeof opId === "string") taken.delete(opId);
+    if (!lines) return { status: 409, headers: H, body: JSON.stringify({ ok: false, code: "already-read", error: "This request was already answered. Sign a new one." }) };
+    return { status: 200, headers: H, body: JSON.stringify({ ok: true, lines }) };
   };
-}
-
-function parseJournalRequest(r: Record<string, unknown>): JournalRequest | null {
-  if (
-    typeof r.serverId !== "string" ||
-    typeof r.unit !== "string" ||
-    typeof r.lines !== "number" ||
-    typeof r.nonce !== "string" ||
-    !JOURNAL_NONCE_RE.test(r.nonce) ||
-    typeof r.issuedAt !== "number"
-  ) {
-    return null;
-  }
-  return { serverId: r.serverId, unit: r.unit, lines: r.lines, nonce: r.nonce, issuedAt: r.issuedAt };
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  if (!/^[0-9a-fA-F]*$/.test(hex) || hex.length % 2 !== 0) throw new Error("invalid hex");
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
 }

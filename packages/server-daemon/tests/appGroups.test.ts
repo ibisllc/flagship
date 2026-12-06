@@ -103,6 +103,7 @@ function platform(w: World, log: string[] = []) {
   const book = new OwnedPortBook(memoryPortBookStore());
   const p = new ServicePlatform({
     host: { username: HOST, irkPub: irk.publicKey },
+    hostIdentityPub: irk.publicKey,
     swk: swkOps(crypto.getRandomValues(new Uint8Array(32))),
     appRunner: router,
     dataProvisioner: null,
@@ -267,6 +268,7 @@ describe("app group lifecycle through ServicePlatform", () => {
       router.setGroupLinks(links());
       return new ServicePlatform({
         host: { username: HOST, irkPub: irk.publicKey },
+        hostIdentityPub: irk.publicKey,
         swk: swkOps(new Uint8Array(32).fill(7)),
         appRunner: router,
         dataProvisioner: null,

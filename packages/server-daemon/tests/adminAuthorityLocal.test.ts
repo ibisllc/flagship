@@ -39,7 +39,6 @@ import {
 import { authorizeSensitiveOrder, setAdminGrantSource } from "../src/adminAuthorityLocal.js";
 import { decodeAndVerifyEntitlementCarrier } from "../src/entitlementRelay.js";
 import { type AutoUnlockSuppressor, type HostPowerRunner } from "../src/hostPower.js";
-import { buildFrontPageHttp, FrontPageStore } from "../src/frontPage.js";
 import { InviteStore, MembershipStore } from "../src/membership.js";
 import { serializeEntitlementBundle } from "../src/entitlementBundleStore.js";
 
@@ -213,40 +212,6 @@ describe("entitlementRelay — admin-gated box-online authorization", () => {
 });
 
 // ── set-front-page HTTP ──────────────────────────────────────────────────────
-describe("buildFrontPageHttp — admin-gated", () => {
-  const NOW = 6_000_000;
-  function handler(adminRootPub?: Uint8Array) {
-    return buildFrontPageHttp({
-      serverId: DOMAIN,
-      ownerIrkPub: OWNER_IRK.publicKey,
-      ...(adminRootPub ? { adminRootPub } : {}),
-      username: USERNAME,
-      store: new FrontPageStore(join(tmpdir(), `front-page-${Math.random().toString(36).slice(2)}.json`)),
-      resolveLabel: () => true,
-      now: () => NOW,
-    });
-  }
-  function req(irk: Keypair) {
-    const order: PhoneOrder = { type: "set-front-page", serverId: DOMAIN, label: "blog", issuedAt: NOW };
-    return {
-      method: "POST",
-      path: "/api/front-page",
-      headers: { "content-type": "application/json" },
-      body: Buffer.from(
-        JSON.stringify({ request: order, signature: hex(signPhoneOrder(order, irk)) }),
-      ),
-    };
-  }
-  it("(a) admin present: admin-root 200, owner-IRK 403", async () => {
-    expect((await handler(ADMIN_ROOT.publicKey)(req(ADMIN_ROOT)))!.status).toBe(200);
-    expect((await handler(ADMIN_ROOT.publicKey)(req(OWNER_IRK)))!.status).toBe(403);
-  });
-  it("(b) admin absent: legacy owner-IRK 200", async () => {
-    expect((await handler()(req(OWNER_IRK)))!.status).toBe(200);
-  });
-});
-
-// ── service-collaborator membership (D-2 — now SENSITIVE) ────────────────────
 describe("membership (D-2) — admin-gated invite + mutation", () => {
   const APP = "habit-tracker";
   const member = key(0x77);

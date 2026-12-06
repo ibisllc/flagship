@@ -18,7 +18,6 @@ import {
   deriveAccountId,
   ed,
   signAcceptServiceInvite,
-  signAppRank,
   signCreateServiceInvite,
   signDeviceCapabilityGrant,
   signRedeemServiceInvite,
@@ -27,8 +26,6 @@ import {
   signServerShareGrant,
   signServerShareLeave,
   signServerShareRevoke,
-  signServiceAccessModeV2,
-  signServiceAllowRemoveV2,
   signAccountKeyAttestation,
   signShareMemberRollover,
   signAppAidRollover,
@@ -39,7 +36,6 @@ import {
 import { AccessPrincipals, AccountDeviceBook } from "../src/accessPrincipals.js";
 import { AccessJournal, type AccessEntry } from "../src/accessJournal.js";
 import { authorizeSensitiveOrder } from "../src/adminAuthorityLocal.js";
-import { buildRankEntryApplier } from "../src/memberRoles.js";
 import { buildServiceAccessHttp, ServiceAccessStore } from "../src/serviceAccess.js";
 import { ShareStore, memberKey } from "../src/shares/shareStore.js";
 
@@ -234,18 +230,6 @@ function acceptE(signer: Keypair, invite: string, who: Keypair, at: number): Acc
   const a = { inviteId: invite, serviceRef: APP, contactAID: who.publicKey, acceptedAt: at };
   return { kind: "accept", create: cr.create, createSig: cr.createSig, accept: { inviteId: invite, serviceRef: APP, contactAID: hex(who.publicKey), acceptedAt: at }, acceptSig: S(signAcceptServiceInvite(a, who)) };
 }
-const modeE = (m: "open" | "restricted", signer: Keypair, at: number): AccessEntry => {
-  const o = { serviceRef: APP, mode: m, issuedAt: at };
-  return { kind: "mode", order: o as never, signature: S(signServiceAccessModeV2(o as never, signer)) };
-};
-const removeE = (aid: Keypair, signer: Keypair, at: number): AccessEntry => {
-  const o = { serviceRef: APP, aid: hex(aid.publicKey), issuedAt: at };
-  return { kind: "remove", order: o as never, signature: S(signServiceAllowRemoveV2(o, signer)) };
-};
-const rankE = (target: string, rank: string, signer: Keypair, at: number): AccessEntry => {
-  const o = { serviceRef: APP, target, rank, issuedAt: at };
-  return { kind: "rank", order: o as never, signature: S(signAppRank(o, signer)) };
-};
 const withdrawE = (invite: string, signer: Keypair, at: number): AccessEntry => ({ kind: "withdraw", revoke: { inviteId: invite, issuedAt: at }, signature: S(signRevokeServiceInvite({ inviteId: invite, issuedAt: at }, signer)) });
 const REMOTE_SHARE = "5".repeat(32);
 function shareE(m: Keypair, owner: Keypair, end?: Keypair, rollovers?: Record<string, unknown>[], leaveBy?: Keypair): AccessEntry {
@@ -276,43 +260,25 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
     name: "one list on an admin-pinned box",
     pinned: true,
     steps: [
-      A(modeE("restricted", root, NOW - 900), "the admin root makes the app members-only"),
-      A(modeE("restricted", root, NOW - 900), "the same order again is stale"),
-      A(modeE("open", irk, NOW - 800), "the owner key is no admin on a pinned box"),
-      A(modeE("open", adminDev, NOW - 850), "an admin device's newer order opens it again", { installed: true }),
       A(joinE(root, inv(1), friend, NOW - 700), "a join through the admin's invite"),
       A(joinE(root, inv(1), friend, NOW - 700), "the same join again changes nothing"),
       A(joinE(root, inv(1), friend2, NOW - 690), "a personal invite binds one person"),
       A(joinE(laptop, inv(2), friend2, NOW - 680, { maxRedemptions: 5 }), "a join through a member device's invite"),
-      A(rankE(`device:${aidOf(laptop)}`, "member", root, NOW - 670), "the admin demotes the laptop to Member here"),
       A(joinE(laptop, inv(2), friend3, NOW - 660, { maxRedemptions: 5 }), "a demoted creator's link lets nobody new in"),
-      A(rankE(`aid:${aidOf(friend)}`, "manager", adminDev, NOW - 650), "an admin device raises an invited person"),
-      A(rankE(`aid:${aidOf(friend4)}`, "manager", root, NOW - 645), "a rank for someone not on the list is refused"),
-      A(rankE(`grant:${inv(2)}/${aidOf(friend2)}`, "master", root, NOW - 640), "a grant's own rank, master with evidence"),
-      A(rankE(`invite:${inv(2)}`, "manager", root, NOW - 635), "an invite's rank"),
-      A(rankE(`device:${aidOf(stranger)}`, "manager", root, NOW - 630), "a device target that is no device of the account"),
-      A(rankE(`aid:${aidOf(laptop)}`, "manager", root, NOW - 629), "an account device is ranked in Account members, not as an invitee"),
-      A(rankE(`share:${SHARE}`, "refused", root, NOW - 628), "the admin refuses a co-manager here"),
-      A(rankE(`aid:${aidOf(friend)}`, "master", stranger, NOW - 620), "a stranger's rank order"),
-      A(rankE(`aid:${aidOf(friend)}`, "master", root, NOW - 619), "a rank for an app that is not installed", { installed: false }),
       A(withdrawE(inv(1), root, NOW - 600), "the admin withdraws the first invite"),
       A(joinE(root, inv(1), friend4, NOW - 590, { maxRedemptions: 9, inviteId: inv(1) }), "a withdrawn link lets nobody new in"),
       A(withdrawE(inv(2), stranger, NOW - 580), "a stranger's withdraw is kept but prunes nothing"),
-      A(removeE(friend2, root, NOW - 500), "the admin removes a person"),
       A(joinE(root, inv(3), friend2, NOW - 510), "a join older than the removal is stale"),
-      A(removeE(friend3, stranger, NOW - 495), "a stranger's removal"),
       A(aidMove(friend, friendMoved, { oneSided: true }), "an app id's move signed by the old id only"),
       A(aidMove(friend, friendMoved, { zone: "bob.flagship.services" }), "a move of an id for another account's apps"),
       A(aidMove(friend, friendMoved), "a member changed their account key: their id moves"),
       A(aidMove(friend, friendMoved), "the same move again changes nothing"),
       A(aidMove(friend, friendFork, { at: NOW - 440 }), "a second move from the same id is stale"),
       A(joinE(root, inv(13), friend, NOW - 445), "a join naming the old id lands on the new one"),
-      A(rankE(`aid:${aidOf(friendMoved)}`, "manager", root, NOW - 444), "a rank for the new id"),
       A(shareE(remoteMember, root), "a co-manager of another server, from its share"),
       A(shareE(remoteMember, stranger), "a share grant a stranger signed"),
       A(joinE(remoteMember, inv(4), friend3, NOW - 400), "a join through that co-manager's invite"),
       A(joinE(remoteMember, inv(5), friend4, NOW - 390), "co-managers wait while the list catches up", { catchingUp: true }),
-      A(rankE(`share:${REMOTE_SHARE}`, "member", root, NOW - 380), "the admin demotes the co-manager"),
       A(joinE(remoteMember, inv(6), friend4, NOW - 370), "a demoted co-manager's link lets nobody new in"),
       A(shareE(remoteMember, root, root), "the share ends"),
       A(shareE(remoteMember, root), "an ended share never comes back"),
@@ -322,7 +288,6 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
       A(joinE(root, inv(12), friend4, NOW - 220, { maxRedemptions: 2 }), "the second join fills it"),
       A(joinE(root, inv(12), contact, NOW - 230, { maxRedemptions: 2 }), "an earlier join takes the last one's place (F4)"),
       A(joinE(root, inv(12), friend, NOW - 210, { maxRedemptions: 2 }), "a later join stays out"),
-      A(removeE(contact, root, NOW - 205), "the admin removes one of the two"),
       A(joinE(root, inv(12), friend, NOW - 210, { maxRedemptions: 2 }), "a removal frees no place on the link"),
       A(joinE(member, inv(9), friend4, NOW - 280), "this server's own co-manager is refused here (the admin refused them)"),
       A(joinE(tablet, inv(10), friend4, NOW - 270, { expiresAt: NOW - 275 }), "a join after the invite expired"),
@@ -361,8 +326,6 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
     name: "a box that pins no admin root",
     pinned: false,
     steps: [
-      A(modeE("restricted", irk, NOW - 900), "the owner key is the admin here"),
-      A(modeE("open", root, NOW - 800), "a root this box does not pin"),
       A(shareE(remoteMember, irk), "a co-manager of another server"),
       A(joinE(remoteMember, inv(4), friend3, NOW - 750), "a join through that co-manager's invite"),
       A(shareE(remoteMember, irk, undefined, [moveOf(OTHER, REMOTE_SHARE, remoteMember, evilTo, { new: evilTo })]), "a move signed by the old key only"),
@@ -376,8 +339,6 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
       A(joinE(laptop, inv(2), friend2, NOW - 690), "a device the owner key granted is an admin device here"),
       A(joinE(ownerAid, inv(3), friend3, NOW - 680), "the owner AID signs invites too"),
       A(withdrawE(inv(3), ownerAid, NOW - 600), "the owner AID withdraws"),
-      A(rankE(`aid:${aidOf(friend)}`, "master", irk, NOW - 500), "the owner key ranks"),
-      A(rankE(`device:${aidOf(ownerAid)}`, "manager", irk, NOW - 490), "the legacy AID is a device"),
     ],
   },
 ];
@@ -390,7 +351,6 @@ async function runScenario(sc: (typeof SCENARIOS)[number]) {
   let installed = true;
   const authority = { ownerIrkPub: irk.publicKey, ...(sc.pinned ? { adminRootPub: root.publicKey } : {}), username: "alice" };
   const access = buildServiceAccessHttp({ serverId: DOMAIN, ...authority, ownerAidPub: ownerAid.publicKey, adminGrants: () => box.book.adminGrants(), store, serviceInstalled: (r) => installed && r === APP, controlPlaneBaseUrl: "https://flagshipserver.com", now: () => NOW });
-  const rank = buildRankEntryApplier({ ...authority, adminGrants: () => box.book.adminGrants(), store, app: (id) => (installed && id === APP ? { manifest: {} as never } : null), now: () => NOW });
   const journal = new AccessJournal(join(box.dir, "data/flagship-access/access-journal.json"));
   const steps = [];
   for (const s of sc.steps) {
@@ -399,7 +359,7 @@ async function runScenario(sc: (typeof SCENARIOS)[number]) {
     if (s.op === "apply") {
       installed = s.installed !== false;
       store.setCatchingUp(APP, s.catchingUp === true);
-      const r = s.entry.kind === "rank" ? await rank(APP, s.entry) : await access.applyEntry(APP, s.entry);
+      const r = await access.applyEntry(APP, s.entry);
       result = r;
       kept = r !== "refused" && r !== "skipped" ? await journal.add(APP, s.entry) : false;
       store.setCatchingUp(APP, false);
@@ -453,7 +413,7 @@ describe("access write vectors", () => {
     // A manual-approve acceptance is refused everywhere (security report F4).
     expect(steps.filter((s) => s.entry?.kind === "accept").every((s) => s.expect.result === "refused")).toBe(true);
     expect(steps.filter((s) => s.op === "mutate" && (s as { method?: string }).method === "admitRedemption").map((s) => s.expect.result)).toEqual(["admitted", "full", "admitted", "full"]);
-    for (const kind of ["mode", "remove", "join", "withdraw", "share", "rank", "aid-rollover"]) {
+    for (const kind of ["join", "withdraw", "share", "aid-rollover"]) {
       const ofKind = steps.filter((s) => s.entry?.kind === kind).map((s) => s.expect.result);
       expect(ofKind, kind).toContain("applied");
       expect(ofKind.some((r) => r === "refused" || r === "stale" || r === "unchanged"), kind).toBe(true);

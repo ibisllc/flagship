@@ -118,6 +118,7 @@ describe("ServicePlatform.install", () => {
     const { runner, calls } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -154,6 +155,7 @@ describe("ServicePlatform.install", () => {
     const { runner, calls } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: "bob", irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -186,6 +188,7 @@ describe("ServicePlatform.install", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: real.publicKey },
+      hostIdentityPub: real.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -207,10 +210,7 @@ describe("ServicePlatform.install", () => {
     expect(r.ok).toBe(false);
   });
 
-  it("accepts the box's own daemon identity key as a host-authority signer (box-originated deploy)", async () => {
-    // The owner IRK private half is phone-held, so a build-modes deploy on
-    // the box signs with the DAEMON IDENTITY key. With `hostIdentityPub` set
-    // to that key, the install is accepted; the owner IRK still verifies too.
+  it("accepts the box's own daemon identity key (a box-originated deploy) or a verified command; nothing else", async () => {
     const ownerIrk = makeKey();
     const daemonIdentity = makeKey();
     const { runner } = fakeRunner();
@@ -221,54 +221,17 @@ describe("ServicePlatform.install", () => {
       appRunner: runner,
       dataProvisioner: null,
     });
-    const baseReq = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "static",
-      manifestJson: NO_DATA_MANIFEST,
-      addOwnerToMembership: true,
-      issuedAt: Date.now(),
-    };
-    // Signed with the DAEMON identity (what the box-originated deployer uses):
-    const sigDaemon = signInstallService(baseReq, daemonIdentity);
-    const rDaemon = await platform.install({ request: baseReq, signature: sigDaemon, verify: verifyInstallService });
-    expect(rDaemon.ok).toBe(true);
-
-    // Signed with the OWNER IRK (phone path) still works.
-    const ownerReq = { ...baseReq, slug: "static2", manifestJson: NO_DATA_MANIFEST, issuedAt: Date.now() };
-    const sigOwner = signInstallService(ownerReq, ownerIrk);
-    const rOwner = await platform.install({ request: ownerReq, signature: sigOwner, verify: verifyInstallService });
-    expect(rOwner.ok).toBe(true);
-
-    // A FOREIGN key (neither owner IRK nor daemon identity) is still rejected.
-    const attacker = makeKey();
-    const badReq = { ...baseReq, slug: "static3", issuedAt: Date.now() };
-    const sigBad = signInstallService(badReq, attacker);
-    const rBad = await platform.install({ request: badReq, signature: sigBad, verify: verifyInstallService });
-    expect(rBad.ok).toBe(false);
-  });
-
-  it("with NO hostIdentityPub, only the owner IRK is accepted (unchanged default)", async () => {
-    const ownerIrk = makeKey();
-    const daemonIdentity = makeKey();
-    const { runner } = fakeRunner();
-    const platform = new ServicePlatform({
-      host: { username: HOST_USERNAME, irkPub: ownerIrk.publicKey },
-      swk: fakeSwk(),
-      appRunner: runner,
-      dataProvisioner: null,
-    });
-    const req = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "static",
-      manifestJson: NO_DATA_MANIFEST,
-      addOwnerToMembership: true,
-      issuedAt: Date.now(),
-    };
-    // Daemon identity is NOT accepted when hostIdentityPub is unset.
-    const r = await platform.install({ request: req, signature: signInstallService(req, daemonIdentity), verify: verifyInstallService });
-    expect(r.ok).toBe(false);
+    const baseReq = { serverId: HOST_FQDN, creator: HOST_USERNAME, slug: "static", manifestJson: NO_DATA_MANIFEST, addOwnerToMembership: true, issuedAt: Date.now() };
+    expect((await platform.install({ request: baseReq, signature: signInstallService(baseReq, daemonIdentity), verify: verifyInstallService })).ok).toBe(true);
+    // A verified `app.install` command authorises with no signature at all.
+    const viaCommand = { ...baseReq, slug: "static2" };
+    expect((await platform.install({ request: viaCommand, command: { opId: "00".repeat(16) } })).ok).toBe(true);
+    // The owner's account key no longer authorises an install, nor does a foreign key, nor no authority at all.
+    const ownerReq = { ...baseReq, slug: "static3" };
+    expect((await platform.install({ request: ownerReq, signature: signInstallService(ownerReq, ownerIrk), verify: verifyInstallService })).ok).toBe(false);
+    const badReq = { ...baseReq, slug: "static4" };
+    expect((await platform.install({ request: badReq, signature: signInstallService(badReq, makeKey()), verify: verifyInstallService })).ok).toBe(false);
+    expect((await platform.install({ request: badReq })).ok).toBe(false);
   });
 
   it("refuses to install when manifest declares stores but no DataProvisioner is configured", async () => {
@@ -276,6 +239,7 @@ describe("ServicePlatform.install", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: null,
@@ -290,8 +254,7 @@ describe("ServicePlatform.install", () => {
     };
     const r = await platform.install({
       request: req,
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected failure");
@@ -303,6 +266,7 @@ describe("ServicePlatform.install", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: null,
@@ -317,8 +281,7 @@ describe("ServicePlatform.install", () => {
     };
     const r = await platform.install({
       request: req,
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r.ok).toBe(true);
   });
@@ -328,6 +291,7 @@ describe("ServicePlatform.install", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -342,49 +306,43 @@ describe("ServicePlatform.install", () => {
     };
     const r1 = await platform.install({
       request: baseReq,
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r1.ok).toBe(true);
     const r2 = await platform.install({
       request: { ...baseReq, issuedAt: Date.now() },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r2.ok).toBe(false);
   });
 });
 
-describe("ServicePlatform.uninstall is admin-only (docs/service-access-gating.md, Account members)", () => {
-  it("on a box with an admin root the owner IRK can't uninstall; the admin root and the box itself can", async () => {
+describe("ServicePlatform.uninstall is the owner's app.uninstall command (or the box itself)", () => {
+  it("takes a verified command or the box's own identity; the owner's account key and no authority are refused", async () => {
     const irk = makeKey();
-    const adminRoot = makeKey();
     const boxKey = makeKey();
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
-      host: { username: HOST_USERNAME, irkPub: irk.publicKey, adminRootPub: adminRoot.publicKey },
+      host: { username: HOST_USERNAME, irkPub: irk.publicKey },
       hostIdentityPub: boxKey.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
     });
     const install = (slug: string) =>
-      platform.install({
-        request: { serverId: HOST_FQDN, creator: HOST_USERNAME, slug, manifestJson: SELF_MANIFEST, issuedAt: Date.now() },
-        signature: new Uint8Array(64),
-        verify: () => true,
-      });
-    const { verifyUninstallService } = await import("@flagship/protocol");
-    const uninstall = (slug: string, signer: Keypair) => {
-      const request = { serverId: HOST_FQDN, creator: HOST_USERNAME, slug, issuedAt: Date.now() };
-      return platform.uninstall({ request, signature: signUninstallService(request, signer), verify: verifyUninstallService });
-    };
+      platform.install({ request: { serverId: HOST_FQDN, creator: HOST_USERNAME, slug, manifestJson: SELF_MANIFEST, issuedAt: Date.now() }, command: { opId: "00".repeat(16) } });
+    const { signUninstallService, verifyUninstallService } = await import("@flagship/protocol");
+    const request = (slug: string) => ({ serverId: HOST_FQDN, creator: HOST_USERNAME, slug, issuedAt: Date.now() });
     await install("game1");
     await install("game2");
-    expect((await uninstall("game1", irk)).ok).toBe(false);
+    await install("game3");
+    expect((await platform.uninstall({ request: request("game1") })).ok).toBe(false);
+    const byIrk = request("game1");
+    expect((await platform.uninstall({ request: byIrk, signature: signUninstallService(byIrk, irk), verify: verifyUninstallService })).ok).toBe(false);
     expect(platform.byServiceId("alice--game1")).toBeDefined();
-    expect((await uninstall("game1", adminRoot)).ok).toBe(true);
-    expect((await uninstall("game2", boxKey)).ok).toBe(true);
+    expect((await platform.uninstall({ request: request("game1"), command: { opId: "00".repeat(16) } })).ok).toBe(true);
+    const byBox = request("game2");
+    expect((await platform.uninstall({ request: byBox, signature: signUninstallService(byBox, boxKey), verify: verifyUninstallService })).ok).toBe(true);
   });
 });
 
@@ -395,8 +353,7 @@ describe("ServicePlatform.restartService (after an update moved the working tree
     const platform = new ServicePlatform({ host: { username: HOST_USERNAME, irkPub: irk.publicKey }, swk: fakeSwk(), appRunner: runner, dataProvisioner: makeProvisioner() });
     await platform.install({
       request: { serverId: HOST_FQDN, creator: HOST_USERNAME, slug: "game1", manifestJson: SELF_MANIFEST, issuedAt: Date.now() },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     const before = calls.length;
     expect(await platform.restartService("alice--game1")).toEqual({ ok: true });
@@ -426,6 +383,7 @@ describe("ServicePlatform.uninstall as a ledger operation", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -433,8 +391,7 @@ describe("ServicePlatform.uninstall as a ledger operation", () => {
     });
     await platform.install({
       request: { serverId: HOST_FQDN, creator: HOST_USERNAME, slug: "game1", manifestJson: SELF_MANIFEST, issuedAt: Date.now() },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     const request = { serverId: HOST_FQDN, creator: HOST_USERNAME, slug: "game1", issuedAt: Date.now() };
     const go = () => platform.uninstall({ request, signature: signUninstallService(request, irk), verify: () => true });
@@ -463,6 +420,7 @@ describe("ServicePlatform.uninstall (idempotent)", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -495,8 +453,7 @@ describe("ServicePlatform.uninstall (idempotent)", () => {
     // Idempotent retry returns ok with alreadyGone=true
     const r2 = await platform.uninstall({
       request: { ...uninstallReq, issuedAt: Date.now() },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r2.ok).toBe(true);
     if (r2.ok) expect(r2.alreadyGone).toBe(true);
@@ -508,6 +465,7 @@ describe("ServicePlatform.uninstall (idempotent)", () => {
     const removed: string[] = [];
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -536,8 +494,7 @@ describe("ServicePlatform.uninstall (idempotent)", () => {
     // The idempotent already-gone path does NOT re-fire the hook.
     await platform.uninstall({
       request: { ...uninstallReq, issuedAt: Date.now() },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(removed).toEqual(["game1"]);
   });
@@ -547,6 +504,7 @@ describe("ServicePlatform.uninstall (idempotent)", () => {
     const { runner } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -587,106 +545,24 @@ describe("buildServiceHttpHandlers", () => {
     const handle = buildServiceHttpHandlers({ platform, hostIrk: irk });
     return { platform, irk, handle };
   }
+  const asReq = (method: string, path: string, body: unknown = {}) => ({ method, path, headers: { "content-type": "application/json" }, body: Buffer.from(JSON.stringify(body)) });
 
-  function asReq(method: string, path: string, body: unknown = {}) {
-    return {
-      method,
-      path,
-      headers: { "content-type": "application/json" },
-      body: Buffer.from(JSON.stringify(body)),
-    };
-  }
-
-  it("POST /api/services installs + lists; DELETE /api/services/:serviceId removes", async () => {
-    const { handle, irk } = setup();
-
-    // List starts empty
-    const list0 = await handle(asReq("GET", "/api/services"));
-    expect(list0?.status).toBe(200);
-    expect(JSON.parse(String(list0?.body)).apps).toEqual([]);
-
-    const installReq = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "game1",
-      manifestJson: SELF_MANIFEST,
-      addOwnerToMembership: true,
-      issuedAt: Date.now(),
-    };
-    const sig = signInstallService(installReq, irk);
-    const installRes = await handle(
-      asReq("POST", "/api/services", { request: installReq, signature: bytesToHex(sig) }),
-    );
-    expect(installRes?.status).toBe(200);
-    const installBody = JSON.parse(String(installRes?.body));
-    expect(installBody.serviceId).toBe("alice--game1");
-    expect(installBody.urlLabel).toBe("game1");
-
-    // List now has it
-    const list1 = await handle(asReq("GET", "/api/services"));
-    expect(JSON.parse(String(list1?.body)).apps[0].serviceId).toBe("alice--game1");
-
-    // Delete
-    const uninstallReq = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "game1",
-      issuedAt: Date.now(),
-    };
-    const uninstallSig = signUninstallService(uninstallReq, irk);
-    const uninstallRes = await handle(
-      asReq("DELETE", "/api/services/alice--game1", {
-        request: uninstallReq,
-        signature: bytesToHex(uninstallSig),
-      }),
-    );
-    expect(uninstallRes?.status).toBe(200);
-
-    const list2 = await handle(asReq("GET", "/api/services"));
-    expect(JSON.parse(String(list2?.body)).apps).toEqual([]);
-  });
-
-  it("returns null for non /api/services paths so other handlers can take them", async () => {
-    const { handle } = setup();
-    expect(await handle(asReq("GET", "/api/health"))).toBeNull();
-    expect(await handle(asReq("POST", "/something/else"))).toBeNull();
-  });
-
-  it("DELETE rejects when serviceId in path doesn't match (creator,slug) in body", async () => {
-    const { handle, irk } = setup();
-    // First install something
-    const installReq = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "game1",
-      manifestJson: SELF_MANIFEST,
-      addOwnerToMembership: true,
-      issuedAt: Date.now(),
-    };
-    await handle(
-      asReq("POST", "/api/services", {
-        request: installReq,
-        signature: bytesToHex(signInstallService(installReq, irk)),
-      }),
-    );
-
-    const uninstallReq = {
-      serverId: HOST_FQDN,
-      creator: HOST_USERNAME,
-      slug: "game1",
-      issuedAt: Date.now(),
-    };
-    const r = await handle(
-      asReq("DELETE", "/api/services/wrong-app", {
-        request: uninstallReq,
-        signature: bytesToHex(signUninstallService(uninstallReq, irk)),
-      }),
-    );
-    expect(r?.status).toBe(400);
+  it("GET /api/services lists the installed apps; the signed POST, PUT and DELETE routes are gone (405 / not served)", async () => {
+    const { handle, platform } = setup();
+    expect(JSON.parse(String((await handle(asReq("GET", "/api/services")))?.body)).apps).toEqual([]);
+    await platform.install({
+      request: { serverId: HOST_FQDN, creator: HOST_USERNAME, slug: "game1", manifestJson: SELF_MANIFEST, addOwnerToMembership: true, issuedAt: Date.now() },
+      command: { opId: "00".repeat(16) },
+    });
+    const list = JSON.parse(String((await handle(asReq("GET", "/api/services")))?.body));
+    expect(list.apps[0]).toMatchObject({ serviceId: "alice--game1", urlLabel: "game1" });
+    expect((await handle(asReq("POST", "/api/services")))?.status).toBe(405);
+    expect(await handle(asReq("DELETE", "/api/services/alice--game1"))).toBeNull();
+    expect(await handle(asReq("PUT", "/api/services/alice--game1"))).toBeNull();
+    expect(await handle(asReq("POST", "/api/services/alice--game1/env"))).toBeNull();
+    expect(platform.byServiceId("alice--game1")).toBeDefined();
   });
 });
-
-void vi; // not currently used; kept to silence unused-import in case future tests use spies
 
 describe("ServicePlatform — per-app daemon-API auth token", () => {
   it("install mints a token and injects FLAGSHIP_APP_TOKEN into the container env", async () => {
@@ -695,6 +571,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
     const tokens = new InMemoryAppAuthTokens();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -709,8 +586,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     const stored = await tokens.tokenForApp("alice--game1");
     expect(stored).toBeTruthy();
@@ -727,6 +603,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
     const tokens = new InMemoryAppAuthTokens();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -741,8 +618,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     const t = await tokens.tokenForApp("alice--game1");
     expect(t).toBeTruthy();
@@ -754,8 +630,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
         slug: "game1",
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(await tokens.resolve(t!)).toBeNull();
     expect(await tokens.tokenForApp("alice--game1")).toBeNull();
@@ -766,6 +641,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
     const { runner, calls } = fakeRunner();
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -780,8 +656,7 @@ describe("ServicePlatform — per-app daemon-API auth token", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     const dockerLine = calls.find((c) => c.includes("docker run"));
     expect(dockerLine).toBeTruthy();
@@ -818,6 +693,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         : null;
     const platform = new ServicePlatform({
       host: { username: HOST_USERNAME, irkPub: irk.publicKey },
+      hostIdentityPub: irk.publicKey,
       swk: fakeSwk(),
       appRunner: runner,
       dataProvisioner: makeProvisioner(),
@@ -838,8 +714,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(gate?.hasGrant("alice--shopper")).toBe(true);
     expect(gate?.check("alice--shopper", "https://www.amazon.com/")).toBe("allow");
@@ -861,8 +736,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(gate?.hasGrant("alice--shopper")).toBe(false);
   });
@@ -878,8 +752,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(gate?.hasGrant("alice--shopper")).toBe(true);
 
@@ -890,8 +763,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         slug: "shopper",
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(gate?.hasGrant("alice--shopper")).toBe(false);
     expect(closedTabs).toEqual([{ serviceId: "alice--shopper", count: 1 }]);
@@ -908,8 +780,7 @@ describe("ServicePlatform — browser-feature integration", () => {
         addOwnerToMembership: true,
         issuedAt: Date.now(),
       },
-      signature: new Uint8Array(64),
-      verify: () => true,
+      command: { opId: "00".repeat(16) },
     });
     expect(r.ok).toBe(true);
     // App is installed but has no daemon-side gate, so its browser API

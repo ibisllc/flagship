@@ -37,6 +37,7 @@ async function makeApp(opts: {
   const hostIrk = makeKey();
   const platform = new ServicePlatform({
     host: { username: HOST, irkPub: hostIrk.publicKey },
+    hostIdentityPub: hostIrk.publicKey,
     swk: fakeSwk(),
     appRunner: new AppRunner(NOOP_CMD),
     dataProvisioner: new DataProvisioner({ postgres: new InMemoryPostgresAdmin(), nameKey: "n".repeat(40) }),

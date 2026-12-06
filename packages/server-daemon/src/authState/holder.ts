@@ -450,6 +450,34 @@ export class BoxAuthStateHolder {
     return v.ok ? "ok" : v.code;
   }
 
+  /**
+   * A box command another server of the account ran and relays to this one (an app's access list is one list across the
+   * account's servers, access-sync entries): the signer, its permission, the signature and the named server's membership
+   * of the account under the state the command names (`authVersion`, at or below this box's head), judged as the server
+   * the command is addressed to and at the command's own `issuedAt` (§28.11 historical validation). The executing box
+   * judged freshness and ran it once; a sibling does not repeat either, it checks that the owner really signed it.
+   */
+  verifyRelayedBoxCommand(input: unknown): { ok: true; cmd: Command } | { ok: false; code: CommandRefusal | "auth-state-unknown" } {
+    const h = this.head();
+    if (!h) return { ok: false, code: "auth-state-unknown" };
+    const c = input as { authVersion?: unknown; issuedAt?: unknown; serverId?: unknown } | null;
+    if (!c || typeof c !== "object" || typeof c.authVersion !== "number" || typeof c.issuedAt !== "number" || typeof c.serverId !== "string") return { ok: false, code: "bad-encoding" };
+    if (c.authVersion > h.body.version) return { ok: false, code: "auth-state-unknown" };
+    const st = this.stateAt(c.authVersion);
+    if (!st) return { ok: false, code: "auth-state-unknown" };
+    if (!st.body.servers.some((s) => s.serverId === c.serverId)) return { ok: false, code: "wrong-server" };
+    const records: Record<string, { edPub: string; mldsaPub: string }> = {};
+    for (const [k, r] of st.records) records[k] = { edPub: r.edPub, mldsaPub: r.mldsaPub };
+    const v = commandVerdict(input, {
+      head: { body: { accountId: st.body.accountId, version: st.body.version, credentials: st.body.credentials, servers: st.body.servers }, stateHash: st.stateHash },
+      records,
+      serverId: c.serverId,
+      now: c.issuedAt,
+      freshness: () => "fresh",
+    });
+    return v.ok ? { ok: true, cmd: v.cmd } : { ok: false, code: v.code };
+  }
+
   /** The state at `version` on the held chain (the head itself when it is the head), or null. */
   private stateAt(version: number): AuthState | null {
     const head = this.headState;

@@ -97,7 +97,7 @@ async function archiveService(dir: string, onExport?: (e: { stage: "downloaded" 
     startCheck: async () => ({ ok: true }),
   });
   const request = { serverId: FQDN, creator: "alice", slug: "notes", manifestJson: JSON.stringify(MANIFEST), addOwnerToMembership: true, issuedAt: Date.now() };
-  const installed = await platform.install({ request, signature: signInstallService(request, irk), verify: verifyInstallService });
+  const installed = await platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!installed.ok) throw new Error(installed.reason);
   const ops: AppCopyOps = {
     saveImage: async () => {

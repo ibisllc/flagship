@@ -55,25 +55,6 @@ function tmp(): string {
 }
 
 describe("keyd learns what the owner took back, through the daemon's own stores", () => {
-  it("a rank order offered to the journal reaches keyd, and keyd then refuses the older master order", async () => {
-    const raise = { serviceRef: APP, target: `device:${DEV}`, rank: "master", issuedAt: Date.now() - 2000 };
-    const raiseEvidence = { appId: APP, identityPubHex: DEV, statement: new TextDecoder().decode(appRankCanonicalBytes(raise)), signatureHex: hex(signAppRank(raise, kp(ROOT))) };
-    expect(() => custodian.signMasterIdentity(inject(), raiseEvidence)).not.toThrow();
-
-    const journal = new AccessJournal(join(tmp(), "access-journal.json"));
-    await journal.load();
-    const seen: AccessEntry[] = [];
-    journal.subscribe((_ref, e) => {
-      seen.push(e);
-      if (e.kind === "rank") custodian.noteEvidence({ statement: new TextDecoder().decode(appRankCanonicalBytes(e.order)), signatureHex: e.signature });
-    });
-    const demote = { serviceRef: APP, target: `device:${DEV}`, rank: "member", issuedAt: Date.now() - 1000 };
-    await journal.add(APP, { kind: "rank", order: demote, signature: hex(signAppRank(demote, kp(ROOT))) });
-    expect(seen).toHaveLength(1);
-    expect(() => custodian.signMasterIdentity(inject(), raiseEvidence)).toThrow("(superseded)");
-    expect(() => custodian.signMasterIdentity(inject(), grantEvidence)).toThrow("(superseded)");
-  });
-
   it("an IRK-signed rank order is not kept where an admin root is pinned", () => {
     const o = { serviceRef: "alice--notes", target: `device:${DEV}`, rank: "member", issuedAt: Date.now() - 1000 };
     expect(() => custodian.noteEvidence({ statement: new TextDecoder().decode(appRankCanonicalBytes(o)), signatureHex: hex(signAppRank(o, kp(new Uint8Array(32).fill(0x62)))) })).toThrow("(bad-signature)");

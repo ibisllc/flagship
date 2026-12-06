@@ -17,12 +17,10 @@ import {
   randomServiceInviteId,
   sealInviteBundle,
   serviceInviteSecretHash,
-  signAppRank,
   signCreateServiceInvite,
   signDeviceCapabilityGrant,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
-  signServiceAccessModeV2,
   type CreateServiceInvite,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -30,7 +28,11 @@ import {
 import { AccessPrincipals, AccountDeviceBook } from "../src/accessPrincipals.js";
 import { AccessJournal } from "../src/accessJournal.js";
 import { accessSyncMac, buildAccessSync, deriveAccessSyncKey, type AccessSync } from "../src/accessSync.js";
-import { buildMemberRolesHttp, buildRankEntryApplier } from "../src/memberRoles.js";
+import { buildMemberRolesHttp, buildRankEntryApplier, rankCommandExecutor } from "../src/memberRoles.js";
+import { ADMIN, fakeCommand, modeCommand, rankCommand, run } from "./helpers/accessCommands.js";
+
+/** The box's own check of a relayed command against the account history, as a stand-in: an admin credential signed it. */
+const verifyAdminCommand = (c: unknown) => ((c as { signer?: string } | null)?.signer === ADMIN ? (c as never) : null);
 import { buildServiceAccessHttp, ServiceAccessStore, type ServiceAccessHttp } from "../src/serviceAccess.js";
 import type { HttpRequest, HttpResponse } from "../src/runtime.js";
 
@@ -73,6 +75,7 @@ interface Box {
   sync: AccessSync;
   journal: AccessJournal;
   roles: (req: HttpRequest) => Promise<HttpResponse | null>;
+  rankExec: ReturnType<typeof rankCommandExecutor>;
   dir: string;
 }
 
@@ -120,12 +123,14 @@ async function fleet(names: string[]) {
         Response.json({ redeemed: true, approvalMode: "auto", firstBind: true, serviceRef: SERVICE, boundAID: FRIEND, ...carrier })) as unknown as typeof fetch,
       username: "alice",
       onEntry: (r, e) => ref.sync?.record(r, e),
+      verifyCommand: verifyAdminCommand as never,
       now: () => clock,
     });
     const app = (id: string) => (id === SERVICE ? { manifest: { access: { enabled: true, default_role: "member" } } as never } : null);
-    const memberOpts = { ownerIrkPub: ownerIrk.publicKey, adminRootPub: adminRoot.publicKey, username: "alice", store, app, now: () => clock };
-    const roleHandler = buildMemberRolesHttp({ ...memberOpts, serverDomain: fqdn, onEntry: (r, e) => ref.sync?.record(r, e) });
-    const applyRank = buildRankEntryApplier(memberOpts);
+    const memberOpts = { store, app, now: () => clock };
+    const roleHandler = buildMemberRolesHttp({ ...memberOpts, serverDomain: fqdn });
+    const rankExec = rankCommandExecutor({ ...memberOpts, onEntry: (r, e) => ref.sync?.record(r, e) });
+    const applyRank = buildRankEntryApplier({ ...memberOpts, verify: verifyAdminCommand });
     const sync = buildAccessSync({
       selfFqdn: fqdn,
       journal,
@@ -140,7 +145,7 @@ async function fleet(names: string[]) {
       aloneAfterMs: 60_000,
     });
     ref.sync = sync;
-    const b: Box = { fqdn, store, access, sync, journal, roles: (req) => roleHandler(req.path, req.method, req), dir };
+    const b: Box = { fqdn, store, access, sync, journal, roles: (req) => roleHandler(req.path, req.method, req), rankExec, dir };
     boxes.set(fqdn, b);
     return b;
   }
@@ -153,15 +158,8 @@ async function fleet(names: string[]) {
   };
   const post = async (b: Box, path: string, body: unknown) =>
     (await b.access.handle({ method: "POST", path, headers: {}, body: Buffer.from(JSON.stringify(body)) }))!;
-  const mode = (b: Box, m: "open" | "restricted", signer: Keypair = adminRoot) => {
-    const request = { serviceRef: SERVICE, mode: m, issuedAt: clock };
-    return post(b, "/api/service-access", { request, signature: hex(signServiceAccessModeV2(request, signer)) });
-  };
-  const rank = async (b: Box, target: string, r: string) => {
-    const o = { serviceRef: SERVICE, target, rank: r, issuedAt: clock };
-    const path = `/api/screens/services/${SERVICE}/members/rank`;
-    return (await b.roles({ method: "POST", path, headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: hex(signAppRank(o, adminRoot)) })) }))!;
-  };
+  const mode = (b: Box, m: "open" | "restricted") => run(b.access.executeMode, modeCommand(SERVICE, m === "restricted" ? "members" : "open", clock));
+  const rank = (b: Box, target: string, r: string) => run(b.rankExec, rankCommand(SERVICE, target, r, clock));
   const redeem = async (b: Box, signer: Keypair, who: Keypair = friend, maxRedemptions?: number) => {
     const secret = crypto.getRandomValues(new Uint8Array(32));
     const inviteId = randomServiceInviteId();
@@ -295,8 +293,9 @@ describe("one access list per app", () => {
 
   it("the leader is never trusted: a forged entry is refused on every box", async () => {
     const f = await fleet(["home", "home2"]);
-    const order = { serviceRef: SERVICE, mode: "restricted" as const, issuedAt: NOW };
-    const body = JSON.stringify({ entries: [{ kind: "mode", order, signature: hex(signServiceAccessModeV2(order, ownerIrk)) }] });
+    // A command signed by a key that is not an admin of the account: the box's own check of the history refuses it.
+    const forged = fakeCommand("members.access-mode", { ref: SERVICE, mode: "members" }, NOW, { signer: "9".repeat(64) });
+    const body = JSON.stringify({ entries: [{ kind: "mode", command: forged }] });
     const env = { from: "home.alice.flagship.services", to: "home2.alice.flagship.services", serviceRef: SERVICE, issuedAt: NOW, body };
     const mac = accessSyncMac(syncKey, { op: "push", ...env });
     const r = await f.box("home2").sync.handle({ method: "POST", path: "/api/access-sync/push", headers: {}, body: Buffer.from(JSON.stringify({ ...env, mac })) });
@@ -311,16 +310,16 @@ describe("one access list per app", () => {
   it("hand-overs arriving at once on the leader all apply and reach disk", async () => {
     // Two servers outside this fleet hand the leader one change each, at the same moment.
     const f = await fleet(["home", "home2", "home3"]);
-    const modeOrder = { serviceRef: SERVICE, mode: "restricted" as const, issuedAt: NOW };
-    const rankOrder = { serviceRef: SERVICE, target: `device:${hex(laptop.publicKey)}`, rank: "refused", issuedAt: NOW };
+    const modeCmd = modeCommand(SERVICE, "members", NOW);
+    const rankCmd = rankCommand(SERVICE, `device:${hex(laptop.publicKey)}`, "refused", NOW);
     const pushFrom = (from: string, entry: unknown) => {
       const env = { from: `${from}.alice.flagship.services`, to: "home.alice.flagship.services", serviceRef: SERVICE, issuedAt: NOW, body: JSON.stringify({ entries: [entry] }) };
       const mac = accessSyncMac(syncKey, { op: "push", ...env });
       return f.box("home").sync.handle({ method: "POST", path: "/api/access-sync/push", headers: {}, body: Buffer.from(JSON.stringify({ ...env, mac })) });
     };
     const [a, b] = await Promise.all([
-      pushFrom("home4", { kind: "mode", order: modeOrder, signature: hex(signServiceAccessModeV2(modeOrder, adminRoot)) }),
-      pushFrom("home5", { kind: "rank", order: rankOrder, signature: hex(signAppRank(rankOrder, adminRoot)) }),
+      pushFrom("home4", { kind: "mode", command: modeCmd }),
+      pushFrom("home5", { kind: "rank", command: rankCmd }),
     ]);
     expect(JSON.parse(String(a!.body)).taken + JSON.parse(String(b!.body)).taken).toBe(2);
     await f.settle();

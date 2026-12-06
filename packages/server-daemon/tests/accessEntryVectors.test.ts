@@ -17,8 +17,6 @@ import {
   signDeviceCapabilityGrant,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
-  signServiceAccessModeV2,
-  signServiceAllowRemoveV2,
   signServerShareGrant,
   signServerShareLeave,
   signServerShareRevoke,
@@ -81,8 +79,6 @@ function create(signer: Keypair, over: Record<string, unknown> = {}) {
   const c = { inviteId, authorAID: ownerAid.publicKey, serviceRef: SERVICE, secretHash, encryptedBundle: "ab".repeat(40), issuedAt: NOW - 1000, ...over } as never;
   return { create: { ...(c as object), authorAID: hex(ownerAid.publicKey) } as Record<string, unknown>, createSig: S(signCreateServiceInvite(c, signer)) };
 }
-const modeOrder = (m: string, over: Record<string, unknown> = {}) => ({ serviceRef: SERVICE, mode: m, issuedAt: NOW - 500, ...over });
-const modeEntry = (m: string, signer: Keypair, over: Record<string, unknown> = {}): AccessEntry => ({ kind: "mode", order: modeOrder(m, over) as never, signature: S(signServiceAccessModeV2(modeOrder(m) as never, signer)) });
 const joinEntry = (cr: ReturnType<typeof create>, redeemSigner: Keypair = friend, hashOverride?: string): AccessEntry => {
   const sh = hashOverride ?? secretHash;
   const r = { secretHash: sh, visitorAID: friend.publicKey, redeemedAt: NOW - 400 };
@@ -90,15 +86,6 @@ const joinEntry = (cr: ReturnType<typeof create>, redeemSigner: Keypair = friend
 };
 
 const CASES: Array<{ name: string; entry: () => AccessEntry; ref?: string }> = [
-  { name: "a mode order signed by the admin root", entry: () => modeEntry("restricted", adminRoot) },
-  { name: "a mode order signed by the owner IRK on an admin-pinned box is refused", entry: () => modeEntry("restricted", ownerIrk) },
-  { name: "a mode order signed by a member device is refused", entry: () => modeEntry("restricted", laptop) },
-  { name: "a mode order signed by a stranger is refused", entry: () => modeEntry("restricted", stranger) },
-  { name: "a mode order for another app is refused", entry: () => modeEntry("restricted", adminRoot, { serviceRef: "alice--other" }) },
-  { name: "a mode order whose time changed after signing is refused", entry: () => ({ ...modeEntry("restricted", adminRoot), order: modeOrder("restricted", { issuedAt: NOW - 499 }) as never }) },
-  { name: "a mode order handed over for an app that is not installed here is refused", entry: () => modeEntry("restricted", adminRoot, { serviceRef: "alice--other" }), ref: "alice--other" },
-  { name: "a removal signed by the admin root", entry: () => ({ kind: "remove", order: { serviceRef: SERVICE, aid: hex(friend.publicKey), issuedAt: NOW - 300 } as never, signature: S(signServiceAllowRemoveV2({ serviceRef: SERVICE, aid: hex(friend.publicKey), issuedAt: NOW - 300 }, adminRoot)) }) },
-  { name: "a removal signed by a stranger is refused", entry: () => ({ kind: "remove", order: { serviceRef: SERVICE, aid: hex(friend.publicKey), issuedAt: NOW - 300 } as never, signature: S(signServiceAllowRemoveV2({ serviceRef: SERVICE, aid: hex(friend.publicKey), issuedAt: NOW - 300 }, stranger)) }) },
   { name: "a join through an admin-signed create", entry: () => joinEntry(create(adminRoot)) },
   { name: "a join through a create signed by a stranger is refused", entry: () => joinEntry(create(stranger)) },
   { name: "a join whose redeem was signed by another key is refused", entry: () => joinEntry(create(adminRoot), stranger) },
@@ -115,7 +102,6 @@ const CASES: Array<{ name: string; entry: () => AccessEntry; ref?: string }> = [
   { name: "a share grant ended by a leave signed by someone else is refused", entry: () => shareEntry(adminRoot, { leave: stranger }) },
   { name: "a share grant ended by the admin's revoke", entry: () => shareEntry(adminRoot, { revoke: adminRoot }) },
   { name: "a share grant ended by a stranger's revoke is refused", entry: () => shareEntry(adminRoot, { revoke: stranger }) },
-  { name: "a rank entry is left to the rank applier", entry: () => ({ kind: "rank", order: { serviceRef: SERVICE, target: `device:${hex(laptop.publicKey)}`, rank: "manager", issuedAt: NOW - 50 } as never, signature: "a".repeat(128) }) },
 ];
 
 function acceptEntry(cr: ReturnType<typeof create>, signer: Keypair, inviteOverride?: string): AccessEntry {

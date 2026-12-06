@@ -124,6 +124,7 @@ function platform(b: Box, log: string[]) {
   const irk = key();
   const p = new ServicePlatform({
     host: { username: HOST, irkPub: irk.publicKey },
+    hostIdentityPub: irk.publicKey,
     swk: swkOps(crypto.getRandomValues(new Uint8Array(32))),
     appRunner: router,
     dataProvisioner: null,

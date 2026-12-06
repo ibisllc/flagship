@@ -137,7 +137,7 @@ describe("the sensitive-order gate on an org server", () => {
     const order = new TextEncoder().encode(`flagship/server-update/v1|${SERVER}|1`);
     const S = k("S scoped admin");
     const a = signOrgApproval({ orgId: V.orgId, oarVersion: 1, order, seatId: S.seatId, adminKeyId: S.keyId, issuedAt: NOW, notAfter: NOW + 3_600_000 }, S.secret);
-    const base = { order: {}, signature: new Uint8Array(64), verify: () => true, ownerIrkPub: new Uint8Array(32), username: "acme", now: NOW };
+    const base = { order: {}, command: { opId: "00".repeat(16) }, ownerIrkPub: new Uint8Array(32), username: "acme", now: NOW };
     expect(authorizeSensitiveOrder({ ...base, org: { action: { kind: "operate", server: SERVER }, order, approvals: [a], pinned: p } })).toBe(true);
     expect(authorizeSensitiveOrder({ ...base, org: { action: { kind: "destroy" }, order, approvals: [a], pinned: p } })).toBe(false);
     expect(authorizeSensitiveOrder({ ...base, org: { action: { kind: "operate", server: SERVER }, order, approvals: [a], pinned: null } })).toBe(false);

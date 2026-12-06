@@ -201,7 +201,7 @@ async function world(o: { dstFree?: () => number; srcOwnDb?: boolean; dstOwnDb?:
   const dir = mkdtempSync(join(tmpdir(), "server-archive-"));
   const src = platformFor(srcBox, "s".repeat(40), o.srcOwnDb ? 15400 : undefined);
   const request = { serverId: SRC, creator: "harry", slug: "notes", manifestJson: JSON.stringify(MANIFEST), addOwnerToMembership: true, issuedAt: Date.now() };
-  const installed = await src.platform.install({ request, signature: signInstallService(request, owner), verify: verifyInstallService });
+  const installed = await src.platform.install({ request, command: { opId: "00".repeat(16) } });
   if (!installed.ok) throw new Error(installed.reason);
   const srcEnv = new InMemoryAppEnvStore();
   await srcEnv.put(SERVICE, { OPENAI_KEY: "sk-secret", MODE: "prod" });

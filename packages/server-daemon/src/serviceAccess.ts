@@ -65,12 +65,14 @@ import {
   verifyServerShareLeave,
   verifyServerShareRevoke,
   type AdminGrantView,
+  type Command,
   type AppMemberRoleTarget,
   type RevokeServiceInvite,
   type ShareMemberRollover,
   type SignedRollover,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
+import { CommandEffectError, type CommandExecution } from "./commandRoute.js";
 import { rolloverChainOk } from "./shares/shareStore.js";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { Principal, PrincipalResolver } from "./accessPrincipals.js";
@@ -1605,6 +1607,11 @@ export interface ServiceAccessHttpOptions {
    * handed to the app's other servers. Box-internal changes aren't reported.
    */
   onEntry?: (serviceRef: string, entry: AccessEntry) => void;
+  /**
+   * Checks a `members.*` command another of the account's servers ran against the account history at the state it
+   * names (the box's holder, `verifyRelayedBoxCommand`); null when it does not verify. Absent: such entries are refused.
+   */
+  verifyCommand?: (command: unknown) => Command | null;
   /** `.com`'s word on a rollover key (the box's CA chain and trusted clock); absent: app id rollovers are refused. */
   verifyRolloverAttestation?: (s: SignedRollover<AppAidRollover>) => { ok: true } | { ok: false; reason: string };
   /** Someone new joined an app through an invite redeemed on this box (an Activity entry for the owner). */
@@ -1737,6 +1744,9 @@ export interface ServiceAccessHttp {
    * the members module's (`skipped` here).
    */
   applyEntry: (serviceRef: string, entry: AccessEntry) => Promise<EntryResult>;
+  /** The effects of the admin's `members.access-mode` and `members.remove` commands (box command gate executors). */
+  executeMode: (cmd: Command) => Promise<CommandExecution>;
+  executeRemove: (cmd: Command) => Promise<CommandExecution>;
   /** The browser-session store, when the cookie seam is enabled (else undefined). */
   sessions?: ServiceSessionStore;
 }
@@ -1850,15 +1860,8 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
   };
 
   async function handle(req: HttpRequest): Promise<HttpResponse | null> {
-    if (req.path === "/api/service-access" && req.method === "POST") {
-      return handleSetMode(req);
-    }
-    // Owner-IRK prune of a single AID from a service's allow-list (revoke /
-    // "delete a friend"). `decide` re-checks the allow-list per request, so this
-    // also kills any live browser cookie bound to that AID.
-    if (req.path === "/api/service-access/allow-remove" && req.method === "POST") {
-      return handleRemoveAllow(req);
-    }
+    // Mode and removal are the admin's `members.access-mode` and `members.remove` commands (`POST /api/commands`);
+    // their effects are `executeMode` and `executeRemove` below (Q01 P30).
     if (req.path === "/api/service-access/restored" && req.method === "POST") {
       return handleApproveRestored(req);
     }
@@ -2011,66 +2014,24 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     };
   }
 
-  async function handleSetMode(req: HttpRequest): Promise<HttpResponse> {
-    const env = parseEnvelope(req);
-    if (!env) return bad(400, "malformed body");
-    let sig: Uint8Array;
-    try {
-      sig = hexToBytes(env.signature);
-    } catch {
-      return bad(400, "invalid signature hex");
+  async function executeMode(cmd: Command): Promise<CommandExecution> {
+    const p = cmd.payload as { ref: string; mode: "open" | "members" };
+    if (!opts.serviceInstalled(p.ref)) throw new CommandEffectError("no-such-app", "unknown service");
+    if ((await opts.store.applyModeOrder(p.ref, p.mode === "members" ? "restricted" : "open", cmd.issuedAt)) === "stale") {
+      throw new CommandEffectError("stale", "a newer change was already made: sign it again");
     }
-    // v2 names the app only; v1 also names this server. Both are admin-only.
-    const v2 = parseServiceAccessModeV2(env.request);
-    const v1 = v2 ? null : parseSetMode(env.request);
-    const order = v2 ?? v1;
-    if (!order) return bad(400, "malformed set-service-access-mode order");
-    if (v1 && v1.serverId !== opts.serverId) return bad(403, "serverId mismatch");
-    if (Math.abs(now() - order.issuedAt) > (v2 ? ADMIN_ORDER_MAX_SKEW_MS : maxAgeMs)) return bad(403, "stale request");
-    const signed = v2
-      ? adminSigned(v2, sig, verifyServiceAccessModeV2)
-      : adminSigned(v1!, sig, verifySetServiceAccessMode);
-    if (!signed) return bad(403, "only an admin device can change who may open this app");
-    if (!opts.serviceInstalled(order.serviceRef)) {
-      return bad(422, "unknown service");
-    }
-    if ((await opts.store.applyModeOrder(order.serviceRef, order.mode, order.issuedAt)) === "stale") {
-      return bad(409, "a newer change was already made: sign it again");
-    }
-    // A v1 order names this server only, so only a v2 one goes to the app's other servers.
-    if (v2) opts.onEntry?.(v2.serviceRef, { kind: "mode", order: v2, signature: env.signature.toLowerCase() });
-    return jsonResponse(200, {
-      ok: true,
-      serviceRef: order.serviceRef,
-      mode: opts.store.mode(order.serviceRef),
-    });
+    opts.onEntry?.(p.ref, { kind: "mode", command: cmd });
+    return { outcome: { ref: p.ref, mode: opts.store.mode(p.ref) } };
   }
 
-  async function handleRemoveAllow(req: HttpRequest): Promise<HttpResponse> {
-    const env = parseEnvelope(req);
-    if (!env) return bad(400, "malformed body");
-    let sig: Uint8Array;
-    try {
-      sig = hexToBytes(env.signature);
-    } catch {
-      return bad(400, "invalid signature hex");
-    }
-    const v2 = parseServiceAllowRemoveV2(env.request);
-    const v1 = v2 ? null : parseRemoveAllow(env.request);
-    const order = v2 ?? v1;
-    if (!order) return bad(400, "malformed remove-allow order");
-    if (v1 && v1.serverId !== opts.serverId) return bad(403, "serverId mismatch");
-    if (Math.abs(now() - order.issuedAt) > (v2 ? ADMIN_ORDER_MAX_SKEW_MS : maxAgeMs)) return bad(403, "stale request");
-    const signed = v2
-      ? adminSigned(v2, sig, verifyServiceAllowRemoveV2)
-      : adminSigned(v1!, sig, verifyRemoveServiceAllow);
-    if (!signed) return bad(403, "only an admin device can remove someone");
-    const r = await opts.store.applyRemoveOrder(order.serviceRef, order.aid, order.issuedAt);
-    if (r === "stale") return bad(409, "a newer change was already made: sign it again");
-    if (v2) opts.onEntry?.(v2.serviceRef, { kind: "remove", order: v2, signature: env.signature.toLowerCase() });
-    // Idempotent: a no-op prune (AID already absent) still returns ok. The next
-    // request from that AID is denied regardless (decide re-checks the list).
-    return jsonResponse(200, { ok: true, removed: r === "removed" });
+  async function executeRemove(cmd: Command): Promise<CommandExecution> {
+    const p = cmd.payload as { ref: string; target: string };
+    const r = await opts.store.applyRemoveOrder(p.ref, p.target, cmd.issuedAt);
+    if (r === "stale") throw new CommandEffectError("stale", "a newer change was already made: sign it again");
+    opts.onEntry?.(p.ref, { kind: "remove", command: cmd });
+    // Idempotent: a no-op prune (AID already absent) still succeeds. The next request from that AID is denied
+    // regardless (decide re-checks the list).
+    return { outcome: { ref: p.ref, removed: r === "removed" } };
   }
 
   async function handleApproveRestored(req: HttpRequest): Promise<HttpResponse> {
@@ -2514,16 +2475,14 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
         return opts.store.noteCoManager(serviceRef, v.shareId, v.rec);
       }
       case "mode": {
-        const o = parseServiceAccessModeV2(e.order);
-        if (!o || o.serviceRef !== serviceRef || !opts.serviceInstalled(serviceRef)) return "refused";
-        if (!adminSigned(o, hexToBytes(e.signature), verifyServiceAccessModeV2)) return "refused";
-        return (await opts.store.applyModeOrder(serviceRef, o.mode, o.issuedAt)) === "ok" ? "applied" : "stale";
+        const c = opts.verifyCommand?.(e.command);
+        if (!c || c.op !== "members.access-mode" || c.payload.ref !== serviceRef || !opts.serviceInstalled(serviceRef)) return "refused";
+        return (await opts.store.applyModeOrder(serviceRef, c.payload.mode === "members" ? "restricted" : "open", c.issuedAt)) === "ok" ? "applied" : "stale";
       }
       case "remove": {
-        const o = parseServiceAllowRemoveV2(e.order);
-        if (!o || o.serviceRef !== serviceRef) return "refused";
-        if (!adminSigned(o, hexToBytes(e.signature), verifyServiceAllowRemoveV2)) return "refused";
-        const r = await opts.store.applyRemoveOrder(serviceRef, o.aid, o.issuedAt);
+        const c = opts.verifyCommand?.(e.command);
+        if (!c || c.op !== "members.remove" || c.payload.ref !== serviceRef) return "refused";
+        const r = await opts.store.applyRemoveOrder(serviceRef, c.payload.target as string, c.issuedAt);
         return r === "stale" ? "stale" : r === "removed" ? "applied" : "unchanged";
       }
       case "withdraw": {
@@ -2608,7 +2567,7 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     return bad(403, "the device that sent this invite can no longer invite people to this app: ask for a new link");
   }
 
-  return { handle, decide, decryptBundle, store: opts.store, sessions: opts.sessions, verifyWithdraw: withdraw, applyEntry };
+  return { handle, decide, decryptBundle, store: opts.store, sessions: opts.sessions, verifyWithdraw: withdraw, applyEntry, executeMode, executeRemove };
 
   // Local: verify the AID sig over the redeem tuple (mirrors .com's check; the
   // box does it first so it never relays a forged binding request upstream).
