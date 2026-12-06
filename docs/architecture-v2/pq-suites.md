@@ -3040,6 +3040,28 @@ The premount opens a lease only if every check passes, in order (first failure i
 9. Rollback model, stated: on a TPM box the cap holds against anyone without the TPM's owner authorization; on a
    software box whoever can write `/boot` can reset the count (the mode is labelled so, as in §30.7).
 
+### 30.10 As built (Q01 P18)
+
+- **Wire and codes.** `packages/protocol/src/bootUnlockV3.ts` (`SecretRequestV3Wire`, tag `flagship/secret-request/v2`; `BootReplyV3Wire`;
+  `LeaseV4Wire`), vectors `test-vectors/boot-unlock-v3` (TS, Go, Rust, JS; Swift and Kotlin in P19/P20). The premount (generated, `unlockPremount.ts`),
+  the Go helper and Rust `flagship-boot` run §30.5 and §30.9 and speak only these routes.
+- **`.com` is a mailbox, not an authority** (D1 0192: `boot_unlock_requests`, `boot_leases_v4`). Before it stores a reply it checks the signer's permission
+  on its effective head (the same `MailboxProjection` the box gets), the signature against the parked request, the sealed header nonce and recipient,
+  `authVersion == request.projVersion` and `shareGen`. A lease is stored only while the effective head's server entry says `unlockMode: "lease"` (O-11),
+  at most 4 live per server (the TPM slots, §35.2), and is refused (423) while the server is suspended. The box re-checks everything (§30.5, §30.9); nothing
+  here is trusted by it. Rows are deleted 24 h after `expiresAt` (cron `prune-boot-unlock`) and with the account.
+- **Routes on the boot host (`/api/boot/unlock/*`).** `POST request` (self-authenticating: the hybrid signature under the stored v3 boot-key binding; no
+  `Flagship-Boot-v1` header; also the heartbeat of a live request), `POST reply` (self-authenticating), `PUT lease/<domain>` (self-authenticating);
+  `GET reply/<domain>/<nonce>` and `GET lease/<domain>` (the box, gated, boot key allowed; the lease GET returns the newest live lease); `DELETE lease/<domain>`
+  (owner, gated). `.com` lists the account's pending requests at `GET /api/users/<u>/boot-requests` (account read token). The OHTTP gateway allowlist and the
+  premount use these paths.
+- **Clients.** The webapp (`lib/bootUnlockV3.js`, `lib/bootUnlockV3Flow.js`): verifies a listed request under the boot key the chain's STK vouches for,
+  reads its own unlock wrap (`com.unlock-wraps-read`, §30.2) with its credential's `kemUnlockSeed`, signs the reply with that credential and refuses
+  without `unlock:<server>` or on a stale `shareGen`; it keeps an O-11 lease deposited while `unlockMode` is `lease` and it holds `lease:<server>`
+  (again when the head or `shareGen` moves, or under a day is left). iOS and Android follow in P19/P20.
+- **Not removed yet.** The v1/v2 unlock-key routes and the lease-v2 IRK routes stay until iOS and Android post v3 replies; the live-e2e approver waits for
+  credential-world gym accounts.
+
 ## 31. Backups
 
 ### 31.1 Account backup recipient (review §2, exact)
