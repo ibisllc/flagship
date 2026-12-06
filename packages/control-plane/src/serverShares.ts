@@ -9,6 +9,7 @@
  * every revoke and leave it reads back.
  */
 import {
+  MAX_SHARE_ACCEPTANCE_HEX,
   coManagerCapFor,
   coManagerCapRefusal,
   coManagerPlanOf,
@@ -361,7 +362,7 @@ export async function handleAcceptServerShare(
   body: unknown,
 ): Promise<Res> {
   if (!HEX32.test(shareId)) return malformed("bad share id");
-  const acceptance = sealedHex((body as Record<string, unknown> | null)?.acceptance, MAX_SEALED_HEX);
+  const acceptance = sealedHex((body as Record<string, unknown> | null)?.acceptance, MAX_SHARE_ACCEPTANCE_HEX);
   if (!acceptance) return malformed("acceptance required");
   const row = await deps.shares.get(shareId);
   if (!row || !tokenMatches(row, token)) return notFound("no such share");

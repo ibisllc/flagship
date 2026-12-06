@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { signHybridAccountKeyAttestation, verifyHybridAccountKeyAttestation, parseHybridAccountKeyAttestation } from "../src/accountKeyAttestation.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -158,5 +160,30 @@ describe("AccountKeyAttestation", () => {
     expect(parseAccountKeyAttestation({ ...a, expiresAt: a.issuedAt })).toBeNull();
     expect(parseAccountKeyAttestation({ ...a, signature: "00" })).toBeNull();
     expect(parseAccountKeyAttestation(null)).toBeNull();
+  });
+});
+
+describe("hybrid account-key attestation", () => {
+  const vector = JSON.parse(readFileSync(new URL("../test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+  const ca = {
+    edSeed: new Uint8Array(Buffer.from(vector.caEd25519SeedHex, "hex")),
+    mldsaSeed: new Uint8Array(Buffer.from(vector.caMldsaSeedHex, "hex")),
+    caPq: vector.caPq,
+  };
+  const clock = JSON.parse(readFileSync(new URL("../test-vectors/feature-rights/vectors.json", import.meta.url), "utf8")).now;
+  const body = { keyKind: "share" as const, keyPubHex: "ab".repeat(32), issuedAt: clock, expiresAt: clock + 1000 };
+  const chain = { authorizedCaKeys: () => [vector.caEd25519PubHex] };
+  const opts = { holderBindings: [vector.holderBinding], pinnedMandateHash: "cd".repeat(32), pin: vector.pin };
+
+  it("requires the holder binding and both halves of the signature", () => {
+    const a = signHybridAccountKeyAttestation(body, ca);
+    expect(parseHybridAccountKeyAttestation(a)).toEqual(a);
+    expect(verifyHybridAccountKeyAttestation(a, chain, clock, opts)).toEqual({ ok: true });
+    expect(verifyHybridAccountKeyAttestation(a, chain, clock, { ...opts, holderBindings: [] })).toMatchObject({ ok: false });
+    expect(verifyHybridAccountKeyAttestation({ ...a, keyPubHex: "ef".repeat(32) }, chain, clock, opts)).toMatchObject({ ok: false });
+    expect(verifyHybridAccountKeyAttestation({ ...a, signature: a.signature.slice(0, 128) }, chain, clock, opts)).toMatchObject({ ok: false });
+    expect(verifyHybridAccountKeyAttestation({ ...a, signedBy: "ef".repeat(32) }, chain, clock, opts)).toMatchObject({ ok: false });
+    expect(verifyHybridAccountKeyAttestation({ ...a, version: 1 }, chain, clock, opts)).toMatchObject({ ok: false });
+    expect(verifyHybridAccountKeyAttestation(a, chain, a.expiresAt, opts)).toEqual({ ok: false, reason: "artifact-expired" });
   });
 });

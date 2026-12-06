@@ -141,7 +141,7 @@ public enum ServerShare {
     /// bytes, which must be valid UTF-8.
     public static func open(key: Data, aad: Data, sealedHex: String) throws -> Data {
         guard key.count == 32 else { throw ServerShareError.invalid("server-share: key must be 32 bytes") }
-        guard !sealedHex.isEmpty, sealedHex.utf8.count % 2 == 0, isLowerHex(sealedHex, sealedHex.utf8.count),
+        guard sealedHex.utf8.count <= 65_536, !sealedHex.isEmpty, sealedHex.utf8.count % 2 == 0, isLowerHex(sealedHex, sealedHex.utf8.count),
               let buf = HexUtil.decode(sealedHex)
         else { throw ServerShareError.invalid("server-share: sealed payload must be hex") }
         guard buf.count >= 12 + 16 else { throw ServerShareError.invalid("server-share: sealed payload too short") }

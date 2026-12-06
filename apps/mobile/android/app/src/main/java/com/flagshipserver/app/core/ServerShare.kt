@@ -192,7 +192,7 @@ object ServerShare {
     /** The opened plaintext bytes. Throws on a wrong key, wrong AAD or tampered ciphertext. */
     fun openShareBytes(key: ByteArray, aad: ByteArray, sealedHex: String): ByteArray {
         require(key.size == 32) { "server-share: key must be 32 bytes" }
-        require(HEX_BYTES.matches(sealedHex)) { "server-share: sealed payload must be hex" }
+        require(sealedHex.length <= 65_536 && HEX_BYTES.matches(sealedHex)) { "server-share: sealed payload must be hex" }
         val buf = HexUtil.decode(sealedHex)!!
         require(buf.size >= 12 + 16) { "server-share: sealed payload too short" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
