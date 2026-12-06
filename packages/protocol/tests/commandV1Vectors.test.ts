@@ -5,6 +5,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   InMemoryCommandReplayStore,
+  accessExecutionBytes,
+  accessExecutionVerdict,
+  commandOpId,
+  hybridSigKeygen,
+  hybridSign,
+  pqKeyId,
+  SUITE_HYBRID_SIG_ED25519_MLDSA65_V1,
+  receiptKeyCertStatement,
+  signHeadReceipt,
+  signReceiptKeyCert,
+  verifyAccessExecutionReceipt,
+  TAG_ACCESS_EXECUTION,
   acknowledgeUnknownOp,
   commandCanonical,
   credentialId,
@@ -131,4 +143,38 @@ describe("command-v1 vectors", () => {
       }
     });
   }
+});
+
+
+describe("receipt-backed access journal", () => {
+  it("authenticates an accepted command after its window and refuses a changed command or missing head proof", () => {
+    const credential = creds["admin-phone"]!;
+    const ts = V.now as number;
+    const key = (mark: number) => new Uint8Array(32).fill(mark);
+    const ca = hybridSigKeygen(key(10), key(11));
+    const receipt = hybridSigKeygen(key(12), key(13));
+    const stk = hybridSigKeygen(key(14), key(15));
+    const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+    const serverId = hex(pqKeyId(SUITE_HYBRID_SIG_ED25519_MLDSA65_V1, stk.publicKey));
+    const context = { head: { ...head, body: { ...head.body, servers: [{ serverId }] } }, records, serverId };
+    const cert = signReceiptKeyCert(receiptKeyCertStatement(receipt.publicKey, ts - 1000, ts + 60_000), key(10), key(11));
+    const pin = { keyIds: [receiptKeyCertStatement(ca.publicKey, ts - 1000, ts + 60_000).keyId] };
+    const proof = signHeadReceipt({
+      accountId: head.body.accountId, version: head.body.version, stateHash: head.stateHash, pending: "none", issuedAt: ts,
+    }, receipt.secretKey);
+    const command = signCommand({
+      v: 1, op: "members.access-mode", accountId: head.body.accountId, signer: credential.id,
+      authVersion: head.body.version, stateHash: head.stateHash, serverId, issuedAt: ts, expiresAt: ts + 60_000,
+      nonce: "ab".repeat(16), payload: { ref: "alice--notes", mode: "open", opId: commandOpId(ts) },
+    }, hexToBytes(credential.edSeed), hexToBytes(credential.mldsaXi));
+    const body = { v: 1 as const, executedAt: ts + 1, headReceipt: proof, receiptKey: cert };
+    const signed = { ...body, signature: hex(hybridSign(stk.secretKey, TAG_ACCESS_EXECUTION, accessExecutionBytes(command, body))) };
+    expect(accessExecutionVerdict(command, body, context, pin)).toEqual(command);
+    const sk = { ed: hex(stk.publicKey.subarray(0, 32)), mldsa: hex(stk.publicKey.subarray(32)) };
+    expect(verifyAccessExecutionReceipt(command, signed, context, sk, pin, ts + 86_400_000 * 100)).toEqual(command);
+    expect(verifyAccessExecutionReceipt(command, undefined, context, sk, pin, ts + 2)).toBeNull();
+    expect(verifyAccessExecutionReceipt(command, { ...signed, executedAt: ts + 2 }, context, sk, pin, ts + 3)).toBeNull();
+    expect(verifyAccessExecutionReceipt(command, signed, context, { ...sk, ed: hex(ca.publicKey.subarray(0, 32)) }, pin, ts + 2)).toBeNull();
+    expect(accessExecutionVerdict(command, { ...body, headReceipt: { ...proof, version: proof.version + 1 } }, context, pin)).toBeNull();
+  });
 });
