@@ -146,8 +146,8 @@
     "lost-phone-recovery": {
       "label": "Losing a phone and recovering the account (docs/launch-mvp.md)",
       "paths": [
-        "packages/control-plane/src/recoveryProof.ts",
-        "packages/control-plane/src/webauthnRecovery.ts"
+        "packages/control-plane/src/recoveryProofV3.ts",
+        "packages/control-plane/src/recoveryEscrow.ts"
       ]
     },
     "lan-direct-metal": {

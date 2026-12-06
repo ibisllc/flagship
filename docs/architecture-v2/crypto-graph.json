@@ -306,7 +306,7 @@
    "pq": "classical-only",
    "owner": "unassigned (native/web)",
    "evidence": [
-    "packages/control-plane/src/recoveryProof.ts:20"
+    "packages/control-plane/src/recoveryProofV3.ts:49"
    ],
    "inferred": true,
    "notes": ".com does not verify the passkey; the PRF secret is as safe as the sync fabric. Inferred."
@@ -1903,7 +1903,7 @@
    "to": "key.passkey-prf",
    "type": "unwraps",
    "evidence": [
-    "packages/control-plane/src/recoveryProof.ts:20"
+    "packages/control-plane/src/recoveryProofV3.ts:49"
    ],
    "inferred": true
   },
