@@ -103,6 +103,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   // A retail box's claim receipt (docs/retail-box-setup.md §7.6): its own two keys, bound to one claim
   // transcript. Hybrid only.
   "flagship/box-claim-receipt/v1",
+  // The server join (pq-suites.md §28.12): the box signs its own `server-join` hop. Hybrid only, the "server" role only.
+  "flagship/server-join/v1",
   // Older peer-backup messages that predate the tag convention.
   "pb-put",
   "pb-resp",
@@ -119,6 +121,7 @@ export const HYBRID_ONLY_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/pq-session-finish/v1",
   "flagship/box-claim-receipt/v1",
   "flagship/app-sync-crown-request/v1",
+  "flagship/server-join/v1",
 ]);
 
 /** The only workload-key derivations keyd hands to the daemon (both unsalted). */
@@ -222,6 +225,13 @@ export function checkSign(
       !/^(?:0|[1-9][0-9]{0,15})$/.test(parts[4]!)
     ) {
       throw new KeydError("forbidden", "the box vouches only for its own receive key, as the box");
+    }
+  }
+  if (purpose === "flagship/server-join/v1") {
+    // tag|server|<accountId 32 hex>|<state hash 64 hex>: one join, as the box (never the reservation's role).
+    const parts = new TextDecoder().decode(msg).split("|");
+    if (parts.length !== 4 || parts[1] !== "server" || !/^[0-9a-f]{32}$/.test(parts[2]!) || !/^[0-9a-f]{64}$/.test(parts[3]!)) {
+      throw new KeydError("forbidden", "a server join names one account and one state, as the box");
     }
   }
   if (purpose === "flagship/rescue-hello/v1") {
