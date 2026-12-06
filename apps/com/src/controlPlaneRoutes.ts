@@ -5412,6 +5412,10 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id, pid) => !!(await recoveryTotpSecretFor(storage.recoveryTotp, id, pid)), accountId, personId),
     umk: new D1UmkRotationStorage(env.DB as D1Database),
     registeredServer: async (domain) => (await storage.servers.get(domain)) ?? undefined,
+    dropLeases: async (_accountId, serverIds) => {
+      const mailbox = new D1BootUnlockV3Storage(env.DB as D1Database);
+      for (const id of serverIds) await mailbox.revokeLeases(id);
+    },
     dropRevoked: async (accountId, credIds) => {
       await new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds);
       await new D1UmkRotationStorage(env.DB as D1Database).dropCredentials(accountId, credIds);

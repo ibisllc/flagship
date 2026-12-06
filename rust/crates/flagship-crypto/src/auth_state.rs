@@ -1359,6 +1359,55 @@ fn check_server_join(prev: &AuthState, body: &Value, sigs: &[Value]) -> Result<(
     Ok(())
 }
 
+/// §28.13 (P29c): what a `change` may do to the server list: add none, alter no key, drop a server, or switch a
+/// server's `unlockMode` (to `approve`: no credential keeps `lease:<serverId>`; to `lease`: only the signer's own
+/// credential gains it).
+fn check_servers_change(prev: &Value, next: &Value, signer: &str) -> Result<(), Refusal> {
+    let lease_holders = |body: &Value, server_id: &str| -> Vec<String> {
+        let want = format!("lease:{server_id}");
+        list(body, "credentials")
+            .iter()
+            .filter(|c| {
+                c.get("permissions")
+                    .and_then(Value::as_array)
+                    .is_some_and(|ps| ps.iter().any(|p| p.as_str() == Some(want.as_str())))
+            })
+            .map(|c| s(c, "id").to_string())
+            .collect()
+    };
+    for entry in list(next, "servers") {
+        let server_id = s(entry, "serverId");
+        let Some(old) = list(prev, "servers").iter().find(|x| s(x, "serverId") == server_id) else {
+            return Err(no("auth-state-scope"));
+        };
+        let strip = |v: &Value| {
+            let mut v = v.clone();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("unlockMode");
+            }
+            v
+        };
+        if strip(old) != strip(entry) {
+            return Err(no("auth-state-scope"));
+        }
+        if s(old, "unlockMode") == s(entry, "unlockMode") {
+            continue;
+        }
+        let now_holders = lease_holders(next, server_id);
+        if s(entry, "unlockMode") == "approve" {
+            if !now_holders.is_empty() {
+                return Err(no("auth-state-scope"));
+            }
+        } else {
+            let before = lease_holders(prev, server_id);
+            if now_holders.iter().any(|id| id != signer && !before.contains(id)) {
+                return Err(no("auth-state-scope"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// §28.12: the slots a `change` adds or alters.
 fn check_new_slots(prev: &Value, next: &Value, signer: &str) -> Result<(), Refusal> {
     let issued = n(next, "issuedAt");
@@ -1540,7 +1589,8 @@ fn check_scope(prev: Option<&Value>, b: &Value, sigs: &[Value]) -> Result<(), Re
                     return Err(scope());
                 }
             }
-            check_new_slots(p, b, cred.unwrap_or_default())
+            check_new_slots(p, b, cred.unwrap_or_default())?;
+            check_servers_change(p, b, cred.unwrap_or_default())
         }
         "umk-rotate" => {
             let ok = keep(&["servers", "slots", "policy", "recoveryDelaySec", "people"])

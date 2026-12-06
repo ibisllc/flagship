@@ -2633,6 +2633,31 @@ removes the entry (or cancels the order) to take it back. **What it cannot:** en
 credential is removed; enrol under another name or account, or with another unlock mode; replace a server the owner did
 not name; or give itself any permission.
 
+### 28.13 What a `change` may do to the server list; the unattended-start switch **[P29c amendment, 2026-12-06; for the reviewer]**
+
+§28.3 left the server list free in a `change`. A server enters the state only by a `server-join` (§28.12), so a
+`change` must not add one or touch the keys of one (a hostile admin credential could otherwise name a machine of its
+own as the account's server). **Rule (`auth-state-scope`):** in a `change`, every entry of `servers` is an entry of the
+previous state with every field equal except `unlockMode`; entries may be dropped (a removed server's grants go with it,
+as before). A change of `unlockMode` is allowed only as follows:
+
+- **to `approve`** (the owner's kill switch, "Require my phone each boot"): no credential of the new state holds
+  `lease:<serverId>` (a credential left with no permission is dropped, as a join does);
+- **to `lease`** (an admin's signed consent to unattended starts, §30.7): no credential other than the signer's own
+  gains `lease:<serverId>`.
+
+`unlockModeEdit` (TS, webapp, recovery window; vectors `unlock-mode`, plus the `server-mode-*` cases of `auth-state`) builds
+the next `servers` and `credentials`; `verifyHop` enforces the rule in TS, Rust (`check_servers_change`), the webapp and the
+recovery window. **Swift and Kotlin hold the old, laxer `change` check until their next port** (they accept more; `.com`
+and the box refuse it first).
+
+**Effects after an accepted switch to `approve`.** `.com` drops every stored lease of that server (`dropLeases`); the box and
+`.com` refuse a lease while the effective head says `approve` (§30.9), and the next projection carries `approve`, so a
+lease that was already deposited can no longer open the disk. A lease holder that holds nothing else loses its unlock
+wrap by the existing rule (§30.1: the holder set shrank, `K_boot` rotates). A credential that also holds `unlock:<id>`
+keeps its wrap, as its right to approve a start is unchanged. The switch is an `F`-class change in the sense of §28.7
+(a state change, signed by an admin credential, judged on `.com`'s head); it needs no command and no receipt.
+
 ## 29. Commands (`flagship/command/v1`)
 
 ### 29.1 Canonical bytes

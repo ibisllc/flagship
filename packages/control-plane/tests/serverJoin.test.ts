@@ -15,7 +15,9 @@ import {
   hybridSigKeygen,
   pqKeyId,
   reserveJoinSlots,
+  signAuthStateBody,
   slotsChange,
+  unlockModeChange,
   verifyHop,
   withoutJoinSlot,
   type AuthHop,
@@ -181,5 +183,45 @@ describe.each(adapters)("the server join at .com (%s)", (_name, make) => {
     const a = await account(make(), registered);
     await a.reserve();
     await expect(fill(await a.head(), box(DOMAIN), rand(32))).rejects.toThrow("slot-unavailable");
+  });
+  it("the kill switch is a change: the server goes to approve, no credential keeps its lease, and .com drops its stored leases", async () => {
+    const registered = new Map<string, string>();
+    const a = await account(make(), registered);
+    await a.reserve("lease");
+    const b = box(DOMAIN, "lease");
+    registered.set(DOMAIN, b.entry.stkEd);
+    expect((await a.post(await fill(await a.head(), b, a.secret))).status).toBe(200);
+    const dropped: string[][] = [];
+    a.deps.dropLeases = async (_acct, ids) => void dropped.push([...ids]);
+    const h = await a.head();
+    expect((await a.post(unlockModeChange(h, b.entry.serverId, "approve", a.signer, NOW + 6000))).status).toBe(200);
+    const after = await a.head();
+    expect(after.body.servers[0]!.unlockMode).toBe("approve");
+    expect(after.body.credentials[0]!.permissions).not.toContain(`lease:${b.entry.serverId}`);
+    expect(dropped).toEqual([[b.entry.serverId]]);
+    // Back on: an admin's consent, and only then.
+    expect((await a.post(unlockModeChange(after, b.entry.serverId, "lease", a.signer, NOW + 7000))).status).toBe(200);
+    expect(dropped).toEqual([[b.entry.serverId]]);
+  });
+
+  it("a change cannot add a server or touch a server's keys", async () => {
+    const registered = new Map<string, string>();
+    const a = await account(make(), registered);
+    await a.reserve();
+    const b = box(DOMAIN);
+    registered.set(DOMAIN, b.entry.stkEd);
+    expect((await a.post(await fill(await a.head(), b, a.secret))).status).toBe(200);
+    const h = await a.head();
+    const stranger = box("other.harry.flagship.services");
+    const change = (servers: AuthServerEntry[]): AuthHop => {
+      const hop = unlockModeChange(h, b.entry.serverId, "lease", a.signer, NOW + 8000);
+      // Re-sign a body with the doctored server list.
+      const body = { ...hop.body, servers };
+      const secret = new Uint8Array([...a.signer.secrets.edSeed, ...a.signer.secrets.mldsaSeed]);
+      return { body, sigs: [signAuthStateBody(body, "credential", secret, { cred: a.signer.credId })], records: [] };
+    };
+    const added = change([...h.body.servers, stranger.entry].map((s) => ({ ...s, unlockMode: "lease" as const })).sort((x, y) => (x.serverId < y.serverId ? -1 : 1)));
+    expect((await a.post(added)).status).toBeGreaterThanOrEqual(400);
+    expect((await a.head()).stateHash).toBe(h.stateHash);
   });
 });
