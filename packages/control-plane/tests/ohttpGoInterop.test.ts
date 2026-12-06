@@ -29,7 +29,7 @@ describe.skipIf(!hasGo)("Go ohttp-seal/ohttp-open against the TS gateway", () =>
       "ohttp-seal",
       "--key-config-hex", keyHex,
       "--method", "GET",
-      "--url", "https://boot.flagshipserver.com/api/boot/response/home.a.flagship.services/n0nce",
+      "--url", "https://boot.flagshipserver.com/api/boot/unlock/reply/home.a.flagship.services/n0nce",
       "--header", "Authorization: Flagship-Boot-v1 sig",
       "--out-request", join(dir, "req.bin"),
       "--out-context", join(dir, "ctx.hex"),
@@ -53,7 +53,7 @@ describe.skipIf(!hasGo)("Go ohttp-seal/ohttp-open against the TS gateway", () =>
       },
     );
     expect(res.status).toBe(200);
-    expect(seen!.url).toBe("https://boot.flagshipserver.com/api/boot/response/home.a.flagship.services/n0nce");
+    expect(seen!.url).toBe("https://boot.flagshipserver.com/api/boot/unlock/reply/home.a.flagship.services/n0nce");
     expect(seen!.headers.get("authorization")).toBe("Flagship-Boot-v1 sig");
 
     writeFileSync(join(dir, "res.bin"), new Uint8Array(await res.arrayBuffer()));

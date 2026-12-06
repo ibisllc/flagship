@@ -28,7 +28,7 @@ import {
   verifySecretRequestV3,
   type SecretRequestV3,
 } from "@flagship/protocol";
-import { InMemoryNonceStore, gate, type DirectoryClient } from "@flagship/boot-core";
+import { InMemoryNonceStore, routeBoot, type BootRouteDeps, type DirectoryClient, type UnlockV3Port } from "@flagship/boot-core";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { buildUnlockPremountScript } from "../../../packages/boot-chain/src/unlockPremount.js";
 import { handleOhttpGateway } from "../../../packages/control-plane/src/ohttpGateway.js";
@@ -189,37 +189,50 @@ const directory = (): DirectoryClient => ({
   async boxBootKeyForDomain(d) { return d === DOMAIN ? box.bootEdPub : null; },
 });
 
-/** The boot worker's side of §30.4-§30.9: the request is checked under the box's boot key, reads go through the gate. */
+/**
+ * The boot worker's side of §30.4-§30.9 through the real `routeBoot`: its routing and box-auth gate are the production
+ * ones; the port stands in for the control plane (the request is checked under the box's boot key, the phone answers
+ * from `replies`, the lease is whatever `lease` holds). The mailbox itself is tested in control-plane.
+ */
 async function bootWorker(method: string, path: string, auth: string | null, raw: string): Promise<{ status: number; body: string }> {
-  const json = (status: number, b: unknown) => ({ status, body: JSON.stringify(b) });
-  if (method === "POST" && path === "/api/boot/request") {
-    // The request carries its own hybrid signature; the box sends no envelope with it.
-    if (auth !== null) return json(400, { error: "unexpected authorization" });
-    let wire: SecretRequestV3;
-    try {
-      wire = verifySecretRequestV3((JSON.parse(raw) as { request: unknown }).request, box.bootHybridPub, Date.now());
-    } catch (e) {
-      return json(403, { error: (e as Error).message });
-    }
-    pending.set(wire.nonce, wire);
-    return json(200, { ok: true, requestNonceHex: wire.nonce });
+  const nf = { status: 404, body: { error: "not found" } };
+  const port: UnlockV3Port = {
+    async postRequest(b) {
+      let wire: SecretRequestV3;
+      try {
+        wire = verifySecretRequestV3((b as { request: unknown }).request, box.bootHybridPub, Date.now());
+      } catch (e) {
+        return { status: 403, body: { error: (e as Error).message } };
+      }
+      pending.set(wire.nonce, wire);
+      return { status: 200, body: { ok: true, nonce: wire.nonce } };
+    },
+    async postReply() { return nf; },
+    async getReply(_d, nonce) {
+      const wire = pending.get(nonce);
+      const kind = wire ? replies.shift() : undefined;
+      if (!wire || !kind) return { status: 404, body: { error: "no reply ready" } };
+      const signer = kind === "good" ? box.phone : credential();
+      return {
+        status: 200,
+        body: buildBootReplyV3(
+          { kind: "unlock", accountId: box.body.accountId, serverId: box.body.serverId, request: wire, signer: signer.id, secret: box.share, issuedAt: Date.now() },
+          signer.sign,
+        ),
+      };
+    },
+    async putLease() { return nf; },
+    async getLeases() { return lease ? { status: 200, body: lease } : { status: 404, body: { error: "no lease" } }; },
+    async deleteLeases() { return nf; },
+  };
+  let body: unknown = null;
+  try {
+    body = raw ? JSON.parse(raw) : null;
+  } catch {
+    body = null;
   }
-  const resp = /^\/api\/boot\/response\/([a-z0-9.-]+)\/([0-9a-f]{64})$/.exec(path);
-  const leaseP = /^\/api\/boot\/lease\/([a-z0-9.-]+)$/.exec(path);
-  const domain = resp?.[1] ?? leaseP?.[1];
-  if (method !== "GET" || !domain) return json(404, { error: "not found" });
-  const g = await gate({ directory: directory(), nonces }, { role: "box", serverDomain: domain, method, path, allowBootKey: true }, auth);
-  if (!g.ok) return json(g.status, { error: g.error });
-  if (leaseP) return lease ? json(200, lease) : json(404, { error: "no lease" });
-  const wire = pending.get(resp![2]!);
-  const kind = wire ? replies.shift() : undefined;
-  if (!wire || !kind) return json(404, { error: "no reply ready" });
-  const signer = kind === "good" ? box.phone : credential();
-  const reply = buildBootReplyV3(
-    { kind: "unlock", accountId: box.body.accountId, serverId: box.body.serverId, request: wire, signer: signer.id, secret: box.share, issuedAt: Date.now() },
-    signer.sign,
-  );
-  return json(200, reply);
+  const r = await routeBoot({ unlockV3: port, gate: { directory: directory(), nonces } } as unknown as BootRouteDeps, method, path, auth, body);
+  return { status: r?.status ?? 404, body: JSON.stringify(r?.body ?? nf.body) };
 }
 
 function depositLease(over: { maxUses?: number } = {}): string {
@@ -504,7 +517,7 @@ function reset(unlockMode: "approve" | "lease" = "lease"): void {
   relayed = 0;
 }
 
-const shape = () => requests.map((q) => `${q.method} ${q.path.split("/").slice(0, 4).join("/")}`);
+const shape = () => requests.map((q) => `${q.method} ${q.path.split("/").slice(0, 5).join("/")}`);
 
 describe("the generated premount, end to end (unlock v3)", () => {
   it("auto: opens the lease into cryptsetup after counting its use on the boot partition; no secret in argv or a file", async () => {
@@ -515,7 +528,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     expect(r.out).toContain("unlocked from the unattended lease");
     expect(r.code).toBe(0);
     expect(readFileSync(join(R, "run/cryptsetup-argv"), "utf8").trim()).toBe("luksOpen --key-file - /dev/fake4 sda4_crypt");
-    expect(shape()).toEqual(["GET /api/boot/lease"]);
+    expect(shape()).toEqual(["GET /api/boot/unlock/lease"]);
     expect(readFileSync(join(R, "run/flagship-lockmnt/flagship-lease-uses", id), "utf8").trim()).toBe("1");
     expect(readFileSync(join(R, "run/curl-argv.log"), "utf8")).toContain("-q --proto =https --noproxy *");
     noSecretsLeft(R);
@@ -529,7 +542,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     expect(r.out).toContain("a lease's use cannot be counted; asking the phone");
     expect(r.out).toContain("unlocked with the phone's reply");
     expect(r.code).toBe(0);
-    expect(shape()).toEqual(["POST /api/boot/request", "GET /api/boot/response"]);
+    expect(shape()).toEqual(["POST /api/boot/unlock/request", "GET /api/boot/unlock/reply"]);
   }, 60_000);
 
   it("auto on a box whose projection is attended: never reads the lease", async () => {
@@ -539,7 +552,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     const r = await run(R);
     expect(r.out).toContain("does not allow unattended start-up; asking the phone");
     expect(r.out).toContain("unlocked with the phone's reply");
-    expect(requests.some((q) => q.path.startsWith("/api/boot/lease"))).toBe(false);
+    expect(requests.some((q) => q.path.startsWith("/api/boot/unlock/lease"))).toBe(false);
   }, 60_000);
 
   it("an exhausted lease is refused before it opens, and the phone is asked", async () => {
@@ -558,7 +571,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     const r = await run(R);
     expect(r.out).toContain("unlocked with the phone's reply");
     expect(r.code).toBe(0);
-    expect(shape()).toEqual(["POST /api/boot/request", "GET /api/boot/response"]);
+    expect(shape()).toEqual(["POST /api/boot/unlock/request", "GET /api/boot/unlock/reply"]);
     expect(requests[0]!.auth).toBeNull();
     expect(requests[1]!.auth).toMatch(/^Flagship-Boot-v1 /);
     const nonce = [...pending.keys()][0]!;
@@ -615,7 +628,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     const r = await run(R);
     expect(r.out).toContain("the TPM counter could not be read; asking the phone");
     expect(r.out).toContain("unlocked with the phone's reply");
-    expect(requests.some((q) => q.path.startsWith("/api/boot/lease"))).toBe(false);
+    expect(requests.some((q) => q.path.startsWith("/api/boot/unlock/lease"))).toBe(false);
   }, 60_000);
 
   it("a changed boot chain (PCR mismatch) keeps the lease key in the TPM, and the phone is asked", async () => {
@@ -647,7 +660,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     const r = await run(R);
     expect(r.out).toContain("unlocked from the unattended lease");
     expect(r.code).toBe(0);
-    expect(requests.map((q) => `${q.via} ${q.path}`)).toEqual([`relay /api/boot/lease/${DOMAIN}`]);
+    expect(requests.map((q) => `${q.via} ${q.path}`)).toEqual([`relay /api/boot/unlock/lease/${DOMAIN}`]);
     expect(existsSync(join(R, "run/flagship-lockmnt/flagship-ohttp-fallback"))).toBe(false);
     noSecretsLeft(R);
   }, 60_000);
@@ -659,7 +672,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     expect(r.out).toContain("unlocked with the phone's reply");
     expect(r.code).toBe(0);
     expect(requests.every((q) => q.via === "relay")).toBe(true);
-    expect(shape()).toEqual(["POST /api/boot/request", "GET /api/boot/response"]);
+    expect(shape()).toEqual(["POST /api/boot/unlock/request", "GET /api/boot/unlock/reply"]);
     expect(requests[0]!.auth).toBeNull();
     expect(requests[0]!.body).not.toContain("privateRelay");
   }, 60_000);
@@ -740,7 +753,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
       const r = await run(R);
       expect(r.out).toContain("asking the phone");
       expect(r.code).toBe(0);
-      expect(requests.some((q) => q.path.startsWith("/api/boot/lease"))).toBe(false);
+      expect(requests.some((q) => q.path.startsWith("/api/boot/unlock/lease"))).toBe(false);
     }, 60_000);
   }
 
@@ -813,7 +826,7 @@ describe("the generated premount, end to end (unlock v3)", () => {
     const r = await run(R, { FLAGSHIP_RELAY_WINDOW_SECS: "8", FLAGSHIP_RELAY_REQUEST_SECS: "2" });
     expect(r.out).toContain("no phone reply within 8s");
     expect(existsSync(join(R, "run/rebooted"))).toBe(true);
-    const posts = requests.filter((q) => q.path === "/api/boot/request").length;
+    const posts = requests.filter((q) => q.path === "/api/boot/unlock/request").length;
     expect(posts).toBeGreaterThan(1);
     const left = readdirSync(join(R, "run/flagship-boot")).sort();
     expect(left).toEqual([...pending.keys()].map((n) => `${n}.used`).sort());

@@ -95,9 +95,9 @@ export function isOhttpTargetAllowed(method: string, authority: string, path: st
     return false;
   }
   if (host === bootHost) {
-    if (method === "GET" && /^\/api\/boot\/lease\/[a-z0-9.-]{1,253}$/.test(p)) return true;
-    if (method === "POST" && p === "/api/boot/request") return true;
-    if (method === "GET" && /^\/api\/boot\/response\/[a-z0-9.-]{1,253}\/[A-Za-z0-9_-]{1,128}$/.test(p)) return true;
+    if (method === "GET" && /^\/api\/boot\/unlock\/lease\/[a-z0-9.-]{1,253}$/.test(p)) return true;
+    if (method === "POST" && p === "/api/boot/unlock/request") return true;
+    if (method === "GET" && /^\/api\/boot\/unlock\/reply\/[a-z0-9.-]{1,253}\/[A-Za-z0-9_-]{1,128}$/.test(p)) return true;
     return false;
   }
   return false;

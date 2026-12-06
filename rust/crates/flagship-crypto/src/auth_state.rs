@@ -845,7 +845,13 @@ pub fn is_self_removal(prev: &Value, next: &Value, cred_id: &str) -> bool {
     if let Some(o) = expect.as_object_mut() {
         o.insert(
             "credentials".into(),
-            Value::Array(creds.iter().filter(|c| s(c, "id") != cred_id).cloned().collect()),
+            Value::Array(
+                creds
+                    .iter()
+                    .filter(|c| s(c, "id") != cred_id)
+                    .cloned()
+                    .collect(),
+            ),
         );
     }
     for x in [&mut expect, &mut got] {

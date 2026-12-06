@@ -11,7 +11,7 @@
 //! - relay: sign a v3 request bound to the projection (version, state hash,
 //!   share generation; `expiresAt = issuedAt + 6 h`), keep its reply key in the
 //!   run directory, POST it (it signs itself: no box-auth header), poll
-//!   `GET /api/boot/response/<domain>/<nonce>` with a fresh box-auth header
+//!   `GET /api/boot/unlock/reply/<domain>/<nonce>` with a fresh box-auth header
 //!   each time, back off 3, 6, 9, 12, 15 then 15 s, re-announce it every
 //!   heartbeat. A reply is checked before the request is claimed (§30.5), so a
 //!   refused reply leaves the request live. A request ends at its lifetime, a
@@ -322,7 +322,7 @@ impl Unlocker<'_> {
             self.line("the TPM counter could not be read; asking the phone");
             return Ok(None);
         }
-        let path = format!("/api/boot/lease/{}", self.server_domain);
+        let path = format!("/api/boot/unlock/lease/{}", self.server_domain);
         let resp = match self.get_signed(&path)? {
             Ok(r) => r,
             Err(e) => {
@@ -468,7 +468,7 @@ impl Unlocker<'_> {
 
     /// POST the request; `Some(why)` when it was not accepted.
     fn announce(&self, body: &str) -> Option<String> {
-        let url = self.endpoint.url("/api/boot/request");
+        let url = self.endpoint.url("/api/boot/unlock/request");
         match self.transport.send(Method::Post, &url, None, Some(body)) {
             Ok(r) if r.status == 200 => None,
             Ok(r) => Some(format!("HTTP {}: {}", r.status, snippet(&r.body))),
@@ -506,7 +506,7 @@ impl Unlocker<'_> {
             ));
 
             let poll_path = format!(
-                "/api/boot/response/{}/{}",
+                "/api/boot/unlock/reply/{}/{}",
                 self.server_domain, live.request.nonce
             );
             let mut last_announce = self.clock.now_secs();
