@@ -8,7 +8,7 @@ import { connect as netConnect, type Socket } from "node:net";
 import { createServer as createTlsServer, type Server as TlsServer, type TLSSocket } from "node:tls";
 import acme from "acme-client";
 import { readFile } from "node:fs/promises";
-import { DIRECT_APEX, ed, egressSuggestions, rescueDiscoveryId, type AppApiKeyGrant, type Bytes, type Keypair } from "@flagship/protocol";
+import { DIRECT_APEX, ed, egressSuggestions, rescueDiscoveryId, type Bytes, type Keypair } from "@flagship/protocol";
 import type { BoxSigner, SwkOps } from "./keyCustodian.js";
 import { ServicePlatform, buildServiceHttpHandlers, type InstalledService } from "./servicePlatform.js";
 import { AliasReconciler } from "./aliasReconciler.js";
@@ -22,7 +22,7 @@ import type { AccessAuthorityHook } from "./accessAuthority.js";
 import { AppConnectionLimiter, handleAppConnection, type AppConnectionOptions } from "./appConnection.js";
 import {
   AppApiKeyStore,
-  apiKeyAuthorizer,
+  ApiKeyHandOver,
   apiKeyFromHeaders,
   buildAppApiKeysHttp,
   type ApiKeyAuthenticator,
@@ -96,6 +96,8 @@ export interface OpaqueTlsOptions {
 }
 
 export interface DaemonRuntimeOptions {
+  /** Runs an owner command through the box command gate (`BoxCommandRouter.submit`); the screens that return a secret of one run use it. */
+  submitCommand?: (command: unknown, beside: { receipt?: unknown; attachment?: string }) => Promise<{ ok: true; state?: string } | { ok: false; code: string; detail?: string }>;
   /**
    * Live sync (docs/app-sync-and-failover.md §10): true while the app is synced and this server isn't its write lead
    * (a copy, or a master waiting for the crown). Its server-specific name (`<app>.<server>.<user>`) and its direct
@@ -639,9 +641,9 @@ export interface DaemonRuntime {
   chat: import("./chat/harness.js").ChatHarness | null;
   /** API keys apps accept from machine clients: the screens handler (`/services/:id/api-keys`). */
   appApiKeys: AppApiKeysHttp;
-  /** The key store itself and its owner check (server backups carry the keys). */
+  /** The key store itself (server backups carry the keys) and the hand-over of a created key's secret. */
   appApiKeyStore: AppApiKeyStore;
-  apiKeyAuthority: ((grant: AppApiKeyGrant, sig: Uint8Array) => boolean) | null;
+  apiKeyHandOver: ApiKeyHandOver;
   /**
    * Box-initiated outbound streams over the tunnel (the AI provider relay,
    * docs/ai-privacy-and-staging.md §4). Available only while the live hub
@@ -1682,15 +1684,6 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     ...(opts.dataDir ? { dataDir: opts.dataDir } : {}),
     ...(opts.servicePlatform?.swk ? { swk: opts.servicePlatform.swk } : {}),
     serverDomain: opts.serverFqdn,
-    ...(opts.servicePlatform?.hostUsername && opts.servicePlatform.hostIrkPub
-      ? {
-          owner: {
-            username: opts.servicePlatform.hostUsername,
-            irkPub: opts.servicePlatform.hostIrkPub,
-            ...(opts.servicePlatform.hostAdminRootPub ? { adminRootPub: opts.servicePlatform.hostAdminRootPub } : {}),
-          },
-        }
-      : {}),
     app: (id) => {
       const app = servicePlatformRef.current?.byServiceId(id);
       return app ? { name: app.manifest.name, declared: app.manifest.network?.egress ?? [] } : null;
@@ -1702,32 +1695,23 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   // internet past its owner-signed access list, so no app starts until it
   // runs, and the server page says why (appSandbox/state.ts).
   if (opts.appSandbox && !egress.disabled) setEgressFence(() => egress.status());
-  const apiKeyAuthority =
-    opts.servicePlatform?.hostUsername && opts.servicePlatform.hostIrkPub
-      ? apiKeyAuthorizer({
-          username: opts.servicePlatform.hostUsername,
-          ownerIrkPub: opts.servicePlatform.hostIrkPub,
-          ...(opts.servicePlatform.hostAdminRootPub ? { adminRootPub: opts.servicePlatform.hostAdminRootPub } : {}),
-        })
-      : null;
   const appApiKeyStore = new AppApiKeyStore(
     opts.dataDir && opts.servicePlatform?.swk ? `${opts.dataDir}/data/app-api-keys.sealed` : null,
     opts.servicePlatform?.swk ?? null,
   );
-  if (apiKeyAuthority) {
-    try {
-      const { dropped } = await appApiKeyStore.load(apiKeyAuthority, opts.serverFqdn);
-      if (dropped > 0) console.warn(`[api-keys] dropped ${dropped} key(s) whose grant no longer verifies`);
-    } catch (e) {
-      console.warn(`[api-keys] could not read the API keys: ${(e as Error).message}`);
-    }
+  try {
+    const { dropped } = await appApiKeyStore.load(opts.serverFqdn);
+    if (dropped > 0) console.warn(`[api-keys] dropped ${dropped} key(s) that do not belong to this server`);
+  } catch (e) {
+    console.warn(`[api-keys] could not read the API keys: ${(e as Error).message}`);
   }
   appApiKeysRef.current = appApiKeyStore;
+  const apiKeyHandOver = new ApiKeyHandOver();
   const appApiKeys = buildAppApiKeysHttp({
-    serverDomain: opts.serverFqdn,
     store: appApiKeyStore,
-    authorize: apiKeyAuthority,
     installed: (id) => servicePlatformRef.current?.byServiceId(id) !== undefined,
+    handOver: apiKeyHandOver,
+    submit: (command, beside) => opts.submitCommand?.(command, beside) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
   });
   if (!egress.status().enforced) {
     // Unfenced: the bridges exist with their fixed names, none internal, so
@@ -2124,7 +2108,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     egress,
     appApiKeys,
     appApiKeyStore,
-    apiKeyAuthority,
+    apiKeyHandOver,
     outboundRelay: {
       outboundAvailable: () => tunnel.outboundAvailable(),
       openOutbound: (host, port) => tunnel.openOutbound(host, port),

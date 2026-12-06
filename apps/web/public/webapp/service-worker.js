@@ -716,7 +716,8 @@
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
 //  v328: Q01 P35: the private setup relay (OHTTP) uses HPKE with the X-Wing KEM (lib/ohttp.js).
 //  v329: Q01 P30: app install, uninstall, env, access mode, rank, removal, journal and front-page orders are commands (lib/appCommands.js).
-const SHELL_VERSION = "v329";
+//  v330: Q01 P30b: chat approvals, API keys, database writes, access lists, egress and app copies are commands (lib/appCommands.js; no signed route is left for them).
+const SHELL_VERSION = "v330";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -849,7 +850,6 @@ const OPTIONAL_SHELL = [
   "/lib/appAccess.js",
   "/lib/accessAlerts.js",
   "/lib/chatAlerts.js",
-  "/lib/chatApproval.js",
   "/lib/browserGrant.js",
   "/lib/browserGrantAlerts.js",
   "/lib/upstreamSync.js",

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { deriveIRK, ed, signAppApiKeyGrant, signKnockAuthorization, type Keypair } from "@flagship/protocol";
 import { AppConnectionLimiter, handleAppConnection } from "../src/appConnection.js";
-import { AppApiKeyStore, apiKeyAuthorizer, buildAppApiKeysHttp } from "../src/appApiKeys.js";
+import { AppApiKeyStore } from "../src/appApiKeys.js";
 import { buildAppSessionResolver } from "../src/appMemberSession.js";
 import { AppMembership } from "../src/membership.js";
 import { appConnectionOptions, carriesAppApiKey } from "../src/runtime.js";
@@ -447,18 +447,8 @@ describe("API keys", () => {
   const owner = ownerIrk;
   async function key(): Promise<{ store: AppApiKeyStore; key: string }> {
     const store = new AppApiKeyStore(null, null);
-    const http = buildAppApiKeysHttp({
-      serverDomain: SERVER,
-      store,
-      authorize: apiKeyAuthorizer({ username: "alice", ownerIrkPub: owner.publicKey }),
-      installed: () => true,
-    });
-    const grant = { serverDomain: SERVER, serviceId: SVC, keyId: "00000000000000aa", scope: "write" as const, expiresAt: 0, issuedAt: Date.now() };
-    const body = JSON.stringify({ grant, signature: hex(signAppApiKeyGrant(grant, owner)), label: "cron" });
-    const path = `/api/screens/services/${SVC}/api-keys`;
-    const req: HttpRequest = { method: "POST", path, headers: {}, body: Buffer.from(body) };
-    const r = await http.handle(path, "POST", req, { companion: false });
-    return { store, key: String(JSON.parse(String(r!.body)).key) };
+    const made = await store.create({ serverDomain: SERVER, serviceId: SVC, keyId: "00000000000000aa", scope: "write", expiresAt: 0 }, "cron");
+    return { store, key: made.key };
   }
 
   it("still reach private paths, on an open app and through a restricted gate", async () => {

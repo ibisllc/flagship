@@ -1,16 +1,15 @@
 /**
  * API keys an owner's app accepts from machine clients (docs/app-apis.md §3).
  *
- *   POST   /api/screens/services/:id/api-keys          { grant, signature, label } → 200 { ok, key }
+ *   POST   /api/screens/services/:id/api-keys          { command, receipt? } → 200 { ok, key }   (`app.api-key-create`)
  *   GET    /api/screens/services/:id/api-keys          → { keys:[{keyId, label, scope, createdAt, lastUsedAt, expiresAt}] }
- *   DELETE /api/screens/services/:id/api-keys/:keyId   → { ok } (no signature: it only removes access)
+ *   revoking is the `app.api-key-revoke` command (POST /api/commands); nothing else here carries an owner signature.
  *
- * The phone signs `flagship/app-api-key/v1` with the sensitive-order key; the
- * box mints the secret, returns the full `fsk_<keyId>_<secret>` once and keeps
- * only SHA-256(secret) (the secret is 32 random bytes, so a fast hash is
- * enough), with the grant and its signature, sealed under the SWK in
- * `<dataDir>/data/app-api-keys.sealed`. Keys are re-verified at every load, like
- * access lists: one whose signature no longer verifies is dropped.
+ * The box command gate has verified the owner's credential, its `order:apps` permission and a head receipt before
+ * `appApiKeyCreateExecutor` runs (Q01 P30b, pq-suites §29.5). The box mints the secret, returns the full
+ * `fsk_<keyId>_<secret>` once (the reply of that one run; the gate records only the key id) and keeps only
+ * SHA-256(secret) (the secret is 32 random bytes, so a fast hash is enough), sealed under the SWK in
+ * `<dataDir>/data/app-api-keys.sealed`.
  *
  * The app proxy calls `authenticate` before the container sees a request:
  * wrong, revoked or expired ⇒ 401; a read key on a write method ⇒ 403; over the
@@ -25,13 +24,10 @@ import {
   apiKeyScopeAllows,
   formatAppApiKey,
   parseAppApiKey,
-  parseAppApiKeyGrant,
-  verifyAppApiKeyGrant,
-  type AdminGrantView,
-  type AppApiKeyGrant,
   type AppApiKeyScope,
+  type Command,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
+import { CommandEffectError, commandStatus, type CommandBeside, type CommandExecution } from "./commandRoute.js";
 import { keepCorruptAside, writeFileDurable } from "./durableFile.js";
 import type { SwkOps } from "./keyCustodian.js";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
@@ -51,21 +47,22 @@ interface StoredKey extends ApiKeyView {
   serviceId: string;
   /** Lowercase hex SHA-256 of the secret's UTF-8 bytes. */
   secretSha256: string;
-  grant: AppApiKeyGrant;
-  signature: string;
+  /** The server that made the key. */
+  serverDomain: string;
   /**
-   * Set when the key arrived in an owner-sealed server backup made on another
-   * server (its grant names that one): the server it now lives on. Only the
-   * owner can open a backup, so the import is the owner's say-so; the grant's
-   * own owner signature is still checked at every load.
+   * Set when the key arrived in an owner-sealed server backup made on another server: the server it now lives on.
+   * Only the owner can open a backup, so the import is the owner's say-so.
    */
   importedFor?: string;
 }
 
-/** One key as a server backup carries it: the grant, its signature and the secret's hash (never the secret). */
+/** One key as a server backup carries it: its terms and the secret's hash (never the secret). */
 export interface ArchivedApiKey {
-  grant: AppApiKeyGrant;
-  signature: string;
+  serverDomain: string;
+  serviceId: string;
+  keyId: string;
+  scope: AppApiKeyScope;
+  expiresAt: number;
   secretSha256: string;
   label: string;
   createdAt: number;
@@ -140,8 +137,8 @@ export class AppApiKeyStore implements ApiKeyAuthenticator {
     this.rate = opts.rate ?? DEFAULT_API_KEY_RATE;
   }
 
-  /** Load, keeping only keys whose grant still verifies. Returns how many were dropped. */
-  async load(authorize: (grant: AppApiKeyGrant, sig: Uint8Array) => boolean, serverDomain: string): Promise<{ dropped: number }> {
+  /** Load the keys that name this server (or were imported for it). Returns how many were dropped. */
+  async load(serverDomain: string): Promise<{ dropped: number }> {
     if (!this.path || !this.swk) return { dropped: 0 };
     let hexText: string;
     try {
@@ -165,36 +162,36 @@ export class AppApiKeyStore implements ApiKeyAuthenticator {
     this.keys.clear();
     for (const raw of Array.isArray(parsed.keys) ? parsed.keys : []) {
       const k = raw as Partial<StoredKey>;
-      const grant = parseAppApiKeyGrant(k.grant);
-      const sig = typeof k.signature === "string" && /^[0-9a-f]{128}$/.test(k.signature) ? Buffer.from(k.signature, "hex") : null;
       if (
-        !grant ||
-        !sig ||
-        (grant.serverDomain !== serverDomain && k.importedFor !== serverDomain) ||
+        typeof k.serviceId !== "string" ||
+        typeof k.keyId !== "string" ||
+        !/^[0-9a-f]{16}$/.test(k.keyId) ||
+        (k.scope !== "read" && k.scope !== "write") ||
+        typeof k.expiresAt !== "number" ||
+        typeof k.serverDomain !== "string" ||
+        (k.serverDomain !== serverDomain && k.importedFor !== serverDomain) ||
         typeof k.secretSha256 !== "string" ||
         !/^[0-9a-f]{64}$/.test(k.secretSha256) ||
         typeof k.label !== "string" ||
-        typeof k.createdAt !== "number" ||
-        !authorize(grant, new Uint8Array(sig))
+        typeof k.createdAt !== "number"
       ) {
         dropped++;
         continue;
       }
       const lastUsedAt = typeof k.lastUsedAt === "number" ? k.lastUsedAt : null;
-      this.keys.set(grant.keyId, {
-        serviceId: grant.serviceId,
-        keyId: grant.keyId,
+      this.keys.set(k.keyId, {
+        serviceId: k.serviceId,
+        keyId: k.keyId,
         label: k.label,
-        scope: grant.scope,
+        scope: k.scope,
         createdAt: k.createdAt,
         lastUsedAt,
-        expiresAt: grant.expiresAt,
+        expiresAt: k.expiresAt,
         secretSha256: k.secretSha256,
-        grant,
-        signature: k.signature as string,
-        ...(k.importedFor === serverDomain && grant.serverDomain !== serverDomain ? { importedFor: serverDomain } : {}),
+        serverDomain: k.serverDomain,
+        ...(k.importedFor === serverDomain && k.serverDomain !== serverDomain ? { importedFor: serverDomain } : {}),
       });
-      if (lastUsedAt !== null) this.persistedLastUsed.set(grant.keyId, lastUsedAt);
+      if (lastUsedAt !== null) this.persistedLastUsed.set(k.keyId, lastUsedAt);
     }
     if (dropped > 0) await this.save();
     return { dropped };
@@ -218,31 +215,30 @@ export class AppApiKeyStore implements ApiKeyAuthenticator {
     return n;
   }
 
-  /** Mint the secret for an already-authorized grant. Returns the full key (shown once). */
-  async create(grant: AppApiKeyGrant, signature: string, label: string): Promise<{ key: string; view: ApiKeyView }> {
-    if (this.keys.has(grant.keyId)) throw new Error("keyId exists");
+  /** Mint the secret for a key the command gate has already authorized. Returns the full key (shown once). */
+  async create(terms: { serverDomain: string; serviceId: string; keyId: string; scope: AppApiKeyScope; expiresAt: number }, label: string): Promise<{ key: string; view: ApiKeyView }> {
+    if (this.keys.has(terms.keyId)) throw new Error("keyId exists");
     const secret = randomBytes(32).toString("base64url");
     const stored: StoredKey = {
-      serviceId: grant.serviceId,
-      keyId: grant.keyId,
+      serviceId: terms.serviceId,
+      keyId: terms.keyId,
       label,
-      scope: grant.scope,
+      scope: terms.scope,
       createdAt: this.now(),
       lastUsedAt: null,
-      expiresAt: grant.expiresAt,
+      expiresAt: terms.expiresAt,
       secretSha256: sha256Hex(secret),
-      grant,
-      signature: signature.toLowerCase(),
+      serverDomain: terms.serverDomain,
     };
     if (this.authority) {
       await this.authority.family.issue({
-        ref: grant.keyId, service: grant.serviceId, parents: this.authority.parentOf(grant.serviceId), capability: grant.scope,
-        expiresAt: grant.expiresAt === 0 ? null : grant.expiresAt, issuedAt: stored.createdAt,
+        ref: terms.keyId, service: terms.serviceId, parents: this.authority.parentOf(terms.serviceId), capability: terms.scope,
+        expiresAt: terms.expiresAt === 0 ? null : terms.expiresAt, issuedAt: stored.createdAt,
       });
     }
-    this.keys.set(grant.keyId, stored);
+    this.keys.set(terms.keyId, stored);
     await this.save();
-    return { key: formatAppApiKey(grant.keyId, secret), view: view(stored) };
+    return { key: formatAppApiKey(terms.keyId, secret), view: view(stored) };
   }
 
   /**
@@ -269,51 +265,45 @@ export class AppApiKeyStore implements ApiKeyAuthenticator {
   exportService(serviceId: string): ArchivedApiKey[] {
     return [...this.keys.values()]
       .filter((k) => k.serviceId === serviceId)
-      .map((k) => ({ grant: k.grant, signature: k.signature, secretSha256: k.secretSha256, label: k.label, createdAt: k.createdAt }));
+      .map((k) => ({ serverDomain: k.serverDomain, serviceId: k.serviceId, keyId: k.keyId, scope: k.scope, expiresAt: k.expiresAt, secretSha256: k.secretSha256, label: k.label, createdAt: k.createdAt }));
   }
 
   /**
-   * Take a service's keys from a server backup onto THIS server (`serverDomain`),
-   * so the clients that hold them keep working. Each grant must still verify
-   * under the owner and name the service; a keyId already here is skipped.
+   * Take a service's keys from a server backup onto THIS server (`serverDomain`), so the clients that hold them keep
+   * working. Only the owner can open a backup (it is sealed under the account's keys), so its keys are the owner's
+   * say-so; each must name the service, and a keyId already here is skipped.
    */
-  async importService(
-    serviceId: string,
-    keys: unknown,
-    authorize: (grant: AppApiKeyGrant, sig: Uint8Array) => boolean,
-    serverDomain: string,
-  ): Promise<{ imported: number; dropped: number }> {
+  async importService(serviceId: string, keys: unknown, serverDomain: string): Promise<{ imported: number; dropped: number }> {
     let imported = 0;
     let dropped = 0;
     for (const raw of Array.isArray(keys) ? keys : []) {
       const k = raw as Partial<ArchivedApiKey>;
-      const grant = parseAppApiKeyGrant(k.grant);
-      const sig = typeof k.signature === "string" && /^[0-9a-f]{128}$/.test(k.signature) ? Buffer.from(k.signature, "hex") : null;
       if (
-        !grant ||
-        !sig ||
-        grant.serviceId !== serviceId ||
-        this.keys.has(grant.keyId) ||
+        typeof k.keyId !== "string" ||
+        !/^[0-9a-f]{16}$/.test(k.keyId) ||
+        (k.scope !== "read" && k.scope !== "write") ||
+        typeof k.expiresAt !== "number" ||
+        typeof k.serverDomain !== "string" ||
+        k.serviceId !== serviceId ||
+        this.keys.has(k.keyId) ||
         typeof k.secretSha256 !== "string" ||
         !/^[0-9a-f]{64}$/.test(k.secretSha256) ||
-        typeof k.label !== "string" ||
-        !authorize(grant, new Uint8Array(sig))
+        typeof k.label !== "string"
       ) {
         dropped++;
         continue;
       }
-      this.keys.set(grant.keyId, {
+      this.keys.set(k.keyId, {
         serviceId,
-        keyId: grant.keyId,
+        keyId: k.keyId,
         label: k.label,
-        scope: grant.scope,
+        scope: k.scope,
         createdAt: typeof k.createdAt === "number" ? k.createdAt : this.now(),
         lastUsedAt: null,
-        expiresAt: grant.expiresAt,
+        expiresAt: k.expiresAt,
         secretSha256: k.secretSha256,
-        grant,
-        signature: k.signature!.toLowerCase(),
-        ...(grant.serverDomain !== serverDomain ? { importedFor: serverDomain } : {}),
+        serverDomain: k.serverDomain,
+        ...(k.serverDomain !== serverDomain ? { importedFor: serverDomain } : {}),
       });
       imported++;
     }
@@ -451,38 +441,59 @@ function safeDecode(s: string): string | null {
   }
 }
 
-// ── screens API ───────────────────────────────────────────────────────
+// ── commands and screens API ──────────────────────────────────────────
 
-export interface ApiKeyAuthority {
-  username: string;
-  ownerIrkPub: Uint8Array;
-  adminRootPub?: Uint8Array;
-  activeGrants?: readonly AdminGrantView[];
+/** The reply of one `app.api-key-create` run: the secret key, held until its HTTP request takes it, never stored. */
+export class ApiKeyHandOver {
+  private readonly held = new Map<string, string>();
+  put(opId: string, key: string): void {
+    this.held.set(opId, key);
+    if (this.held.size > 64) this.held.delete(this.held.keys().next().value!);
+  }
+  take(opId: string): string | undefined {
+    const k = this.held.get(opId);
+    this.held.delete(opId);
+    return k;
+  }
 }
 
-/** The grant's signature under the box's sensitive-order authority. */
-export function apiKeyAuthorizer(a: ApiKeyAuthority): (grant: AppApiKeyGrant, sig: Uint8Array) => boolean {
-  return (grant, signature) =>
-    authorizeSensitiveOrder({
-      ownerIrkPub: a.ownerIrkPub,
-      ...(a.adminRootPub ? { adminRootPub: a.adminRootPub } : {}),
-      username: a.username,
-      ...(a.activeGrants ? { activeGrants: a.activeGrants } : {}),
-      order: grant,
-      signature,
-      verify: verifyAppApiKeyGrant,
-    });
+export interface ApiKeyCommandOptions {
+  store: AppApiKeyStore;
+  serverDomain: string;
+  installed: (serviceId: string) => boolean;
+  handOver: ApiKeyHandOver;
+}
+
+/** `app.api-key-create`: the box mints the secret; the gate records only that the key exists. */
+export function appApiKeyCreateExecutor(o: ApiKeyCommandOptions) {
+  return async (cmd: Command): Promise<CommandExecution> => {
+    const p = cmd.payload as { ref: string; keyId: string; scope: AppApiKeyScope; label?: string; expiresAt?: number; opId: string };
+    if (!o.installed(p.ref)) throw new CommandEffectError("no-such-app", "no such service");
+    const label = (p.label ?? "").trim();
+    if (label.length < 1 || [...label].length > APP_API_KEY_LABEL_MAX) throw new CommandEffectError("bad-label", `label must be 1–${APP_API_KEY_LABEL_MAX} characters`);
+    if (/[\u0000-\u001f\u007f]/.test(label)) throw new CommandEffectError("bad-label", "label must be one line of plain text");
+    if (o.store.has(p.keyId)) throw new CommandEffectError("key-exists", "keyId exists; pick a new one");
+    if (o.store.count(p.ref) >= KEYS_PER_APP_MAX) throw new CommandEffectError("too-many-keys", `an app can have at most ${KEYS_PER_APP_MAX} API keys; revoke one first`);
+    const { key } = await o.store.create({ serverDomain: o.serverDomain, serviceId: p.ref, keyId: p.keyId, scope: p.scope, expiresAt: p.expiresAt ?? 0 }, label);
+    o.handOver.put(p.opId, key);
+    return { outcome: { keyId: p.keyId } };
+  };
+}
+
+/** `app.api-key-revoke`: idempotent. */
+export function appApiKeyRevokeExecutor(o: Pick<ApiKeyCommandOptions, "store">) {
+  return async (cmd: Command): Promise<CommandExecution> => {
+    const p = cmd.payload as { ref: string; keyId: string };
+    return { outcome: { keyId: p.keyId, revoked: await o.store.revoke(p.ref, p.keyId) } };
+  };
 }
 
 export interface AppApiKeysHttpOptions {
-  serverDomain: string;
   store: AppApiKeyStore;
-  /** Null when the box doesn't know its owner: nothing can be authorized. */
-  authorize: ((grant: AppApiKeyGrant, sig: Uint8Array) => boolean) | null;
   installed: (serviceId: string) => boolean;
-  now?: () => number;
-  /** How far `issuedAt` may be from the box clock. Default 10 min. */
-  maxSkewMs?: number;
+  handOver: ApiKeyHandOver;
+  /** Runs the command through the box command gate (`BoxCommandRouter.submit`). */
+  submit: (command: unknown, beside: CommandBeside) => Promise<{ ok: true; state?: string } | { ok: false; code: string; detail?: string }>;
 }
 
 export interface AppApiKeysHttp {
@@ -491,10 +502,9 @@ export interface AppApiKeysHttp {
 
 const J = { "content-type": "application/json" } as const;
 const KEYS_RE = /^\/api\/screens\/services\/([^/]+)\/api-keys$/;
-const KEY_RE = /^\/api\/screens\/services\/([^/]+)\/api-keys\/([^/]+)$/;
 
 export function isAppApiKeysPath(path: string): boolean {
-  return KEYS_RE.test(path) || KEY_RE.test(path);
+  return KEYS_RE.test(path);
 }
 
 const COMPANION_ERROR =
@@ -502,70 +512,37 @@ const COMPANION_ERROR =
 
 /** Runs behind the paired-session gate (screensHttp). */
 export function buildAppApiKeysHttp(opts: AppApiKeysHttpOptions): AppApiKeysHttp {
-  const now = opts.now ?? (() => Date.now());
-  const maxSkew = opts.maxSkewMs ?? 10 * 60_000;
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string, extra: Record<string, unknown> = {}): HttpResponse =>
     json(status, { error, ...extra });
 
-  async function create(serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-    let body: { grant?: unknown; signature?: unknown; label?: unknown };
-    try {
-      body = JSON.parse(req.body.toString("utf8")) as typeof body;
-    } catch {
-      return err(400, "invalid json");
-    }
-    if (typeof body !== "object" || body === null) return err(400, "invalid json");
-    const grant = parseAppApiKeyGrant(body.grant);
-    if (!grant) return err(400, "malformed grant");
-    if (grant.serviceId !== serviceId) return err(400, "grant is for a different service");
-    if (typeof body.signature !== "string" || !/^[0-9a-fA-F]{128}$/.test(body.signature)) {
-      return err(400, "invalid signature hex");
-    }
-    if (typeof body.label !== "string") return err(400, "label required");
-    const label = body.label.trim();
-    if (label.length < 1 || [...label].length > APP_API_KEY_LABEL_MAX) {
-      return err(400, `label must be 1–${APP_API_KEY_LABEL_MAX} characters`);
-    }
-    if (/[\u0000-\u001f\u007f]/.test(label)) return err(400, "label must be one line of plain text");
-    if (grant.serverDomain !== opts.serverDomain) return err(403, "grant is for a different server");
-    if (Math.abs(now() - grant.issuedAt) > maxSkew) {
-      return err(403, "stale grant: issuedAt is more than 10 minutes from the server's clock");
-    }
-    if (!opts.authorize) return err(503, "this server doesn't know its owner yet");
-    if (!opts.authorize(grant, new Uint8Array(Buffer.from(body.signature, "hex")))) {
-      return err(403, "invalid signature");
-    }
-    if (opts.store.has(grant.keyId)) return err(409, "keyId exists; pick a new one");
-    if (opts.store.count(serviceId) >= KEYS_PER_APP_MAX) {
-      return err(400, `an app can have at most ${KEYS_PER_APP_MAX} API keys; revoke one first`);
-    }
-    const { key } = await opts.store.create(grant, body.signature, label);
-    return json(200, { ok: true, key });
-  }
-
   return {
     async handle(path, method, req, ctx) {
       const many = KEYS_RE.exec(path);
-      const one = many ? null : KEY_RE.exec(path);
-      if (!many && !one) return null;
-      const serviceId = safeDecode((many ?? one)![1]!);
+      if (!many) return null;
+      const serviceId = safeDecode(many[1]!);
       if (serviceId === null) return err(400, "bad path");
-      if (many && method === "GET") {
+      if (method === "GET") {
         if (!opts.installed(serviceId)) return err(404, "no such service");
         return json(200, { keys: opts.store.list(serviceId) });
       }
-      if (many && method === "POST") {
+      if (method === "POST") {
         if (ctx.companion) return err(403, COMPANION_ERROR, { code: "companion-write-not-allowed" });
         if (!opts.installed(serviceId)) return err(404, "no such service");
-        return create(serviceId, req);
-      }
-      if (one && method === "DELETE") {
-        if (ctx.companion) return err(403, COMPANION_ERROR, { code: "companion-write-not-allowed" });
-        if (!opts.installed(serviceId)) return err(404, "no such service");
-        const keyId = safeDecode(one[2]!) ?? "";
-        if (!(await opts.store.revoke(serviceId, keyId))) return err(404, "no such API key");
-        return json(200, { ok: true });
+        let body: { command?: unknown; receipt?: unknown };
+        try {
+          body = JSON.parse(req.body.toString("utf8"));
+        } catch {
+          return err(400, "invalid json");
+        }
+        const c = body?.command as { op?: unknown; payload?: { ref?: unknown; opId?: unknown } } | undefined;
+        if (!c || c.op !== "app.api-key-create" || c.payload?.ref !== serviceId || typeof c.payload.opId !== "string") return err(400, "send an app.api-key-create command for this app");
+        const r = await opts.submit(body.command, body.receipt !== undefined ? { receipt: body.receipt } : {});
+        if (!r.ok) return json(commandStatus(r), r);
+        if ("state" in r && r.state !== "done") return json(commandStatus(r as never), r);
+        const key = opts.handOver.take(c.payload.opId);
+        if (!key) return json(409, { ok: false, code: "already-made", error: "This key was already made. Sign a new request." });
+        return json(200, { ok: true, key });
       }
       return err(405, "method not allowed");
     },

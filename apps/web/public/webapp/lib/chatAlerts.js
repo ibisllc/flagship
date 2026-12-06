@@ -3,16 +3,15 @@
 // (outgoing), until an admin answers. The webapp lists them under Activity, next to Server approvals,
 // and asks about each in a sheet like an internet-access request: on load, on focus, after a
 // notification click (the box's content-free `generic` push) and on the screens socket's
-// `chat-request` event. Allow / Always allow / Deny is an owner-signed `flagship/chat-approval/v1`
-// (lib/chatApproval.js); ending an Always allow needs the session alone.
+// `chat-request` event. Allow / Always allow / Deny is an an `app.chat-approval` command
+// (lib/appCommands.js); ending an Always allow is the same op with decision revoke.
 //
 // The sender's name is a claim the remote machine makes, never an identity, so every sentence says so.
 
 import { boxClient, getPodBaseUrl } from "./api.js";
 import { loadAccountPods, sessionServers } from "./appPlacement.js";
 import { getSession } from "./state.js";
-import { sensitiveSigner } from "./adminRoot.js";
-import { chatAnswerBody } from "./chatApproval.js";
+import { commandApp } from "./appCommands.js";
 import { isCompanionProfile } from "./companionGuard.js";
 import { canSignAdminOrders } from "./addServerGate.js";
 import { pushNotificationsEnabled } from "./pushSetting.js";
@@ -24,8 +23,6 @@ import { escapeHtml } from "./util.js";
 import { tr, trn } from "./i18n.js";
 
 export const CHAT_REQUESTS_PATH = "/api/screens/chat/requests";
-export const CHAT_ANSWER_PATH = "/api/screens/chat/answer";
-export const CHAT_REVOKE_PATH = "/api/screens/chat/always/revoke";
 export const CHAT_EVENT = "chat-request";
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/i;
@@ -100,20 +97,25 @@ export function chatAnsweredText(r, decision) {
   return tr("Chat request allowed");
 }
 
-/** Answer one request on the server that holds it, signed with this session's sensitive-order key. */
-export async function answerChatRequest(r, decision, { client = boxClient(r.serverDomain || ""), sign, now = Date.now } = {}) {
-  const session = getSession();
-  if (!session?.umk) throw new Error(tr("Unlock the webapp first"));
-  const signer = sign ?? ((bytes) => sensitiveSigner()(session.umk, bytes));
-  const serverDomain = client.fqdn || r.serverDomain;
-  const body = await chatAnswerBody({ serverDomain, requestId: r.requestId, kind: r.kind, decision, issuedAt: now() }, signer);
-  return client.fetch(CHAT_ANSWER_PATH, { method: "POST", body: JSON.stringify(body) });
+const sha256Hex = async (text) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Answer one request on the server that holds it: an `app.chat-approval` command from this session's credential. */
+export async function answerChatRequest(r, decision, { client = boxClient(r.serverDomain || ""), deps } = {}) {
+  const fqdn = client.fqdn || r.serverDomain;
+  // The receiving app answers an incoming request; the sending app, an outgoing one.
+  const owner = r.kind === "incoming" ? r.receiverApp : r.claimedSender;
+  return commandApp("app.chat-approval", { ref: `${owner.author}--${owner.slug}`, sender: await sha256Hex(r.requestId), decision }, { baseUrl: `https://${fqdn}`, deps });
 }
 
 /** End one Always allow: the claimed sender `a.claimedSender` reaching this server's app `a.receiverApp`. */
-export async function revokeChatAlways(a, { client = boxClient(a.serverDomain || "") } = {}) {
-  const body = { author: a.receiverApp.author, slug: a.receiverApp.slug, sender: { author: a.claimedSender.author, slug: a.claimedSender.slug } };
-  return client.fetch(CHAT_REVOKE_PATH, { method: "POST", body: JSON.stringify(body) });
+export async function revokeChatAlways(a, { client = boxClient(a.serverDomain || ""), deps } = {}) {
+  const fqdn = client.fqdn || a.serverDomain;
+  return commandApp(
+    "app.chat-approval",
+    { ref: `${a.receiverApp.author}--${a.receiverApp.slug}`, sender: await sha256Hex(`${a.claimedSender.author}/${a.claimedSender.slug}`), decision: "revoke" },
+    { baseUrl: `https://${fqdn}`, deps },
+  );
 }
 
 function chatError(e) {

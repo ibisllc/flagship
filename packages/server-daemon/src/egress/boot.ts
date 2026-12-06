@@ -12,10 +12,10 @@ import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { buildAccessRequestRecorder, type AccessAlertSinks } from "./accessAlerts.js";
 import { AppAccessStore } from "./accessStore.js";
 import {
-  accessAuthorizer,
   accessSummary,
   buildAppAccessHttp,
   egressView,
+  type AccessCommandOptions,
   type AccessSummary,
   type EgressView,
 } from "./approvals.js";
@@ -45,6 +45,8 @@ export interface EgressRuntime {
     handle: (path: string, method: string, req: HttpRequest) => Promise<HttpResponse | null>;
     view: (serviceId: string, declared: readonly string[]) => EgressView;
     access: (serviceId: string) => AccessSummary;
+    /** What the executors of `app.access-list` and `app.egress` need (approvals.ts). */
+    commands: AccessCommandOptions;
   } | null;
   /** Drop the lists and requests of services that are no longer installed. */
   pruneUninstalled(): Promise<void>;
@@ -67,12 +69,10 @@ export interface EgressRuntime {
 
 export interface BootEgressOptions {
   cmd: CommandRunner;
-  /** `<dataDir>/data/app-access.sealed` holds the lists (migrated from `app-egress.sealed`). */
+  /** `<dataDir>/data/app-access.sealed` holds the lists. */
   dataDir?: string;
   swk?: Pick<SwkOps, "sealWithSwk" | "openWithSwk">;
   serverDomain: string;
-  /** Present when the box knows its owner (else no list can verify). */
-  owner?: { username: string; irkPub: Uint8Array; adminRootPub?: Uint8Array; activeGrants?: readonly AdminGrantView[] };
   /** An installed service's name and declared `network.egress` hosts; null when not installed. */
   app: (serviceId: string) => { name: string; declared: string[] } | null;
   env?: NodeJS.ProcessEnv;
@@ -121,22 +121,18 @@ export async function bootEgress(opts: BootEgressOptions): Promise<EgressRuntime
   }
 
   const persist = opts.dataDir && opts.swk;
-  const store = new AppAccessStore(persist ? `${opts.dataDir}/data/app-access.sealed` : null, opts.swk ?? null, {
-    legacyPath: persist ? `${opts.dataDir}/data/app-egress.sealed` : null,
-  });
-  const owner = opts.owner;
-  const authority = owner
-    ? { ownerIrkPub: owner.irkPub, username: owner.username, ...(owner.adminRootPub ? { adminRootPub: owner.adminRootPub } : {}), ...(owner.activeGrants ? { activeGrants: owner.activeGrants } : {}) }
-    : null;
-  if (authority) {
-    try {
-      const { dropped, migrated } = await store.load(accessAuthorizer(authority), opts.serverDomain);
-      if (migrated > 0) log(`[egress] moved ${migrated} app approval(s) to access lists`);
-      if (dropped > 0) log(`[egress] dropped ${dropped} app access list(s) that no longer verify`);
-    } catch (e) {
-      log(`[egress] could not read app access lists (${(e as Error).message}); every app starts with no internet`);
-    }
+  const store = new AppAccessStore(persist ? `${opts.dataDir}/data/app-access.sealed` : null, opts.swk ?? null);
+  try {
+    const { dropped } = await store.load();
+    if (dropped > 0) log(`[egress] dropped ${dropped} app access list(s) that no longer parse`);
+  } catch (e) {
+    log(`[egress] could not read app access lists (${(e as Error).message}); every app starts with no internet`);
   }
+  const onListChange = (id: string) => {
+    const cut = gateway.recheck();
+    const rules = store.rules(id);
+    log(`[egress] ${id} access list now has ${rules.length} rule(s)${cut ? ` (closed ${cut} connection(s))` : ""}`);
+  };
 
   let sinks: AccessAlertSinks = {};
   const recorder = buildAccessRequestRecorder({
@@ -183,23 +179,12 @@ export async function bootEgress(opts: BootEgressOptions): Promise<EgressRuntime
     retry.unref?.();
   }
 
-  const appEgress = authority
-    ? {
-        handle: buildAppAccessHttp({
-          ...authority,
-          serverDomain: opts.serverDomain,
-          store,
-          app: opts.app,
-          onChange: (id) => {
-            const cut = gateway.recheck();
-            const rules = store.rules(id);
-            log(`[egress] ${id} access list now has ${rules.length} rule(s)${cut ? ` (closed ${cut} connection(s))` : ""}`);
-          },
-        }),
-        view: (serviceId: string, declared: readonly string[]) => egressView(store, serviceId, declared),
-        access: (serviceId: string) => accessSummary(store, serviceId),
-      }
-    : null;
+  const appEgress = {
+    handle: buildAppAccessHttp({ store, app: opts.app }),
+    view: (serviceId: string, declared: readonly string[]) => egressView(store, serviceId, declared),
+    access: (serviceId: string) => accessSummary(store, serviceId),
+    commands: { store, app: opts.app, onChange: onListChange },
+  };
 
   return {
     status: () => (dockerDown && !gateway.status().enforced ? { enforced: false, reason: "docker is not available" } : gateway.status()),

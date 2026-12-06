@@ -315,7 +315,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   // step 8: column F (finding 1), each op on its own
   const none = { receipts: [] };
   verify("f-install-without-receipt", "home", signed("f-install-without-receipt", "member-phone", "app.install", HOME, install("f")), "auth-state-stale", none);
-  verify("f-db-write-without-receipt", "home", signed("f-db-write-without-receipt", "member-phone", "app.db-write", HOME, { ref: "notes", statementDigest: D32("statement") }), "auth-state-stale", none);
+  verify("f-db-write-without-receipt", "home", signed("f-db-write-without-receipt", "member-phone", "app.db-write", HOME, { ref: "notes", statementDigest: D32("statement"), store: "default" }), "auth-state-stale", none);
   verify("f-api-key-create-without-receipt", "home", signed("f-api-key-create-without-receipt", "member-phone", "app.api-key-create", HOME, { ref: "notes", keyId: I16("key"), scope: "read" }), "auth-state-stale", none);
   verify("f-env-without-receipt", "home", signed("f-env-without-receipt", "member-phone", "app.env", HOME, { ref: "notes", name: "X", change: "unset" }), "auth-state-stale", none);
   verify("f-egress-without-receipt", "home", signed("f-egress-without-receipt", "member-phone", "app.egress", HOME, { ref: "notes", allow: ["a.example.com"], deny: [] }), "auth-state-stale", none);

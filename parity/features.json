@@ -658,7 +658,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/appPlacement.js",
-              "flagship/app-copy/v1"
+              "app.copy"
             ],
             [
               "apps/web/public/webapp/views/service-detail.js",
@@ -821,7 +821,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/appApiKeys.js",
-              "flagship/app-api-key/v1"
+              "app.api-key-create"
             ],
             [
               "apps/web/public/webapp/views/service-detail.js",
@@ -871,7 +871,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/appDb.js",
-              "flagship/app-db-write/v1"
+              "app.db-write"
             ],
             [
               "apps/web/public/webapp/views/app-db.js",
@@ -921,7 +921,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/appAccess.js",
-              "flagship/app-access/v1"
+              "app.access-list"
             ],
             [
               "apps/web/public/webapp/views/app-access.js",
@@ -4318,7 +4318,7 @@
     },
     {
       "id": "chat-approvals",
-      "title": "App chat between owners (N08): held chat requests ask in a sheet and wait under Activity with Allow / Always allow (incoming only) / Deny, each a signed flagship/chat-approval/v1; the sender is shown as a claim; Ask me each time ends an Always allow",
+      "title": "App chat between owners (N08): held chat requests ask in a sheet and wait under Activity with Allow / Always allow (incoming only) / Deny, each an app.chat-approval command; the sender is shown as a claim; Ask me each time ends an Always allow",
       "ref": "web",
       "surfaces": {
         "web": {
@@ -4331,10 +4331,6 @@
             [
               "apps/web/public/webapp/lib/chatAlerts.js",
               "A remote machine claiming to run"
-            ],
-            [
-              "apps/web/public/webapp/lib/chatApproval.js",
-              "flagship/chat-approval/v1"
             ]
           ]
         },

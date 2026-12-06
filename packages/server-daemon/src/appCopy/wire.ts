@@ -4,12 +4,12 @@
  * The target fetches from the source's public HTTPS surface:
  *
  *   POST /api/app-copy/export
- *     { from, grant, signature, part, offset, issuedAt, auth }
+ *     { from, command, part, offset, issuedAt, auth }
  *
- * `grant` + `signature` are the owner's `flagship/app-copy/v1` order; `auth`
+ * `command` is the owner's `app.copy` command (flagship/command/v1) as the target's box ran it; `auth`
  * is the TARGET box's identity-key signature over
  *
- *   flagship/app-copy-fetch/v1|<from>|<to>|<serviceId>|<grant.issuedAt>|<owner signature hex>|<part>|<offset>|<issuedAt>
+ *   flagship/app-copy-fetch/v1|<from>|<to>|<serviceId>|<command nonce>|<part>|<offset>|<issuedAt>
  *
  * (for `part` = `punch`, one more field: `|<SHA-256 of the offer's canonical bytes>`, overlayPunch.ts
  * `canonicalPunchOffer`, so the offer's nonce, mapping and candidates are as the target signed them)
@@ -57,8 +57,8 @@ export interface FetchEnvelope {
   from: string;
   to: string;
   serviceId: string;
-  grantIssuedAt: number;
-  grantSignature: string;
+  /** The nonce of the owner's `app.copy` command the request runs under. */
+  commandNonce: string;
   part: string;
   offset: number;
   issuedAt: number;
@@ -76,8 +76,7 @@ export function fetchEnvelopeBytes(e: FetchEnvelope): Uint8Array {
       e.from,
       e.to,
       e.serviceId,
-      String(e.grantIssuedAt),
-      e.grantSignature.toLowerCase(),
+      e.commandNonce.toLowerCase(),
       e.part,
       String(e.offset),
       String(e.issuedAt),
@@ -88,8 +87,7 @@ export function fetchEnvelopeBytes(e: FetchEnvelope): Uint8Array {
 
 export interface ExportRequestBody {
   from: string;
-  grant: AppCopyGrant;
-  signature: string;
+  command: unknown;
   part: string;
   offset: number;
   issuedAt: number;

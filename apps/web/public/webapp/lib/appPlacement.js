@@ -7,18 +7,15 @@
 //   §3 a server's page lists its apps, greyed "Copying…" while one arrives
 //   §4 "Runs on" on the app page asks every server's apps list: a server that
 //      can't be reached is unknown, never ticked
-//   §5 a copy is signed by the owner and sent to the TARGET box:
-//
-//        flagship/app-copy/v1|<sourceServer>|<targetServer>|<serviceId>|<issuedAt ms>
-//
-//      with the sensitive-order key; removing a copy is the existing signed
-//      uninstall (`flagship/uninstall-service/v1`) to that box.
+//   §5 a copy is an `app.copy` command (payload: the app and the source server's id)
+//      sent to the TARGET box; removing a copy is an `app.uninstall` command to that box.
 //   §6 an app's status pill: each server's state for the app, and the
 //      services list's one pill combining every server the app is on
 //
-// Must pass packages/protocol/test-vectors/app-copy/vectors.json.
 
-import { uninstallApp } from "./appCommands.js";
+import { commandApp, uninstallApp } from "./appCommands.js";
+import { getSession } from "./state.js";
+import { serverIdOf } from "./boxCommand.js";
 import { boxClient, currentPodFqdn, makeCurrentPod, sessionTokenForPod } from "./api.js";
 import { currentServerOrder, rankPods } from "./serverOrder.js";
 import { podShortName } from "./podSwitcher.js";
@@ -30,8 +27,6 @@ import { serverIcon } from "./icons.js";
 
 import { tr, trn } from "./i18n.js";
 import { appDisplayName } from "./appDisplayName.js";
-export const TAG_APP_COPY = "flagship/app-copy/v1";
-export const TAG_UNINSTALL_SERVICE = "flagship/uninstall-service/v1";
 
 export const RUNS_ON_TITLE = tr("Runs on");
 export const RUNS_ON_NOTE = tr("Tick a server to copy this app there as it is now. Untick one to remove the app from it.");
@@ -256,48 +251,17 @@ export async function mountCreationPicker(el, { username = "", onChange = () => 
 }
 
 // ---------------------------------------------------------------------------
-// §5 Copying an app: the signed grant, sent to the target box
+// §5 Copying an app: an `app.copy` command, sent to the target box
 // ---------------------------------------------------------------------------
 
-function toHex(bytes) {
-  let s = "";
-  for (const b of bytes) s += b.toString(16).padStart(2, "0");
-  return s;
-}
-
-function fieldGuard(tag, name, v) {
-  if (typeof v !== "string" || v.length === 0) throw new Error(`${tag}: empty ${name}`);
-  for (let i = 0; i < v.length; i++) {
-    const c = v.charCodeAt(i);
-    if (c === 0x7c || c <= 0x1f || c === 0x7f) throw new Error(`${tag}: bad character in ${name}`);
-  }
-}
-
-function issuedAtGuard(tag, issuedAt) {
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error(`${tag}: bad issuedAt`);
-}
-
-export function canonicalAppCopyBytes({ sourceServer, targetServer, serviceId, issuedAt }) {
-  fieldGuard("app-copy", "sourceServer", sourceServer);
-  fieldGuard("app-copy", "targetServer", targetServer);
-  fieldGuard("app-copy", "serviceId", serviceId);
-  issuedAtGuard("app-copy", issuedAt);
-  return new TextEncoder().encode([TAG_APP_COPY, sourceServer, targetServer, serviceId, String(issuedAt)].join("|"));
-}
-
-/** Resolves to the POST body `{grant, signature}`. */
-export async function signAppCopy({ sourceServer, targetServer, serviceId, issuedAt, umk, signWithIrk, bytesToHex = toHex }) {
-  const grant = { sourceServer, targetServer, serviceId, issuedAt };
-  const sig = await signWithIrk(umk, canonicalAppCopyBytes(grant));
-  return { grant, signature: bytesToHex(sig) };
-}
-
-/** Sign the copy and POST it to the target box. Resolves to `{copyId}`. */
-export async function requestAppCopy({ sourceServer, targetServer, serviceId, umk, signWithIrk, clientFor = boxClient, now = Date.now }) {
-  if (!umk) throw new Error("unlock the webapp first");
-  const body = await signAppCopy({ sourceServer, targetServer, serviceId, issuedAt: now(), umk, signWithIrk });
-  const r = await clientFor(targetServer).fetch("/api/screens/services/copy", { method: "POST", body: JSON.stringify(body) });
-  return { copyId: typeof r?.copyId === "string" ? r.copyId : null };
+/** Sends `app.copy` to the target box (payload: the app and the source server's id). Resolves to `{copyId}`. */
+export async function requestAppCopy({ sourceServer, targetServer, serviceId, deps = {} }) {
+  const session = deps.session ?? getSession();
+  const source = serverIdOf(session, sourceServer);
+  if (!source) throw new Error(tr("This server isn't in the account yet. Try again in a minute."));
+  const r = await commandApp("app.copy", { ref: serviceId, source }, { baseUrl: `https://${targetServer}`, deps });
+  const copyId = r?.outcome?.copyId;
+  return { copyId: typeof copyId === "string" ? copyId : null };
 }
 
 function boxSays(e) {
@@ -307,6 +271,8 @@ function boxSays(e) {
 
 /** The owner-facing words for a refused copy. */
 export function copyErrorMessage(e) {
+  if (e?.code === "already-here" || e?.code === "already-copying") return COPY_ALREADY;
+  if (e?.code === "unsupported-version") return COPY_NEEDS_UPDATE;
   if (e?.status === 404) return COPY_NEEDS_UPDATE;
   if (e?.status === 409) return COPY_ALREADY;
   if (e?.status === 403) {
@@ -444,12 +410,12 @@ export function runsOnHtml(model, { companion = false, adminOnly = false, error 
 export const NO_COPY_SOURCE = tr("None of the servers with this app can be reached to copy it from.");
 
 /**
- * The owner ticked or unticked `fqdn` on the app page. Ticking signs a copy
- * and sends it to that server; unticking (after `confirmRemove`) signs the
- * uninstall for it. The only copy is never removed. Resolves to the new rows
+ * The owner ticked or unticked `fqdn` on the app page. Ticking sends an
+ * `app.copy` command to that server; unticking (after `confirmRemove`) sends
+ * `app.uninstall` for it. The only copy is never removed. Resolves to the new rows
  * plus `message` / `error` for the owner.
  */
-export async function changeRunsOn({ rows, fqdn, checked, app, current = currentPodFqdn(), umk, signWithIrk, clientFor = boxClient, confirmRemove = async () => true, now = Date.now, commandDeps }) {
+export async function changeRunsOn({ rows, fqdn, checked, app, current = currentPodFqdn(), confirmRemove = async () => true, commandDeps }) {
   const row = rows.find((r) => r.fqdn === fqdn);
   if (!row) return { rows };
   const set = (state, copying = null) => rows.map((r) => (r.fqdn === fqdn ? { ...r, state, copying } : r));
@@ -458,7 +424,7 @@ export async function changeRunsOn({ rows, fqdn, checked, app, current = current
     const source = chooseCopySource(rows, current);
     if (!source) return { rows, error: NO_COPY_SOURCE };
     try {
-      await requestAppCopy({ sourceServer: source, targetServer: fqdn, serviceId: app.serviceId, umk, signWithIrk, clientFor, now });
+      await requestAppCopy({ sourceServer: source, targetServer: fqdn, serviceId: app.serviceId, deps: commandDeps });
     } catch (e) {
       return { rows, error: copyErrorMessage(e) };
     }

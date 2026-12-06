@@ -3,22 +3,17 @@
  * live data as the app's own role, read-only unless the owner signed the
  * exact statement, companions refused, never part of the build tools.
  */
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { appDbSqlSha256, deriveIRK, signAppDbWriteGrant, type AppDbWriteGrant } from "@flagship/protocol";
+import { appDbSqlSha256, type Command } from "@flagship/protocol";
 import { AppSqlError, NoSuchTableError, type AppSqlRunner, type QueryArgs } from "../src/dataLayer/appSql.js";
-import { DbWriteLedger, OWNER_DB_MAX_ROWS, OWNER_DB_TIMEOUT_MS, buildOwnerDbHttp, isAppDbPath } from "../src/dataLayer/ownerDb.js";
+import { DbWriteHandOver, OWNER_DB_MAX_ROWS, OWNER_DB_TIMEOUT_MS, appDbWriteExecutor, buildOwnerDbHttp, isAppDbPath } from "../src/dataLayer/ownerDb.js";
+import { CommandEffectError } from "../src/commandRoute.js";
 import { buildScreensHttp } from "../src/screens/screensHttp.js";
 import type { AppDataCredentials } from "../src/dataLayer/provisioner.js";
 import type { HttpRequest } from "../src/runtime.js";
 
 const BOX = "home.harry.flagship.services";
 const NOW = 1_800_000_000_000;
-const owner = deriveIRK({ seed: new Uint8Array(32).fill(42) });
-const adminRoot = deriveIRK({ seed: new Uint8Array(32).fill(7) });
-const stranger = deriveIRK({ seed: new Uint8Array(32).fill(9) });
 const LIVE_URL = "postgresql://app_aaa:pw@host.flagship.internal:5432/app_aaa";
 
 const DATA: AppDataCredentials = {
@@ -54,20 +49,23 @@ function fakeSql(over: Partial<AppSqlRunner> = {}) {
   return { runner, queries, calls };
 }
 
-function setup(o: { sql?: Partial<AppSqlRunner>; adminRootPub?: Uint8Array; ledger?: DbWriteLedger; now?: () => number } = {}) {
+function setup(o: { sql?: Partial<AppSqlRunner>; share?: boolean } = {}) {
   const sql = fakeSql(o.sql);
   const logs: string[] = [];
-  const handle = buildOwnerDbHttp({
-    serverDomain: BOX,
-    username: "harry",
-    ownerIrkPub: owner.publicKey,
-    ...(o.adminRootPub ? { adminRootPub: o.adminRootPub } : {}),
-    app: (id) => (id === "harry-notes" ? { data: DATA } : id === "harry-static" ? { data: null } : null),
-    sql: sql.runner,
-    ...(o.ledger ? { ledger: o.ledger } : {}),
-    now: o.now ?? (() => NOW),
-    log: (m) => logs.push(m),
-  });
+  const app = (id: string) => (id === "harry--notes" ? { data: DATA } : id === "harry--static" ? { data: null } : null);
+  const handOver = new DbWriteHandOver();
+  const exec = appDbWriteExecutor({ app, sql: sql.runner, handOver, signerIsShare: () => o.share === true, log: (m) => logs.push(m) });
+  // The router, reduced to what the route needs: run the executor with the attachment and answer like the gate.
+  const submit = async (command: unknown, beside: { attachment?: string }) => {
+    try {
+      await exec(command as Command, beside);
+      return { ok: true as const, state: "done" };
+    } catch (e) {
+      if (e instanceof CommandEffectError) return { ok: false as const, code: e.code, detail: e.message };
+      throw e;
+    }
+  };
+  const handle = buildOwnerDbHttp({ app, sql: sql.runner, handOver, submit });
   return { handle, ...sql, logs };
 }
 
@@ -81,20 +79,13 @@ async function call(h: Handle, method: string, path: string, body?: unknown) {
   return { status: res.status, headers: res.headers ?? {}, text, body: res.headers?.["content-type"]?.startsWith("application/json") ? JSON.parse(text) : null };
 }
 
-const S = "/api/screens/services/harry-notes/db";
+const S = "/api/screens/services/harry--notes/db";
 const Q = `${S}/default/query`;
-const grantFor = (sql: string, o: Partial<AppDbWriteGrant> = {}): AppDbWriteGrant => ({
-  serverDomain: BOX,
-  serviceId: "harry-notes",
-  store: "default",
-  sqlSha256: appDbSqlSha256(sql),
-  issuedAt: NOW - 1000,
-  ...o,
-});
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
-function signed(sql: string, o: Partial<AppDbWriteGrant> = {}, signer = owner, sqlSent = sql) {
-  const grant = grantFor(sql, o);
-  return { sql: sqlSent, grant, signature: hex(signAppDbWriteGrant(grant, signer)) };
+let opCounter = 0;
+/** A signed-looking write command as the gate hands it over: the digest is of the statement that rides beside it. */
+function write(sql: string, over: Record<string, unknown> = {}, sqlSent = sql) {
+  const opId = (++opCounter).toString(16).padStart(16, "0");
+  return { sql: sqlSent, command: { op: "app.db-write", payload: { ref: "harry--notes", store: "default", statementDigest: appDbSqlSha256(sql), opId, ...over } } };
 }
 
 describe("reading", () => {
@@ -104,8 +95,8 @@ describe("reading", () => {
     expect(r!.status).toBe(200);
     expect(r!.body).toEqual({ stores: [{ store: "default", tables: [{ name: "notes", kind: "table", rows: 3, bytes: 8192 }] }] });
     expect(calls[0]).toEqual({ op: "listTables", a: { pgUrl: LIVE_URL, timeoutMs: OWNER_DB_TIMEOUT_MS, columns: false } });
-    expect((await call(handle, "GET", "/api/screens/services/harry-static/db"))!.body).toEqual({ stores: [] });
-    expect((await call(handle, "GET", "/api/screens/services/harry-gone/db"))!.status).toBe(404);
+    expect((await call(handle, "GET", "/api/screens/services/harry--static/db"))!.body).toEqual({ stores: [] });
+    expect((await call(handle, "GET", "/api/screens/services/harry--gone/db"))!.status).toBe(404);
     expect((await call(handle, "POST", S))!.status).toBe(405);
   });
 
@@ -183,30 +174,25 @@ describe("reading", () => {
   });
 });
 
-describe("signed writes (flagship/app-db-write/v1)", () => {
-  it("runs the exact signed statement read-write, multi-statement allowed", async () => {
+describe("app.db-write commands", () => {
+  it("runs the exact statement read-write, multi-statement allowed, and hands the rows to its request", async () => {
     const { handle, queries, logs } = setup();
     const sql = "UPDATE notes SET done = true WHERE id = 7; DELETE FROM notes WHERE done";
-    const r = await call(handle, "POST", Q, signed(sql));
+    const r = await call(handle, "POST", Q, write(sql));
     expect(r!.status).toBe(200);
+    expect(r!.body).toMatchObject({ command: "SELECT", rowCount: 1 });
     expect(queries[0]).toMatchObject({ sql, readOnly: false, multiStatement: true, maxRows: 1000, timeoutMs: 15_000 });
     expect(logs.join()).not.toContain("DELETE FROM");
   });
 
-  it("refuses a different statement, server, app, store, signer or a stale order", async () => {
+  it("refuses a different statement, app, store or a command for another op", async () => {
     const { handle, queries } = setup();
     const sql = "DELETE FROM notes";
     const cases: Array<[unknown, number, RegExp]> = [
-      [signed(sql, {}, owner, "DELETE FROM notes WHERE true"), 403, /not the one that was signed/],
-      [signed(sql, { serverDomain: "media.harry.flagship.services" }), 403, /different server/],
-      [signed(sql, { serviceId: "harry-other" }), 400, /different app/],
-      [signed(sql, { store: "levels" }), 400, /different store/],
-      [signed(sql, {}, stranger), 403, /invalid signature/],
-      [signed(sql, { issuedAt: NOW - 11 * 60_000 }), 403, /stale/],
-      [signed(sql, { issuedAt: NOW + 11 * 60_000 }), 403, /stale/],
-      [{ sql, grant: { ...grantFor(sql), sqlSha256: "ABC" }, signature: "00".repeat(64) }, 400, /malformed/],
-      [{ sql, grant: grantFor(sql) }, 400, /signature required/],
-      [{ sql, grant: grantFor(sql), signature: "zz" }, 400, /signature hex/],
+      [write(sql, {}, "DELETE FROM notes WHERE true"), 403, /not the one that was signed/],
+      [write(sql, { ref: "harry--other" }), 400, /for this app/],
+      [write(sql, { store: "levels" }), 400, /different store/],
+      [{ sql, command: { op: "app.env", payload: { ref: "harry--notes", opId: "0".repeat(16) } } }, 400, /for this app/],
     ];
     for (const [body, status, msg] of cases) {
       const r = await call(handle, "POST", Q, body);
@@ -216,33 +202,18 @@ describe("signed writes (flagship/app-db-write/v1)", () => {
     expect(queries).toEqual([]);
   });
 
-  it("each order works once, also across a restart", async () => {
-    const path = join(mkdtempSync(join(tmpdir(), "dbw-")), "app-db-writes.json");
-    const a = setup({ ledger: new DbWriteLedger(path, () => NOW) });
-    const body = signed("DELETE FROM notes");
-    expect((await call(a.handle, "POST", Q, body))!.status).toBe(200);
-    const again = await call(a.handle, "POST", Q, body);
-    expect(again!.status).toBe(409);
-    const b = setup({ ledger: new DbWriteLedger(path, () => NOW) });
-    expect((await call(b.handle, "POST", Q, body))!.status).toBe(409);
-    // The same statement signed again (a new issuedAt) is a new order.
-    expect((await call(b.handle, "POST", Q, signed("DELETE FROM notes", { issuedAt: NOW - 500 })))!.status).toBe(200);
-    expect(b.queries).toHaveLength(1);
+  it("a share credential never writes an app's data", async () => {
+    const { handle, queries } = setup({ share: true });
+    const r = await call(handle, "POST", Q, write("DELETE FROM notes"));
+    expect(r!.status).toBe(400);
+    expect(r!.body.code).toBe("share-cannot-write-data");
+    expect(queries).toEqual([]);
   });
 
-  it("the ledger forgets orders once they could never be fresh again", async () => {
-    let t = NOW;
-    const ledger = new DbWriteLedger(null, () => t);
-    expect(await ledger.claim("k")).toBe(true);
-    expect(await ledger.claim("k")).toBe(false);
-    t += 25 * 60_000;
-    expect(await ledger.claim("k")).toBe(true);
-  });
-
-  it("with an admin root pinned, only the admin root signs (the owner IRK no longer does)", async () => {
-    const { handle } = setup({ adminRootPub: adminRoot.publicKey });
-    expect((await call(handle, "POST", Q, signed("DELETE FROM notes", {}, owner)))!.status).toBe(403);
-    expect((await call(handle, "POST", Q, signed("DELETE FROM notes", {}, adminRoot)))!.status).toBe(200);
+  it("a failing statement is the command's failure with the database's words", async () => {
+    const { handle } = setup({ sql: { query: async () => { throw new AppSqlError("relation \"x\" does not exist", "42P01"); } } });
+    const r = await call(handle, "POST", Q, write("DELETE FROM x"));
+    expect(r!.body.code).toBe("sql-failed");
   });
 });
 
@@ -280,6 +251,6 @@ describe("where it is reachable", () => {
     expect(isAppDbPath(`${S}/default/tables/notes/export.csv`)).toBe(true);
     expect(isAppDbPath(Q)).toBe(true);
     expect(isAppDbPath(`${S}/default`)).toBe(false);
-    expect(isAppDbPath("/api/screens/services/harry-notes/access")).toBe(false);
+    expect(isAppDbPath("/api/screens/services/harry--notes/access")).toBe(false);
   });
 });

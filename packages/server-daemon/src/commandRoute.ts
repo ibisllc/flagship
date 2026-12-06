@@ -53,6 +53,8 @@ export interface BoxCommandRouterOptions {
   hooks: () => Pick<BoxCommandGateOptions, "state" | "refresh" | "acceptReceipt"> | null;
   /** The serverId the holder's head names for `serverFqdn`, or null without a head. */
   serverId: () => string | null;
+  /** The DNS name the holder's head gives a serverId (a copy's source and target are named by id), or null. */
+  domainOf?: (serverId: string) => string | null;
   now?: () => number;
   log?: (m: string) => void;
 }
@@ -114,6 +116,33 @@ export class BoxCommandRouter {
     const list = this.reconcilers.get(family) ?? [];
     list.push(r);
     this.reconcilers.set(family, list);
+  }
+
+  /** The DNS name of the server `sid` in the box's effective head, or null. */
+  serverDomainOf(sid: string): string | null {
+    return this.o.domainOf?.(sid) ?? null;
+  }
+
+  /**
+   * The source box of a copy judges the `app.copy` command the target ran, on its own head (Q01 P30b): the same gate,
+   * as the target's server; the command must name THIS box as its `source`. The caller checks the target is who it says.
+   */
+  async verifyCopyAsSource(command: unknown): Promise<{ ok: true; serviceId: string; targetDomain: string; issuedAt: number; nonce: string } | { ok: false; code: string }> {
+    const gate = this.ensureGate();
+    const me = this.o.serverId();
+    if (!gate || !me) return { ok: false, code: "auth-state-unknown" };
+    const w = await gate.witness(command);
+    if (!w.ok) return { ok: false, code: w.code };
+    const p = w.cmd.payload as { ref?: unknown; source?: unknown };
+    if (w.cmd.op !== "app.copy" || p.source !== me || typeof p.ref !== "string") return { ok: false, code: "wrong-server" };
+    const targetDomain = this.serverDomainOf(w.cmd.serverId);
+    if (!targetDomain) return { ok: false, code: "signer-unknown" };
+    return { ok: true, serviceId: p.ref, targetDomain, issuedAt: w.cmd.issuedAt, nonce: w.cmd.nonce };
+  }
+
+  /** The kind (`phone`, `share`, …) of the credential `signer` in the box's effective head, or undefined. */
+  credentialKind(signer: string): string | undefined {
+    return this.o.hooks()?.state()?.head.body.credentials.find((c) => c.id === signer)?.kind;
   }
 
   has(op: string): boolean {

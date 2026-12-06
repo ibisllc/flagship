@@ -1173,6 +1173,21 @@
       "check": "signed-tags",
       "key": "web:flagship/server-restore/v1",
       "reason": "A server waits for its backup on a server.restore command now (Q01 P29c, pq-suites §31.8); the webapp deleted the create-time order. iOS and Android still sign it until P31/P32 and the backups v3 port; then the tag goes."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:app-api-key",
+      "reason": "Q01 P30b: the webapp sends this order as a command now (lib/appCommands.js); the vectors stay for the native ports until their senders move (RESUME §10 \"Q01 P30b\"). Remove with the native canonical forms (P43)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:app-db-write",
+      "reason": "Q01 P30b: the webapp sends this order as a command now (lib/appCommands.js); the vectors stay for the native ports until their senders move (RESUME §10 \"Q01 P30b\"). Remove with the native canonical forms (P43)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:chat-approval",
+      "reason": "Q01 P30b: the webapp sends this order as a command now (lib/appCommands.js); the vectors stay for the native ports until their senders move (RESUME §10 \"Q01 P30b\"). Remove with the native canonical forms (P43)."
     }
   ]
 }

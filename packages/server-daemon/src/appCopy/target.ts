@@ -27,17 +27,15 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import {
   egressSuggestions,
-  parseAppCopyGrant,
   parseAnyManifest,
   parseServiceId,
-  verifyAppCopyGrant,
   verifyInstallService,
   type AppCopyGrant,
+  type Command,
   type Bytes,
   type InstallServiceRequest,
   type PeerPathKind, checkOverlayQuicPeer, overlayAddress, type LanEndpoint, type PunchAnswer, type PunchOffer, punchOfferSha256 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
-import type { SensitiveAuthority } from "../egress/approvals.js";
+import { CommandEffectError, type CommandExecution } from "../commandRoute.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { ServicePlatform } from "../servicePlatform.js";
 import { carriedLineage, parseLineage } from "../appLineage.js";
@@ -74,7 +72,9 @@ export function isAppCopyPath(path: string): boolean {
   return path === COPY_PATH || path === COPIES_PATH;
 }
 
-export interface AppCopyTargetOptions extends SensitiveAuthority {
+export interface AppCopyTargetOptions {
+  /** The DNS name of the server `sid` (a serverId of the account's head), or null. */
+  serverDomainOf: (sid: string) => string | null;
   serverFqdn: string;
   platform: Pick<ServicePlatform, "byServiceId" | "install" | "whenRegistryLoaded">;
   dataProvisioner: { dropCredentials(c: AppDataCredentials): Promise<void> } | null;
@@ -93,8 +93,6 @@ export interface AppCopyTargetOptions extends SensitiveAuthority {
   envStore: AppEnvStore | null;
   access: { importEntry(serviceId: string, e: CopyAccessEntry): Promise<void> } | null;
   egress: { noteCopied(serviceId: string, list: string, declared: ReturnType<typeof egressSuggestions>): Promise<void> } | null;
-  /** Each order starts one copy, remembered across restarts (DbWriteLedger). */
-  ledger: { claim(key: string): Promise<boolean> };
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
   /** `https://<server>` by default. */
   baseUrl?: (server: string) => string;
@@ -131,6 +129,12 @@ const P = { meta: 0.02, fetchStart: 0.05, fetchEnd: 0.8, image: 0.85, start: 0.9
 
 class CopyFailed extends Error {}
 
+/** The `app.copy` command a copy runs under, and its nonce (what the source and the fetch envelope name). */
+export interface CopyOrder {
+  nonce: string;
+  command: Command;
+}
+
 /** How one copy reaches its source: the transport's route (docs/overlay-network.md §4.4). */
 interface Route {
   peer: PeerRoute;
@@ -153,25 +157,18 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   const baseUrl = opts.baseUrl ?? ((s: string) => `https://${s}`);
   const pollMs = opts.pollMs ?? 2000;
   const lanFetch = opts.lanFetch === undefined ? makeLanFetch() : opts.lanFetch;
-  const authority = {
-    ownerIrkPub: opts.ownerIrkPub,
-    ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-    username: opts.username,
-    ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}),
-  };
   const running = new Set<Promise<void>>();
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string, extra: Record<string, unknown> = {}) => json(status, { error, ...extra });
 
-  async function post(grant: AppCopyGrant, signature: string, part: string, offset: number, route?: Route, offer?: PunchOffer): Promise<Response> {
+  async function post(grant: AppCopyGrant, order: CopyOrder, part: string, offset: number, route?: Route, offer?: PunchOffer): Promise<Response> {
     const issuedAt = now();
     const auth = opts.signAsBox(
       fetchEnvelopeBytes({
         from: opts.serverFqdn,
         to: grant.sourceServer,
         serviceId: grant.serviceId,
-        grantIssuedAt: grant.issuedAt,
-        grantSignature: signature,
+        commandNonce: order.nonce,
         part,
         offset,
         issuedAt,
@@ -182,7 +179,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
     const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS, ...(offer ? { punch: offer } : {}) }),
+      body: JSON.stringify({ from: opts.serverFqdn, command: order.command, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS, ...(offer ? { punch: offer } : {}) }),
       signal: AbortSignal.timeout(5 * 60_000),
     };
     if (!route) return fetchImpl(url, init);
@@ -196,7 +193,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   }
 
   /** Punch toward the source and dial it over QUIC; the loopback endpoint that reaches it, or null (no wait beyond the window). */
-  async function udpEndpoint(grant: AppCopyGrant, signature: string): Promise<LanEndpoint | null> {
+  async function udpEndpoint(grant: AppCopyGrant, order: CopyOrder): Promise<LanEndpoint | null> {
     if (!opts.overlay || !lanFetch || !opts.resolveSourceKey) return null;
     try {
       const offer = await opts.overlay.makeOffer();
@@ -204,7 +201,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       const key = await opts.resolveSourceKey(grant.sourceServer);
       if (!key) return null;
       const keyHex = toHex(key);
-      const res = await post(grant, signature, "punch", 0, undefined, offer);
+      const res = await post(grant, order, "punch", 0, undefined, offer);
       if (res.status !== 200) return null;
       const answer = (await res.json()) as unknown;
       return await opts.overlay.dial(answer, offer, keyHex, (a) =>
@@ -234,10 +231,10 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
     return `the source server answered ${res.status}`;
   }
 
-  async function fetchMeta(grant: AppCopyGrant, signature: string): Promise<CopyMeta> {
+  async function fetchMeta(grant: AppCopyGrant, order: CopyOrder): Promise<CopyMeta> {
     const deadline = now() + (opts.prepareTimeoutMs ?? 60 * 60_000);
     for (;;) {
-      const res = await post(grant, signature, "meta", 0);
+      const res = await post(grant, order, "meta", 0);
       if (res.status === 200) return validMeta((await res.json()) as unknown, grant);
       if (res.status !== 202) throw new CopyFailed(await refusal(res));
       await res.body?.cancel().catch(() => {});
@@ -286,7 +283,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   /** Fetch a part into `path`, APP_COPY_PARALLEL chunks at a time, and check it whole. */
   async function download(
     grant: AppCopyGrant,
-    signature: string,
+    order: CopyOrder,
     part: CopyMeta["parts"][number],
     path: string,
     onBytes: (n: number) => void,
@@ -299,7 +296,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       const fetchRange = async (start: number): Promise<void> => {
         const end = Math.min(start + APP_COPY_CHUNK_BYTES, part.bytes);
         for (let offset = start; offset < end; ) {
-          const res = await post(grant, signature, part.name, offset, route);
+          const res = await post(grant, order, part.name, offset, route);
           if (res.status !== 200) throw new CopyFailed(await refusal(res));
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length === 0 || offset + buf.length > end) throw new CopyFailed(`the source server sent a bad piece of ${part.name}`);
@@ -344,20 +341,20 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
     await opts.store.update(rec.copyId, { held: { ...held } });
   }
 
-  async function run(rec: CopyRecord, grant: AppCopyGrant, signature: string): Promise<void> {
+  async function run(rec: CopyRecord, grant: AppCopyGrant, order: CopyOrder): Promise<void> {
     const dir = join(opts.workDir, rec.copyId);
     const held: CopyHeld = {};
     let installed = false;
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       opts.store.setProgress(rec.copyId, P.meta);
-      const meta = await fetchMeta(grant, signature);
+      const meta = await fetchMeta(grant, order);
       const manifest = JSON.parse(meta.manifestJson) as { name?: unknown; runtime: { image: string }; network?: Parameters<typeof egressSuggestions>[0] };
       const appName = typeof manifest.name === "string" ? manifest.name : rec.appName;
       await opts.store.update(rec.copyId, { appName });
 
       const own = opts.ownLanAddresses?.() ?? [];
-      const udp = await udpEndpoint(grant, signature);
+      const udp = await udpEndpoint(grant, order);
       // The source is one of the owner's servers (the owner's signed order names both): it may see this box's address.
       const peer: PeerRoute = openPeerRoute({
         trust: "own",
@@ -379,13 +376,13 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       opts.store.setProgress(rec.copyId, P.fetchStart);
       for (const [i, part] of meta.parts.entries()) {
         const path = join(dir, `part-${i}`);
-        await download(grant, signature, part, path, (n) => {
+        await download(grant, order, part, path, (n) => {
           got += n;
           opts.store.setProgress(rec.copyId, P.fetchStart + (P.fetchEnd - P.fetchStart) * (total > 0 ? got / total : 1));
         }, route);
         files.set(part.name, await decoded(part, path));
       }
-      void post(grant, signature, "done", 0, route).then(
+      void post(grant, order, "done", 0, route).then(
         (r) => r.body?.cancel().catch(() => {}),
         () => {},
       );
@@ -532,33 +529,21 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
     if (held.image) await opts.ops.removeImage(held.image).catch(() => {});
   }
 
-  async function postCopy(req: HttpRequest): Promise<HttpResponse> {
-    let body: { grant?: unknown; signature?: unknown };
-    try {
-      body = JSON.parse(req.body.toString("utf8")) as typeof body;
-    } catch {
-      return err(400, "invalid json");
-    }
-    const grant = parseAppCopyGrant(body?.grant);
-    if (!grant) return err(400, "malformed grant");
-    if (typeof body.signature !== "string") return err(400, "signature required");
-    const sig = fromHex(body.signature);
-    if (!sig || sig.length !== 64) return err(400, "invalid signature hex");
-    if (!parseServiceId(grant.serviceId)) return err(400, "bad service id");
-    if (grant.sourceServer === grant.targetServer) return err(400, "the source and the target are the same server");
-    if (grant.targetServer !== opts.serverFqdn) return err(403, "the order is for a different server");
-    if (!sameAccount(grant.sourceServer, opts.serverFqdn)) return err(403, "the source isn't one of this account's servers");
-    if (Math.abs(now() - grant.issuedAt) > COPY_GRANT_MAX_SKEW_MS) return err(403, "the order is stale: sign it again");
-    if (!authorizeSensitiveOrder({ ...authority, order: grant, signature: sig, verify: verifyAppCopyGrant })) {
-      return err(403, "invalid signature");
-    }
-    if (opts.platform.byServiceId(grant.serviceId)) return err(409, "the app is already on this server");
-    if (opts.store.active(grant.serviceId)) return err(409, "the app is already being copied here");
-    const signature = body.signature.toLowerCase();
-    if (!(await opts.ledger.claim(`${grant.sourceServer}|${grant.serviceId}|${grant.issuedAt}|${signature}`))) {
-      return err(409, "this signed order was already used: sign it again");
-    }
-    const id = parseServiceId(grant.serviceId)!;
+  /**
+   * `app.copy`: the owner's command, already verified by this box's command gate (credential, `order:apps`, receipt,
+   * window), starts one copy and answers at once with its id; the progress is polled from `GET .../copy`.
+   */
+  async function beginCopy(cmd: Command): Promise<{ copyId: string }> {
+    const p = cmd.payload as { ref: string; source: string };
+    const sourceServer = opts.serverDomainOf(p.source);
+    if (!sourceServer) throw new CommandEffectError("unknown-source", "the source isn't one of this account's servers");
+    const grant: AppCopyGrant = { sourceServer, targetServer: opts.serverFqdn, serviceId: p.ref, issuedAt: cmd.issuedAt };
+    const id = parseServiceId(grant.serviceId);
+    if (!id) throw new CommandEffectError("bad-ref", "bad service id");
+    if (grant.sourceServer === grant.targetServer) throw new CommandEffectError("same-server", "the source and the target are the same server");
+    if (!sameAccount(grant.sourceServer, opts.serverFqdn)) throw new CommandEffectError("foreign-source", "the source isn't one of this account's servers");
+    if (opts.platform.byServiceId(grant.serviceId)) throw new CommandEffectError("already-here", "the app is already on this server");
+    if (opts.store.active(grant.serviceId)) throw new CommandEffectError("already-copying", "the app is already being copied here");
     const rec: CopyRecord = {
       copyId: randomBytes(12).toString("hex"),
       serviceId: grant.serviceId,
@@ -569,10 +554,10 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       startedAt: now(),
     };
     await opts.store.create(rec);
-    const p = run(rec, grant, signature);
-    running.add(p);
-    void p.finally(() => running.delete(p));
-    return json(202, { copyId: rec.copyId });
+    const p2 = run(rec, grant, { nonce: cmd.nonce, command: cmd });
+    running.add(p2);
+    void p2.finally(() => running.delete(p2));
+    return { copyId: rec.copyId };
   }
 
   function view(r: CopyRecord) {
@@ -591,13 +576,17 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   }
 
   return {
+    /** The executor of `app.copy` (registered on the box command router). */
+    async execute(cmd: Command): Promise<CommandExecution> {
+      return { outcome: await beginCopy(cmd) };
+    },
+
     /** Runs behind the paired-session gate (screensHttp). */
     async handle(path: string, method: string, req: HttpRequest, ctx: { companion: boolean }): Promise<HttpResponse | null> {
       if (!isAppCopyPath(path)) return null;
       if (ctx.companion) {
         return err(403, "companion sessions can't copy apps: open your owner app", { code: "companion-write-not-allowed" });
       }
-      if (path === COPY_PATH) return method === "POST" ? postCopy(req) : err(405, "method not allowed");
       if (method !== "GET") return err(405, "method not allowed");
       return json(200, { copies: opts.store.list().map(view) });
     },

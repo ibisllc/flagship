@@ -2,40 +2,28 @@
  * Live apps' access lists (docs/ai-privacy-and-staging.md §3a) and the
  * requests the box records when an app is denied a host no rule matched.
  *
- * Each list is kept WITH the owner signature that authorizes it, sealed under
- * the SWK in `<dataDir>/data/app-access.sealed`, and re-verified at every
- * load: a list whose signature no longer verifies under the box's current
- * sensitive-order authority is dropped (that app is back to everything
- * denied). Two kinds of authority are accepted:
- *   - v2: a `flagship/app-access/v1` grant over the list's SHA-256;
- *   - v1: a `flagship/app-egress/v1` grant (older apps, and approvals from
- *     before access lists), whose hosts become `allow` lines above the
- *     default list. A v1 `app-egress.sealed` file is migrated on first load.
+ * Each list is the owner's `app.access-list` (or `app.egress`) command, which the box command gate verified
+ * (credential, `order:apps` permission, head receipt, window) before the executor in `approvals.ts` put the list here
+ * (Q01 P30b, pq-suites §29.5). It is sealed under the SWK in `<dataDir>/data/app-access.sealed`; a list that no longer
+ * parses is dropped on load (that app is back to everything denied).
  *
- * Requests are box state, not owner decisions, so they carry no signature;
+ * Requests are box state, not owner decisions, so they carry no command;
  * they're sealed too because the hosts an app tries are private. So are
  * drafts ("Suggested lists"): the list with an `allow` line on top for each
  * host the manifest's `network.egress` suggests that the list doesn't
- * decide yet. A draft opens nothing until the owner signs it as a list.
+ * decide yet. A draft opens nothing until the owner sends it as a list.
  */
-import { readFile, rename } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { keepCorruptAside, writeFileDurable } from "../durableFile.js";
 import {
   DEFAULT_ACCESS_LIST,
-  accessListFromEgressHosts,
   accessListSha256,
   checkAccessTarget,
   decideAccess,
   normalizeAccessList,
   parseAccessList,
-  parseAppAccessGrant,
-  parseAppEgressGrant,
-  parseServerShareGrant,
   type AccessRule,
-  type AppAccessGrant,
-  type AppEgressGrant,
   type EgressSuggestion,
-  type ServerShareGrant,
 } from "@flagship/protocol";
 import type { SwkOps } from "../keyCustodian.js";
 
@@ -57,23 +45,9 @@ export interface AccessDraft {
   createdAt: number;
 }
 
-/** The owner-signed share that let another account sign a list (docs/share-a-server.md §5.2). */
-export interface ShareSignerChain {
-  grant: ServerShareGrant;
-  signature: string;
-  /** How the member key moved since the grant's key (the member changed their account key); the last key signs. */
-  rollovers?: unknown[];
-}
-
-export type StoredAccessAuthority =
-  | { v: 2; grant: AppAccessGrant; signature: string; by?: ShareSignerChain }
-  | { v: 1; grant: AppEgressGrant; signature: string };
-
-export interface AccessAuthorizer {
-  v2(grant: AppAccessGrant, sig: Uint8Array): boolean;
-  v1(grant: AppEgressGrant, sig: Uint8Array): boolean;
-  /** A list signed by another account's per-share key, under the owner's manage-level share. */
-  v2ByShare(grant: AppAccessGrant, sig: Uint8Array, by: ShareSignerChain): boolean;
+/** When the command that set a list was issued (the gate's own journal keeps the rest). */
+export interface StoredAccessAuthority {
+  issuedAt: number;
 }
 
 interface Entry {
@@ -108,8 +82,6 @@ const SAVE_DEBOUNCE_MS = 2000;
 const PRIVATE_SUFFIXES = [".local", ".localdomain", ".internal", ".lan", ".home", ".arpa", ".invalid", ".localhost"];
 
 export interface AppAccessStoreOptions {
-  /** The v1 `app-egress.sealed` file to migrate from when the v2 file is absent. */
-  legacyPath?: string | null;
   now?: () => number;
 }
 
@@ -149,22 +121,19 @@ export class AppAccessStore {
     this.now = opts.now ?? (() => Date.now());
   }
 
-  /**
-   * Load, keeping only lists that still verify. Returns how many were
-   * dropped and how many v1 approvals were migrated.
-   */
-  async load(auth: AccessAuthorizer, serverDomain: string): Promise<{ dropped: number; migrated: number }> {
-    if (!this.path || !this.swk) return { dropped: 0, migrated: 0 };
+  /** Load, keeping only lists that still parse. Returns how many were dropped. */
+  async load(): Promise<{ dropped: number }> {
+    if (!this.path || !this.swk) return { dropped: 0 };
     let raw: unknown;
     try {
       raw = await this.readSealed(this.path);
     } catch (e) {
       // Closed (no app reaches the internet); set aside so the next save
-      // doesn't overwrite the owner's signed lists.
+      // doesn't overwrite the owner's lists.
       await keepCorruptAside(this.path, e, "No app can reach the internet until you approve its hosts again.");
       throw e;
     }
-    if (raw === null) return this.migrateLegacy(auth, serverDomain);
+    if (raw === null) return { dropped: 0 };
     const parsed = raw as {
       lists?: unknown;
       requests?: Record<string, unknown>;
@@ -177,8 +146,8 @@ export class AppAccessStore {
     this.entries.clear();
     this.apps.clear();
     for (const rawEntry of Array.isArray(parsed.lists) ? parsed.lists : []) {
-      const e = rawEntry as { serviceId?: unknown; list?: unknown; auth?: { v?: unknown; grant?: unknown; signature?: unknown; by?: unknown } };
-      const entry = typeof e.serviceId === "string" ? this.verifyEntry(e.serviceId, e.list, e.auth, auth, serverDomain) : null;
+      const e = rawEntry as { serviceId?: unknown; list?: unknown; auth?: { issuedAt?: unknown } };
+      const entry = typeof e.serviceId === "string" ? this.checkEntry(e.list, e.auth) : null;
       if (!entry) {
         dropped++;
         continue;
@@ -216,30 +185,7 @@ export class AppAccessStore {
     if (Array.isArray(parsed.alerts?.recent)) {
       this.recentAlerts = (parsed.alerts!.recent as unknown[]).filter((t): t is number => typeof t === "number");
     }
-    return { dropped, migrated: 0 };
-  }
-
-  private async migrateLegacy(auth: AccessAuthorizer, serverDomain: string): Promise<{ dropped: number; migrated: number }> {
-    const legacy = this.opts.legacyPath;
-    if (!legacy) return { dropped: 0, migrated: 0 };
-    const raw = (await this.readSealed(legacy)) as { grants?: unknown } | null;
-    if (raw === null) return { dropped: 0, migrated: 0 };
-    let dropped = 0;
-    let migrated = 0;
-    for (const rawGrant of Array.isArray(raw.grants) ? raw.grants : []) {
-      const r = rawGrant as { grant?: { serviceId?: unknown }; signature?: unknown };
-      const id = typeof r.grant?.serviceId === "string" ? r.grant.serviceId : null;
-      const entry = id ? this.verifyEntry(id, undefined, { v: 1, grant: r.grant, signature: r.signature }, auth, serverDomain) : null;
-      if (!entry || !id) {
-        dropped++;
-        continue;
-      }
-      this.entries.set(id, entry);
-      migrated++;
-    }
-    await this.save();
-    await rename(legacy, `${legacy}.migrated`).catch(() => {});
-    return { dropped, migrated };
+    return { dropped };
   }
 
   private async readSealed(path: string): Promise<unknown | null> {
@@ -256,41 +202,12 @@ export class AppAccessStore {
     return JSON.parse(Buffer.from(plain).toString("utf8")) as unknown;
   }
 
-  private verifyEntry(
-    serviceId: string,
-    list: unknown,
-    a: { v?: unknown; grant?: unknown; signature?: unknown; by?: unknown } | undefined,
-    auth: AccessAuthorizer,
-    serverDomain: string,
-  ): Entry | null {
-    if (!a || typeof a.signature !== "string") return null;
-    const sig = hexToBytes(a.signature);
-    if (!sig || sig.length !== 64) return null;
-    if (a.v === 2) {
-      const g = parseAppAccessGrant(a.grant);
-      if (!g || g.serviceId !== serviceId || g.serverDomain !== serverDomain || typeof list !== "string") return null;
-      if (normalizeAccessList(list) !== list || accessListSha256(list) !== g.listSha256) return null;
-      const parsed = parseAccessList(list);
-      if (parsed.errors.length > 0) return null;
-      if (a.by !== undefined) {
-        const b = a.by as { grant?: unknown; signature?: unknown; rollovers?: unknown };
-        const share = parseServerShareGrant(b?.grant);
-        if (!share || typeof b.signature !== "string") return null;
-        if (b.rollovers !== undefined && !Array.isArray(b.rollovers)) return null;
-        const by: ShareSignerChain = { grant: share, signature: b.signature, ...(Array.isArray(b.rollovers) && b.rollovers.length ? { rollovers: b.rollovers } : {}) };
-        if (!auth.v2ByShare(g, sig, by)) return null;
-        return { list, rules: parsed.rules, auth: { v: 2, grant: g, signature: a.signature, by } };
-      }
-      if (!auth.v2(g, sig)) return null;
-      return { list, rules: parsed.rules, auth: { v: 2, grant: g, signature: a.signature } };
-    }
-    if (a.v === 1) {
-      const g = parseAppEgressGrant(a.grant);
-      if (!g || g.serviceId !== serviceId || g.serverDomain !== serverDomain || !auth.v1(g, sig)) return null;
-      const derived = accessListFromEgressHosts(g.hosts);
-      return { list: derived, rules: parseAccessList(derived).rules, auth: { v: 1, grant: g, signature: a.signature } };
-    }
-    return null;
+  private checkEntry(list: unknown, a: { issuedAt?: unknown } | undefined): Entry | null {
+    if (typeof list !== "string" || typeof a?.issuedAt !== "number") return null;
+    if (normalizeAccessList(list) !== list) return null;
+    const parsed = parseAccessList(list);
+    if (parsed.errors.length > 0) return null;
+    return { list, rules: parsed.rules, auth: { issuedAt: a.issuedAt } };
   }
 
   /** The list the box enforces (the default list until the owner signs one). */
@@ -306,12 +223,8 @@ export class AppAccessStore {
     return this.entries.get(serviceId)?.auth ?? null;
   }
 
-  heldIssuedAt(serviceId: string): number | null {
-    return this.entries.get(serviceId)?.auth.grant.issuedAt ?? null;
-  }
-
-  /** Apply a verified list. Requests the list now answers go away, and so does a draft. */
-  async putSigned(serviceId: string, list: string, auth: StoredAccessAuthority): Promise<void> {
+  /** Apply the list of a command the gate verified. Requests the list now answers go away, and so does a draft. */
+  async putList(serviceId: string, list: string, auth: StoredAccessAuthority): Promise<void> {
     const rules = parseAccessList(list).rules;
     this.entries.set(serviceId, { list, rules, auth });
     const a = this.apps.get(serviceId);
@@ -541,7 +454,7 @@ export class AppAccessStore {
       v: 2,
       lists: [...this.entries.entries()].map(([serviceId, e]) => ({
         serviceId,
-        ...(e.auth.v === 2 ? { list: e.list } : {}),
+        list: e.list,
         auth: e.auth,
       })),
       requests: Object.fromEntries([...this.apps.entries()].map(([id, a]) => [id, [...a.pending.values()]])),

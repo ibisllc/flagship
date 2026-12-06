@@ -120,10 +120,10 @@ const TABLE: Record<string, CommandOpSpec> = {
   "app.env": op("server", "order:apps", R, "F", { ref, name: { t: "env-name" }, change: { t: "enum", v: ["set", "unset"] }, "valueHash?": h32 }),
   "app.copy": op("server", "order:apps", R, "F", { ref, source: sid }),
   "app.egress": op("server", "order:apps", R, "F", HOST_LISTS),
-  "app.access-list": op("server", "order:apps", R, "F", HOST_LISTS),
-  "app.api-key-create": op("server", "order:apps", R, "F", { ref, keyId: id16, scope: { t: "enum", v: ["read", "write"] } }),
+  "app.access-list": op("server", "order:apps", R, "F", { ...HOST_LISTS, "listDigest?": h32 }),
+  "app.api-key-create": op("server", "order:apps", R, "F", { ref, keyId: id16, scope: { t: "enum", v: ["read", "write"] }, "label?": { t: "str", max: 256 }, "expiresAt?": uint }),
   "app.api-key-revoke": op("server", "order:apps", R, "-", { ref, keyId: id16 }),
-  "app.db-write": op("server", "order:apps", R, "F", { ref, statementDigest: h32 }),
+  "app.db-write": op("server", "order:apps", R, "F", { ref, statementDigest: h32, store: { t: "str", max: 64 } }),
   "app.chat-approval": op("server", "order:apps", R, "F", { ref, sender: h32, decision: { t: "enum", v: ["allow", "always", "deny", "revoke"] } }, {
     routineWhen: { field: "decision", values: ["deny", "revoke"] },
   }),

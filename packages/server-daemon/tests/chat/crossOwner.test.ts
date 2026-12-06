@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chatWireBodySha256, ed, signChatApproval, signChatWire } from "@flagship/protocol";
 import { ChatHarness, appKey, type ApprovalRequest } from "../../src/chat/index.js";
 import { buildChatApprovalsHttp } from "../../src/chat/approvals.js";
+import { chatApprovalExecutor, chatRequestDigest } from "../../src/chat/approvalCommands.js";
 import { buildCrossOwnerChat, type CrossOwnerChat } from "../../src/chat/system.js";
 import { CHAT_WIRE_PATH, chatAppHost } from "../../src/chat/wire.js";
 import type { ChatPeerDirectory } from "../../src/chat/peerDirectory.js";
@@ -196,29 +197,24 @@ describe("chat between two owners' boxes, addressed by the app's name", () => {
     expect(await alice.cross.gate({ ...other, path: "/index.html" } as HttpRequest, "alice--chess")).toBeNull(); // the app's own paths pass through
   });
 
-  it("an answer that lets contact in must be signed by the owner", async () => {
+  it("an answer that lets contact in is an app.chat-approval command, matched to the held request by its digest", async () => {
     const w = world();
     const alice = w.mk("home.alice.flagship.services", "alice", 1, [CHESS]);
     const carol = w.mk("home.carol.flagship.services", "carol", 2, [CLUB]);
     alice.harness.listen(CHESS, { originScope: "all-accounts", ownedInstanceScope: "this-server" });
     await contact(carol, "hi");
-    const owner = new Uint8Array(32).fill(9);
-    const http = buildChatApprovalsHttp({
-      serverDomain: alice.domain, harness: alice.harness,
-      authority: () => ({ username: "alice", ownerIrkPub: ed.getPublicKey(owner) }),
-    });
+    const http = buildChatApprovalsHttp({ harness: alice.harness });
     const list = JSON.parse((await http("/api/screens/chat/requests", "GET", {} as HttpRequest))!.body as string);
     expect(list.requests).toMatchObject([{ kind: "incoming", claimedSender: CLUB, receiverApp: CHESS }]);
+    expect(await http("/api/screens/chat/answer", "POST", { body: Buffer.from("{}") } as HttpRequest)).toBeNull();
     const requestId = list.requests[0].requestId as string;
-    const answer = (sig: Uint8Array) => http("/api/screens/chat/answer", "POST", { body: Buffer.from(JSON.stringify({ requestId, kind: "incoming", decision: "allow", issuedAt: Date.now(), signature: hex(sig) })) } as HttpRequest);
-    const wrong = signChatApproval({ serverDomain: alice.domain, requestId, kind: "incoming", decision: "deny", issuedAt: Date.now() }, (m) => ed.sign(m, owner));
-    expect((await answer(wrong))?.status).toBe(403);
-    expect((await answer(new Uint8Array(64)))?.status).toBe(403);
+    const exec = chatApprovalExecutor({ harness: () => alice.harness });
+    const cmd = (payload: Record<string, unknown>) => ({ payload }) as never;
+    const ref = `${CHESS.author}--${CHESS.slug}`;
+    await expect(exec(cmd({ ref, sender: chatRequestDigest("someone-else"), decision: "allow" }))).rejects.toMatchObject({ code: "request-gone" });
+    await expect(exec(cmd({ ref: "nobody--chess", sender: chatRequestDigest(requestId), decision: "allow" }))).rejects.toMatchObject({ code: "request-gone" });
     expect(alice.harness.poll(CHESS)).toEqual([]);
-    const issuedAt = Date.now();
-    const good = signChatApproval({ serverDomain: alice.domain, requestId, kind: "incoming", decision: "allow", issuedAt }, (m) => ed.sign(m, owner));
-    const ok = await http("/api/screens/chat/answer", "POST", { body: Buffer.from(JSON.stringify({ requestId, kind: "incoming", decision: "allow", issuedAt, signature: hex(good) })) } as HttpRequest);
-    expect(ok?.status).toBe(200);
+    await exec(cmd({ ref, sender: chatRequestDigest(requestId), decision: "allow" }));
     expect(alice.harness.poll(CHESS)).toMatchObject([{ type: "message", envelope: { body: "hi" } }]);
   });
 });

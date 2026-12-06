@@ -8,33 +8,27 @@
  *   GET  /api/screens/services/:id/db/:store/tables/:table?offset&limit → { columns:[{name, type}], rows, total }
  *   GET  /api/screens/services/:id/db/:store/tables/:table/export.csv  → text/csv
  *   POST /api/screens/services/:id/db/:store/query  { sql }           → { command, columns, rows, rowCount, truncated }  (READ ONLY)
- *   POST …/query  { sql, grant:{serverDomain, serviceId, store, sqlSha256, issuedAt}, signature }  → the same, read-write
+ *   POST …/query  { sql, command, receipt? }  → the same, read-write (`app.db-write`)
  *
  * Everything runs as the app's own Postgres role (from its stored
  * credentials, never the admin), with a 15 s statement timeout and at most
- * 1000 rows returned. A write needs the owner's signed
- * `flagship/app-db-write/v1` order, checked under the box's sensitive-order
- * authority like every other signed order, at most 10 minutes old, and good
- * for one use. Companion sessions get 403 (screensHttp denies them before
+ * 1000 rows returned. A write is the owner's `app.db-write` command (Q01 P30b, pq-suites §29.5): the box command gate
+ * has verified the credential, its `order:apps` permission, a head receipt and the window and runs it once; the
+ * statement rides beside it (the signed payload carries its SHA-256) and the executor runs it and hands the rows
+ * back to the one request that sent it (never stored). Companion sessions get 403 (screensHttp denies them before
  * this handler runs).
  */
-import { readFile } from "node:fs/promises";
-import { writeFileDurable } from "../durableFile.js";
-import { appDbSqlSha256, parseAppDbWriteGrant, verifyAppDbWriteGrant } from "@flagship/protocol";
-import { shareCallerOf } from "../shares/sharesHttp.js";
-import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
+import { appDbSqlSha256, type Command } from "@flagship/protocol";
+import { CommandEffectError, commandStatus, type CommandBeside, type CommandExecution } from "../commandRoute.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
-import type { SensitiveAuthority } from "../egress/approvals.js";
-import { hexToBytes } from "../egress/accessStore.js";
 import type { AppDataCredentials } from "./provisioner.js";
-import { AppSqlError, ExportTooLargeError, NoSuchTableError, type AppSqlRunner } from "./appSql.js";
+import { AppSqlError, ExportTooLargeError, NoSuchTableError, type SqlResult, type AppSqlRunner } from "./appSql.js";
 
 export const OWNER_DB_TIMEOUT_MS = 15_000;
 export const OWNER_DB_MAX_ROWS = 1000;
 export const OWNER_DB_DEFAULT_LIMIT = 100;
 export const OWNER_DB_MAX_SQL_BYTES = 256 * 1024;
 export const OWNER_DB_EXPORT_MAX_BYTES = 64 * 1024 * 1024;
-export const DB_WRITE_MAX_SKEW_MS = 10 * 60_000;
 
 const J = { "content-type": "application/json" } as const;
 const DB_RE = /^\/api\/screens\/services\/([^/]+)\/db$/;
@@ -46,67 +40,64 @@ export function isAppDbPath(path: string): boolean {
   return DB_RE.test(path) || TABLE_RE.test(path) || EXPORT_RE.test(path) || QUERY_RE.test(path);
 }
 
-/**
- * Each signed write order works once. The key is the order itself (service,
- * store, statement hash, issuedAt); it is remembered past the freshness
- * window, on disk when a path is given, so a restart can't reopen it.
- */
-export class DbWriteLedger {
-  private used = new Map<string, number>();
-  private loading: Promise<void> | null = null;
-  private chain: Promise<void> = Promise.resolve();
-
-  constructor(
-    private readonly path: string | null,
-    private readonly now: () => number = () => Date.now(),
-    private readonly keepMs = 2 * DB_WRITE_MAX_SKEW_MS + 60_000,
-  ) {}
-
-  private load(): Promise<void> {
-    this.loading ??= (async () => {
-      if (!this.path) return;
-      try {
-        const raw = JSON.parse(await readFile(this.path, "utf8")) as { used?: Record<string, unknown> };
-        for (const [k, t] of Object.entries(raw.used ?? {})) if (typeof t === "number") this.used.set(k, t);
-      } catch {
-        /* none yet */
-      }
-    })();
-    return this.loading;
+/** The rows a write statement returned: the reply of that one run, held until its request takes it, never stored. */
+export class DbWriteHandOver {
+  private readonly held = new Map<string, SqlResult>();
+  put(opId: string, r: SqlResult): void {
+    this.held.set(opId, r);
+    if (this.held.size > 32) this.held.delete(this.held.keys().next().value!);
   }
-
-  /** True the first time `key` is claimed (within the keep window). */
-  async claim(key: string): Promise<boolean> {
-    await this.load();
-    const t = this.now();
-    for (const [k, at] of this.used) if (at < t - this.keepMs) this.used.delete(k);
-    if (this.used.has(key)) return false;
-    this.used.set(key, t);
-    await this.save();
-    return true;
-  }
-
-  private save(): Promise<void> {
-    const path = this.path;
-    if (!path) return Promise.resolve();
-    const body = JSON.stringify({ used: Object.fromEntries(this.used) });
-    const next = this.chain.then(async () => {
-      await writeFileDurable(path, body);
-    });
-    this.chain = next.catch(() => {});
-    return next;
+  take(opId: string): SqlResult | undefined {
+    const r = this.held.get(opId);
+    this.held.delete(opId);
+    return r;
   }
 }
 
-export interface OwnerDbHttpOptions extends SensitiveAuthority {
-  /** The box FQDN every write order must name. */
-  serverDomain: string;
+export interface DbWriteOptions {
   /** An installed service's data credentials; null when it isn't installed. */
   app: (serviceId: string) => { data: AppDataCredentials | null } | null;
   sql: AppSqlRunner;
-  ledger?: DbWriteLedger;
-  now?: () => number;
+  handOver: DbWriteHandOver;
+  /** True when the command's signer is a share credential (shares never write an app's data). */
+  signerIsShare?: (signer: string) => boolean;
   log?: (m: string) => void;
+}
+
+/** `app.db-write`: the statement rides as the command's attachment (hex of UTF-8); its digest is signed. */
+export function appDbWriteExecutor(o: DbWriteOptions) {
+  return async (cmd: Command, beside: CommandBeside): Promise<CommandExecution> => {
+    const p = cmd.payload as { ref: string; store: string; statementDigest: string; opId: string };
+    if (o.signerIsShare?.(cmd.signer)) throw new CommandEffectError("share-cannot-write-data", "another account cannot change this app's data");
+    const a = beside.attachment;
+    if (typeof a !== "string" || a.length % 2 !== 0 || !/^[0-9a-f]*$/.test(a)) throw new CommandEffectError("attachment-missing", "the statement is missing");
+    const sql = Buffer.from(a, "hex").toString("utf8");
+    if (Buffer.byteLength(sql, "utf8") > OWNER_DB_MAX_SQL_BYTES || sql.trim().length === 0) throw new CommandEffectError("bad-statement", "the statement is empty or too long");
+    if (appDbSqlSha256(sql) !== p.statementDigest) throw new CommandEffectError("attachment-mismatch", "the statement is not the one that was signed");
+    const app = o.app(p.ref);
+    if (!app) throw new CommandEffectError("no-such-app", "no such service");
+    const stores = app.data?.postgres ?? {};
+    const cred = Object.prototype.hasOwnProperty.call(stores, p.store) ? stores[p.store] : undefined;
+    if (!cred) throw new CommandEffectError("no-such-store", "no such store");
+    try {
+      const r = await o.sql.query({ pgUrl: cred.url, sql, readOnly: false, multiStatement: true, maxRows: OWNER_DB_MAX_ROWS, timeoutMs: OWNER_DB_TIMEOUT_MS });
+      (o.log ?? (() => {}))(`[db] ${p.ref}/${p.store}: signed statement ran (${r.command || "ok"})`);
+      o.handOver.put(p.opId, r);
+      return { outcome: { command: r.command ?? null } };
+    } catch (e) {
+      if (e instanceof AppSqlError) throw new CommandEffectError("sql-failed", e.message);
+      throw new CommandEffectError("sql-failed", (e as Error).message ?? "database error");
+    }
+  };
+}
+
+export interface OwnerDbHttpOptions {
+  /** An installed service's data credentials; null when it isn't installed. */
+  app: (serviceId: string) => { data: AppDataCredentials | null } | null;
+  sql: AppSqlRunner;
+  handOver: DbWriteHandOver;
+  /** Runs the command through the box command gate (`BoxCommandRouter.submit`). */
+  submit: (command: unknown, beside: CommandBeside) => Promise<{ ok: true; state?: string } | { ok: false; code: string; detail?: string }>;
 }
 
 function decode(s: string): string | null {
@@ -130,18 +121,9 @@ function csvFilename(table: string): string {
 }
 
 export function buildOwnerDbHttp(opts: OwnerDbHttpOptions) {
-  const now = opts.now ?? (() => Date.now());
-  const ledger = opts.ledger ?? new DbWriteLedger(null, now);
-  const log = opts.log ?? (() => {});
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string, extra: Record<string, unknown> = {}): HttpResponse =>
     json(status, { error, ...extra });
-  const authority = {
-    ownerIrkPub: opts.ownerIrkPub,
-    ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-    username: opts.username,
-    ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}),
-  };
 
   function sqlFailure(e: unknown): HttpResponse {
     if (e instanceof NoSuchTableError) return err(404, e.message);
@@ -159,7 +141,7 @@ export function buildOwnerDbHttp(opts: OwnerDbHttpOptions) {
 
   async function postQuery(serviceId: string, store: string, pgUrl: string, req: HttpRequest): Promise<HttpResponse> {
     if (req.body.length > OWNER_DB_MAX_SQL_BYTES + 4096) return err(413, "the statement is too long");
-    let body: { sql?: unknown; grant?: unknown; signature?: unknown };
+    let body: { sql?: unknown; command?: unknown; receipt?: unknown };
     try {
       body = JSON.parse(req.body.toString("utf8")) as typeof body;
     } catch {
@@ -168,44 +150,20 @@ export function buildOwnerDbHttp(opts: OwnerDbHttpOptions) {
     if (typeof body?.sql !== "string" || body.sql.trim().length === 0) return err(400, "sql required");
     const sql = body.sql;
     if (Buffer.byteLength(sql, "utf8") > OWNER_DB_MAX_SQL_BYTES) return err(413, "the statement is too long");
-    let write = false;
-    if (body.grant !== undefined || body.signature !== undefined) {
-      const grant = parseAppDbWriteGrant(body.grant);
-      if (!grant) return err(400, "malformed grant");
-      if (typeof body.signature !== "string") return err(400, "signature required");
-      const sig = hexToBytes(body.signature);
-      if (!sig || sig.length !== 64) return err(400, "invalid signature hex");
-      if (grant.serviceId !== serviceId) return err(400, "the order is for a different app");
-      if (grant.store !== store) return err(400, "the order is for a different store");
-      if (grant.serverDomain !== opts.serverDomain) return err(403, "the order is for a different server");
-      if (grant.sqlSha256 !== appDbSqlSha256(sql)) return err(403, "the statement is not the one that was signed");
-      if (Math.abs(now() - grant.issuedAt) > DB_WRITE_MAX_SKEW_MS) return err(403, "the order is stale: sign it again");
-      // Another account changes data only at manage level with the app-data
-      // opt-in, signing with its per-share key (docs/share-a-server.md §5.5).
-      const share = shareCallerOf(req);
-      if (share) {
-        if (share.level !== "manage" || !share.seeAppData) return err(403, "manage-only");
-        if (!verifyAppDbWriteGrant(grant, sig, Uint8Array.from(Buffer.from(share.memberPubHex, "hex")))) {
-          return err(403, "invalid signature");
-        }
-      } else if (!authorizeSensitiveOrder({ ...authority, order: grant, signature: sig, verify: verifyAppDbWriteGrant })) {
-        return err(403, "invalid signature");
-      }
-      if (!(await ledger.claim(`${grant.serviceId}|${grant.store}|${grant.sqlSha256}|${grant.issuedAt}`))) {
-        return err(409, "this signed order was already used: sign it again");
-      }
-      write = true;
+    if (body.command !== undefined) {
+      const c = body.command as { op?: unknown; payload?: { ref?: unknown; store?: unknown; opId?: unknown; statementDigest?: unknown } } | null;
+      if (!c || c.op !== "app.db-write" || c.payload?.ref !== serviceId || typeof c.payload.opId !== "string") return err(400, "send an app.db-write command for this app");
+      if (c.payload.store !== store) return err(400, "the order is for a different store");
+      if (c.payload.statementDigest !== appDbSqlSha256(sql)) return err(403, "the statement is not the one that was signed");
+      const r = await opts.submit(body.command, { ...(body.receipt !== undefined ? { receipt: body.receipt } : {}), attachment: Buffer.from(sql, "utf8").toString("hex") });
+      if (!r.ok) return json(commandStatus(r), r);
+      if ("state" in r && r.state !== "done") return json(commandStatus(r as never), r);
+      const out = opts.handOver.take(c.payload.opId);
+      if (!out) return json(409, { ok: false, code: "already-ran", error: "This statement already ran. Sign a new order." });
+      return json(200, out);
     }
     try {
-      const r = await opts.sql.query({
-        pgUrl,
-        sql,
-        readOnly: !write,
-        multiStatement: write,
-        maxRows: OWNER_DB_MAX_ROWS,
-        timeoutMs: OWNER_DB_TIMEOUT_MS,
-      });
-      if (write) log(`[db] ${serviceId}/${store}: signed statement ran (${r.command || "ok"})`);
+      const r = await opts.sql.query({ pgUrl, sql, readOnly: true, multiStatement: false, maxRows: OWNER_DB_MAX_ROWS, timeoutMs: OWNER_DB_TIMEOUT_MS });
       return json(200, r);
     } catch (e) {
       return sqlFailure(e);

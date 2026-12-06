@@ -6,8 +6,6 @@
 
 import { $, registerView, show } from "../lib/router.js";
 import { getPodBaseUrl, getSessionToken, screensFetch, ScreensError } from "../lib/api.js";
-import { getSession } from "../lib/state.js";
-import { sensitiveSigner } from "../lib/adminRoot.js";
 import { DB_WRITE_ADMIN_ONLY, canSignAdminOrders } from "../lib/addServerGate.js";
 import { podServerDomain } from "../lib/accessAlerts.js";
 import { toast } from "../lib/toast.js";
@@ -44,16 +42,16 @@ let current = null;
 
 /**
  * Where the page reads and how it signs a write. The owner's own server by
- * default: the paired session, the sensitive-order key, and writes only from
- * a device that can sign admin orders. A server shared with this account
+ * default: the paired session, `app.db-write` commands, and writes only from a
+ * device that can sign admin orders. A server shared with this account
  * ("Can see app data", docs/share-a-server.md §5.5) passes its own: the share
- * session, the per-share key, and writes only at "Can manage".
+ * session, read only.
  * @typedef {{ fetchJson: Function, signer: () => object, writeRefusal: () => string, csvAuth: () => Promise<{base: string, token: string}>, back: () => Promise<void> }} DbSource
  */
 function ownerSource(serviceId) {
   return {
     fetchJson: (path, init) => screensFetch(path, init),
-    signer: () => ({ serverDomain: podServerDomain(), umk: getSession()?.umk ?? null, signWithIrk: sensitiveSigner() }),
+    signer: () => ({ serverDomain: podServerDomain() }),
     writeRefusal: () => (canSignAdminOrders() ? "" : DB_WRITE_ADMIN_ONLY),
     csvAuth: async () => ({ base: getPodBaseUrl(), token: getSessionToken() }),
     back: async () => {
