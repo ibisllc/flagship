@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use flagship_crypto::trust::{BindingWire, Expectation, Role, verify_binding};
+use flagship_crypto::trust::BindingWire;
 use flagship_crypto::tunnel_hello;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -33,19 +33,16 @@ fn run(c: &Value) -> String {
         issued_at: w["issuedAt"].as_u64().unwrap(),
         signature_hex: s(w, "signature"),
     };
-    // The binding is checked as `.com` serves it: under the STK it registered for the name (the wire's own key).
-    let binding = verify_binding(
+    let binding = match tunnel_hello::verify_hello_binding(
         &bw,
-        &Expectation {
-            role: Role::BoxStk,
-            subject_id: s(w, "subjectId"),
-            ed25519_pub_hex: s(w, "ed25519PubHex"),
-            mldsa_pub_hex: None,
-            now: bw.issued_at,
-            min_issued_at: None,
-        },
-    )
-    .unwrap();
+        s(c, "serverId"),
+        s(c, "stkPubHex"),
+        s(c, "digestHex"),
+        c["now"].as_u64().unwrap(),
+    ) {
+        Ok(b) => b,
+        Err(e) => return e.code().to_owned(),
+    };
     match tunnel_hello::verify(
         s(c, "serverId"),
         s(c, "nonceHex"),
@@ -92,4 +89,14 @@ fn malformed_fields_never_reach_a_signature() {
     assert!(tunnel_hello::canonical("Bad Name", key, nonce, 1).is_err());
     assert!(tunnel_hello::canonical("a.b.c", key, &nonce[2..], 1).is_err());
     assert!(tunnel_hello::canonical("a.b.c", "zz", nonce, 1).is_err());
+}
+
+#[test]
+fn the_committed_digest_is_the_sha256_of_the_mldsa_key() {
+    let v = vectors();
+    assert_eq!(
+        tunnel_hello::binding_digest_hex(s(&v["stk"], "mldsaPubHex")).unwrap(),
+        s(&v, "digestHex")
+    );
+    assert!(tunnel_hello::binding_digest_hex("zz").is_err());
 }

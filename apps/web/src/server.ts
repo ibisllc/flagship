@@ -806,8 +806,8 @@ export async function wireMeshRelay(o: {
   blessing: RelayBlessingProvider;
   servicesApex: string;
   mailboxes?: MailboxRegistry | undefined;
-  /** The `box-stk` binding source for the hybrid hello (`comBindingLookup`); without it a version 3 hello is refused. */
-  bindingLookup?: (serverId: string) => Promise<import("@flagship/protocol").PqKeyBindingWire | null>;
+  /** The committed ML-DSA digest for the hybrid hello (`comBindingLookup`); without it a version 3 hello is refused. */
+  bindingLookup?: (serverId: string) => Promise<string | null>;
   tunnelTcpPort?: number;
   host?: string;
   meter?: UsageMeter | undefined;

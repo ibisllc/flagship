@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  tunnelBindingDigestHex,
   bootKeyBindingToWire,
   canonicalDaemonStatusReport,
   canonicalPqKeyBinding,
@@ -21,6 +22,7 @@ import { InMemoryStorage } from "@flagship/storage";
 import { handleGetBootKey, handlePutBootKey } from "../src/bootKeys.js";
 import { handleGetPqKeyBinding, handlePutPqKeyBinding } from "../src/pqKeyBindings.js";
 import { handlePostDaemonStatus } from "../src/podInventory.js";
+import { handleServerLookup } from "../src/serverRegister.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const S = "home.alice.flagship.services";
@@ -132,5 +134,21 @@ describe("daemon-status through the gate", () => {
   it("reads an unknown policy value as strict", async () => {
     const w = await world({ profile: "quantum-ish", rollout: "enforced" });
     expect((await handlePostDaemonStatus(w.status, { request, signature: classical })).body).toMatchObject({ error: "signature refused: strict-requires-hybrid" });
+  });
+});
+
+describe("/api/server/by-domain/:host stkBindingDigest (pq-suites.md §35)", () => {
+  it("commits to the ML-DSA key of a verified binding, and to nothing without one or once revoked", async () => {
+    const w = await world();
+    const deps = { authCodes: w.storage.authCodes, servers: w.storage.servers, pqTrust: w.storage.pqTrust, now: () => T };
+    expect((await handleServerLookup(deps, S)).body).toMatchObject({ stkBindingDigest: null });
+    expect((await handlePutPqKeyBinding(w.pq, S, wire())).status).toBe(200);
+    expect((await handleServerLookup(deps, S)).body).toMatchObject({ stkBindingDigest: tunnelBindingDigestHex(mldsa()) });
+    expect(JSON.stringify((await handleServerLookup(deps, S)).body)).not.toContain(mldsa());
+    // A lookup built without the store (an older caller) serves no digest instead of failing.
+    expect((await handleServerLookup({ authCodes: w.storage.authCodes, servers: w.storage.servers }, S)).body).toMatchObject({ stkBindingDigest: null });
+    const reg = await w.storage.servers.get(S);
+    await w.storage.servers.put({ ...reg!, revokedAt: T });
+    expect((await handleServerLookup(deps, S)).body).toMatchObject({ stkBindingDigest: null });
   });
 });

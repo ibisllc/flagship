@@ -15,9 +15,10 @@ use flagship_crypto::entitlements::{
     ServiceGrant, TunnelHelloV2, cert_id, grant_active_at, grant_authorizes_pod, root_entitlement,
     service_entitlement, service_grant, tunnel_hello_v2, verify,
 };
+use flagship_crypto::tunnel_hello;
 use serde_json::Value;
 
-use crate::hello::{AuthFailure, AuthFuture, EvictFuture, HelloAuthority, ParsedHello};
+use crate::hello::{AuthFailure, AuthFuture, EvictFuture, HelloAuthority, HelloV3, ParsedHello};
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -40,6 +41,12 @@ pub trait Directory: Send + Sync + 'static {
     fn stk<'a>(&'a self, server_id: &'a str, presented: &'a str) -> BoxFut<'a, Option<String>>;
     /// True when this STK has been retired for the pod (graceful decommission). A lookup outage answers `false`.
     fn retired<'a>(&'a self, pod_canonical: &'a str, stk_hex: &'a str) -> BoxFut<'a, bool>;
+    /// SHA-256 (hex) of the ML-DSA key of the server's verified `box-stk` binding, `None` when `.com` holds none
+    /// (or cannot say). A server with a digest speaks hello v3 only. The default knows none: a directory with no
+    /// binding source (the mesh log, until it carries a digest entry) keeps v2 and refuses v3.
+    fn stk_binding_digest<'a>(&'a self, _server_id: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async { None })
+    }
 }
 
 #[derive(Debug)]
@@ -106,7 +113,55 @@ fn grant_of(wire: &Value) -> Option<ServiceGrant> {
 }
 
 impl<D: Directory> DirectoryAuthority<D> {
+    /// Hello v3 (pq-suites.md §35): the registered STK, its committed binding and a hybrid signature; no entitlements.
+    async fn check_v3(&self, h: &ParsedHello, v3: &HelloV3, now_ms: f64) -> Result<Vec<usize>, AuthFailure> {
+        let refuse = |why: &str| fail(why, 1008);
+        let id = h.server_id.to_ascii_lowercase();
+        let presented = h.root_entitlement.pod_pub_key_hex.as_str();
+        let stk = self
+            .dir
+            .stk(&id, presented)
+            .await
+            .ok_or_else(|| refuse("serverId not registered with .com"))?;
+        if !stk.eq_ignore_ascii_case(presented) {
+            return Err(refuse("STK pubkey mismatches the hello's binding"));
+        }
+        let digest = self
+            .dir
+            .stk_binding_digest(&id)
+            .await
+            .ok_or_else(|| refuse("no hybrid binding on file"))?;
+        let now = whole(now_ms.floor()).unwrap_or(0);
+        let binding = tunnel_hello::verify_hello_binding_json(&v3.binding, &id, &stk, &digest, now)
+            .map_err(|e| refuse(&format!("hybrid hello refused: {}", e.code())))?;
+        let issued = whole(h.issued_at).ok_or_else(|| fail("HELLO is not canonically encodable", 1002))?;
+        tunnel_hello::verify(
+            &id,
+            &h.nonce_hex,
+            issued,
+            &stk,
+            "hybrid-ed25519-mldsa65/v1",
+            &v3.signature_hex,
+            Some(&binding),
+            now,
+        )
+        .map_err(|e| refuse(&format!("hybrid hello refused: {}", e.code())))?;
+        Ok(Vec::new())
+    }
+
     async fn check(&self, h: &ParsedHello, now_ms: f64) -> Result<Vec<usize>, AuthFailure> {
+        if let Some(v3) = &h.v3 {
+            return self.check_v3(h, v3, now_ms).await;
+        }
+        // Downgrade rule: a server whose hybrid binding `.com` holds speaks v3 only.
+        if self
+            .dir
+            .stk_binding_digest(&h.server_id.to_ascii_lowercase())
+            .await
+            .is_some()
+        {
+            return Err(fail("hybrid-required", 1008));
+        }
         let root = &h.root_entitlement;
         let malformed = |what: &str| fail(&format!("{what} is not canonically encodable"), 1002);
         let root_canon = root_entitlement(&RootEntitlement {

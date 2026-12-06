@@ -167,7 +167,7 @@ fn safe_uint(v: Option<&Value>) -> Option<u64> {
 }
 
 /// TS `pqKeyBindingFromWire`'s shape check: exactly the seven fields, as a [`BindingWire`].
-fn binding_wire(v: &Value) -> Option<BindingWire<'_>> {
+pub(crate) fn binding_wire(v: &Value) -> Option<BindingWire<'_>> {
     let o: &Map<String, Value> = v.as_object()?;
     let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
     keys.sort_unstable();

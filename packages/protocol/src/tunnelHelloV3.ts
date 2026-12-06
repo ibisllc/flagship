@@ -11,11 +11,13 @@
  * Downgrade rule: once `.com` holds a verified `box-stk` binding for a server, the relay refuses that server's v2
  * hello (`hybrid-required`). A server with no binding on file (an older box) keeps v2 until it publishes one.
  */
+import { sha256 } from "@noble/hashes/sha256";
 import { hex } from "./canonicalBase.js";
 import type { PolicyState } from "./assurancePolicy.js";
 import {
   PqTrustError,
   verifyCriticalSignature,
+  verifyPqKeyBinding,
   type SignatureEnvelope,
   type VerifiedPqKeyBinding,
 } from "./pqTrust.js";
@@ -96,5 +98,29 @@ export function verifyTunnelHelloV3(a: VerifyTunnelHelloV3Args): void {
     });
   } catch (e) {
     throw new TunnelHelloV3Error(e instanceof PqTrustError && (e.code === "no-binding" || e.code === "binding-key-mismatch") ? "hello-binding" : "hello-signature");
+  }
+}
+
+/**
+ * What `.com` (and the relay log) commit to for a server: the SHA-256 of its STK's ML-DSA public key. The hello carries
+ * the binding itself (it verifies under the registered STK); the relay accepts it only when its ML-DSA key is the one
+ * committed, so a box cannot swap in a key `.com` never saw, and the log needs 32 bytes per server, not a key.
+ */
+export function tunnelBindingDigestHex(mldsaPubHex: string): string {
+  if (!/^(?:[0-9a-f]{2})+$/.test(mldsaPubHex)) throw new TunnelHelloV3Error("hello-binding");
+  return hex(sha256(Uint8Array.from(mldsaPubHex.match(/../g)!, (b) => parseInt(b, 16))));
+}
+
+/** The binding a hello carries, verified under the registered STK and checked against the committed digest. */
+export function verifyHelloBinding(
+  wire: unknown,
+  a: { serverId: string; stkEd25519PubHex: string; digestHex: string; now: number },
+): VerifiedPqKeyBinding {
+  try {
+    const b = verifyPqKeyBinding(wire, { role: "box-stk", subjectId: a.serverId, ed25519PubHex: a.stkEd25519PubHex.toLowerCase(), now: a.now });
+    if (tunnelBindingDigestHex(b.mldsaPubHex) !== a.digestHex.toLowerCase()) throw new TunnelHelloV3Error("hello-binding");
+    return b;
+  } catch (e) {
+    throw e instanceof TunnelHelloV3Error ? e : new TunnelHelloV3Error("hello-binding");
   }
 }

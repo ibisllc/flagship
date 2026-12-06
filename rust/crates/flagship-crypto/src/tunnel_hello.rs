@@ -4,9 +4,11 @@
 //! both halves of its STK (hybrid only). Same order of checks and same codes as the TypeScript port.
 
 use crate::trust::{
-    Envelope, PolicyState, Role, VerifiedBinding, hex, verify_critical_signature,
+    BindingWire, Envelope, Expectation, PolicyState, Role, VerifiedBinding, hex,
+    verify_binding, verify_critical_signature,
 };
 use flagship_protocol::parse::parse_lower_hex;
+use sha2::{Digest, Sha256};
 
 pub const TAG: &str = "flagship/tunnel-hello/v3";
 /// How far a hello's clock may be from the relay's.
@@ -116,4 +118,57 @@ pub fn verify(
 #[must_use]
 pub fn canonical_hex(message: &[u8]) -> String {
     hex(message)
+}
+
+/// What `.com` and the relay log commit to for a server: SHA-256 of its STK's ML-DSA public key, lowercase hex.
+///
+/// # Errors
+/// [`HelloError::Binding`] for a key that is not lowercase hex.
+pub fn binding_digest_hex(mldsa_pub_hex: &str) -> Result<String, HelloError> {
+    let key = parse_lower_hex(mldsa_pub_hex, 1, 1 << 16).map_err(|_| HelloError::Binding)?;
+    Ok(hex(&Sha256::digest(&key)))
+}
+
+/// The binding a hello carries: verified under the registered STK, and only for the committed ML-DSA key.
+///
+/// # Errors
+/// [`HelloError::Binding`] for anything that does not verify or whose ML-DSA key is not the committed one.
+pub fn verify_hello_binding(
+    w: &BindingWire<'_>,
+    server_id: &str,
+    stk_ed25519_pub_hex: &str,
+    digest_hex: &str,
+    now: u64,
+) -> Result<VerifiedBinding, HelloError> {
+    let b = verify_binding(
+        w,
+        &Expectation {
+            role: Role::BoxStk,
+            subject_id: server_id,
+            ed25519_pub_hex: &stk_ed25519_pub_hex.to_ascii_lowercase(),
+            mldsa_pub_hex: None,
+            now,
+            min_issued_at: None,
+        },
+    )
+    .map_err(|_| HelloError::Binding)?;
+    if binding_digest_hex(w.mldsa_pub_hex)? != digest_hex.to_ascii_lowercase() {
+        return Err(HelloError::Binding);
+    }
+    Ok(b)
+}
+
+/// [`verify_hello_binding`] for the JSON a hello carries (the TypeScript `pqKeyBindingFromWire` shape).
+///
+/// # Errors
+/// [`HelloError::Binding`] for a malformed wire or any failure of [`verify_hello_binding`].
+pub fn verify_hello_binding_json(
+    wire: &serde_json::Value,
+    server_id: &str,
+    stk_ed25519_pub_hex: &str,
+    digest_hex: &str,
+    now: u64,
+) -> Result<VerifiedBinding, HelloError> {
+    let w = crate::ca_time::binding_wire(wire).ok_or(HelloError::Binding)?;
+    verify_hello_binding(&w, server_id, stk_ed25519_pub_hex, digest_hex, now)
 }

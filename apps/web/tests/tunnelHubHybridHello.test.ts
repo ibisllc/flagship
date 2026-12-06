@@ -12,6 +12,7 @@ import {
   signPqKeyBinding,
   signTunnelHelloV2,
   signTunnelHelloV3,
+  tunnelBindingDigestHex,
   type Keypair,
   type PqKeyBindingWire,
 } from "@flagship/protocol";
@@ -27,17 +28,16 @@ const mldsaSeed = fill(4);
 const stk: Keypair = { privateKey: stkSeed, publicKey: ed.getPublicKey(stkSeed) };
 const hybridSk = new Uint8Array([...stkSeed, ...mldsaSeed]);
 const sign = (purpose: string) => (m: Uint8Array) => hybridSign(hybridSk, purpose, m, { deterministic: true });
+const mldsaPubHex = hex(hybridSigKeygen(stkSeed, mldsaSeed).publicKey.subarray(32));
 const binding = (domain = HOME): PqKeyBindingWire =>
-  signPqKeyBinding(
-    { role: "box-stk", subjectId: domain, ed25519PubHex: hex(stk.publicKey), mldsaPubHex: hex(hybridSigKeygen(stkSeed, mldsaSeed).publicKey.subarray(32)), issuedAt: Date.now() },
-    sign("flagship/pq-key-binding/v1"),
-  );
+  signPqKeyBinding({ role: "box-stk", subjectId: domain, ed25519PubHex: hex(stk.publicKey), mldsaPubHex, issuedAt: Date.now() }, sign("flagship/pq-key-binding/v1"));
+const DIGEST = tunnelBindingDigestHex(mldsaPubHex);
 
-function v3(opts: { issuedAt?: number; purpose?: string; serverId?: string } = {}): Uint8Array {
+function v3(opts: { issuedAt?: number; purpose?: string; serverId?: string; binding?: unknown } = {}): Uint8Array {
   const issuedAt = opts.issuedAt ?? Date.now();
   const nonce = fill(7);
   const env = signTunnelHelloV3({ serverId: opts.serverId ?? HOME, nonce, issuedAt }, hex(stk.publicKey), sign(opts.purpose ?? "flagship/tunnel-hello/v3"));
-  return new TextEncoder().encode(JSON.stringify({ version: 3, serverId: opts.serverId ?? HOME, nonce: hex(nonce), issuedAt, signature: env.signature }));
+  return new TextEncoder().encode(JSON.stringify({ version: 3, serverId: opts.serverId ?? HOME, nonce: hex(nonce), issuedAt, signature: env.signature, binding: "binding" in opts ? opts.binding : binding() }));
 }
 
 async function v2(): Promise<Uint8Array> {
@@ -96,9 +96,9 @@ async function hello(port: number, payload: Uint8Array): Promise<{ ok: boolean; 
   return ack;
 }
 
-const lookups = (withBinding: PqKeyBindingWire | null): TunnelHubOptions => ({
+const lookups = (digest: string | null): TunnelHubOptions => ({
   authLookup: async (id) => (id === HOME ? stk.publicKey : null),
-  bindingLookup: async (id) => (id === HOME ? withBinding : null),
+  bindingLookup: async (id) => (id === HOME ? digest : null),
 });
 
 afterEach(async () => {
@@ -111,7 +111,7 @@ afterEach(async () => {
 
 describe("tunnel hub: the hybrid hello (pq-suites.md §35)", () => {
   it("registers a box that proves itself with both STK keys, with no certificates", async () => {
-    const { port, registry } = await start(lookups(binding()));
+    const { port, registry } = await start(lookups(DIGEST));
     expect((await hello(port, v3())).ok).toBe(true);
     expect(registry.findBySni(HOME)).toBeDefined();
   });
@@ -124,20 +124,30 @@ describe("tunnel hub: the hybrid hello (pq-suites.md §35)", () => {
     expect(registry.findBySni(HOME)).toBeUndefined();
   });
 
+  it("refuses a binding of another ML-DSA key, a missing binding and a binding of another server", async () => {
+    const { port } = await start(lookups(tunnelBindingDigestHex("ab".repeat(1952))));
+    expect((await hello(port, v3())).reason).toMatch(/hello-binding/);
+    await hub?.();
+    await app?.close();
+    const again = await start(lookups(DIGEST));
+    expect((await hello(again.port, v3({ binding: undefined }))).reason).toMatch(/hello-binding/);
+    expect((await hello(again.port, v3({ binding: binding("work.alice.flagship.services") }))).reason).toMatch(/hello-binding/);
+  });
+
   it("refuses a hub that has no binding source (it cannot check one)", async () => {
     const { port } = await start({ authLookup: async () => stk.publicKey });
     expect((await hello(port, v3())).reason).toMatch(/not supported/);
   });
 
   it("refuses a stale hello, a signature under another purpose and another server's name", async () => {
-    const { port } = await start(lookups(binding()));
+    const { port } = await start(lookups(DIGEST));
     expect((await hello(port, v3({ issuedAt: Date.now() - 600_000 }))).ok).toBe(false);
     expect((await hello(port, v3({ purpose: "flagship/server-join/v1" }))).reason).toMatch(/hello-signature/);
     expect((await hello(port, v3({ serverId: "work.alice.flagship.services" }))).ok).toBe(false);
   });
 
   it("refuses the old hello once the server has a binding (downgrade), and still takes it before", async () => {
-    const withBinding = await start(lookups(binding()));
+    const withBinding = await start(lookups(DIGEST));
     const r = await hello(withBinding.port, await v2());
     expect(r.ok).toBe(false);
     expect(r.reason).toBe("hybrid-required");

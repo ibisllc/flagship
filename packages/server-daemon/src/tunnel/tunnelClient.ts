@@ -174,7 +174,7 @@ export interface TunnelClientOptions {
    * with both keys) the HELLO is version 3: no certificates, one statement signed by the STK's two keys. Otherwise the
    * version 2 hello from `getEntitlements` is sent, as before.
    */
-  hybridHello?: { serverId: string; stkPubHex: string; signHybrid: (msg: Bytes) => Bytes; ready: () => boolean; /** Set when a relay refused version 3 as unsupported; version 2 is used from then on (when there is a bundle). */ unsupported?: boolean };
+  hybridHello?: { serverId: string; stkPubHex: string; signHybrid: (msg: Bytes) => Bytes; /** The box-stk binding as `.com` holds it; the relay checks it against what `.com` committed. */ binding: () => unknown; ready: () => boolean; /** Set when a relay refused version 3 as unsupported; version 2 is used from then on (when there is a bundle). */ unsupported?: boolean };
   /** Given an SNI hostname, return the local backend to forward to. */
   resolveBackend: BackendResolver;
   /**
@@ -462,6 +462,7 @@ export function startTunnelClient(opts: TunnelClientOptions): TunnelClient {
             nonce: bytesToHex(nonce),
             issuedAt,
             signature: env.signature,
+            binding: hybrid.binding(),
             ...(opts.onDrain || opts.mesh
               ? { capabilities: [...(opts.onDrain ? [CAPABILITY_DRAIN_V1] : []), ...(opts.mesh ? [CAPABILITY_MESH_V1] : [])] }
               : {}),

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { canonicalTunnelHelloV3, legacyPolicyState, verifyPqKeyBinding, verifyTunnelHelloV3 } from "../src/index.js";
+import { canonicalTunnelHelloV3, legacyPolicyState, tunnelBindingDigestHex, verifyHelloBinding, verifyTunnelHelloV3 } from "../src/index.js";
 
 const ROOT = resolve(__dirname, "../../..");
 const V = JSON.parse(readFileSync(resolve(__dirname, "../test-vectors/tunnel-hello-v3/vectors.json"), "utf8"));
@@ -17,8 +17,7 @@ describe("hybrid tunnel hello (tunnelHelloV3.ts, pq-suites.md §35)", () => {
     for (const c of V.cases) {
       let got = "ok";
       try {
-        const w = c.bindingWire as { subjectId: string; ed25519PubHex: string };
-        const binding = verifyPqKeyBinding(c.bindingWire, { role: "box-stk", subjectId: w.subjectId, ed25519PubHex: w.ed25519PubHex, now: V.cases[0].now });
+        const binding = verifyHelloBinding(c.bindingWire, { serverId: c.serverId, stkEd25519PubHex: c.stkPubHex, digestHex: c.digestHex, now: c.now });
         verifyTunnelHelloV3({
           hello: { serverId: c.serverId, nonce: unhex(c.nonceHex), issuedAt: c.issuedAt },
           envelope: { suite: c.suite, signature: c.signature },
@@ -46,6 +45,11 @@ describe("hybrid tunnel hello (tunnelHelloV3.ts, pq-suites.md §35)", () => {
         now: c.now,
       }),
     ).toThrow("hello-binding");
+  });
+
+  it("the committed digest is the SHA-256 of the ML-DSA key", () => {
+    expect(tunnelBindingDigestHex(V.stk.mldsaPubHex)).toBe(V.digestHex);
+    expect(() => tunnelBindingDigestHex("zz")).toThrow("hello-binding");
   });
 
   it("the canonical bytes are fixed", () => {

@@ -120,6 +120,7 @@ struct Inner<H> {
     keys: Cache<Option<AccountKeys>>,
     revoked: Cache<HashSet<String>>,
     stk: Cache<String>,
+    digest: Cache<Option<String>>,
     retired: Cache<HashSet<String>>,
 }
 
@@ -165,6 +166,7 @@ impl<H: HttpGet> ComDirectory<H> {
                 keys: Mutex::new(HashMap::new()),
                 revoked: Mutex::new(HashMap::new()),
                 stk: Mutex::new(HashMap::new()),
+                digest: Mutex::new(HashMap::new()),
                 retired: Mutex::new(HashMap::new()),
             }),
         }
@@ -306,6 +308,39 @@ impl<H: HttpGet> Directory for ComDirectory<H> {
             };
             store(&self.inner.stk, &key, stk.clone());
             Some(stk)
+        })
+    }
+
+    fn stk_binding_digest<'a>(&'a self, server_id: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move {
+            let key = server_id.to_ascii_lowercase();
+            // "No binding yet" is remembered briefly so a box that has just published one is not held at v2.
+            let ttl = |v: &Option<String>| {
+                if v.is_some() {
+                    self.inner.ttl.stk
+                } else {
+                    self.inner.ttl.negative_keys
+                }
+            };
+            if let Ok(m) = self.inner.digest.lock()
+                && let Some((at, v)) = m.get(&key)
+                && at.elapsed() < ttl(v)
+            {
+                return v.clone();
+            }
+            let (status, body) = self
+                .get(format!("/api/server/by-domain/{}", segment(server_id)))
+                .await?;
+            let d = (status == 200)
+                .then(|| {
+                    body.get("stkBindingDigest")
+                        .and_then(Value::as_str)
+                        .filter(|d| is_hex64(d))
+                        .map(str::to_owned)
+                })
+                .flatten();
+            store(&self.inner.digest, &key, d.clone());
+            d
         })
     }
 
