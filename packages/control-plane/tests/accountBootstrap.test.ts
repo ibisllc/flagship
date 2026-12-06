@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   deriveAccountProfileKey,
@@ -270,6 +271,16 @@ describe("account bootstrap — the authorization state's genesis (pq-suites.md 
     expect(response.status).toBe(200);
     expect(await authState.store.accountIdFor(username)).toBe(FIXTURE_ACCOUNT_ID);
     expect(await authState.store.head(FIXTURE_ACCOUNT_ID)).toMatchObject({ version: 1, stateHash: GENESIS_STATE_HASH, transition: "genesis" });
+  });
+
+  it("takes a phone's genesis: canonical text, the founder with no recovery factors yet (P48)", async () => {
+    const vectors = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/auth-state/vectors.json", import.meta.url), "utf8")) as {
+      cases: Array<{ name: string; input: { hop: unknown } }>;
+    };
+    const hop = vectors.cases.find((c) => c.name === "genesis-without-factors")!.input.hop;
+    const { response, authState } = await run((b) => { b.authState = JSON.stringify(hop); });
+    expect(response.status).toBe(200);
+    expect(await authState.store.head(FIXTURE_ACCOUNT_ID)).toMatchObject({ version: 1, transition: "genesis" });
   });
 
   it("refuses a bootstrap without a genesis, with a forged one or a non-genesis hop, and creates nothing", async () => {

@@ -162,8 +162,7 @@ public final class AddDeviceViewModel {
     static func secretsOnThisPhone(_ s: CredentialSession, kind: String, permissions: [String]) async throws -> [String: [UInt8]] {
         let allowed = EnrolmentV3.secretsAllowed(kind: kind, permissions: permissions)
         if allowed.isEmpty { return [:] }
-        let seed = try await PhoneCredentialStore.shared.kemBackupSeed(reason: String(localized: "Approve the new device"))
-        let mine = try s.openEnrolSecrets(kemBackupSeed: seed, now: QrPipeV3.nowMs())
+        let mine = try await PhoneCredentialStore.shared.enrolSecrets(reason: String(localized: "Approve the new device"))
         guard let umk = mine["umk"], let srk = mine["srk"] else { throw CredentialSessionError("needs-admin-device") }
         let sub = try EnrolmentV3.deriveSubRoots(srk: srk)
         var out: [String: [UInt8]] = [:]

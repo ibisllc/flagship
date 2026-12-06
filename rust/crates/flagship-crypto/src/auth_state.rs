@@ -1058,7 +1058,16 @@ fn check_signers(
     };
     let cred_sig = sigs.iter().find(|x| s(x, "role") == "credential");
     let ok = match transition {
-        "genesis" => only(&["credential", "recovery-authority"]),
+        // The founder's person may start without recovery factors [P48]: then only its credential signs.
+        "genesis" => {
+            let set = cred_sig
+                .and_then(|c| recovery_set_of_signer(body, s(c, "cred"), issued, None));
+            if set.is_some() {
+                only(&["credential", "recovery-authority"])
+            } else {
+                only(&["credential"])
+            }
+        }
         "change" => {
             let prev_set = cred_sig
                 .and_then(|c| recovery_set_of_signer(prev_body, s(c, "cred"), issued, None));
@@ -1118,14 +1127,14 @@ fn check_signers(
     }) {
         return Err(signers());
     }
-    // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
+    // The person rules: a factor-setting genesis or change binds the authority to the credential signer's person.
     let ra = sigs.iter().find(|x| {
         matches!(
             s(x, "role"),
             "recovery-authority" | "recovery-authority-new"
         )
     });
-    if genesis || (transition == "change" && ra.is_some()) {
+    if ra.is_some() && (genesis || transition == "change") {
         let bound = signer_entry.is_some_and(|e| {
             e.get("person")
                 .and_then(Value::as_str)

@@ -44,10 +44,7 @@ public final class JoinAccountViewModel {
     }
 
     /// What a new phone of the owner asks for (§34.5: every `use:*`, plus what the admin ticks); the admin may untick any.
-    public nonisolated static let phoneRequested = [
-        "admin", "order:apps", "order:debug", "order:lifecycle", "order:members", "restore-unlock", "unlock:*",
-        "use:apps", "use:calls", "use:directory", "use:household", "use:vault", "wallet",
-    ]
+    public nonisolated static let phoneRequested = AccountGenesis.phonePermissions
 
     /// Keeps a finished join on this phone (the account name it returns, the credential, the UMK on an admin phone,
     /// the chain).
