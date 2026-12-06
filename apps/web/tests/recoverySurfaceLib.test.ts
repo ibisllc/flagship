@@ -9,6 +9,7 @@ import {
   compareRecoveryWithState,
   escrowDigest,
   openEscrowUmk,
+  openEscrowUmks,
   openRecordV4,
   recoveryMaster,
   recoveryPrfSalt,
@@ -73,6 +74,12 @@ describe("recovery-record-v4 vectors (the surface's port)", () => {
         expect(code(() => {
           const o = openEscrowUmk(unhex(i.escrowKemSeed), i.accountId, i.personId, i.umkEpoch, i.seal);
           out = { umk: h(o.umk), srk: h(o.srk) };
+        })).toBe(c.expect);
+        if (c.expect === "ok") expect(out).toEqual(c.output);
+      } else if (c.kind === "umk-open-any") {
+        let out: unknown;
+        expect(code(() => {
+          out = { opened: openEscrowUmks(unhex(i.escrowKemSeed), i.accountId, i.personId, i).map((o: { umkEpoch: number; umk: Uint8Array; srk: Uint8Array }) => ({ umkEpoch: o.umkEpoch, umk: h(o.umk), srk: h(o.srk) })) };
         })).toBe(c.expect);
         if (c.expect === "ok") expect(out).toEqual(c.output);
       } else if (c.kind === "compare") {

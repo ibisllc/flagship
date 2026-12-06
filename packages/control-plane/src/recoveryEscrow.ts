@@ -107,6 +107,7 @@ export async function stageFor(
     blob: item.blob,
     umkSeal: item.umkSeal,
     umkEpoch,
+    previousUmkSeals: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -224,6 +225,8 @@ export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: str
       escrowDigest: row.escrowDigest,
       umkSeal: row.umkSeal,
       umkEpoch: row.umkEpoch,
+      // §33.5: the recovering device tries `umkSeal` first, then these (newest first) while a UMK migration is open.
+      previousUmkSeals: row.previousUmkSeals,
       ...(deps.grantSecret
         ? { rp3: await mintRecoveryProof(deps.grantSecret, accountId, personId, { recipientKeyId: row.recipientKeyId, totpRequired: !!totpSecret }, now) }
         : {}),

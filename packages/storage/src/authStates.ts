@@ -148,7 +148,10 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   constructor(
     private readonly escrow?: InMemoryRecoveryRecordV4Storage,
     private readonly umk?: InMemoryUmkRotationStorage,
-  ) {}
+  ) {
+    // The rotation store's `done` drops the previous seals in the same record store (§33.5).
+    if (umk && escrow) umk.escrow ??= escrow;
+  }
   private readonly history: RecoveryHistoryRow[] = [];
   private readonly grants = new Map<string, FactorGrantUse>();
   private readonly ids = new Map<string, string>();
@@ -588,7 +591,13 @@ export class D1AuthStateStorage implements AuthStateStorage {
       for (const x of c.umk.seals) {
         stmts.push(
           db
-            .prepare("UPDATE recovery_escrow_v4 SET umk_seal = ?3, umk_epoch = ?4, updated_at = ?5 WHERE account_id = ?1 AND person_id = ?2 AND state = 'active'")
+            .prepare(
+              // §33.5: the replaced seal stays readable until the rotation is done (every expression reads the old row).
+              `UPDATE recovery_escrow_v4 SET
+                 prev_umk_seals = json_insert(COALESCE(prev_umk_seals, '[]'), '$[#]', json_object('umkEpoch', umk_epoch, 'umkSeal', umk_seal)),
+                 umk_seal = ?3, umk_epoch = ?4, updated_at = ?5
+               WHERE account_id = ?1 AND person_id = ?2 AND state = 'active' AND umk_epoch != ?4`,
+            )
             .bind(c.accountId, x.personId, x.umkSeal, c.umk.toEpoch, c.umk.at),
         );
       }

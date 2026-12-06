@@ -156,6 +156,7 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
       blob: r.blob,
       umkSeal: r.umkSeal as string,
       umkEpoch: g.state.body.umkEpoch,
+      previousUmkSeals: [],
       createdAt: now,
       updatedAt: now,
     });

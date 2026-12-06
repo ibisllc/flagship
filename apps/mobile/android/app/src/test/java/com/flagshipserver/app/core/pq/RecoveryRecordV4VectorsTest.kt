@@ -71,6 +71,8 @@ class RecoveryRecordV4VectorsTest {
                 }
                 // Derive-and-compare: TS and the recovery surface now; the phones' "Check my recovery" is P26.
                 "compare" -> Unit
+                // The previous-epoch seals (§33.5): TS and the recovery surface now; the phones' recovery is P26.
+                "umk-open-any" -> Unit
                 else -> error("unknown kind in $name")
             }
         }

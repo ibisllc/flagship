@@ -430,6 +430,27 @@ export function openEscrowUmk(escrowKemSeed, accountId, personId, umkEpoch, seal
   return out;
 }
 
+/**
+ * §33.5 (finding 7): every UMK the download carries, the current seal first, then each previous one newest first.
+ * A seal that does not open is skipped; none opening is `decrypt-failed`. The caller wipes all.
+ */
+export function openEscrowUmks(escrowKemSeed, accountId, personId, rec) {
+  const prev = Array.isArray(rec.previousUmkSeals) ? [...rec.previousUmkSeals].sort((a, b) => b.umkEpoch - a.umkEpoch) : [];
+  const out = [];
+  const seen = new Set();
+  for (const t of [{ umkEpoch: rec.umkEpoch, umkSeal: rec.umkSeal }, ...prev]) {
+    if (!Number.isSafeInteger(t?.umkEpoch) || t.umkEpoch < 1 || seen.has(t.umkEpoch)) continue;
+    seen.add(t.umkEpoch);
+    try {
+      out.push({ umkEpoch: t.umkEpoch, ...openEscrowUmk(escrowKemSeed, accountId, personId, t.umkEpoch, t.umkSeal) });
+    } catch {
+      // A damaged or foreign seal costs only that epoch.
+    }
+  }
+  if (out.length === 0) throw new SurfaceRefusal("decrypt-failed");
+  return out;
+}
+
 /** The person's recovery-set public keys from the record's seeds (`people[P].recovery` minus the digest). */
 export async function recoverySetOf(edSeed, mldsaXi, escrowKemSeed) {
   const k = await signerKey(edSeed, mldsaXi);

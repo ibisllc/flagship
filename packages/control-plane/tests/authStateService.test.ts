@@ -73,7 +73,7 @@ describe.each(adapters)("auth-state service R2 (%s)", (_name, make) => {
       if (!p.recovery) continue;
       await esc.stage({
         accountId: A, personId: p.id, escrowDigest: p.recovery.escrowDigest, state: "staged", recipientKeyId: p.id, passkeyCredentialId: "ab".repeat(16),
-        passkeyCoseHex: "a1", passkeyAlg: -7, blob: "blob", umkSeal: "seal", umkEpoch: 1, createdAt: 1, updatedAt: 1,
+        passkeyCoseHex: "a1", passkeyAlg: -7, blob: "blob", umkSeal: "seal", umkEpoch: 1, previousUmkSeals: [], createdAt: 1, updatedAt: 1,
       });
       await esc.activate(A, p.id, p.recovery.escrowDigest, 1);
     }

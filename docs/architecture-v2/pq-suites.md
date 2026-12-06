@@ -3301,6 +3301,8 @@ no longer needs every admin's factors (§33.2). Opening needs P's factors (recor
   one (`409 recovery-totp-stale`), "on" naming the pending secret's digest with one current code from it. Both land in
   Activity. The v3 routes (challenge, gated fetch, by-username read and delete) and the v3 upload are deleted; the
   passkey helpers v4 still uses live in `recoveryPasskey.ts`.
+- **[P25, as built (2026-12-06)] Previous-epoch seals.** While a UMK rotation is committed but not done, the download
+  also returns `previousUmkSeals` (`[{ umkEpoch, umkSeal }]`, newest first): see §33.5, marked for the reviewer.
 
 ### 32.2 `rp3` and `proposalHash` **[R2]**
 
@@ -3832,6 +3834,25 @@ UMK can still open account-recipient copies made before it (O-8).
 - **Not built yet:** the native and recovery-window rotation flows (staging is ported to the recovery window and
   tested, but no screen starts it), admin phones fetching and adopting their delivery, the per-archive rewrap (needs
   P24's `.flagship` v3 `account` wraps), the visitor rebind and vault rewrap of step 6, and the box command route (P29).
+- **[P25, as built (2026-12-06)] The previous-epoch seal stays until done (finding 7). For the reviewer.** Between
+  step 3 and step 7 the disk backups and archives may still be sealed to the old recipient, so a factor-only recovery
+  must still reach the old UMK. The commit no longer overwrites a person's seal: it moves the replaced
+  `umkSeal[P, fromEpoch]` into the row's `prev_umk_seals` (D1 **0196**, a JSON list `[{ umkEpoch, umkSeal }]`; the
+  `UPDATE` reads the old row, and skips a row already at `toEpoch`) in the same transaction as the head. The download
+  (§32.1) returns `previousUmkSeals` (newest first) beside `umkSeal`/`umkEpoch`. `POST …/umk-rotation/<migrationId>/done`
+  drops, in the same D1 batch as the rotation's `done`, every person's entry for that rotation's `fromEpoch`; a second
+  rotation committed before the first is done keeps both earlier epochs until each is done. The recovering device
+  (`openEscrowUmks`: TS `recoveryRecordV4.ts`, the recovery window's `rsSurface.js`; vectors `recovery-record-v4` kind
+  `umk-open-any`) opens the current seal first, then each previous seal newest first, an epoch once, skipping a seal that
+  does not open (`decrypt-failed` only when none does); the current epoch's UMK is the one the head's proof key must
+  match, the others only open copies not yet resealed. The recovery window keeps them as `previousUmks` and wipes them
+  with the factors. Points for review: (a) "done" is the admin's signed word that `oldMaterialDestroyable` holds, `.com`
+  does not check it; (b) a person who sets new factors mid-migration starts with no previous seal (the old seals name
+  their old escrow KEM key), so that person's factor-only path to the old UMK ends there while the other admins' stays;
+  (c) the previous seals are as strong as the current one (same escrow key, same gate), so keeping them widens nothing
+  for an attacker who has the person's factors, who could open the old UMK from the old seal before the rotation anyway.
+  Not built: Swift and Kotlin `openUmks` (the phones' factor recovery is P26; their vector tests skip the kind), and no
+  screen yet opens a disk backup with a previous UMK (P14/P26).
 
 ## 34. QR pipe v3 and enrolment v3
 

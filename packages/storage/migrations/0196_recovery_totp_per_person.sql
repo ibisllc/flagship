@@ -19,3 +19,8 @@ CREATE TABLE IF NOT EXISTS recovery_totp (
 -- the end). `reminded_at` is when the last reminder went (NULL: none yet, count from `first_seen_at`); the cron tick
 -- claims it with a conditional UPDATE before it pushes, so two ticks never send the same reminder.
 ALTER TABLE recovery_pending ADD COLUMN reminded_at INTEGER;
+
+-- A UMK rotation keeps each admin person's previous-epoch UMK seal beside the new one until the rotation is marked
+-- done (§33.5, finding 7: a factor-only recovery mid-migration can still open the UMK the disk backups need). A JSON
+-- list of {umkEpoch, umkSeal}; the commit appends the replaced seal, `done` drops the epoch the rotation left.
+ALTER TABLE recovery_escrow_v4 ADD COLUMN prev_umk_seals TEXT NOT NULL DEFAULT '[]';
