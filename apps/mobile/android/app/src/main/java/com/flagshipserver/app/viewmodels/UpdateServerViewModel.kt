@@ -25,7 +25,7 @@ import com.flagshipserver.app.api.SecretMailboxClient
 import com.flagshipserver.app.core.InMemoryPendingUpdateStore
 import com.flagshipserver.app.core.PendingUpdate
 import com.flagshipserver.app.core.PendingUpdateStore
-import com.flagshipserver.app.core.ServerUpdateDeposit
+import com.flagshipserver.app.core.ServerUpdateFlow
 import com.flagshipserver.app.api.ScreensClient
 import com.flagshipserver.app.api.loadReleaseCatalog
 import com.flagshipserver.app.core.BoxCommandGate
@@ -96,18 +96,18 @@ class UpdateServerViewModel(
     /** True iff the box has reported a usable current commit — without it no
      *  order can be minted (`fromCommit` must be truth, never a guess). */
     val canUpdate: Boolean
-        get() = currentCommit?.let(ServerUpdateDeposit::isValidCommit) == true
+        get() = currentCommit?.let(ServerUpdateFlow::isValidCommit) == true
 
     /** The short display form of the running commit ("9f2c1ab3"), or null. */
     val runningShort: String?
-        get() = currentCommit?.takeIf(ServerUpdateDeposit::isValidCommit)?.take(8)
+        get() = currentCommit?.takeIf(ServerUpdateFlow::isValidCommit)?.take(8)
 
     /** Client-side validation copy for the target field (mirrors iOS/webapp).
      *  Returns the failure copy, or null when the target is orderable. */
     fun targetProblem(raw: String): String? {
         val t = raw.trim().lowercase()
         if (t.isEmpty()) return null
-        if (!ServerUpdateDeposit.isValidCommit(t)) {
+        if (!ServerUpdateFlow.isValidCommit(t)) {
             return FSStrings.get(R.string.enter_the_full_40_character_commit)
         }
         if (t == currentCommit) return FSStrings.get(R.string.the_server_is_already_running_this)
@@ -117,7 +117,7 @@ class UpdateServerViewModel(
     /** True iff `raw` names a complete, different, well-formed target. */
     fun canOrder(raw: String): Boolean {
         val t = raw.trim().lowercase()
-        return canUpdate && ServerUpdateDeposit.isValidCommit(t) && t != currentCommit
+        return canUpdate && ServerUpdateFlow.isValidCommit(t) && t != currentCommit
     }
 
     /** The signed manifest digest the box listed for [commit], or null when it didn't list one. */
@@ -131,12 +131,12 @@ class UpdateServerViewModel(
      *  [targetTag] is the release's tag when it was picked from the list. */
     suspend fun update(targetCommit: String, targetTag: String? = null): Boolean {
         val from = currentCommit
-        if (from == null || !ServerUpdateDeposit.isValidCommit(from)) {
+        if (from == null || !ServerUpdateFlow.isValidCommit(from)) {
             _phase.value = Phase.Failed(FSStrings.get(R.string.this_server_hasnt_reported_its_current))
             return false
         }
         val target = targetCommit.trim().lowercase()
-        if (!ServerUpdateDeposit.isValidCommit(target)) {
+        if (!ServerUpdateFlow.isValidCommit(target)) {
             _phase.value = Phase.Failed(FSStrings.get(R.string.enter_the_full_40_character_commit))
             return false
         }

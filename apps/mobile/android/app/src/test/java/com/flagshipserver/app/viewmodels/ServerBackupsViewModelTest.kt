@@ -7,6 +7,8 @@ package com.flagshipserver.app.viewmodels
 import com.flagshipserver.app.api.BackupSchedule
 import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.core.ArchiveKeys
+import com.flagshipserver.app.core.MockBoxCommander
+import com.flagshipserver.app.core.attach
 import com.flagshipserver.app.core.BackupsText
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerArchive
@@ -36,6 +38,7 @@ class ServerBackupsViewModelTest {
         ServerBackupsViewModel(
             serverFqdn = "Home.bright-maple.flagship.services",
             client = c,
+            commander = commanderFor(c),
             isAdmin = admin,
             sign = { Ed25519Sign(kp.privateKey).sign(it) },
             mintKeys = { n -> mints += n; ArchiveKeys.mint(umk, n) },
@@ -43,6 +46,8 @@ class ServerBackupsViewModelTest {
             downloadDir = { Files.createTempDirectory("saved-backups").toFile().also { dirs += it } },
             pollMs = 1,
         )
+
+    private fun commanderFor(c: MockScreensClient) = MockBoxCommander().also { it.attach(c) }
 
     private fun emptyBox() = MockScreensClient(simulatedLatencyMs = 0).apply {
         backupKeyPool.clear()
@@ -112,7 +117,7 @@ class ServerBackupsViewModelTest {
         val client = object : com.flagshipserver.app.api.ScreensClient by c {
             override suspend fun savedBackups() = c.savedBackups().also { statuses += BackupsText.statusLine(it) }
         }
-        val vm2 = ServerBackupsViewModel(fqdn, client, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1)
+        val vm2 = ServerBackupsViewModel(fqdn, client, commanderFor(c), true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1)
         vm2.load()
         vm2.backUpNow()
         assertTrue(statuses.toString(), statuses.any { it.startsWith("Backing up… Wiki (1/2)") })
@@ -180,16 +185,14 @@ class ServerBackupsViewModelTest {
         assertTrue("saved backups stay on the server", c.savedBackupsList.any { it.archiveId == b.archiveId })
     }
 
-    @Test fun policyChangeIsSignedAndARefusalIsTheBoxsSentence() = runBlocking {
+    @Test fun policyChangeIsACommandAndARefusalIsTheBoxsSentence() = runBlocking {
         val c = MockScreensClient(simulatedLatencyMs = 0)
         val vm = vm(c)
         vm.load()
         assertTrue(vm.changePolicy("none", 99))
         val post = c.backupPolicyPosts.single()
-        assertEquals("none", post.order.policy)
-        assertEquals(0L, post.order.phoneReserveBytes)
-        assertEquals(fqdn, post.order.serverDomain)
-        Ed25519Verify(kp.publicKey).verify(HexUtil.decode(post.signatureHex)!!, post.order.canonicalBytes())
+        assertEquals("none", post.policy)
+        assertEquals("the limit is 0 on every policy but phone", 0L, post.limitBytes)
         assertEquals("none", vm.policy!!.policy.policy)
 
         // Peer backup is off for GA: the box refuses it and nothing changes.
@@ -227,38 +230,36 @@ class ServerBackupsViewModelTest {
 
     @Test fun clusterIsPartOfProAndTheVaultShowsOnlyWhileComHasItOpen() = runBlocking {
         val c = MockScreensClient(simulatedLatencyMs = 0)
-        val free = ServerBackupsViewModel(fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { false to false })
+        val free = ServerBackupsViewModel(fqdn, c, commanderFor(c), true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { false to false })
         free.load()
         assertFalse(free.isPro)
         assertFalse(free.showVault)
-        val pro = ServerBackupsViewModel(fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { true to true })
+        val pro = ServerBackupsViewModel(fqdn, c, commanderFor(c), true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { true to true })
         pro.load()
         assertTrue(pro.isPro)
         assertTrue(pro.showVault)
     }
 
-    @Test fun choosingClusterAndTheVaultSignsV2AndSetsTheServersSlotUp() = runBlocking {
+    @Test fun choosingClusterAndTheVaultSendsTheFlagAndSetsTheServersSlotUp() = runBlocking {
         val c = MockScreensClient(simulatedLatencyMs = 0)
         val opened = mutableListOf<String>()
         val vm = ServerBackupsViewModel(
-            fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) },
+            fqdn, c, commanderFor(c), true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) },
             downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { true to true },
             openVault = { writer -> opened += writer; "11".repeat(16) to "22".repeat(16) },
         )
         vm.load()
         assertTrue(vm.changePolicy("cluster", 0, vault = true))
-        val o = c.backupPolicyPosts.last().order
-        assertEquals(2, o.v)
+        val o = c.backupPolicyPosts.last()
         assertEquals("cluster", o.policy)
         assertEquals(true, o.vault)
-        Ed25519Verify(kp.publicKey).verify(HexUtil.decode(c.backupPolicyPosts.last().signatureHex)!!, o.canonicalBytes())
         assertEquals("the box's own writer key is what the vault lets write", listOf(c.vaultWriterPub), opened)
         assertEquals("11".repeat(16) to "22".repeat(16), c.vaultConfig)
         assertEquals("waiting-for-backup", vm.policy!!.vaultState)
         assertTrue(com.flagshipserver.app.core.VaultText.clusterLines(vm.policy!!.clusterJson).isNotEmpty())
-        // Changing the policy here keeps the vault flag; turning it off signs v1 again when v1 can say it.
+        // Changing the policy here keeps the vault flag; turning it off sends vault false.
         assertTrue(vm.changePolicy("none", 0, vault = false))
-        assertNull(c.backupPolicyPosts.last().order.v)
+        assertEquals(false, c.backupPolicyPosts.last().vault)
         assertEquals(1, opened.size)
     }
 
@@ -266,7 +267,7 @@ class ServerBackupsViewModelTest {
         val c = MockScreensClient(simulatedLatencyMs = 0)
         c.backupPolicyState = c.backupPolicyState.copy(vault = true)
         var asked = 0
-        val vm = ServerBackupsViewModel(fqdn, c, false, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, openVault = { asked++; "11".repeat(16) to "22".repeat(16) })
+        val vm = ServerBackupsViewModel(fqdn, c, commanderFor(c), false, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, openVault = { asked++; "11".repeat(16) to "22".repeat(16) })
         vm.load()
         assertEquals("not-set-up", vm.policy!!.vaultState)
         assertEquals(0, asked)

@@ -606,14 +606,6 @@ data class DebugAccessView(
 @Serializable
 data class DebugAccessEnded(val at: Long, val why: String)
 
-/** The box's reply to a grant or revoke: `change` is granted, renewed, revoked or unchanged. */
-@Serializable
-data class DebugAccessChangeResponse(
-    val ok: Boolean = true,
-    val change: String? = null,
-    val debugAccess: DebugAccessView? = null,
-)
-
 /** `GET /api/screens/outbound-proxy` and server-detail's `outboundProxy`. The password is never sent. */
 @Serializable
 data class OutboundProxySummary(

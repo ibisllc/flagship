@@ -226,13 +226,13 @@ class GymBackupsTest : GymBase() {
         composeRule.onNodeWithTag("sd-backups-policy-save").performClick()
         composeRule.waitUntil(15_000) { textOf("sd-backups-policy") == "Backup policy: No backups" }
         val signed = mock.backupPolicyPosts.single()
-        assertEquals("none", signed.order.policy)
-        assertEquals(0L, signed.order.phoneReserveBytes)
+        assertEquals("none", signed.policy)
+        assertEquals(0L, signed.limitBytes)
+        assertTrue("signed as a command", "server.backup-policy:credential" in signedChecks())
         gymShot("backups-policy-none")
 
         // The box itself refuses Peer while it is off, whatever a client sends.
-        val peer = signed.copy(order = signed.order.copy(policy = "peer", issuedAt = signed.order.issuedAt + 1))
-        val refusal = runCatching { kotlinx.coroutines.runBlocking { mock.setBackupPolicy(peer) } }.exceptionOrNull()
+        val refusal = runCatching { kotlinx.coroutines.runBlocking { mock.applyBackupPolicy("peer", 0, false) } }.exceptionOrNull()
         assertTrue("peer refused: $refusal", refusal is com.flagshipserver.app.api.ScreensError.Http && refusal.status == 409 && refusal.body.contains("peer-backup-not-available"))
         assertEquals(1, mock.backupPolicyPosts.size)
 
@@ -279,9 +279,9 @@ class GymBackupsTest : GymBase() {
         val reserveGb = textOf("sd-backups-policy-reserve").removeSuffix(" GB").trim().toLong()
         composeRule.onNodeWithTag("sd-backups-policy-save").performClick()
         composeRule.waitUntil(15_000) { textOf("sd-backups-policy").startsWith("Backup policy: On my devices") }
-        val signed = mock.backupPolicyPosts.single().order
+        val signed = mock.backupPolicyPosts.single()
         assertEquals("phone", signed.policy)
-        assertEquals(reserveGb * BackupsText.GB, signed.phoneReserveBytes)
+        assertEquals(reserveGb * BackupsText.GB, signed.limitBytes)
         gymShot("backups-policy-chosen")
     }
 

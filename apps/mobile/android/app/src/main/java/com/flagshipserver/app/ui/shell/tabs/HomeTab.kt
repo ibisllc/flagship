@@ -90,6 +90,7 @@ fun HomeTab() {
     }
     val vm = remember(client) { HomeViewModel(client) }
     val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     // #56 — reconcile the server list against ONE unauthenticated `/pods`
     // fetch (registered servers + active orders). Surfaces in-flight orders
     // (the never-ported "home2" fix) and ages out dead pending ghosts. A pure
@@ -399,7 +400,7 @@ fun HomeTab() {
                         if (pod.status == com.flagshipserver.app.core.PodInfo.Status.PENDING) {
                             decommissionServer(pod, app, server, toasts)
                         } else {
-                            deleteServer(pod, app, server, mailbox, toasts)
+                            deleteServer(pod, app, server, commander, toasts)
                         }
                     }
                 },

@@ -7,7 +7,6 @@
 package com.flagshipserver.app.core
 
 import com.flagshipserver.app.R
-import com.flagshipserver.app.api.DecommissionDepositBody
 import com.flagshipserver.app.api.MigrationControlBody
 import com.flagshipserver.app.api.MigrationSession
 import com.flagshipserver.app.api.MigrationStartBody
@@ -103,44 +102,6 @@ object ServerMigrationFlow {
                 issuedAt = issuedAt,
             ),
             signature = HexUtil.encode(sig),
-        )
-    }
-
-    /** Phase 5 — freeze: EXACTLY the graceful-decommission deposit (delegates
-     *  to `ReplaceServerFlow.buildDeposit` — the canonical bytes are the
-     *  existing `ServerDecommissionOrder`, never re-implemented). The order
-     *  targets the session's OLD instance, ALWAYS carries a final backup (the
-     *  final delta the new box restores before take-over — the freeze handler
-     *  rejects a no-final-backup order), and must match the migration order's
-     *  disposition. */
-    fun buildFreezeDeposit(
-        serverFqdn: String,
-        username: String,
-        irk: Ed25519Sign,
-        irkPubHex: String,
-        orderKey: Ed25519Sign? = null,
-        oldStkPubHex: String,
-        disposition: String,
-        issuedAt: Long,
-        nonce: ByteArray = ServerTransferFlow.random32(),
-        authNonce: ByteArray = ServerTransferFlow.random32(),
-    ): DecommissionDepositBody {
-        val d = ReplaceServerFlow.Disposition.entries.firstOrNull { it.wire == disposition }
-        if (d == null || d == ReplaceServerFlow.Disposition.WipeNow) {
-            throw MigrationFlowException("invalid migration disposition: $disposition")
-        }
-        return ReplaceServerFlow.buildDeposit(
-            serverFqdn = serverFqdn,
-            username = username,
-            irk = irk,
-            irkPubHex = irkPubHex,
-            orderKey = orderKey,
-            retiredStkPubHex = oldStkPubHex.lowercase(),
-            finalBackup = true,
-            disposition = d,
-            issuedAt = issuedAt,
-            nonce = nonce,
-            authNonce = authNonce,
         )
     }
 }

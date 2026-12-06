@@ -345,10 +345,11 @@ fun ServerDetailScreen(
 
         // Owner debug access: a banner while it's on, the controls further down.
         val loadedDetail = (detail as? LoadingState.Loaded)?.value
-        val debugVm = remember(loadedDetail?.serverFqdn, client) {
+        val boxCommander = com.flagshipserver.app.core.LocalBoxCommander.current
+        val debugVm = remember(loadedDetail?.serverFqdn, boxCommander) {
             val fqdn = loadedDetail?.serverFqdn
-            if (fqdn != null && client != null) {
-                com.flagshipserver.app.viewmodels.DebugAccessViewModel(fqdn, client, loadedDetail.debugAccess)
+            if (fqdn != null) {
+                com.flagshipserver.app.viewmodels.DebugAccessViewModel(fqdn, boxCommander, loadedDetail.debugAccess)
             } else {
                 null
             }
@@ -2086,6 +2087,7 @@ private fun MigrateServerButton(serverDomain: String) {
     val app = LocalAppState.current
     val mailbox = LocalSecretMailboxClient.current
     val screens = LocalScreensClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val context = LocalContext.current
     val username by app.currentUser.collectAsState()
     var showSheet by remember { mutableStateOf(false) }
@@ -2105,6 +2107,7 @@ private fun MigrateServerButton(serverDomain: String) {
                 username = username ?: "",
                 mailbox = mailbox,
                 screens = screens,
+                commander = commander,
                 holdStore = com.flagshipserver.app.core.MigrationHoldStore.from(context),
             )
         }
@@ -2134,6 +2137,7 @@ private fun DangerZoneCard(pod: com.flagshipserver.app.core.PodInfo, canTransfer
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
     val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val toasts = LocalToastCenter.current
     val scope = rememberCoroutineScope()
     val username by app.currentUser.collectAsState()
@@ -2178,7 +2182,7 @@ private fun DangerZoneCard(pod: com.flagshipserver.app.core.PodInfo, canTransfer
                 scope.launch {
                     try {
                         com.flagshipserver.app.core.deleteServer(
-                            pod, app, server, mailbox, toasts, onDeleted = onDeleted,
+                            pod, app, server, commander, toasts, onDeleted = onDeleted,
                         )
                     } finally {
                         deleting = false

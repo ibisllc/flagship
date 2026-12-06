@@ -372,7 +372,7 @@ private fun Box(modifier: Modifier, content: @Composable () -> Unit) = androidx.
 private fun AlarmPage(vm: RetailClaimViewModel, alarm: Phase.Alarm, onClose: () -> Unit) {
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
-    val mailbox = LocalSecretMailboxClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val toasts = LocalToastCenter.current
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<PodInfo?>(null) }
@@ -412,7 +412,7 @@ private fun AlarmPage(vm: RetailClaimViewModel, alarm: Phase.Alarm, onClose: () 
                     if (pod.status == PodInfo.Status.PENDING) {
                         decommissionServer(pod, app, server, toasts)
                         if (app.pods.value.none { it.podId == pod.podId }) onClose()
-                    } else if (deleteServer(pod, app, server, mailbox, toasts)) {
+                    } else if (deleteServer(pod, app, server, commander, toasts)) {
                         onClose()
                     }
                 }

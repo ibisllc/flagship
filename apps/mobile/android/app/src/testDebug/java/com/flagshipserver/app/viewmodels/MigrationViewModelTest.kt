@@ -20,7 +20,10 @@ import com.flagshipserver.app.api.PodDirectoryEntry
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpException
 import com.flagshipserver.app.core.MigrationHoldStore
-import com.flagshipserver.app.core.ServerDecommissionOrder
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.MockBoxCommander
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import com.flagshipserver.app.core.ServerMigrationControl
 import com.flagshipserver.app.core.ServerMigrationFlow
 import com.flagshipserver.app.core.ServerMigrationOrder
@@ -106,11 +109,13 @@ class MigrationViewModelTest {
         holdStore: MigrationHoldStore = freshHoldStore(),
         withAdminRoot: Boolean = false,
         onSign: () -> Unit = {},
+        commander: MockBoxCommander = MockBoxCommander(),
     ) = MigrationViewModel(
         serverFqdn = server,
         username = username,
         mailbox = mailbox,
         screens = screens,
+        commander = commander,
         holdStore = holdStore,
         signer = { onSign(); Ed25519Sign(irkKp.privateKey) },
         irkPubHex = { HexUtil.encode(irkKp.publicKey) },
@@ -241,7 +246,8 @@ class MigrationViewModelTest {
             migrationSession = session("pre-seeded", newServerDomain = "attic.alice.flagship.services")
         }
         var ceremonies = 0
-        val vm = vm(mailbox = mb, withAdminRoot = true, onSign = { ceremonies += 1 })
+        val commander = MockBoxCommander()
+        val vm = vm(mailbox = mb, withAdminRoot = true, onSign = { ceremonies += 1 }, commander = commander)
         vm.load()
         vm.handOff()
 
@@ -259,25 +265,13 @@ class MigrationViewModelTest {
             ),
         )
 
-        // The freeze IS the existing decommission deposit, session-constrained:
-        // targets the session's old STK, finalBackup forced, disposition matches.
+        // The freeze is the owner's `server.decommission` command (after-migrate), signed for the lane, not sent.
         val freeze = mb.migrationFreezes[0].second
-        assertEquals(server, freeze.order.podCanonical)
-        assertEquals(stkHex, freeze.order.retiredStkPubHex)
-        assertTrue(freeze.order.finalBackup)
-        assertEquals("wipe-after-handoff", freeze.order.diskDisposition)
-        Ed25519Verify(adminKp.publicKey).verify(
-            HexUtil.decode(freeze.signature)!!,
-            ServerDecommissionOrder.canonicalBytes(
-                podCanonical = freeze.order.podCanonical,
-                retiredStkPubHex = freeze.order.retiredStkPubHex,
-                finalBackup = freeze.order.finalBackup,
-                diskDisposition = freeze.order.diskDisposition,
-                backupEpoch = freeze.order.backupEpoch,
-                nonce = freeze.order.nonce,
-                issuedAt = freeze.order.issuedAt,
-            ),
-        )
+        assertEquals(JsonPrimitive("server.decommission"), freeze["op"])
+        assertEquals(JsonPrimitive("after-migrate"), (freeze["payload"] as JsonObject)["mode"])
+        assertEquals(1, commander.sent.size)
+        assertEquals(BoxCommandDelivery.LANE, commander.sent[0].delivery)
+        assertEquals(server, commander.sent[0].serverDomain)
     }
 
     @Test

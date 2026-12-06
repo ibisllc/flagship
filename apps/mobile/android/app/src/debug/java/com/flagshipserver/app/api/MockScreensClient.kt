@@ -693,7 +693,6 @@ class MockScreensClient(
 
     /** Debug access as a box would hold it: a grant turns it on until its end, a revoke turns it off. */
     var debugAccessState: DebugAccessView = DebugAccessView(on = false)
-    val debugAccessBodies: MutableList<String> = mutableListOf()
     val releaseBodies: MutableList<String> = mutableListOf()
     /** A `release-*` code the next release answers with (403), for tests and the gym. */
     var releaseRefusal: String? = null
@@ -703,33 +702,29 @@ class MockScreensClient(
         releaseRefusal?.let { throw ScreensError.Http(403, "{\"error\":\"$it\",\"code\":\"$it\"}") }
     }
 
-    override suspend fun debugAccessGrant(bodyJson: String): DebugAccessChangeResponse {
+    /** What a box's `debug.grant` executor answers: `{ change, debugAccess }` (granted, or renewed when it was on). */
+    class DebugChange(val change: String, val debugAccess: DebugAccessView)
+
+    suspend fun applyDebugGrant(sshPublicKey: String, endsAt: Long, now: Long = now()): DebugChange {
         tick()
-        debugAccessBodies += bodyJson
-        val g = Json.parseToJsonElement(bodyJson).jsonObject["grant"]?.jsonObject
-            ?: throw ScreensError.Http(400, """{"error":"That debug access grant can't be read."}""")
-        if (g["serverDomain"]?.jsonPrimitive?.content != boxFqdn()) {
-            throw ScreensError.Http(422, """{"error":"That debug access grant is for another server."}""")
-        }
         val wasOn = debugAccessState.on
         debugAccessState = DebugAccessView(
             on = true,
-            expiresAt = g["expiresAt"]?.jsonPrimitive?.long,
-            keyFingerprint = com.flagshipserver.app.core.DebugAccess.fingerprint(g["sshPublicKey"]?.jsonPrimitive?.content.orEmpty()),
+            expiresAt = endsAt,
+            keyFingerprint = com.flagshipserver.app.core.DebugAccess.fingerprint(sshPublicKey),
             grantedBy = "admin",
         )
-        return DebugAccessChangeResponse(ok = true, change = if (wasOn) "renewed" else "granted", debugAccess = debugAccessState)
+        return DebugChange(if (wasOn) "renewed" else "granted", debugAccessState)
     }
 
-    override suspend fun debugAccessRevoke(bodyJson: String): DebugAccessChangeResponse {
+    suspend fun applyDebugRevoke(now: Long = now()): DebugChange {
         tick()
-        debugAccessBodies += bodyJson
         val wasOn = debugAccessState.on
         debugAccessState = DebugAccessView(
             on = false,
-            lastEnded = if (wasOn) DebugAccessEnded(now(), "revoked") else debugAccessState.lastEnded,
+            lastEnded = if (wasOn) DebugAccessEnded(now, "revoked") else debugAccessState.lastEnded,
         )
-        return DebugAccessChangeResponse(ok = true, change = if (wasOn) "revoked" else "unchanged", debugAccess = debugAccessState)
+        return DebugChange(if (wasOn) "revoked" else "unchanged", debugAccessState)
     }
 
     // ---- Direct access (docs/direct-access-and-domains.md §7) ----
@@ -1981,7 +1976,8 @@ class MockScreensClient(
         private set
 
     var backupPolicyState = BackupPolicyState("phone", 32L * GB, now() - 86_400_000L)
-    val backupPolicyPosts: MutableList<BackupPolicyRequest> = mutableListOf()
+    class BackupPolicyPost(val policy: String, val limitBytes: Long, val vault: Boolean)
+    val backupPolicyPosts: MutableList<BackupPolicyPost> = mutableListOf()
     /** The app data a backup would hold (null: not measured yet). */
     var backupUsedBytes: Long? = (3.2 * GB).toLong()
     var backupDiskBytes: Long = 360L * GB
@@ -2116,7 +2112,8 @@ class MockScreensClient(
         return savedView()
     }
 
-    override suspend fun runBackupNow(): BackupRunResponse {
+    /** What a box's `server.backup-now` executor does: starts a run and answers at once. */
+    suspend fun applyBackupNow(): BackupRunResponse {
         tick()
         if (backupRunning != null) throw boxRefusal(409, "a backup or restore is already running here")
         val id = backupKeyPool.removeFirstOrNull() ?: throw boxRefusal(409, backupNoKeys(), "no-keys")
@@ -2360,9 +2357,10 @@ class MockScreensClient(
         return policyView()
     }
 
-    override suspend fun setBackupPolicy(req: BackupPolicyRequest): BackupPolicyView {
+    /** What a box's `server.backup-policy` executor does (limit 0 on every policy but `phone`): refusals carry the box's sentence. */
+    suspend fun applyBackupPolicy(policy: String, limitBytes: Long, vault: Boolean, now: Long = now()): BackupPolicyView {
         tick()
-        val o = req.order
+        val o = com.flagshipserver.app.core.BackupPolicyOrder.make(boxFqdn() ?: "box", policy, limitBytes, now, vault = vault)
         // The box's FLAGSHIP_PEER_BACKUP gate (off at GA): a server not already on Peer can't choose it.
         if (backupPolicyState.policy != "peer" && o.policy == "peer" && !com.flagshipserver.app.core.BackupFeatures.PEER_BACKUP) {
             throw boxRefusal(409, "Backups on other servers aren't available yet. Choose another policy.", "peer-backup-not-available")
@@ -2380,10 +2378,7 @@ class MockScreensClient(
             }
         }
         if (!o.isValid) throw boxRefusal(400, "that backup policy is malformed")
-        if (!Regex("^[0-9a-f]{128}$").matches(req.signatureHex)) throw boxRefusal(403, "only an admin device of this account can set the backup policy")
-        val held = backupPolicyState.issuedAt
-        if (held != null && o.issuedAt < held) throw boxRefusal(409, "a newer backup policy is already set on this server")
-        backupPolicyPosts += req
+        backupPolicyPosts += BackupPolicyPost(o.policy, o.phoneReserveBytes, o.vault == true)
         backupPolicyState = BackupPolicyState(o.policy, o.phoneReserveBytes, o.issuedAt, vault = o.vault == true)
         return policyView()
     }

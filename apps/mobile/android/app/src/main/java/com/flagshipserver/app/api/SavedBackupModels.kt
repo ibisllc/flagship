@@ -6,7 +6,6 @@ package com.flagshipserver.app.api
 
 import com.flagshipserver.app.core.ArchiveKey
 import com.flagshipserver.app.core.ArchiveKeysDeposit
-import com.flagshipserver.app.core.BackupPolicyOrder
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -191,5 +190,3 @@ data class ClusterHeldCopy(
 @Serializable
 data class ClusterHeldCopies(val copies: List<ClusterHeldCopy> = emptyList())
 
-@Serializable
-data class BackupPolicyRequest(val order: BackupPolicyOrder, val signatureHex: String)

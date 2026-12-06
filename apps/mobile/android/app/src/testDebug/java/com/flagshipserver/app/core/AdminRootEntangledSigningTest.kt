@@ -32,31 +32,6 @@ class AdminRootEntangledSigningTest {
     private val irkPubHex get() = HexUtil.encode(irkKp.publicKey)
     private val adminPubHex get() = HexUtil.encode(adminKp.publicKey)
 
-    // ── decommission / replace ────────────────────────────────────────────────
-
-    @Test
-    fun decommission_orderSignsWithAdminRoot_authStaysIrk() {
-        val body = ReplaceServerFlow.buildDeposit(
-            serverFqdn = serverDomain, username = user, irk = irk, irkPubHex = irkPubHex,
-            orderKey = admin, retiredStkPubHex = stkHex, finalBackup = true,
-            disposition = ReplaceServerFlow.Disposition.WipeAfterHandoff, issuedAt = issuedAt,
-        )
-        val canonical = ServerDecommissionOrder.canonicalBytes(
-            podCanonical = body.order.podCanonical,
-            retiredStkPubHex = body.order.retiredStkPubHex,
-            finalBackup = body.order.finalBackup,
-            diskDisposition = body.order.diskDisposition,
-            backupEpoch = body.order.backupEpoch,
-            nonce = body.order.nonce,
-            issuedAt = body.order.issuedAt,
-        )
-        Ed25519Verify(adminKp.publicKey).verify(HexUtil.decode(body.signature)!!, canonical)
-        assertThrows(GeneralSecurityException::class.java) {
-            Ed25519Verify(irkKp.publicKey).verify(HexUtil.decode(body.signature)!!, canonical)
-        }
-        assertEquals(irkPubHex, body.auth.phoneIrkPub)
-    }
-
     // ── transfer OFFER (giver) ────────────────────────────────────────────────
 
     @Test

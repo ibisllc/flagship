@@ -3,7 +3,6 @@ package com.flagshipserver.app.core
 import com.flagshipserver.app.R
 import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.api.ReleaseServerNameRequest
-import com.flagshipserver.app.api.SecretMailboxClient
 import com.flagshipserver.app.keystore.Keystore
 import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.CancellationException
@@ -14,10 +13,11 @@ import com.flagshipserver.app.core.ReleaseServerName as ReleaseServerNameBytes
  * offline, never came online, revoked). A still-pending order keeps
  * [decommissionServer].
  *
- * One sensitive-order key covers the whole flow. A box that ever registered is
- * first sent a `wipe-now` ServerDecommission order (best-effort: an offline box
- * picks it up if it ever comes back), then the name is released. Only a
- * release failure aborts, because the name is what stays reserved.
+ * A box that ever registered is first sent a `server.decommission` command v1
+ * (`wipe-now`, Q01 P32) signed with this phone's credential and kept in `.com`'s
+ * box command lane (best-effort: an offline box picks it up if it ever comes
+ * back), then the name is released with the sensitive-order key. Only a release
+ * failure aborts, because the name is what stays reserved.
  */
 object DeleteServerFlow {
 
@@ -40,12 +40,8 @@ object DeleteServerFlow {
         pod: PodInfo,
         username: String,
         server: FlagshipServerClient,
-        mailbox: SecretMailboxClient,
+        commander: BoxCommanding,
         orderKey: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
-        // The decommission deposit's mailbox auth is the owner IRK credential,
-        // as in the replace flow; it rides the same unlocked biometric session.
-        mailboxKey: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.deriveIRK(r) },
-        mailboxPubHex: suspend () -> String = { Keystore.irkPubHex() },
         now: () -> Long = { System.currentTimeMillis() },
     ): Outcome {
         val reason = FSStrings.get(R.string.delete_server, pod.name)
@@ -58,25 +54,15 @@ object DeleteServerFlow {
         }
 
         var erasureRequested = false
-        // The order names the box it wipes: the key this device pinned. A server never blessed
-        // here has no pin; naming the listed key is no trust (a box ignores an order naming
-        // another key), so the order still goes.
+        // A server that never registered an identity has nothing to erase.
         val retiredKey = ServerKeyPins.shared.pinnedHex(pod.fqdn) ?: pod.identityPubKeyHex
         if (retiredKey.isNotEmpty()) {
             try {
-                val body = ReplaceServerFlow.buildDeposit(
-                    serverFqdn = pod.fqdn,
-                    username = username,
-                    irk = mailboxKey(reason),
-                    irkPubHex = mailboxPubHex(),
-                    orderKey = key,
-                    retiredStkPubHex = retiredKey,
-                    finalBackup = false,
-                    disposition = ReplaceServerFlow.Disposition.WipeNow,
-                    issuedAt = now(),
-                    backupEpoch = 0L,
-                )
-                mailbox.depositDecommission(pod.fqdn, body)
+                commander.send(BoxCommandRequest(
+                    op = "server.decommission", serverDomain = pod.fqdn,
+                    payload = kotlinx.serialization.json.JsonObject(mapOf("mode" to kotlinx.serialization.json.JsonPrimitive("wipe-now"))),
+                    delivery = BoxCommandDelivery.LANE, reason = reason,
+                ))
                 erasureRequested = true
             } catch (e: CancellationException) {
                 throw e
@@ -116,7 +102,7 @@ suspend fun deleteServer(
     pod: PodInfo,
     app: AppState,
     server: FlagshipServerClient,
-    mailbox: SecretMailboxClient,
+    commander: BoxCommanding,
     toasts: ToastCenter,
     onDeleted: () -> Unit = {},
 ): Boolean {
@@ -125,7 +111,7 @@ suspend fun deleteServer(
         toasts.error(FSStrings.get(R.string.no_active_account_on_this_device))
         return false
     }
-    return when (val outcome = DeleteServerFlow.run(pod, username, server, mailbox)) {
+    return when (val outcome = DeleteServerFlow.run(pod, username, server, commander)) {
         is DeleteServerFlow.Outcome.Failed -> {
             toasts.error(outcome.message)
             false

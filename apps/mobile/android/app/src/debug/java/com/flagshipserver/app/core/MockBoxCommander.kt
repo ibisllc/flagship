@@ -73,3 +73,48 @@ class MockBoxCommander : BoxCommanding {
         return JsonObject(mapOf("op" to JsonPrimitive(request.op), "payload" to request.payload))
     }
 }
+
+/**
+ * Wires the commands a mock box runs to a mock screens client: debug access, the backup policy and "back up now" change
+ * the state its views read, as the real box's executors do. [perServer] gives a server its own client.
+ */
+fun MockBoxCommander.attach(
+    screens: com.flagshipserver.app.api.MockScreensClient,
+    perServer: (String) -> com.flagshipserver.app.api.MockScreensClient? = { null },
+    clock: () -> Long = { System.currentTimeMillis() },
+) {
+    handler = { req ->
+        val box = req.serverDomain?.let(perServer) ?: screens
+        fun str(k: String) = (req.payload[k] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        fun long(k: String) = (req.payload[k] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+        fun view(v: com.flagshipserver.app.api.DebugAccessView) = kotlinx.serialization.json.Json.encodeToJsonElement(com.flagshipserver.app.api.DebugAccessView.serializer(), v)
+        try {
+            when (req.op) {
+                "debug.grant" -> box.applyDebugGrant(str("sshPublicKey"), long("endsAt"), clock()).let {
+                    JsonObject(mapOf("change" to JsonPrimitive(it.change), "debugAccess" to view(it.debugAccess)))
+                }
+                "debug.revoke" -> box.applyDebugRevoke(clock()).let {
+                    JsonObject(mapOf("change" to JsonPrimitive(it.change), "debugAccess" to view(it.debugAccess)))
+                }
+                "server.backup-policy" -> {
+                    box.applyBackupPolicy(str("policy"), long("limitBytes"), (req.payload["vault"] as? JsonPrimitive)?.content == "true", clock())
+                    null
+                }
+                "server.backup-now" -> {
+                    box.applyBackupNow()
+                    JsonObject(mapOf("started" to JsonPrimitive(true)))
+                }
+                else -> null
+            }
+        } catch (e: com.flagshipserver.app.api.ScreensError.Http) {
+            throw mockRefusal(e)
+        }
+    }
+}
+
+/** What a mock client's `{error, code}` refusal looks like as the box's command answer. */
+fun mockRefusal(e: com.flagshipserver.app.api.ScreensError.Http): BoxCommandRefusal {
+    val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(e.body) as? JsonObject }.getOrNull()
+    fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return BoxCommandRefusal(str("code") ?: "op-failed", e.status, str("error") ?: e.body)
+}

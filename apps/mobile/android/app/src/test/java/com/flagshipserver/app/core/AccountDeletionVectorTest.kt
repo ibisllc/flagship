@@ -33,14 +33,6 @@ class AccountDeletionVectorTest {
     }
 
     @Test
-    fun serversSelfDeleteCanonicalBytes() {
-        assertEquals(
-            "flagship/servers-self-delete/v1|alice|1700",
-            String(ServersSelfDeleteOrder.canonicalBytes("alice", 1700L), Charsets.UTF_8),
-        )
-    }
-
-    @Test
     fun signVerifyRoundTrip() {
         val kp = Ed25519Sign.KeyPair.newKeyPair()
         val signer = Ed25519Sign(kp.privateKey)
@@ -49,17 +41,5 @@ class AccountDeletionVectorTest {
         val acct = AccountSelfDeleteOrder.canonicalBytes("bob", 5L)
         val asig = signer.sign(acct)
         verifier.verify(asig, acct) // throws on mismatch — reaching here = ok
-
-        val servers = ServersSelfDeleteOrder.canonicalBytes("bob", 5L)
-        val ssig = signer.sign(servers)
-        verifier.verify(ssig, servers)
-
-        // A captured account-self-delete sig must NOT verify as servers-self-delete.
-        try {
-            verifier.verify(asig, servers)
-            fail("account-self-delete sig must not verify as servers-self-delete")
-        } catch (_: Throwable) {
-            // expected
-        }
     }
 }

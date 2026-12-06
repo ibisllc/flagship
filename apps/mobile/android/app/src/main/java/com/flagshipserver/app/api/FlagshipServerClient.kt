@@ -1102,14 +1102,17 @@ data class AccountBootstrapResponse(
 /** Body for POST /api/account/self-delete. `accountSelfDelete` is always
  *  present; `serversSelfDelete` is included ONLY for the opt-in content-wipe
  *  (the atomic §5 bundle — `.com` rejects the whole request if a serversSelfDelete
- *  arrives without a valid last-device accountSelfDelete). Both orders carry the
- *  same lowercased username + issuedAt; signatures are IRK over the
- *  account-self-delete / servers-self-delete canonical bytes. */
+ *  arrives without a valid last-device accountSelfDelete). The content wipe is a
+ *  `server.self-delete` command v1 every server of the account verifies itself
+ *  (pq-suites.md §29.5; Q01 P32): `{ command }`. */
 @Serializable
 data class AccountSelfDeleteBundleRequest(
     val accountSelfDelete: Order,
-    val serversSelfDelete: Order? = null,
+    val serversSelfDelete: ServersCommand? = null,
 ) {
+    @Serializable
+    data class ServersCommand(val command: kotlinx.serialization.json.JsonObject)
+
     @Serializable
     data class Order(
         val request: Inner,

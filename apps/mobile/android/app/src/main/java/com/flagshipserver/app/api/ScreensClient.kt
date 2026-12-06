@@ -312,12 +312,6 @@ interface ScreensClient {
     suspend fun postServerWildcardGrant(issuedAt: Long, signatureHex: String): Unit =
         throw ScreensError.NotImplemented("server wildcard grant")
 
-    /** `POST /api/screens/debug-access` with `{grant, signatureHex}` (the JSON
-     *  string from DebugAccess.envelopeJson). A refusal carries the box's
-     *  sentence (`boxError()`); a box from before answers 404. */
-    suspend fun debugAccessGrant(bodyJson: String): DebugAccessChangeResponse =
-        throw ScreensError.NotImplemented("debug access")
-
     /** `POST /api/screens/box-release {order, signatureHex, pqSignature?}`: wipes a retail box.
      *  A refusal carries a `release-*` code (`ReleaseThisBox.refusal`). */
     suspend fun releaseBox(bodyJson: String): Unit =
@@ -424,10 +418,6 @@ interface ScreensClient {
     suspend fun rejectPublisher(serviceId: String): Unit =
         throw ScreensError.NotImplemented("publisher key")
 
-    /** `POST /api/screens/debug-access/revoke` with `{revoke, signatureHex}`. */
-    suspend fun debugAccessRevoke(bodyJson: String): DebugAccessChangeResponse =
-        throw ScreensError.NotImplemented("debug access")
-
     /** `GET /api/screens/direct-access` (docs/direct-access-and-domains.md §7). A box from before answers 404. */
     suspend fun directAccess(): com.flagshipserver.app.core.DirectAccess.View =
         throw ScreensError.NotImplemented("direct access")
@@ -500,9 +490,6 @@ interface ScreensClient {
         throw ScreensError.NotImplemented("saved backups")
     suspend fun depositBackupKeys(req: BackupKeysRequest): SavedBackupsView =
         throw ScreensError.NotImplemented("saved backups")
-    /** 202 `{archiveId}`; 409 `code: no-keys` when the box has no keys, 409 when busy. */
-    suspend fun runBackupNow(): BackupRunResponse =
-        throw ScreensError.NotImplemented("saved backups")
     /** ≤ 4 MiB of a saved backup's one `.flagship` file, from [offset]. */
     suspend fun savedBackupBundleChunk(archiveId: String, offset: Long): ByteArray =
         throw ScreensError.NotImplemented("saved backups")
@@ -536,9 +523,6 @@ interface ScreensClient {
 
     // The backup policy and the size limit it puts on app data.
     suspend fun backupPolicy(): BackupPolicyView =
-        throw ScreensError.NotImplemented("backup policy")
-    /** 403 not an admin / another server, 409 `code: over-backup-limit` or a newer policy, all `{error}`. */
-    suspend fun setBackupPolicy(req: BackupPolicyRequest): BackupPolicyView =
         throw ScreensError.NotImplemented("backup policy")
 
     // Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10), owner sessions only.

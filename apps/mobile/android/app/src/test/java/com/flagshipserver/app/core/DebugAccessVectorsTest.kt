@@ -91,25 +91,10 @@ class DebugAccessVectorsTest {
         assertFalse(DebugAccess.verify(g.copy(expiresAt = g.expiresAt + 1), v.s("signatureHex"), adminPub))
     }
 
-    @Test fun reproducesTheRevoke() {
-        val v = root.o("revoke")
-        val f = v.o("fields")
-        val r = DebugAccess.Revoke(f.s("serverDomain"), f["issuedAt"]!!.jsonPrimitive.long)
-        assertEquals(v.s("canonical"), String(DebugAccess.revokeCanonicalBytes(r)))
-        assertEquals(v.s("signatureHex"), DebugAccess.signRevoke(r, admin))
-        assertTrue(DebugAccess.verifyRevoke(r, v.s("signatureHex"), adminPub))
-        assertFalse(DebugAccess.verifyRevoke(r, v.s("signatureHex"), irkPub))
-        assertFalse(DebugAccess.verifyRevoke(r, v.o("reject").s("signatureHex"), adminPub))
-    }
-
     @Test fun wireMatchesTheReference() {
         val v = root.o("grant")
         val g = grant(v.o("fields"))
         assertEquals(v.o("wire"), Json.parseToJsonElement(DebugAccess.envelopeJson(g, v.s("signatureHex"))))
-        val rv = root.o("revoke")
-        val rf = rv.o("fields")
-        val r = DebugAccess.Revoke(rf.s("serverDomain"), rf["issuedAt"]!!.jsonPrimitive.long)
-        assertEquals(rv.o("wire"), Json.parseToJsonElement(DebugAccess.revokeJson(r, rv.s("signatureHex"))))
     }
 
     @Test fun refusesEveryRefuseCase() {

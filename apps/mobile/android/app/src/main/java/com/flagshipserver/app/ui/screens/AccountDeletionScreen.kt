@@ -57,7 +57,9 @@ import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpException
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
-import com.flagshipserver.app.core.ServersSelfDeleteOrder
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.BoxCommandRequest
 import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.ui.components.FSDangerButton
 import com.flagshipserver.app.ui.components.FSCard
@@ -74,6 +76,7 @@ import kotlinx.coroutines.launch
 fun AccountDeletionScreen(nav: NavController) {
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val scope = rememberCoroutineScope()
     val username = app.currentUser.collectAsState().value ?: ""
 
@@ -132,27 +135,23 @@ fun AccountDeletionScreen(nav: NavController) {
                     error = null
                     scope.launch {
                         try {
-                            // Slice D — account/servers self-delete are SENSITIVE
-                            // (accountDeletion.ts gates both on the admin master
-                            // root): sign with the admin root when this device
-                            // holds one, else the owner IRK (legacy). Canonical
-                            // bytes unchanged. Biometric rides the derivation.
+                            // The account-death order is SENSITIVE (accountDeletion.ts gates it on the admin
+                            // master root): sign with the admin root when this device holds one, else the owner
+                            // IRK (legacy). The opt-in content wipe is a `server.self-delete` command signed with
+                            // this phone's credential (Q01 P32).
                             val irk = Keystore.adminSigningKey(reason = FSStrings.get(R.string.delete_your_account))
                             val issuedAt = System.currentTimeMillis()
                             val u = username.lowercase()
                             val accountSig = HexUtil.encode(
                                 irk.sign(AccountSelfDeleteOrder.canonicalBytes(username, issuedAt)),
                             )
-                            val serversOrder = if (alsoDeleteContent) {
-                                AccountSelfDeleteBundleRequest.Order(
-                                    request = AccountSelfDeleteBundleRequest.Inner(u, issuedAt),
-                                    signature = HexUtil.encode(
-                                        irk.sign(ServersSelfDeleteOrder.canonicalBytes(username, issuedAt)),
-                                    ),
-                                    pqSignature = com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(
-                                        username, ServersSelfDeleteOrder.canonicalBytes(username, issuedAt), irk,
-                                        com.flagshipserver.app.keystore.Keystore.irkPubHexIfKnown(),
-                                    ),
+                            val serversCommand = if (alsoDeleteContent) {
+                                AccountSelfDeleteBundleRequest.ServersCommand(
+                                    commander.sign(BoxCommandRequest(
+                                        op = "server.self-delete",
+                                        payload = kotlinx.serialization.json.JsonObject(mapOf("reason" to kotlinx.serialization.json.JsonPrimitive("account-delete"))),
+                                        delivery = BoxCommandDelivery.LANE, reason = FSStrings.get(R.string.delete_your_account),
+                                    )),
                                 )
                             } else {
                                 null
@@ -163,7 +162,7 @@ fun AccountDeletionScreen(nav: NavController) {
                                         request = AccountSelfDeleteBundleRequest.Inner(u, issuedAt),
                                         signature = accountSig,
                                     ),
-                                    serversSelfDelete = serversOrder,
+                                    serversSelfDelete = serversCommand,
                                 ),
                             )
                             // 200 only: the row is hard-deleted on .com and the
@@ -171,6 +170,9 @@ fun AccountDeletionScreen(nav: NavController) {
                             // key material; signOut drops the shell to Welcome.
                             Keystore.wipeAllProfiles()
                             app.signOut()
+                        } catch (e: BoxCommandRefusal) {
+                            error = e.sentence
+                            busy = false
                         } catch (e: HttpException) {
                             error = when {
                                 e.status == 403 && otherDevicesRemain(e.body) ->

@@ -27,11 +27,11 @@ class DebugAccessTest {
         assertEquals(listOf(3_600_000L, 86_400_000L, 604_800_000L), DebugAccess.Duration.values().map { it.ms })
     }
 
-    @Test fun aRevokeSignatureIsNotAGrantSignature() {
+    @Test fun aGrantSignatureVerifiesOnlyForItsGrant() {
         val signer = Ed25519Sign(ByteArray(32) { 7 })
         val pub = Ed25519Sign.KeyPair.newKeyPairFromSeed(ByteArray(32) { 7 }).publicKey
-        val revokeSig = DebugAccess.signRevoke(DebugAccess.Revoke(grant.serverDomain, grant.issuedAt), signer)
-        assertFalse(DebugAccess.verify(grant, revokeSig, pub))
-        assertTrue(DebugAccess.verify(grant, DebugAccess.sign(grant, signer), pub))
+        val sig = DebugAccess.sign(grant, signer)
+        assertTrue(DebugAccess.verify(grant, sig, pub))
+        assertFalse(DebugAccess.verify(grant.copy(expiresAt = grant.expiresAt + 1), sig, pub))
     }
 }

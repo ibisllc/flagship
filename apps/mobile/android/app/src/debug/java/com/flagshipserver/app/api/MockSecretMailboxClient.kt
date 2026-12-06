@@ -231,28 +231,6 @@ class MockSecretMailboxClient : SecretMailboxClient {
         }
     }
 
-    /** When set, the next [depositDecommission] throws this, then clears it. */
-    var nextDecommissionError: Throwable? = null
-    val decommissionDeposits: MutableList<Pair<String, DecommissionDepositBody>> = mutableListOf()
-    override suspend fun depositDecommission(serverDomain: String, body: DecommissionDepositBody) {
-        nextDecommissionError?.let { nextDecommissionError = null; throw it }
-        decommissionDeposits.add(serverDomain to body)
-    }
-
-    /** When set, the next [depositUpdate] throws this, then clears it. */
-    var nextUpdateError: Throwable? = null
-    val updateDeposits: MutableList<Pair<String, UpdateDepositBody>> = mutableListOf()
-    override suspend fun depositUpdate(serverDomain: String, body: UpdateDepositBody) {
-        nextUpdateError?.let { nextUpdateError = null; throw it }
-        val o = body.order
-        adminOnly(
-            "server-update",
-            com.flagshipserver.app.core.ServerUpdateOrder.canonicalBytes(o.serverDomain, o.targetCommit, o.fromCommit, o.nonce, o.issuedAt),
-            body.signature,
-        )
-        updateDeposits.add(serverDomain to body)
-    }
-
     /** Scripted GET result for [fetchMigration] (null ⇒ 404 / no session). */
     var migrationSession: MigrationSession? = null
     /** When set, the next call of that kind throws it once. */
@@ -263,7 +241,7 @@ class MockSecretMailboxClient : SecretMailboxClient {
     var nextMigrationAbortError: Throwable? = null
     val migrationStarts: MutableList<Pair<String, MigrationStartBody>> = mutableListOf()
     val migrationConfirms: MutableList<Pair<String, MigrationControlBody>> = mutableListOf()
-    val migrationFreezes: MutableList<Pair<String, DecommissionDepositBody>> = mutableListOf()
+    val migrationFreezes: MutableList<Pair<String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
     val migrationAborts: MutableList<Pair<String, MigrationControlBody>> = mutableListOf()
     val migrationFetches: MutableList<String> = mutableListOf()
 
@@ -283,9 +261,9 @@ class MockSecretMailboxClient : SecretMailboxClient {
         migrationConfirms.add(serverDomain to body)
     }
 
-    override suspend fun depositMigrationFreeze(serverDomain: String, body: DecommissionDepositBody) {
+    override suspend fun depositMigrationFreeze(serverDomain: String, command: kotlinx.serialization.json.JsonObject) {
         nextMigrationFreezeError?.let { nextMigrationFreezeError = null; throw it }
-        migrationFreezes.add(serverDomain to body)
+        migrationFreezes.add(serverDomain to command)
     }
 
     override suspend fun depositMigrationAbort(serverDomain: String, body: MigrationControlBody) {
