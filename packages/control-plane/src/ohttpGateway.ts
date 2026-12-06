@@ -52,7 +52,7 @@ export function relayLeaksCallerHeaders(h: Headers): boolean {
   return (h.get("x-forwarded-for") ?? "").includes(",");
 }
 
-/** Parse `OHTTP_GATEWAY_KEYS`: `<keyId>:<64 hex X25519 private key>[,…]`, current key first. */
+/** Parse `OHTTP_GATEWAY_KEYS`: `<keyId>:<64 hex X-Wing seed (32 bytes)>[,…]`, current key first. */
 export function ohttpGatewayKeysFromEnv(raw: string | undefined | null): OhttpGatewayKey[] {
   if (!raw) return [];
   const out: OhttpGatewayKey[] = [];

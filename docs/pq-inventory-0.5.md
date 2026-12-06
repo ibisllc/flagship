@@ -129,7 +129,7 @@ Key establishment is hybrid wherever the client offers it.
 | D14 | Relay mesh links, relay feed seal | relay ↔ relay, `.com` → relay | relay blessing (D5) | X25519 (`relayMesh.ts`, `relayFeedSeal.ts`) | Ed25519 | — | classical | only ciphertext of box TLS crosses | **OPEN B-13** |
 | D15 | DNS changes (`eff.dns`) | IRK/STK-signed requests → `.com` DNS broker → Cloudflare API | IRK/STK; API token (sym) | TLS | Ed25519 | — | classical | — | **OPEN B-13** |
 | D16 | ACME (Let's Encrypt / Pebble in the gym) | box ACME client → LE | WebPKI | TLS | ECDSA account key, LE RSA/ECDSA chain | box | classical | — | **EXC-1** |
-| D17 | OHTTP (box setup POSTs, boot unlock behind a proxy, phones' voucher spends) | client → relay → `.com` gateway | `/.well-known/ohttp-keys` | **HPKE DHKEM(X25519)** (`ohttpGateway.ts:55`, Go `ohttp.go:7`) | — | — | **classical** | relay operator + X25519 break links caller address to request content | **OPEN B-14** |
+| D17 | OHTTP (box setup POSTs, boot unlock behind a proxy, phones' voucher spends) | client → relay → `.com` gateway | `/.well-known/ohttp-keys` | **HPKE with the X-Wing KEM** (0x647a, HKDF-SHA256, AES-128-GCM; `packages/protocol/src/ohttp.ts`, Go `ohttp.go`, webapp `lib/ohttp.js`, Swift `Ohttp.swift`, Kotlin `Ohttp.kt`; key config carries the 1216-byte X-Wing key) | — | — | **hybrid** | classical key configs are refused; a client that cannot use the config falls back to a direct, marked call (fail-safe) | **IMPL** (B-14) |
 | D18 | Push (APNs, FCM, Web Push, UnifiedPush) | `.com`/box → vendor → device | vendor; per-device X25519 key | vendor TLS; Flagship seal X25519 (`push.ts`) | ES256/RS256 JWT, VAPID | — | classical | payloads are content-free or sealed | **EXC-6** (vendor leg) / **OPEN B-15** (Flagship's inner seal) |
 | D19 | Store receipts (App Store, Play) and Stripe | vendor → `.com` | vendor JWS / Stripe HMAC | vendor TLS | ES256 / RSA / HMAC-SHA256 | D1 | classical (receipts) / sym (Stripe) | — | **EXC-7** |
 | D20 | Payment vouchers | issuer blind RSA → wallets, `.com` | voucher key | — | blind RSA (RFC 9474) | wallets | classical | — | **EXC-8** (decided 2026-12-04; unlinkability information-theoretic; forgery is Flagship's fraud risk; every step after redemption is hybrid) |
@@ -211,7 +211,7 @@ their compatibility paths are deleted rather than kept.
 | B-12 | ~~LUKS deposit sealed X25519~~ | **Done 2026-12-04**: X-Wing to the account receive key, one move of pre-0.5 copies until 2027-06-30, pq-suites §24 | — |
 | B-12b | Share boot copy (D11) sealed X25519 to the share member key | per-share member X-Wing key in the acceptance (pq-suites §24 "Not in this step") | 2-3 days, box + `.com` + all clients |
 | B-13 | Tunnel hello, RCK, relay mesh, relay feed, DNS broker | hybrid hello under the `box-stk` binding, hybrid RCK; Rust relay verifies | 4-6 days, box + Rust relay + `.com` |
-| B-14 | OHTTP HPKE X25519 | HPKE with X-Wing KEM (TS gateway/client, Go helper, Swift, Kotlin) | 3-4 days |
+| B-14 | ~~OHTTP HPKE X25519~~ | **Done 2026-12-06** (`0.5/q01-p35`): HPKE with the X-Wing KEM in TS gateway/client, Go helper, webapp, Swift, Kotlin; shared vectors; owner must mint a fresh `OHTTP_GATEWAY_KEYS` seed under a new key id | — |
 | B-15 | Push inner seal X25519 | X-Wing seal (fits the 4 KB APNs payload) | 2 days |
 | B-16 | Adapter / publisher signatures | hybrid, or keep the marketplace off (WITHHELD) | 2 days or a decision |
 | B-17 | Peer-backup mail X25519 (box ↔ box only) | X-Wing, vectors | 1 day |
