@@ -463,13 +463,27 @@ public final class CreateServerViewModel {
     /// deposit-store bookkeeping) rather than duplicating it — the builder peer
     /// receives a byte-identical `SignedInstallBlob`, just over a different
     /// transport. Configure the design fields, then call this.
-    /// The recipe's signed account pin (the box starts from this account state); nil on a profile with no credential,
-    /// whose box then refuses an encrypted install.
-    var authPinFor: (_ serverDomain: String, _ serial: String) async throws -> RecipeAuthPin? = { serverDomain, serial in
+    /// Reserves the new server's slot in the account history and signs the recipe's account pin over the head that
+    /// holds it (pq-suites §28.12, §31.6), in the create's one unlock. Nil on a profile with no credential, whose box
+    /// then cannot join the account.
+    var authPinFor: (_ serverDomain: String, _ serial: String, _ join: ServerJoinRequest) async throws -> RecipeAuthPin? = { serverDomain, serial, join in
         guard let session = try PhoneCredentialStore.shared.session() else { return nil }
         let name = String(serverDomain.prefix { $0 != "." })
-        let signer = try await PhoneCredentialStore.shared.signer(reason: String(localized: "Mint installer for \(name)"))
-        return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial)
+        let reason = String(localized: "Mint installer for \(name)")
+        let keyId = try await session.reserveServerSlot(
+            domain: serverDomain, enrolmentSecret: join.enrolmentSecret, expiresAt: join.expiresAt, unlockMode: join.unlockMode,
+            client: AuthStateClient(), signer: { try await PhoneCredentialStore.shared.signer(reason: reason) },
+            now: { Int64(Date().timeIntervalSince1970 * 1000) },
+            persist: { chain in try? PhoneCredentialStore.shared.saveChain(chain) })
+        let signer = try await PhoneCredentialStore.shared.signer(reason: reason)
+        return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial, joinKeyId: keyId)
+    }
+
+    /// What the slot reserves for one create.
+    struct ServerJoinRequest: Sendable {
+        let enrolmentSecret: [UInt8]
+        let expiresAt: Int64
+        let unlockMode: String
     }
 
     func mintInstallBlob(keepSigner: ((Curve25519.Signing.PrivateKey) -> Void)? = nil) async throws -> SignedInstallBlob {
@@ -736,7 +750,9 @@ public final class CreateServerViewModel {
             enrollmentKeyHex: enrollmentKeyHex,
             outboundProxy: proxySibling,
             outboundProxyCredentials: proxyCredentialsSibling,
-            authPin: try await authPinFor(serverDomain, blob.authCode.serial)
+            authPin: try await authPinFor(serverDomain, blob.authCode.serial, ServerJoinRequest(
+                enrolmentSecret: [UInt8](enrollmentKey), expiresAt: blob.authCode.expiresAt,
+                unlockMode: bootUnlockMode == .approve ? "approve" : "lease"))
         )
     }
 
