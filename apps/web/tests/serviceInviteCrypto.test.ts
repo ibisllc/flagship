@@ -638,52 +638,38 @@ describe("webapp serviceInvite — wire helpers", () => {
     expect(r.boundAID).toBeUndefined();
   });
 
-  it("setServiceAccessMode POSTs a v2 mode order (names the app only) to the box", async () => {
+  it("setServiceAccessMode sends a members.access-mode command (members for restricted) to the box", async () => {
     const si = await loadServiceInvite();
-    let captured: { url: string; body: any } | null = null;
-    const f = async (url: string, init: RequestInit) => {
-      captured = { url, body: JSON.parse(String(init.body)) };
-      return { ok: true, json: async () => ({ ok: true, mode: "restricted" }) } as Response;
+    const seen: Array<{ op: string; payload: Record<string, unknown> }> = [];
+    const deps = {
+      session: { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: new URL(POD).host }] } } },
+      sign: async (payload: Record<string, unknown>) => ({ op: "members.access-mode", payload }),
+      post: async (c: { op: string; payload: Record<string, unknown> }) => {
+        seen.push(c);
+        return { ok: true, outcome: { mode: "restricted" } };
+      },
     };
-    const r = await si.setServiceAccessMode(
-      { baseUrl: POD, serviceRef: VECTORS.serviceRef, mode: "restricted", umk: authorUmk.seed, signWithIrk: signIrk(authorIrk.privateKey) },
-      { fetch: f as unknown as typeof fetch, now: () => VECTORS.setAccessMode.issuedAt },
-    );
-    expect(captured!.url).toBe(`${POD}/api/service-access`);
-    const order = { serviceRef: VECTORS.serviceRef, mode: "restricted" as const, issuedAt: VECTORS.setAccessMode.issuedAt };
-    expect(captured!.body.request).toEqual(order);
-    expect(verifyServiceAccessModeV2(order, hexToBytes(captured!.body.signature), authorIrk.publicKey)).toBe(true);
+    const r = await si.setServiceAccessMode({ baseUrl: POD, serviceRef: VECTORS.serviceRef, mode: "restricted" }, deps);
+    expect(seen).toEqual([{ op: "members.access-mode", payload: { ref: VECTORS.serviceRef, mode: "members" } }]);
     expect(r.mode).toBe("restricted");
+    await expect(si.setServiceAccessMode({ baseUrl: POD, serviceRef: "x", mode: "sideways" }, deps)).rejects.toThrow(/invalid access mode/);
   });
 
-  it("removeServiceAllow POSTs a v2 prune (names the app only) to the box's allow-remove endpoint", async () => {
+  it("removeServiceAllow sends a members.remove command with the lowercased AID", async () => {
     const si = await loadServiceInvite();
-    let captured: { url: string; body: any } | null = null;
-    const f = async (url: string, init: RequestInit) => {
-      captured = { url, body: JSON.parse(String(init.body)) };
-      return { ok: true, json: async () => ({ ok: true, removed: true }) } as Response;
+    const seen: Array<{ op: string; payload: Record<string, unknown> }> = [];
+    const deps = {
+      session: { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: new URL(POD).host }] } } },
+      sign: async (payload: Record<string, unknown>) => ({ op: "members.remove", payload }),
+      post: async (c: { op: string; payload: Record<string, unknown> }) => {
+        seen.push(c);
+        return { ok: true, outcome: { removed: true } };
+      },
     };
-    const r = await si.removeServiceAllow(
-      { baseUrl: POD, serviceRef: VECTORS.serviceRef, aid: VECTORS.removeAllow.aid, umk: authorUmk.seed, signWithIrk: signIrk(authorIrk.privateKey) },
-      { fetch: f as unknown as typeof fetch, now: () => VECTORS.removeAllow.issuedAt },
-    );
-    expect(captured!.url).toBe(`${POD}/api/service-access/allow-remove`);
-    const order = { serviceRef: VECTORS.serviceRef, aid: VECTORS.removeAllow.aid, issuedAt: VECTORS.removeAllow.issuedAt };
-    expect(captured!.body.request).toEqual(order);
-    expect(verifyServiceAllowRemoveV2(order, hexToBytes(captured!.body.signature), authorIrk.publicKey)).toBe(true);
+    const r = await si.removeServiceAllow({ baseUrl: POD, serviceRef: VECTORS.serviceRef, aid: VECTORS.removeAllow.aid.toUpperCase() }, deps);
+    expect(seen).toEqual([{ op: "members.remove", payload: { ref: VECTORS.serviceRef, target: VECTORS.removeAllow.aid } }]);
     expect(r.removed).toBe(true);
-    // An uppercase AID is lowercased before signing (matches the box's parse).
-    let cap2: { body: any } | null = null;
-    const f2 = async (_url: string, init: RequestInit) => {
-      cap2 = { body: JSON.parse(String(init.body)) };
-      return { ok: true, json: async () => ({ ok: true, removed: false }) } as Response;
-    };
-    await si.removeServiceAllow(
-      { baseUrl: POD, serviceRef: VECTORS.serviceRef, aid: VECTORS.removeAllow.aid.toUpperCase(), umk: authorUmk.seed, signWithIrk: signIrk(authorIrk.privateKey) },
-      { fetch: f2 as unknown as typeof fetch, now: () => VECTORS.removeAllow.issuedAt },
-    );
-    expect(cap2!.body.request.aid).toBe(VECTORS.removeAllow.aid);
-    expect(cap2!.body.signature).toBe(captured!.body.signature);
+    await expect(si.removeServiceAllow({ baseUrl: POD, serviceRef: "x", aid: "nothex" }, deps)).rejects.toThrow(/invalid AID/);
   });
 
   it("buildVisitHeader is base64(JSON{proof,sig}) the box can parse + verify", async () => {
@@ -834,8 +820,6 @@ describe("webapp serviceInvite — wire helpers", () => {
     await expect(si.redeemInvite({ baseUrl: POD, secretHex: VECTORS.secretHex, visitorAID: friendAid.publicKey, umk: null, signWithAccountId: null })).rejects.toThrow(/unlock/i);
     await expect(si.listInvites({ comBase: COM, username: "alice", authorAID: authorAid.publicKey, householdKey: deriveHouseholdKey(authorUmk), umk: null, signWithAccountId: null })).rejects.toThrow(/unlock/i);
     await expect(si.revokeInvite({ comBase: COM, username: "alice", inviteId: VECTORS.inviteId, umk: null, signWithAccountId: null })).rejects.toThrow(/unlock/i);
-    await expect(si.setServiceAccessMode({ baseUrl: POD, serviceRef: "x", mode: "open", umk: null, signWithIrk: null })).rejects.toThrow(/unlock/i);
-    await expect(si.removeServiceAllow({ baseUrl: POD, serviceRef: "x", aid: VECTORS.removeAllow.aid, umk: null, signWithIrk: null })).rejects.toThrow(/unlock/i);
     await expect(si.authorizeKnock({ serverId: VECTORS.serverId, serviceRef: "x", pageId: "p", svc: "s", visitorAID: friendAid.publicKey, umk: null, signWithAccountId: null })).rejects.toThrow(/unlock/i);
   });
 

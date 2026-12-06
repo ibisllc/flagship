@@ -711,10 +711,10 @@
 //  v325: Q01 P24: backups are v3 (lib/serverBackupV3.js, lib/accountBackupRecipient.js); no archive-key pool or account-slot key.
 //  v324: Q01 server join (pq-suites §28.12): the chain verifier reads reserved slots and server-join hops.
 //  v326: Q01 P32: the migration freeze sends the owner's `server.decommission` command (after-migrate), as the phones do.
-//  v327: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
+//  v328: Q01 P29c: Migrate names a server of the account and signs `server.migrate` / `com.migration-control` commands;
 //        the chain verifier refuses a change that adds a server or alters its keys (a server's unlockMode may be switched);
 //        the restore and rescue orders are commands (lib/unlockMode.js, lib/rescue.js, lib/migrateArchive.js).
-const SHELL_VERSION = "v327";
+const SHELL_VERSION = "v328";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -926,6 +926,7 @@ const OPTIONAL_SHELL = [
   "/lib/directLeads.js",
   "/lib/frontPage.js",
   "/lib/humanError.js",
+  "/lib/appCommands.js",
   "/lib/journal.js",
   "/lib/liveSync.js",
   "/lib/secondStepWatch.js",

@@ -36,6 +36,7 @@
 // under another key switches the chat to that provider: its key rides the
 // next message. A chat starts on the default model saved in Settings.
 
+import { changeAppEnv } from "../lib/appCommands.js";
 import { $, registerView, show } from "../lib/router.js";
 import { ScreensError, boxClient, currentPodFqdn } from "../lib/api.js";
 import { creationTarget, loadAccountPods, mountCreationPicker, sessionServers } from "../lib/appPlacement.js";
@@ -64,7 +65,6 @@ import { RELAY_TURNED_OFF, TURN_RELAY_OFF, isRelayFailure } from "../lib/aiRelay
 import { turnRelayOffForCredential } from "../providers.js";
 import { getSession } from "../lib/state.js";
 import { signWithIrk } from "../keystore.js";
-import { signedEnvChangeBody } from "../lib/serviceEnvChange.js";
 import { fetchFreeAiStatus, freeAiEntryView, freshCredential, mintFreeAiCredential } from "../lib/freeAi.js";
 import { credentialFor, defaultModelFor, loadProviders } from "../providers.js";
 import {
@@ -1029,14 +1029,7 @@ async function sendEnvVar() {
   const btn = $("vc-envvar-send");
   if (btn) btn.disabled = true;
   try {
-    const body = await signedEnvChangeBody(
-      { serverId: client().fqdn, serviceId: appId, op: "set", name, value },
-      (bytes) => signWithIrk(session.umk, bytes),
-    );
-    await boxFetch(`/api/screens/services/${encodeURIComponent(appId)}/env/set`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    await changeAppEnv({ ref: appId, name, value, baseUrl: `https://${client().fqdn}` });
     if (el) el.value = "";
     await answerEnvVar("set");
   } catch (e) {

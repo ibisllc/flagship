@@ -58,6 +58,7 @@ export const ACCESS_MODES = ["open", "restricted"];
 // host accounts, nothing depends on the inviter.
 export { deriveAppAccountIdFromSeed as deriveAppAccountId } from "../keystore.js";
 
+import { removeAppMember, setAppMode } from "./appCommands.js";
 import { appLinkFragmentUrl, appLinkParams, dataApex, isAppLink } from "./apex.js";
 
 import { tr } from "./i18n.js";
@@ -813,73 +814,26 @@ export async function withdrawInviteOnBox(args, deps = {}) {
 }
 
 /**
- * Sign (pass the sensitive-order signer: the admin root) + POST a per-app
- * access-mode change to the box (POST <pod>/api/service-access) as
- * `flagship/service-access-mode/v2`. `open` lets anyone; `restricted` gates the
+ * Set a per-app access mode with a `members.access-mode` command (Q01 P30). `open` lets anyone; `restricted` gates the
  * app to its members.
  */
 export async function setServiceAccessMode(args, deps = {}) {
-  const { baseUrl, serviceRef, mode, umk, signWithIrk } = args;
-  if (!umk || typeof signWithIrk !== "function") throw err("unlock the webapp first", "400");
+  const { baseUrl, serviceRef, mode } = args;
   if (mode !== "open" && mode !== "restricted") throw err(`invalid access mode: ${String(mode)}`, "400");
-  const base = podBase(baseUrl);
-  const serverId = new URL(base).host;
-  const now = (deps.now || Date.now)();
-  const f = deps.fetch || fetch;
-  const order = { serviceRef, mode, issuedAt: now };
-  const sig = await signWithIrk(umk, canonicalSetAccessModeV2Bytes(order));
-  let resp;
-  try {
-    resp = await f(`${base}/api/service-access`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request: order, signature: bytesToHex(sig) }),
-    });
-  } catch {
-    throw err("could not reach the server", "network");
-  }
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw err(`request failed (${resp.status}): ${text}`.trim(), String(resp.status));
-  }
-  const body = await resp.json().catch(() => ({}));
-  return { ok: true, serverId, serviceRef, mode, body };
+  const body = await setAppMode({ ref: serviceRef, mode, baseUrl, deps });
+  return { ok: true, serverId: new URL(podBase(baseUrl)).host, serviceRef, mode, body };
 }
 
 /**
- * Admin-sign + POST a single-AID prune to the box
- * (POST <pod>/api/service-access/allow-remove) as
- * `flagship/service-allow-remove/v2`. It drops the person's access at once
- * (the box re-checks the allow-list per request, so a live browser cookie
- * bound to that AID dies too). `aid` = the person's bound id (hex).
+ * Remove one person from an app with a `members.remove` command (Q01 P30). It drops the person's access at once (the
+ * box re-checks the allow-list per request, so a live browser cookie bound to that AID dies too). `aid` = the
+ * person's bound id (hex).
  */
 export async function removeServiceAllow(args, deps = {}) {
-  const { baseUrl, serviceRef, aid, umk, signWithIrk } = args;
-  if (!umk || typeof signWithIrk !== "function") throw err("unlock the webapp first", "400");
+  const { baseUrl, serviceRef, aid } = args;
   if (typeof aid !== "string" || !/^[0-9a-f]{64}$/i.test(aid)) throw err("invalid AID", "400");
-  const base = podBase(baseUrl);
-  const serverId = new URL(base).host;
-  const aidLower = aid.toLowerCase();
-  const now = (deps.now || Date.now)();
-  const f = deps.fetch || fetch;
-  const order = { serviceRef, aid: aidLower, issuedAt: now };
-  const sig = await signWithIrk(umk, canonicalRemoveServiceAllowV2Bytes(order));
-  let resp;
-  try {
-    resp = await f(`${base}/api/service-access/allow-remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request: order, signature: bytesToHex(sig) }),
-    });
-  } catch {
-    throw err("could not reach the server", "network");
-  }
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw err(`request failed (${resp.status}): ${text}`.trim(), String(resp.status));
-  }
-  const body = await resp.json().catch(() => ({}));
-  return { ok: true, serverId, serviceRef, aid: aidLower, removed: body.removed === true, body };
+  const body = await removeAppMember({ ref: serviceRef, target: aid, baseUrl, deps });
+  return { ok: true, serverId: new URL(podBase(baseUrl)).host, serviceRef, aid: aid.toLowerCase(), removed: body?.outcome?.removed === true, body };
 }
 
 /**

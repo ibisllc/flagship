@@ -1,12 +1,10 @@
-// Owner diagnostics — read the box's flagship-daemon systemd journal.
-//
-// Same security shape as lib/lockAndPower.js: an IRK-signed envelope POSTed
-// DIRECTLY to the user's pod (NOT the .com relay), verified by the daemon
-// against its config-pinned owner IRK before it returns any logs. .com never
-// sees the request or the journal. Canonical bytes mirror
-// @flagship/protocol's canonicalJournalRequest byte-for-byte.
+// Owner diagnostics: read the box's flagship-daemon systemd journal with a `server.journal-read` command v1
+// (pq-suites.md §29.5; Q01 P30) sent straight to the box (`POST /api/journal`, which runs it through the box command
+// gate). The gate verifies the credential's `admin` permission and a fresh head receipt; the lines are the reply to that
+// one run. .com never sees the request or the journal.
 
-export const TAG_JOURNAL_READ = "flagship/journal-read/v2";
+import { serverIdOf, signBoxCommand } from "./boxCommand.js";
+import { getSession } from "./state.js";
 
 /** Units the daemon allows + the default. Mirrors journalHttp.ts. */
 export const JOURNAL_UNITS = ["flagship-daemon", "flagship-data-services"];
@@ -32,53 +30,36 @@ function podBase(baseUrl) {
   return b;
 }
 
-/** A single-use nonce: 16 random bytes as 32 lowercase hex (the box refuses one it took). */
-export function newJournalNonce() {
-  return defaultBytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-}
-
-/** flagship/journal-read/v2|<serverId>|<unit>|<lines>|<nonce>|<issuedAt> */
-export function canonicalJournalBytes({ serverId, unit, lines, nonce, issuedAt }) {
-  if (typeof unit !== "string" || unit.includes("|")) {
-    throw err(`invalid journal unit: ${String(unit)}`, "400");
-  }
-  if (typeof nonce !== "string" || !/^[0-9a-f]{32}$/.test(nonce)) throw err("journal-read: nonce must be 32 lowercase hex", "400");
-  return new TextEncoder().encode([TAG_JOURNAL_READ, serverId, unit, String(lines), nonce, String(issuedAt)].join("|"));
-}
-
 /**
- * IRK-sign + POST a journal-read request to the pod; resolve with the lines.
+ * Sign `server.journal-read` and POST it to the pod; resolve with the lines.
  *
  * @param {object} args
  * @param {string} args.baseUrl  the pod base URL (https://<server>.<user>.flagship.services)
  * @param {string} [args.unit]   systemd unit (default flagship-daemon; must be allowlisted)
  * @param {number} [args.lines]  trailing lines to fetch (clamped to JOURNAL_MAX_LINES)
- * @param {Uint8Array} args.umk
- * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk
- * @param {{ fetch?, bytesToHex?, now?, nonce? }} [deps]
+ * @param {{ fetch?, session?, sign? }} [deps]
  * @returns {Promise<{ ok: true, unit: string, lines: string[] }>}
  */
 export async function fetchJournal(args, deps = {}) {
-  const { baseUrl, umk, signWithIrk } = args;
-  if (!umk || typeof signWithIrk !== "function") throw err("unlock the webapp first", "400");
   const unit = args.unit || JOURNAL_DEFAULT_UNIT;
   let lines = Number(args.lines ?? JOURNAL_DEFAULT_LINES);
   if (!Number.isFinite(lines)) lines = JOURNAL_DEFAULT_LINES;
   lines = Math.max(1, Math.min(JOURNAL_MAX_LINES, Math.floor(lines)));
-  const base = podBase(baseUrl);
-  const serverId = new URL(base).host;
-  const issuedAt = (deps.now || Date.now)();
-  const nonce = (deps.nonce || newJournalNonce)();
-  const toHex = deps.bytesToHex || defaultBytesToHex;
+  const base = podBase(args.baseUrl);
+  const host = new URL(base).host;
+  const session = deps.session ?? getSession();
+  const serverId = serverIdOf(session, host);
+  if (!serverId) throw err("this server isn't in the account yet", "400");
   const f = deps.fetch || fetch;
-  const sig = await signWithIrk(umk, canonicalJournalBytes({ serverId, unit, lines, nonce, issuedAt }));
-  const request = { serverId, unit, lines, nonce, issuedAt };
+  const payload = { unit, lines };
+  const command = await (deps.sign ?? ((p) => signBoxCommand(session, { op: "server.journal-read", serverId, payload: p })))(payload);
+  const receipt = session?.receipt?.raw;
   let resp;
   try {
     resp = await f(`${base}/api/journal`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request, signature: toHex(sig) }),
+      body: JSON.stringify({ command, ...(receipt ? { receipt } : {}) }),
     });
   } catch {
     throw err("could not reach the server", "network");
@@ -88,5 +69,5 @@ export async function fetchJournal(args, deps = {}) {
     throw err(`request failed (${resp.status}): ${text}`.trim(), String(resp.status));
   }
   const body = await resp.json().catch(() => ({}));
-  return { ok: true, unit: body.unit ?? unit, lines: Array.isArray(body.lines) ? body.lines : [] };
+  return { ok: true, unit, lines: Array.isArray(body.lines) ? body.lines : [] };
 }

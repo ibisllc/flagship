@@ -2787,6 +2787,8 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.rescue` **[P29c]** | server | `admin` | `-` (sensitive; owner decision 2026-12-05: rescue exists for when `.com` is gone, so it runs on the box's last confirmed head with no fresh receipt, only over the local network, only from an admin credential) | R | `{ helloDigest: h32, opId }` (`rescueKeyId` was defined nowhere and is gone: `helloDigest` = SHA-256 of the box's hello canonical bytes, below) |
 | `server.offline-control` **[P29c]** | server | `admin` | `-` (sensitive; same reason) | R | `{ helloDigest: h32, action: "app-start" \| "app-stop" \| "app-restart" \| "server-restart" \| "server-shutdown", target: string ≤ 253, opId }` |
 | `server.disk-backup-verified` **[R2]** | server | `admin` or `restore-unlock` | F | R | `{ keyslotGen: int, manifestDigest: h32, opId }` (§31.2) |
+| `server.front-page` **[P30]** | server | `order:apps` | F | R | `{ label: string ≤ 63 (a service's URL label, or "" to clear), opId }` |
+| `server.journal-read` **[P30]** | server | `admin` | F | R | `{ unit: string ≤ 64, lines: uint, opId }` |
 | `debug.grant` | server | `order:debug` | F | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
 | `debug.revoke` | server | `order:debug` | — (withdraws access) | R | `{ grantId: id16, opId }` |
 | `app.install` | server | `order:apps` | F (runs code with the app's data) | R | `{ ref, manifestDigest: h32, opId }` |
@@ -2802,7 +2804,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `app.gpu-approval` | server | `order:apps` | F, except `—` for `withdraw` | R | `{ ref, device: string ≤ 64, decision: "allow" \| "withdraw", opId }` |
 | `members.invite` | com | `order:members` (rank `member`) / `admin` (higher) | com | R | `{ ref, server: sid, inviteId: id16, rank: "member" \| "manager" \| "master", bundleDigest: h32, opId }` |
 | `members.invite-withdraw` | com | `order:members` (own invites) / `admin` | com | R | `{ ref, inviteId: id16, opId }` |
-| `members.rank` | server | `admin` | F | R | `{ ref, target: h32, rank: "member" \| "manager" \| "master" \| "refused", opId }` |
+| `members.rank` | server | `admin` | F | R | `{ ref, target: string ≤ 200 (**[P30]** `device:<pub>`, `share:<id>`, `aid:<hex>`, `invite:<id>` or `grant:<invite>/<aid>`, as the access page names them), rank: "member" \| "manager" \| "master" \| "refused", opId }` |
 | `members.access-mode` | server | `admin` | F | R | `{ ref, mode: "open" \| "members", opId }` |
 | `members.remove` | server | `admin` | F | R | `{ ref, target: h32, opId }` |
 | `keys.swk-deliver` | server | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
@@ -2879,6 +2881,38 @@ a newly granted admin device (the account history records no time a credential b
 the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
 `/api/rescue/admin-root-rotation` (a box adopts account-history hops only under a head receipt, §28.5, so a phone cannot
 hand one over without `.com`). Both are listed for the reviewer in the P29c report.
+
+**[P30, apps, members, front page and journal as built (2026-12-06; for the reviewer)]** The box registers an executor for
+`app.install`, `app.uninstall`, `app.env`, `members.rank`, `members.access-mode`, `members.remove`, `server.front-page` and
+`server.journal-read`; each runs only after the gate's verdict (§29.3) and its reservation (§29.4). **Deleted:** the IRK /
+admin-root signed `POST /api/services` (install), `PUT` (update), `DELETE` (uninstall) and `.../env`, the screens `env/set` and
+`env/unset`, `POST /api/service-access` (mode), `/allow-remove`, `.../members/rank`, `POST /api/front-page` and the signed
+`POST /api/journal`; `ServicePlatform` no longer accepts the account key (`verifyHostAuthority` takes a verified command or
+the box's own identity for a box-originated deploy: an AI build, a copy, a restore); the env nonce file; keyd's rank-order
+notes (a demotion no longer reaches keyd, see below).
+- **Attachments.** `app.install` carries the manifest (UTF-8 hex, at most 32 KB) beside the command and signs
+  `manifestDigest = SHA-256(manifest text)`; `app.env set` carries the value and signs `valueHash`. The executor refuses a
+  mismatch (`attachment-mismatch`) or a missing attachment (`attachment-missing`) before anything changes. An `app.install`
+  for an app already installed is an update in place (the retired `PUT`). A value is never in an outcome, an error or a log.
+- **One list across servers.** `members.rank`, `members.access-mode` and `members.remove` go to the server the app
+  runs on (its lead). After the executor runs, the command itself is the journal entry (`{kind: "rank" | "mode" | "remove",
+  command}`) handed to the app's other servers. A receiving box does not trust the sender: `AccountStateHolder.verifyRelayedBoxCommand`
+  checks signer, permission and signature **against the account state the command names (`authVersion`), judged as the
+  server the command is addressed to and at its own `issuedAt`** (§28.11 historical validation, the same rule as a relayed
+  `com` command), without a freshness receipt (the executing box judged that) and without the replay window (a box catching
+  up may be days late). Latest command wins per target (`issuedAt`), as before. An entry whose command fails that check, names
+  another app, or has another op is refused.
+- **Journal read.** Decided here (the spec was silent): `server.journal-read` is a command, not a read-token read, because
+  the logs are content the account's holders must prove they may see on a fresh state. The lines are the reply of the single
+  run: the gate records only `{unit, lines: count}`, and a repeat of the same command answers `already-read` so the owner signs a
+  new one. **Front page:** `server.front-page`, `order:apps`.
+- **Mode name.** The command says `members` where the box's store says `restricted`.
+- **Left for the reviewer / later jobs.** `app.copy`, `app.access-list`, `app.egress`, `app.api-key-*`, `app.db-write`,
+  `app.chat-approval`, `app.gpu-approval`, `members.invite`, `members.invite-withdraw`, `keys.swk-deliver`, `keys.cgk-deliver`
+  still run through their old signed routes; so do share grants, restored-permissions approval and list scopes. Master rank
+  evidence for keyd (`masterEvidence`) is gone with the admin-root order: a `master` rank is recorded and shown, but keyd asserts
+  no more than manager for that person until keyd can verify a command (a later keyd op). The Rust `flagship-access` crate
+  still verifies the old rank/mode/remove entries; its journal and entry vectors no longer hold those cases.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`

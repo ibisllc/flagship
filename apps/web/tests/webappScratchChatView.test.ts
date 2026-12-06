@@ -109,11 +109,10 @@ describe("webapp build chat: the AI waits on the owner of a live app", () => {
     expect(resultMarkup(null, {})).toBe("");
   });
 
-  it("sends the value through the signed env path, then tells the AI it was set", async () => {
+  it("sends the value through the app.env command, then tells the AI it was set", async () => {
     const body = await asset("/webapp/views/vibe-code.js");
-    expect(body).toContain("signedEnvChangeBody(");
-    expect(body).toContain(`op: "set", name, value`);
-    expect(body).toContain("/env/set`");
+    expect(body).toContain("changeAppEnv(");
+    expect(body).toContain("ref: appId, name, value");
     expect(body).toContain('const body = { envVarStatus: status };');
     expect(body).toContain('answerEnvVar("declined")');
     // The poll must not rebuild the card under a value being typed.

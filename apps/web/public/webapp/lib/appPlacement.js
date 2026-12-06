@@ -18,6 +18,7 @@
 //
 // Must pass packages/protocol/test-vectors/app-copy/vectors.json.
 
+import { uninstallApp } from "./appCommands.js";
 import { boxClient, currentPodFqdn, makeCurrentPod, sessionTokenForPod } from "./api.js";
 import { currentServerOrder, rankPods } from "./serverOrder.js";
 import { podShortName } from "./podSwitcher.js";
@@ -326,7 +327,7 @@ export function chooseCopySource(rows, prefer = "") {
 }
 
 // ---------------------------------------------------------------------------
-// Removing a copy: the existing signed uninstall, to that box
+// Removing a copy: the `app.uninstall` command, to that box
 // ---------------------------------------------------------------------------
 
 /** `<creator>--<slug>` (docs/service-addressing-double-dash.md). */
@@ -334,14 +335,6 @@ export function splitServiceId(serviceId) {
   const id = String(serviceId ?? "");
   const at = id.indexOf("--");
   return at > 0 ? { creator: id.slice(0, at), slug: id.slice(at + 2) } : null;
-}
-
-export function canonicalUninstallServiceBytes({ serverId, creator, slug, issuedAt }) {
-  fieldGuard("uninstall-service", "serverId", serverId);
-  fieldGuard("uninstall-service", "creator", creator);
-  fieldGuard("uninstall-service", "slug", slug);
-  issuedAtGuard("uninstall-service", issuedAt);
-  return new TextEncoder().encode([TAG_UNINSTALL_SERVICE, serverId, creator, slug, String(issuedAt)].join("|"));
 }
 
 export const REMOVE_APP_LABEL = tr("Remove app");
@@ -364,17 +357,11 @@ export function removeAppErrorMessage(e) {
   return boxSays(e) ?? (e instanceof Error && e.message ? e.message : tr("Couldn't remove the app. Try again in a moment."));
 }
 
-/** Sign the uninstall for `serverFqdn` and DELETE it there. */
-export async function removeAppFromServer({ serverFqdn, serviceId, creator, slug, umk, signWithIrk, clientFor = boxClient, now = Date.now, bytesToHex = toHex }) {
-  if (!umk) throw new Error("unlock the webapp first");
+/** Send `app.uninstall` (Q01 P30) for the app to the box at `serverFqdn`. `deps` is for tests. */
+export async function removeAppFromServer({ serverFqdn, serviceId, creator, slug, deps }) {
   const parts = creator && slug ? { creator, slug } : splitServiceId(serviceId);
   if (!parts) throw new Error("couldn't tell which app to remove");
-  const request = { serverId: serverFqdn, creator: parts.creator, slug: parts.slug, issuedAt: now() };
-  const signature = bytesToHex(await signWithIrk(umk, canonicalUninstallServiceBytes(request)));
-  return clientFor(serverFqdn).fetch(`/api/services/${encodeURIComponent(serviceId)}`, {
-    method: "DELETE",
-    body: JSON.stringify({ request, signature }),
-  });
+  return uninstallApp({ ref: `${parts.creator}--${parts.slug}`, baseUrl: `https://${serverFqdn}`, deps });
 }
 
 // ---------------------------------------------------------------------------
@@ -462,7 +449,7 @@ export const NO_COPY_SOURCE = tr("None of the servers with this app can be reach
  * uninstall for it. The only copy is never removed. Resolves to the new rows
  * plus `message` / `error` for the owner.
  */
-export async function changeRunsOn({ rows, fqdn, checked, app, current = currentPodFqdn(), umk, signWithIrk, clientFor = boxClient, confirmRemove = async () => true, now = Date.now }) {
+export async function changeRunsOn({ rows, fqdn, checked, app, current = currentPodFqdn(), umk, signWithIrk, clientFor = boxClient, confirmRemove = async () => true, now = Date.now, commandDeps }) {
   const row = rows.find((r) => r.fqdn === fqdn);
   if (!row) return { rows };
   const set = (state, copying = null) => rows.map((r) => (r.fqdn === fqdn ? { ...r, state, copying } : r));
@@ -481,7 +468,7 @@ export async function changeRunsOn({ rows, fqdn, checked, app, current = current
   if (rows.filter((r) => r.state === "has").length <= 1) return { rows, error: RUNS_ON_LAST_COPY };
   if (!(await confirmRemove(row))) return { rows };
   try {
-    await removeAppFromServer({ serverFqdn: fqdn, serviceId: app.serviceId, creator: app.creator, slug: app.slug, umk, signWithIrk, clientFor, now });
+    await removeAppFromServer({ serverFqdn: fqdn, serviceId: app.serviceId, creator: app.creator, slug: app.slug, deps: commandDeps });
   } catch (e) {
     return { rows, error: boxSays(e) ?? (e instanceof Error ? e.message : String(e)) };
   }

@@ -165,7 +165,7 @@ describe("/webapp PWA static surface", () => {
     }
   });
 
-  it("/webapp/lib/installService.js signs the marketplace install order and the uninstall envelope", async () => {
+  it("/webapp/lib/installService.js signs the marketplace install order and sends the uninstall command", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/lib/installService.js" });
     expect(r.statusCode).toBe(200);
@@ -173,7 +173,7 @@ describe("/webapp PWA static surface", () => {
     expect(r.body).toContain("flagship/marketplace-install/v1");
     expect(r.body).toContain("bundleSha256Hex");
     expect(r.body).toContain("/api/screens/marketplace/install");
-    expect(r.body).toContain("flagship/uninstall-service/v1");
+    expect(r.body).toContain("uninstallApp");
   });
 
   it("service-worker exposes the offline-replay queue (P2.13)", async () => {
@@ -388,7 +388,7 @@ describe("/webapp PWA static surface", () => {
     // v56 picks each new app's server, lists a server's apps and copies apps between servers.
     // v57 titles a server's page with its name.
     // v58 shows one status pill per app across its servers, and each server's state on the app page.
-    expect(r.body).toContain('SHELL_VERSION = "v327"');
+    expect(r.body).toContain('SHELL_VERSION = "v328"');
     expect(r.body).toContain("event.data?.json");
     // Must keep the empty-payload fallback (some pushes have no body).
     expect(r.body).toContain("Flagship has an update for you");

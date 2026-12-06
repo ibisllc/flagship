@@ -325,7 +325,6 @@
       },
       "clients": [
         "ts",
-        "webapp",
         "swift",
         "kotlin"
       ],
@@ -376,7 +375,6 @@
       },
       "clients": [
         "ts",
-        "webapp",
         "swift",
         "kotlin"
       ],
@@ -600,8 +598,7 @@
         "issuedAt": 1735689600000
       },
       "clients": [
-        "ts",
-        "webapp"
+        "ts"
       ],
       "signatureHex": "02a29c28ab9475fa362cc261378afa0888dcfe53506623b67fd8571a8c661bd537528e7e896b4aea4189deb85dc0ec00675bce5f3959f20dd14e61a550ec5d00",
       "canonicalHex": "666c6167736869702f756e696e7374616c6c2d736572766963652f76317c686f6d652e68617272792e666c6167736869702e73657276696365737c68617272797c6e6f7465732d6170707c31373335363839363030303030"

@@ -338,16 +338,14 @@ describe("§4 Runs on, from every server's own apps list", () => {
       { fqdn: OFFICE, name: "office", state: "has", copying: null },
     ];
     const confirmRemove = vi.fn(async () => true);
-    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: false, app: NOTES, umk: seed, signWithIrk, clientFor, confirmRemove, now: () => NOW });
+    const posted: unknown[] = [];
+    const session = { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: OFFICE }] } } };
+    const commandDeps = { session, sign: async (payload: unknown) => ({ op: "app.uninstall", payload }), post: async (c: unknown) => (posted.push(c), { ok: true }) };
+    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: false, app: NOTES, umk: seed, signWithIrk, clientFor, confirmRemove, now: () => NOW, commandDeps });
     expect(confirmRemove).toHaveBeenCalledTimes(1);
     expect(out.error).toBeUndefined();
     expect(out.rows.find((r: { fqdn: string }) => r.fqdn === OFFICE).state).toBe("missing");
-    expect(calls[0]).toMatchObject({ fqdn: OFFICE, path: "/api/services/alice--notes", init: { method: "DELETE" } });
-    const body = JSON.parse(calls[0]!.init.body!);
-    expect(body.request).toEqual({ serverId: OFFICE, creator: "alice", slug: "notes", issuedAt: NOW });
-    const canonical = `flagship/uninstall-service/v1|${OFFICE}|alice|notes|${NOW}`;
-    expect(utf8(p.canonicalUninstallServiceBytes(body.request))).toBe(canonical);
-    expect(ed25519.verify(fromHex(body.signature), new TextEncoder().encode(canonical), fromHex(VECTORS.pub))).toBe(true);
+    expect(posted).toEqual([{ op: "app.uninstall", payload: { ref: "alice--notes" } }]);
   });
 
   it("a cancelled confirm sends nothing", async () => {
@@ -536,7 +534,7 @@ describe("§3 a server's apps", () => {
     expect(page).toContain('enterServiceDetail(btn.getAttribute("data-open-app"), { server: fqdn, from: "server" })');
     const sw = await asset("/webapp/service-worker.js");
     expect(sw).toContain('"/lib/appPlacement.js"');
-    expect(sw).toContain('SHELL_VERSION = "v327"');
+    expect(sw).toContain('SHELL_VERSION = "v328"');
   });
 });
 
