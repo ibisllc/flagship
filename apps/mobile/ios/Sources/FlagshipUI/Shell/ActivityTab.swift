@@ -139,7 +139,7 @@ extension ActivityTab {
         SecretRequestsModel(
             source: { [app, mailbox, server] in
                 guard let username = app.currentUser else { return nil }
-                return Self.coordinator(mailbox: mailbox, username: username, server: server)
+                return UnlockV3ApprovalSource.forPhone(entitlement: Self.coordinator(mailbox: mailbox, username: username, server: server), mailbox: mailbox)
             },
             isFirstBoot: { [app] serverDomain in
                 // A box absent from the list (no reconcile yet) is treated as on its first boot.
@@ -162,22 +162,6 @@ extension ActivityTab {
             irkProvider: {
                 try await Keystore.deriveIRK(reason: String(localized: "Approve your server's boot secret"))
             },
-            unsealSeedProvider: { serverDomain in
-                // The installer seals the LUKS key against one of the phone's
-                // Ed25519 keys. Try the per-server BAK first (derivable from the
-                // UMK), then the IRK: whichever it was sealed against opens it.
-                var seeds: [Data] = []
-                if let bak = try? await Keystore.deriveBAK(
-                    serverId: serverDomain,
-                    reason: String(localized: "Unseal the disk key for \(serverDomain)")
-                ) {
-                    seeds.append(bak.rawRepresentation)
-                }
-                if let irk = try? await Keystore.deriveIRK(reason: String(localized: "Unseal the disk key")) {
-                    seeds.append(irk.rawRepresentation)
-                }
-                return seeds
-            },
             // The RootEntitlement this approval mints signs under the admin master
             // root when this device holds one (a reburned admin-pinned box rejects
             // an IRK-signed one), else the owner IRK.
@@ -185,14 +169,7 @@ extension ActivityTab {
                 Keystore.isAdminDevice
                     ? try await Keystore.adminSigningKey(reason: String(localized: "Authorize your server to serve"))
                     : nil
-            },
-            // "Approve from watch": a plain unlock approval signs the
-            // boot-response with the delegate key (role="delegate"), no biometric.
-            watchDelegateKeyProvider: { Keystore.watchDelegateKey() },
-            // Boot unlock v2: seal hybrid and sign with the account key's PQ half when the box
-            // publishes v2 material; a strict server takes nothing else.
-            ownerPqProvider: { irk in await QuantumSafetyService.ownerPqSigner(irk: irk, username: username) },
-            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) }
+            }
         )
     }
 }

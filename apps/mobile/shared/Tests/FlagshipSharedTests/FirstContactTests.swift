@@ -169,13 +169,11 @@ final class FirstContactTests: XCTestCase {
                                           postedAt: 1, expiresAt: 1_700_000_300_000)]
         // `.com` lists the server under some other key: never consulted.
         m.directory = [PodDirectoryEntry(serverDomain: domain, identityPubKey: String(repeating: "cd", count: 32))]
-        let unseal = Data(repeating: 0x0a, count: 32)
         let irk = self.irk, admin = self.admin
-        let c = SecretRequestCoordinator(mailbox: m, username: username, irkProvider: { irk }, unsealSeedProvider: { _ in [unseal] },
+        let c = SecretRequestCoordinator(mailbox: m, username: username, irkProvider: { irk },
                                          orderKeyProvider: { admin }, now: { 1_700_000_001_000 },
                                          serverKeys: pins, firstContactSecrets: secrets,
-                                         studioSeen: StudioSeenStore(secrets: { secrets }), wildcardGrants: keeper,
-                                         diskKeyProvider: { _ in Data(repeating: 0x5a, count: 32) })
+                                         studioSeen: StudioSeenStore(secrets: { secrets }), wildcardGrants: keeper)
         return (m, c)
     }
 
@@ -224,7 +222,7 @@ final class FirstContactTests: XCTestCase {
     func testAChangedKeyIsRefusedAndNothingIsSealed() async throws {
         let pins = ServerKeyPins.volatile()
         pins.pin(Data(repeating: 9, count: 32), for: domain)
-        let (m, c) = world(purpose: .unlockKey, proof: nil, secrets: InMemoryFirstContactSecrets(), pins: pins, keeper: keeper())
+        let (m, c) = world(purpose: .entitlement, proof: nil, secrets: InMemoryFirstContactSecrets(), pins: pins, keeper: keeper())
         let list = try await c.fetchVerifiedRequests()
         XCTAssertEqual(list.first?.trust, .keyChanged)
         do {
@@ -240,24 +238,12 @@ final class FirstContactTests: XCTestCase {
     @MainActor
     func testADeviceWithoutTheSecretPinsOnFirstSight() async throws {
         let pins = ServerKeyPins.volatile()
-        let (m, c) = world(purpose: .unlockKey, proof: nil, secrets: InMemoryFirstContactSecrets(), pins: pins, keeper: keeper())
+        let (m, c) = world(purpose: .entitlement, proof: nil, secrets: InMemoryFirstContactSecrets(), pins: pins, keeper: keeper())
         let list = try await c.fetchVerifiedRequests()
         guard case .firstSight(_, true) = list[0].trust else { return XCTFail("first sight, pins: \(list[0].trust)") }
         try await c.confirmAndRespond(list[0])
         XCTAssertEqual(pins.pinnedStk(domain), stk.publicKey.rawRepresentation)
-        XCTAssertEqual(m.entitlementDeposits.count, 1, "Consent to boot is consent to serve, once pinned.")
-    }
-
-    @MainActor
-    func testAnUnlockBeforeTheProofOpensTheDiskButPinsNothing() async throws {
-        let pins = ServerKeyPins.volatile()
-        let (m, c) = world(purpose: .unlockKey, proof: nil, secrets: holding(), pins: pins, keeper: keeper())
-        let list = try await c.fetchVerifiedRequests()
-        try await c.confirmAndRespond(list[0], depositAutoLease: true)
         XCTAssertEqual(m.postedResponses.count, 1)
-        XCTAssertNil(pins.pinnedStk(domain), "The entitlement request with the proof pins it.")
-        XCTAssertTrue(m.entitlementDeposits.isEmpty, "No entitlement before the proof.")
-        XCTAssertTrue(m.deposited.isEmpty, "No lease before the pin.")
     }
 
     @MainActor

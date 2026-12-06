@@ -3076,8 +3076,6 @@
   "This box (%@) isn't registered to your account.": "Este equipo (%@) no está registrado en tu cuenta.",
   "Unsupported secret request type: %@.": "Tipo de solicitud de secreto no admitido: %@.",
   "Your box stopped waiting. Power-cycle it (unplug, plug back in) and it'll ask again.": "Tu equipo dejó de esperar. Apágalo y vuelve a encenderlo (desenchúfalo y enchúfalo) y volverá a preguntar.",
-  "This server is quantum-safe. Approve it on a device that holds your account key's quantum-resistant half (Settings, Quantum-safe protection).": "Este servidor tiene protección poscuántica. Apruébalo en un dispositivo que tenga la mitad poscuántica de la clave de tu cuenta (Ajustes, Protección poscuántica).",
-  "This server is quantum-safe, but it hasn't published its quantum-resistant unlock key. Update the server, or turn quantum-safe protection off for it.": "Este servidor tiene protección poscuántica, pero no ha publicado su clave de desbloqueo poscuántica. Actualiza el servidor o desactiva su protección poscuántica.",
   "Holds your apps' source, data and settings, never system images: the new server rebuilds each app, so any Flagship server can restore it. Not included: the server's keys and certificate, peer backups, and the Git host.": "Contiene el código fuente, los datos y los ajustes de tus apps, nunca imágenes del sistema: el servidor nuevo reconstruye cada app, así que cualquier servidor Flagship puede restaurarla. No incluye: las claves y el certificado del servidor, las copias entre pares ni el host de Git.",
   "You'll need this passcode to import the backup into an account that isn't yours. Your own account opens it without the passcode.": "Necesitarás este código para importar la copia en una cuenta que no sea tuya. Tu propia cuenta la abre sin el código.",
   "Anyone with the file and this passcode can restore the backup, on any account, so keep it somewhere safe and apart from the file. It can't be reset.": "Quien tenga el archivo y este código puede restaurar la copia en cualquier cuenta, así que guárdalo en un lugar seguro y aparte del archivo. No se puede restablecer.",
@@ -4555,5 +4553,9 @@
   "This server doesn't support that yet. Update the server first.": "Este servidor aún no lo admite. Actualiza primero el servidor.",
   "This server isn't in the account yet. Try again in a minute.": "Este servidor aún no está en la cuenta. Inténtalo de nuevo en un minuto.",
   "The server refused this (%@).": "El servidor rechazó esto (%@).",
-  "This server didn't list that release. Update the release list and try again.": "Este servidor no incluyó esa versión. Actualiza la lista de versiones e inténtalo de nuevo."
+  "This server didn't list that release. Update the release list and try again.": "Este servidor no incluyó esa versión. Actualiza la lista de versiones e inténtalo de nuevo.",
+  "This isn't one of your servers.": "Este no es uno de tus servidores.",
+  "This server's start-up key changed. Wait a moment and try again.": "La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo.",
+  "This server hasn't published its start-up key yet.": "Este servidor aún no ha publicado su clave de arranque.",
+  "Approve this start-up from the server's page. It uses this phone's own key.": "Aprueba este arranque desde la página del servidor. Usa la clave propia de este teléfono."
 }

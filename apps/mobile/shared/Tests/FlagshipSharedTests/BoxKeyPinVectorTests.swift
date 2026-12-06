@@ -127,7 +127,7 @@ final class BoxKeyPinVectorTests: XCTestCase {
     }
 }
 
-/// The relay responder never seals a disk-key reply to a key other than the pinned one.
+/// The relay responder never answers a serve authorization for a key other than the pinned one.
 @MainActor
 final class BoxKeyPinCoordinatorTests: XCTestCase {
     func testASubstitutedBoxKeyGetsNothingAndNoPromptFires() async throws {
@@ -141,12 +141,11 @@ final class BoxKeyPinCoordinatorTests: XCTestCase {
         let coord = SecretRequestCoordinator(
             mailbox: mailbox, username: "plucky-avocet",
             irkProvider: { prompted = true; return Curve25519.Signing.PrivateKey() },
-            unsealSeedProvider: { _ in [] },
             pins: pins
         )
         let pending = PendingSecretRequest(
             serverDomain: domain, requestNonceHex: String(repeating: "11", count: 32), stkPub: rogue,
-            purpose: "unlock-key", issuedAt: 1, requestSignature: String(repeating: "22", count: 64),
+            purpose: "entitlement", issuedAt: 1, requestSignature: String(repeating: "22", count: 64),
             deviceInfo: nil, postedAt: 1, expiresAt: .max
         )
         let verified = SecretRequestCoordinator.VerifiedRequest(pending: pending, stkPubHex: rogue)

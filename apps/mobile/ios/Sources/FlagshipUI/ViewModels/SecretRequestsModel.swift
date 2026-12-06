@@ -34,7 +34,6 @@ public final class SecretRequestsModel {
 
     private let source: () -> (any ApprovalSource)?
     private let isFirstBootFor: (String) -> Bool
-    private let bootUnlock: BootUnlockStore
     private let onRequests: ([Request]) -> Void
     private let secondStep: SecondStepWatch
 
@@ -44,13 +43,11 @@ public final class SecretRequestsModel {
     public init(
         source: @escaping () -> (any ApprovalSource)?,
         isFirstBoot: @escaping (String) -> Bool = { _ in true },
-        bootUnlock: BootUnlockStore = BootUnlockStore(),
         onRequests: @escaping ([Request]) -> Void = { _ in },
         secondStep: SecondStepWatch = .shared
     ) {
         self.source = source
         self.isFirstBootFor = isFirstBoot
-        self.bootUnlock = bootUnlock
         self.onRequests = onRequests
         self.secondStep = secondStep
     }
@@ -89,13 +86,7 @@ public final class SecretRequestsModel {
         inFlightId = req.id
         defer { inFlightId = nil }
         do {
-            // "auto" servers (the default) also get a box-sealed lease so future
-            // boots self-unlock without the phone. The returned lease id is the
-            // kill-switch handle, kept per server. ("approve" servers deposit
-            // nothing; the box asks again every boot.)
-            let depositLease = bootUnlock.effectiveMode(for: req.serverDomain) == .auto
-            let leaseId = try await source.approve(req, depositAutoLease: depositLease)
-            if let leaseId { bootUnlock.setLeaseId(leaseId, for: req.serverDomain) }
+            try await source.approve(req)
             // A new server asks once more ("Authorize device to join your cloud"): watch for it.
             if req.purpose == .unlockKey && isFirstBootFor(req.serverDomain) { secondStep.arm(req.serverDomain) }
             clear(req)

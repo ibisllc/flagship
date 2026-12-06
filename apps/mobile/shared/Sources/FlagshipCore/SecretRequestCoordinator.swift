@@ -94,6 +94,14 @@ public final class SecretRequestCoordinator {
             self.studioConfirmed = studioConfirmed
             self.recipientPubHex = recipientPubHex?.lowercased()
         }
+        /// The card for a start-up request that verified on unlock v3: the account's own chain vouches for its STK.
+        public init(unlockV3 p: BootUnlockV3Flow.Pending) {
+            self.init(pending: PendingSecretRequest(
+                serverDomain: p.serverDomain, requestNonceHex: p.request.nonce, stkPub: p.stkEd, purpose: SecretPurpose.unlockKey.rawValue,
+                issuedAt: p.request.issuedAt, requestSignature: p.request.sig, deviceInfo: nil, postedAt: p.request.issuedAt,
+                expiresAt: p.request.expiresAt), stkPubHex: p.stkEd, trust: .pinned)
+            self.unlockV3 = p
+        }
         public var id: String { pending.id }
         /// The six-digit code for a first sight, computed here from the request's key.
         public var serverCode: String? {
@@ -338,10 +346,9 @@ public final class SecretRequestCoordinator {
     /// live request and responds (mint the admin-root RootEntitlement carrier,
     /// owner-IRK when no admin root), all under ONE biometric — the admin root
     /// resolves from the same memoized ceremony key cache as the IRK, so no
-    /// second Face ID. No lease (entitlement carries no secret). Throws
+    /// second Face ID. Throws
     /// `.noPendingRequest` if the box gave up between the refresh and the tap.
-    @discardableResult
-    public func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String? = nil) async throws -> String? {
+    public func approvePendingEntitlement(serverDomain: String, expectedStkPubHex: String? = nil) async throws {
         let verified = try await fetchVerifiedRequests()
         let mine = verified
             .filter { $0.serverDomain.lowercased() == serverDomain.lowercased() && $0.purpose == .entitlement }
@@ -351,7 +358,6 @@ public final class SecretRequestCoordinator {
         }
         try Self.requireShownKey(live, expectedStkPubHex: expectedStkPubHex)
         try await confirmAndRespond(live)
-        return nil
     }
 
     /// The server card shows the code of the key it expects before Approve; a

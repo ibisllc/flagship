@@ -732,9 +732,7 @@ struct BootUnlockCard: View {
         let coord = SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
-            irkProvider: { try await Keystore.deriveIRK(reason: String(localized: "Disable auto-unlock for \(serverDomain)")) },
-            // revoke never unseals — no candidate seeds needed.
-            unsealSeedProvider: { _ in [] }
+            irkProvider: { try await Keystore.deriveIRK(reason: String(localized: "Disable auto-unlock for \(serverDomain)")) }
         )
         do {
             try await coord.revokeAutoUnlockLease(serverDomain: serverDomain, leaseId: leaseId)
@@ -783,6 +781,11 @@ struct BootUnlockApprovalCard: View {
     @State private var vm: BootUnlockApprovalViewModel?
 
     private var isEntitlement: Bool { purpose == .entitlement }
+    /// A start-up unlock on this phone's credential is checked against the account's own chain, so no server code
+    /// is shown for it; the serve authorization still weighs the key against the first-contact pin.
+    private var shownStkPubHex: String {
+        (purpose == .unlockKey && UnlockV3ApprovalSource.phoneUsesCredential) ? "" : listedStkPubHex
+    }
     private var headline: String {
         isEntitlement ? String(localized: "Your server is waiting for authorization to serve")
                       : String(localized: "Your server is waiting for your approval to unlock")
@@ -809,7 +812,7 @@ struct BootUnlockApprovalCard: View {
             purpose: purpose,
             makeCoordinator: makeCoordinator,
             initialAwaiting: awaitingUnlock,
-            listedStkPubHex: listedStkPubHex
+            listedStkPubHex: shownStkPubHex
         )
         return content(vm: model, c: c)
             .onAppear {
@@ -819,8 +822,8 @@ struct BootUnlockApprovalCard: View {
             .onChange(of: awaitingUnlock) { _, now in
                 model.setAwaitingUnlock(now)
             }
-            .onChange(of: listedStkPubHex) { _, now in
-                model.setListedStk(now)
+            .onChange(of: listedStkPubHex) { _, _ in
+                model.setListedStk(shownStkPubHex)
             }
             .onDisappear { vm?.stop() }
     }
@@ -921,34 +924,27 @@ struct BootUnlockApprovalCard: View {
 
     private func makeCoordinator() -> ApprovalSource? {
         guard let username = app.currentUser else { return nil }
-        // Derive the IRK + this server's BAK in ONE biometric, memoized so the
-        // whole approve ceremony (mailbox-auth fetch → unseal → response →
-        // lease) reuses them instead of re-prompting Face ID 3-4 times.
+        // The serve authorization (entitlement) derives the IRK and the admin root in ONE biometric, memoized so
+        // the whole approve ceremony reuses them instead of re-prompting Face ID. A start-up unlock does not use
+        // them: this phone's own credential answers it (Q01 P19).
         let keys = ApprovalKeyCache(serverDomain: serverDomain)
-        return SecretRequestCoordinator(
+        let coordinator = SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
             irkProvider: { try await keys.irk() },
-            unsealSeedProvider: { _ in try await keys.unsealSeeds() },
-            // Slice D — the RootEntitlement this approval mints signs under the
-            // admin master root when present (an admin-pinned box requires it),
-            // resolved from the SAME memoized cache as the IRK so the whole
-            // ceremony stays a single Face ID. nil ⇒ legacy ⇒ IRK-signed.
-            orderKeyProvider: { try await keys.adminRoot() },
-            watchDelegateKeyProvider: { Keystore.watchDelegateKey() },
-            // Boot unlock v2: seal hybrid and sign with the account key's PQ half when the box
-            // publishes v2 material; a strict server takes nothing else.
-            ownerPqProvider: { irk in await QuantumSafetyService.ownerPqSigner(irk: irk, username: username) },
-            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) }
+            // The RootEntitlement this approval mints signs under the admin master root when present (an
+            // admin-pinned box requires it), resolved from the SAME memoized cache as the IRK so the whole
+            // ceremony stays a single Face ID. nil means legacy: IRK-signed.
+            orderKeyProvider: { try await keys.adminRoot() }
         )
+        return UnlockV3ApprovalSource.forPhone(entitlement: coordinator, mailbox: mailbox)
     }
 }
 
-/// Memoizes the boot-unlock approval keys so the multi-step approve ceremony
-/// runs under a SINGLE Face ID. `Keystore.deriveApprovalKeys` unwraps the UMK
-/// once (one biometric) and yields the account IRK + the server BAK; every
-/// provider the coordinator calls (mailbox-auth IRK, unseal seeds, response
-/// header, lease) then resolves from this cache without re-prompting.
+/// Memoizes the serve-authorization keys so the multi-step approve ceremony runs under a SINGLE Face ID.
+/// `Keystore.deriveApprovalKeysWithAdminRoot` unwraps the UMK once (one biometric) and yields the account IRK and the
+/// admin root; every provider the coordinator calls (mailbox-auth IRK, entitlement signer, response header) then
+/// resolves from this cache without re-prompting.
 private actor ApprovalKeyCache {
     private let serverDomain: String
     private var cached: (irk: Curve25519.Signing.PrivateKey, bak: Curve25519.Signing.PrivateKey, adminRoot: Curve25519.Signing.PrivateKey?)?
@@ -969,10 +965,6 @@ private actor ApprovalKeyCache {
     /// The admin master root when this device holds one, else nil (⇒ the
     /// coordinator signs the RootEntitlement under the IRK). Same memoized pass.
     func adminRoot() async throws -> Curve25519.Signing.PrivateKey? { try await keys().adminRoot }
-    func unsealSeeds() async throws -> [Data] {
-        let k = try await keys()
-        return [k.bak.rawRepresentation, k.irk.rawRepresentation]
-    }
 }
 
 /// Transfer-a-box entry in the danger zone (docs/account-deletion-and-name-reclaim.md §4).
