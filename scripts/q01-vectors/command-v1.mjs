@@ -274,6 +274,14 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("offline-unknown-action", "home", signed("offline-unknown-action", "admin-phone", "server.offline-control", HOME, offline("server-delete", "home.alice.flagship.services")), "bad-encoding");
   verify("offline-by-member", "home", signed("offline-by-member", "member-phone", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
   verify("offline-by-share", "home", signed("offline-by-share", "share", "server.offline-control", HOME, offline("app-stop", "alice--notes")), "permission-denied");
+  // P29c: a migration's admin controls are judged at `.com`, on its head, from a lifecycle credential, never a share's.
+  const mig = (action, server = HOME) => ({ server, action });
+  verify("ok-migration-confirm-ready", "com", signed("ok-migration-confirm-ready", "admin-phone", "com.migration-control", "*", mig("confirm-ready")), "ok");
+  verify("ok-migration-abort", "com", signed("ok-migration-abort", "admin-phone", "com.migration-control", "*", mig("abort")), "ok");
+  verify("migration-control-by-member", "com", signed("migration-control-by-member", "member-phone", "com.migration-control", "*", mig("abort")), "permission-denied");
+  verify("migration-control-by-share", "com", signed("migration-control-by-share", "share", "com.migration-control", "*", mig("abort")), "permission-denied");
+  verify("migration-control-of-a-foreign-server", "com", signed("migration-control-of-a-foreign-server", "admin-phone", "com.migration-control", "*", mig("abort", FOREIGN)), "permission-denied");
+  verify("migration-control-unknown-action", "com", signed("migration-control-unknown-action", "admin-phone", "com.migration-control", "*", mig("freeze")), "bad-encoding");
   verify("share-migrate", "home", signed("share-migrate", "share", "server.migrate", HOME, { target: WORK }, { expiresAt: issuedAt + DAY }), "permission-denied");
   verify("share-app-order-uncovered", "work", signed("share-app-order-uncovered", "share", "app.uninstall", WORK, { ref: "notes" }), "permission-denied");
   verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");

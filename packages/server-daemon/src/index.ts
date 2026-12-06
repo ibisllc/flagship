@@ -3196,9 +3196,13 @@ async function main(): Promise<void> {
       operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
       myServerDomain,
       myStk: identityKeypair,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
+      // The session's order is the owner's `server.migrate` command, judged here on this box's own account state.
+      verifyOrder: async (command) => {
+        const r = await (commandRouterRef.current?.verifyMigrateAsTarget(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }));
+        if (!r.ok) return { ok: false, reason: `the migration order was refused (${r.code})` };
+        const source = authStateRef.current?.holder.head()?.body.servers?.find((x) => x.serverId === r.sourceServerId);
+        return source ? { ok: true, sourceDomain: source.domain } : { ok: false, reason: "the order names a server this account does not list" };
+      },
       controlPlaneBaseUrl,
       // The data moves on the archive path (docs/server-migration.md, "Data
       // path"): the owner's app pauses the old server, makes its backup and
@@ -5316,6 +5320,15 @@ async function wireRuntimeSurfaces(deps: {
         if (refused) throw new CommandEffectError("restore-refused", refused);
       }
       return restoreAuthorizations.note(cmd);
+    });
+    // The old server of a migration: the owner's `server.migrate` pauses its apps and makes the move's backup (the target
+    // is checked by the gate against the account's servers; the new box checks it again as the target).
+    commandRouterRef.current?.register("server.migrate", async (cmd) => {
+      const r = await serverArchiveService.startMoveBackup();
+      const body = JSON.parse(String(r.body)) as { error?: string; code?: string; archiveId?: string };
+      if (r.status >= 300) throw new CommandEffectError(body.code ?? "move-not-started", body.error ?? "the move's backup didn't start");
+      deps.activityLog.note("server.migration.started", "This server's apps are paused and its backup for the move is being made.");
+      return { outcome: { started: true, target: (cmd.payload as { target: string }).target, ...(body.archiveId ? { archiveId: body.archiveId } : {}) } };
     });
     commandRouterRef.current?.register("server.backup-now", async () => {
       const r = await serverArchiveService.backupNow();

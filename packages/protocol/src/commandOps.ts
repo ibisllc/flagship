@@ -60,7 +60,7 @@ export const COM_FAMILIES = ["com", "members", "wallet"] as const;
 const opAck = (families: readonly string[]) => ({ family: { t: "enum", v: families } as CommandField, ackOpId: id16, ackBinding: h32 });
 
 /** Ops a share credential never sends (§28.4 "co-manage, never destroy"); also every admin, debug, restore, lease op. */
-const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.offline-control", "server.restore"]);
+const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.offline-control", "server.restore", "com.migration-control"]);
 
 type Extra = Partial<Pick<CommandOpSpec, "routineWhen">> & { sensitive?: boolean };
 
@@ -142,6 +142,9 @@ const TABLE: Record<string, CommandOpSpec> = {
   // equivocation proof. Sensitive and audited, but column `-`: a held proof makes every `F` op answer `equivocation`,
   // so the way out cannot need freshness. The box clears it only while its own head is `headVersion`/`headHash`.
   "server.equivocation-ack": op("server", "admin", R, "-", { proofId: h32, headVersion: uint, headHash: h32 }, { sensitive: true }),
+  // P29c: the two admin controls of a migration session at `.com` (`confirm-ready`: the new server holds everything;
+  // `abort`: the old server stays). Judged on `.com`'s head like every `com` op; the session is `.com`'s own state.
+  "com.migration-control": op("com", "order:lifecycle", R, "com", { server: sid, action: { t: "enum", v: ["confirm-ready", "abort"] } }, { sensitive: true }),
   "com.read-token": op("com", "any unexpired credential", R, "com", { scope: { t: "enum", v: ["account"] } }),
   "com.server-create": op("com", "admin", R, "com", { name: { t: "dns-label" }, authCodeDigest: h32 }, { sensitive: true }),
   "com.rck-register": op("com", "admin", R, "com", { server: sid, rckPub: { t: "hex32b" } }, { sensitive: true }),
@@ -207,6 +210,8 @@ export function commandPayloadServers(opName: string, payload: Record<string, un
       return one("successor");
     case "server.migrate":
       return one("target");
+    case "com.migration-control":
+      return one("server");
     case "server.order":
       return Array.isArray(payload.order) ? payload.order.filter((x): x is string => typeof x === "string") : [];
     case "members.invite":

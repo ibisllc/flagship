@@ -24,7 +24,7 @@ object CommandV1 {
     val FRESH_CLASSES: Map<String, String> = mapOf(
         "server.update" to "F", "server.decommission" to "F", "server.migrate" to "F", "server.self-delete" to "F",
         "server.order" to "F", "server.power" to "F", "server.backup-policy" to "F", "server.backup-now" to "-",
-        "server.restore" to "F", "server.rescue" to "-", "server.offline-control" to "-", "server.disk-backup-verified" to "F", "server.umk-migrate" to "F", "server.reencrypt" to "F", "debug.grant" to "F",
+        "server.restore" to "F", "server.rescue" to "-", "server.offline-control" to "-", "com.migration-control" to "com", "server.disk-backup-verified" to "F", "server.umk-migrate" to "F", "server.reencrypt" to "F", "debug.grant" to "F",
         "debug.revoke" to "-", "app.install" to "F", "app.uninstall" to "F", "app.env" to "F", "app.copy" to "F",
         "app.egress" to "F", "app.access-list" to "F", "app.api-key-create" to "F", "app.api-key-revoke" to "-",
         "app.db-write" to "F", "app.chat-approval" to "F", "app.gpu-approval" to "F", "members.invite" to "com",
@@ -55,7 +55,7 @@ object CommandV1 {
             "server.migrate" to ("order:lifecycle" to d), "server.self-delete" to ("order:lifecycle" to d),
             "server.order" to ("order:lifecycle" to d), "server.power" to ("order:lifecycle" to r),
             "server.backup-policy" to ("order:lifecycle" to r), "server.backup-now" to ("order:lifecycle" to r),
-            "server.restore" to ("restore-to:<this sid>" to r), "server.rescue" to ("admin" to r), "server.offline-control" to ("admin" to r),
+            "server.restore" to ("restore-to:<this sid>" to r), "server.rescue" to ("admin" to r), "server.offline-control" to ("admin" to r), "com.migration-control" to ("order:lifecycle" to r),
             "server.disk-backup-verified" to ("admin or restore-unlock" to r),
             "server.umk-migrate" to ("admin" to r), "server.reencrypt" to ("admin" to r),
             "debug.grant" to ("order:debug" to r), "debug.revoke" to ("order:debug" to r),

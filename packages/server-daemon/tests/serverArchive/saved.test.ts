@@ -137,6 +137,12 @@ function platformFor(box: typeof srcBox, nameKey: string) {
   return { platform, provisioner };
 }
 
+/** The `server.migrate` command's effect on the old server, as the route answered. */
+const toHttp = async (p: Promise<{ status: number; body?: unknown }>) => {
+  const r = await p;
+  return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
+};
+
 async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
@@ -657,7 +663,7 @@ describe("Migrate on the archive path", () => {
     await pause.load();
     const w = await world({ migrate: { pause } });
     // 1. The old server: pause + the backup for the move.
-    const run = await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    const run = await toHttp(w.svc.startMoveBackup());
     expect(run.status).toBe(202);
     await w.svc.settle();
     const id = run.json().archiveId as string;
@@ -736,7 +742,7 @@ describe("Migrate on the archive path", () => {
     const pause = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls);
     await pause.load();
     const w = await world({ migrate: { pause } });
-    await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    await w.svc.startMoveBackup();
     await w.svc.settle();
     const resumed = await call(w.svc, "POST", `${SAVED_PATH}/resume`);
     expect(resumed.json().migratePause).toBeNull();
@@ -758,7 +764,7 @@ describe("Migrate on the archive path", () => {
     const calls3: string[][] = [];
     const p4 = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls3);
     const w2 = await world({ migrate: { pause: p4 }, sized: 50 * GB, free: () => GB });
-    await call(w2.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
+    await w2.svc.startMoveBackup();
     await w2.svc.settle();
     expect(p4.paused()).toBe(false);
     expect(calls3.map((c) => c[0])).toEqual(["pause", "unpause"]);

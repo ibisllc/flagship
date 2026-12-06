@@ -186,10 +186,26 @@ export class BoxCommandGate {
     this.now = opts.now ?? trustedNow;
   }
 
-  private verdict(input: unknown) {
+  private verdict(input: unknown, asServerId: string = this.opts.serverId) {
     const s = this.opts.state();
     if (!s) return { ok: false as const, code: "auth-state-unknown" as const };
-    return commandVerdict(input, { head: s.head, records: s.records, serverId: this.opts.serverId, now: this.now(), freshness: s.freshness });
+    return commandVerdict(input, { head: s.head, records: s.records, serverId: asServerId, now: this.now(), freshness: s.freshness });
+  }
+
+  /**
+   * Judges a command addressed to ANOTHER server of the account, as that server would (§29.3 steps 1-9 with the command's
+   * own `serverId`), without running or reserving anything: the new box of a migration checks the `server.migrate` the
+   * old box was ordered to run (Q01 P29c). The caller decides what else must hold (the target is this box).
+   */
+  async witness(input: unknown, beside: { receipt?: unknown } = {}): Promise<{ ok: true; cmd: Command } | { ok: false; code: CommandRefusal; got?: string }> {
+    if (beside.receipt !== undefined && this.opts.acceptReceipt) await this.opts.acceptReceipt(beside.receipt).catch(() => undefined);
+    const sid = (input as { serverId?: unknown } | null)?.serverId;
+    if (typeof sid !== "string" || !/^[0-9a-f]{64}$/.test(sid)) return { ok: false, code: "bad-encoding" };
+    let v = this.verdict(input, sid);
+    if (!v.ok && v.code === "auth-state-unknown" && this.opts.refresh) {
+      if (await this.opts.refresh()) v = this.verdict(input, sid);
+    }
+    return v.ok ? { ok: true, cmd: v.cmd } : v.got !== undefined ? { ok: false, code: v.code, got: v.got } : { ok: false, code: v.code };
   }
 
   /**

@@ -3,15 +3,15 @@
  * of the 8-phase state machine that moves a server to new hardware with the
  * SAME owner + SAME `<server>.<user>` name.
  *
- *   POST /api/server/:domain/migration                admin-signed initiate (owner mailbox-auth)
+ *   POST /api/server/:domain/migration                `server.migrate` command (deposited to the box lane, session recorded)
  *   GET  /api/server/:domain/migration                phase state (PUBLIC — both boxes + the phone poll it)
  *   GET  /api/server/:newBox/migration-assignment     the NEW box discovers its assignment (PUBLIC)
  *   POST /api/server/:domain/migration/attach         new box attaches itself (STK-signed)
  *   POST /api/server/:domain/migration/pre-seeded     new box reports restore complete (STK-signed)
- *   POST /api/server/:domain/migration/confirm-ready  admin-signed phase-4 confirm (owner mailbox-auth)
+ *   POST /api/server/:domain/migration/confirm-ready  `com.migration-control` command (confirm-ready)
  *   POST /api/server/:domain/migration/freeze         admin decommission deposit, session-validated (reuses the eviction lane)
  *   POST /api/server/:domain/migration/take-over      new box acks take-over (STK-signed) — the POINT OF NO RETURN
- *   POST /api/server/:domain/migration/abort          admin-signed abort (owner mailbox-auth); rejected after take-over
+ *   POST /api/server/:domain/migration/abort          `com.migration-control` command (abort); rejected after take-over
  *
  * Invariants enforced HERE (server-side, not just client ordering):
  *   - wipe-only-after-takeover: the eviction's successor-confirm
@@ -37,24 +37,18 @@
  * order under their config-pinned authority before acting.
  */
 
-import { grantPqSignatureJson } from "./deviceCapabilityGrants.js";
 import {
-  isMigrationDisposition,
   verifyServerMigrationAck,
   verifyServerMigrationAttach,
-  verifyServerMigrationControl,
-  verifyServerMigrationOrder,
-  type MigrationControlAction,
+  type Command,
+  type CommandReplayStore,
   type ServerMigrationAck,
   type ServerMigrationAttach,
-  type ServerMigrationControl,
-  type ServerMigrationOrder,
 } from "@flagship/protocol";
 import type {
   AutoUnlockLeaseStorage,
   BoxSealedLeaseStorage,
   AuditEventStorage,
-  DeviceCapabilityGrantStorage,
   ServerEvictionStorage,
   ServerMigrationRecord,
   ServerMigrationStorage,
@@ -62,21 +56,28 @@ import type {
   UsernameStorage,
 } from "@flagship/storage";
 import { HEX64, hexToBytes } from "./hex.js";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
+import { submitComCommand, type ComAccountCommandState } from "./commandGate.js";
 import { recordAuditEvent } from "./auditEvents.js";
-import { authPhoneMailbox, type SecretMailboxDeps } from "./secretMailbox.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
+
+/** What the migration routes need of the account's authorization state and the box command lane (Q01 P29c). */
+export interface MigrationAccount {
+  /** The account of the host's owner, or null. */
+  accountIdOf: (host: string) => Promise<string | null>;
+  /** `.com`'s own head and records for the account (the commands are judged on it), or null. */
+  state: (accountId: string) => Promise<ComAccountCommandState | null>;
+  replay: (accountId: string) => CommandReplayStore;
+  /** The box command lane's deposit (`handlePostBoxCommand`): checks the signer on `.com`'s head and keeps the command. */
+  deposit: (body: unknown) => Promise<HandlerResponse>;
+}
 
 export interface ServerMigrationDeps {
   servers: ServerStorage;
   usernames: UsernameStorage;
   serverMigrations: ServerMigrationStorage;
   serverEvictions: ServerEvictionStorage;
-  /** Slice D — device-grant store for the master-admin gate. Optional: absent
-   *  ⇒ only the bare admin root satisfies the open gate. */
-  grants?: DeviceCapabilityGrantStorage;
-  /** Mailbox-auth deps (authenticates the phone depositor as the owner). */
-  mailbox: SecretMailboxDeps;
+  /** The account's state and the lane: the owner's commands are the authority, never a mailbox session. */
+  account: MigrationAccount;
   /** At take-over the OLD box's boot-unlock leases are torn down (it can no
    *  longer unlock by lease). Optional: absent ⇒ the directory rebind alone gates it. */
   autoUnlockLeases?: AutoUnlockLeaseStorage;
@@ -137,106 +138,66 @@ const ACTIVE_PHASES: ReadonlySet<string> = new Set([
 // 1. POST /api/server/:domain/migration  (admin-signed initiate)
 // ──────────────────────────────────────────────────────────────────────
 
+/** The head's `servers` entries (the view the gate types only by id). */
+type HeadServer = { serverId: string; domain: string; stkEd: string };
+const headServers = (st: ComAccountCommandState): readonly HeadServer[] => (st.head.body.servers as readonly HeadServer[] | undefined) ?? [];
+
+/**
+ * Starts a migration: the owner's `server.migrate` command (pq-suites.md §29.5, Q01 P29c) for the migrating server, naming
+ * a target the account's state already lists (it joined through the normal add-a-server flow). `.com` checks the signer on
+ * its own head and keeps the command in the box command lane, where the old box reads and runs it (it pauses its apps and
+ * makes the move's backup) and the new box checks it again before it acts (`.com` is never a trust anchor). The session
+ * is `.com`'s own record of the move; its `orderJson` is the command.
+ */
 export async function handlePostMigrationStart(
   deps: ServerMigrationDeps,
   host: string,
   body: unknown,
 ): Promise<HandlerResponse> {
   const now = (deps.now ?? (() => Date.now()))();
-
-  const auth = await authPhoneMailbox(deps.mailbox, body);
-  if (!auth.ok) return auth.response;
-
   const reg = await deps.servers.get(host);
   if (!reg) return notFound("unknown server");
-  if (reg.username.toLowerCase() !== auth.username) {
-    return forbidden("server belongs to a different account");
+  const command = (body as { command?: unknown } | null)?.command as Partial<Command> | undefined;
+  if (!command || typeof command !== "object" || command.op !== "server.migrate") return malformed("send the server.migrate command");
+  const accountId = await deps.account.accountIdOf(host);
+  if (!accountId || command.accountId !== accountId) return forbidden("server belongs to a different account");
+  const state = await deps.account.state(accountId);
+  if (!state) return notFound("the account has no authorization state");
+  const servers = headServers(state);
+  const old = servers.find((x) => x.domain === host.toLowerCase());
+  const target = servers.find((x) => x.serverId === (command.payload as { target?: unknown } | undefined)?.target);
+  if (!old || command.serverId !== old.serverId) return forbidden("the command does not name this server");
+  if (!target || target.serverId === old.serverId) return forbidden("the target is not another server of this account");
+  // The command binds to the CURRENT live instance: the head's key for this name is the registered one.
+  if (old.stkEd.toLowerCase() !== reg.identityPubKeyHex.toLowerCase()) {
+    return conflict("the account state names another key for this server than the one that is registered");
   }
-
-  const b = body as { order?: Record<string, unknown>; signature?: unknown; pqSignature?: unknown };
-  // The owner's hybrid signature, relayed opaque for a strict box (pq-suites.md §21.1).
-  const pq = grantPqSignatureJson(b?.pqSignature);
-  if (pq === null) return malformed("pqSignature must be { suite, signature }");
-  const o = b?.order ?? {};
-  if (
-    typeof o.serverDomain !== "string" ||
-    typeof o.oldStkPubHex !== "string" ||
-    !isMigrationDisposition(o.diskDisposition) ||
-    typeof o.nonce !== "string" ||
-    typeof o.issuedAt !== "number" ||
-    typeof b?.signature !== "string"
-  ) {
-    return malformed("malformed order");
-  }
-  if (!HEX64.test(o.oldStkPubHex.toLowerCase())) {
-    return malformed("oldStkPubHex must be 32 bytes hex");
-  }
-  if (!HEX_NONCE.test(o.nonce.toLowerCase())) {
-    return malformed("nonce must be 32 bytes hex");
-  }
-  if (!HEX_SIG.test(b.signature.toLowerCase())) {
-    return malformed("signature must be 64 bytes hex");
-  }
-  if (o.serverDomain.toLowerCase() !== host.toLowerCase()) {
-    return forbidden("order serverDomain does not match the domain");
-  }
-  // The order binds to the CURRENT live instance: a stale order minted against
-  // a previous tenant of this name (pre-replacement / pre-migration) is dead on
-  // arrival, and the freeze-phase decommission can only ever target the box
-  // this admin actually looked at.
-  if (o.oldStkPubHex.toLowerCase() !== reg.identityPubKeyHex.toLowerCase()) {
-    return conflict("order oldStkPubHex is not the server's current identity");
-  }
-
-  const userRec = await deps.usernames.get(reg.username);
-  if (!userRec) return notFound("unknown user");
-
-  let sig: Uint8Array;
-  try {
-    sig = hexToBytes(b.signature);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  const order: ServerMigrationOrder = {
-    serverDomain: o.serverDomain,
-    oldStkPubHex: o.oldStkPubHex,
-    diskDisposition: o.diskDisposition,
-    nonce: o.nonce,
-    issuedAt: o.issuedAt,
-  };
-  // SENSITIVE — master-admin authority (legacy owner-IRK when no admin root is pinned).
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: reg.username.toLowerCase(),
-      userRec,
-      verifyWith: (pub) => verifyServerMigrationOrder(order, sig, hexToBytes(pub)),
-    },
-  );
-  if (!authz.ok) {
-    return forbidden("invalid signature");
+  const newReg = await deps.servers.get(target.domain);
+  if (!newReg || newReg.revokedAt || newReg.username.toLowerCase() !== reg.username.toLowerCase()) {
+    return forbidden("the target is not a running server of this account");
   }
 
   const existing = await deps.serverMigrations.getSession(host.toLowerCase());
   if (existing && ACTIVE_PHASES.has(existing.phase)) {
-    // Idempotent re-deposit of the SAME order is fine; a different one must
-    // abort the live session first.
-    const sameOrder = safeOrderNonce(existing.orderJson) === order.nonce.toLowerCase();
-    if (!sameOrder) return conflict("a migration is already in progress for this server");
+    // Idempotent re-deposit of the SAME command is fine; a different one must abort the live session first.
+    const same = safeOrderNonce(existing.orderJson) === String(command.nonce).toLowerCase();
+    if (!same) return conflict("a migration is already in progress for this server");
     return ok({ ok: true, phase: existing.phase });
   }
 
+  const dep = await deps.account.deposit({ command });
+  if (dep.status !== 200) return dep;
   await deps.serverMigrations.putSession({
     serverDomain: host.toLowerCase(),
     username: reg.username.toLowerCase(),
-    oldStkPubHex: order.oldStkPubHex.toLowerCase(),
-    orderJson: JSON.stringify(pq ? { ...order, pqSignature: JSON.parse(pq) } : order),
-    orderSignatureHex: b.signature.toLowerCase(),
-    disposition: order.diskDisposition,
+    oldStkPubHex: old.stkEd.toLowerCase(),
+    orderJson: JSON.stringify(command),
+    orderSignatureHex: String(command.sig?.ed ?? "").toLowerCase(),
+    // A migration always wipes the old box once the new one took over (invariant 1: never before).
+    disposition: "wipe-after-handoff",
     phase: "initiated",
     initiatedAt: now,
-    newServerDomain: null,
+    newServerDomain: target.domain.toLowerCase(),
     newStkPubHex: null,
     attachedAt: null,
     preSeededAt: null,
@@ -249,7 +210,7 @@ export async function handlePostMigrationStart(
     deps,
     reg.username,
     "server-migration-started",
-    `Started moving ${host.toLowerCase()} to a new machine / VM.`,
+    `Started moving ${host.toLowerCase()} to ${target.domain.toLowerCase()}.`,
     now,
   );
   return ok({ ok: true, phase: "initiated" });
@@ -318,13 +279,8 @@ export async function handleGetMigration(
 export function findMigrationAssignment<
   S extends { serverDomain: string; phase: string; newServerDomain: string | null },
 >(sessions: readonly S[], me: string): S | undefined {
-  return sessions.find(
-    (s) =>
-      s.serverDomain !== me &&
-      s.phase !== "aborted" &&
-      (s.newServerDomain === me ||
-        (s.newServerDomain === null && s.phase === "initiated")),
-  );
+  // The session names its target when it starts (the target is already in the account's state), so no box can claim one.
+  return sessions.find((s) => s.serverDomain !== me && s.phase !== "aborted" && s.newServerDomain === me);
 }
 
 export async function handleGetMigrationAssignment(
@@ -379,6 +335,9 @@ export async function handlePostMigrationAttach(
   const newDomain = a.newServerDomain.toLowerCase();
   if (newDomain === host.toLowerCase()) {
     return forbidden("the new box cannot be the migrating server itself");
+  }
+  if (session.newServerDomain && session.newServerDomain !== newDomain) {
+    return forbidden("this migration names another server as its target");
   }
   const newReg = await deps.servers.get(newDomain);
   if (!newReg) return notFound("new box is not a registered server");
@@ -565,70 +524,38 @@ export async function handlePostMigrationTakeOver(
 // ──────────────────────────────────────────────────────────────────────
 
 /**
- * Parse + structurally validate an admin control deposit and mailbox-auth the
- * depositor as the domain's owner. Does NOT authorize the signature — each
- * sensitive handler routes that through `authorizeSensitiveComOp` ITSELF (the
- * admin-authority guard asserts the gate inside every sensitive handler body).
+ * The two admin controls are `com.migration-control` commands (pq-suites.md §29.5): judged on `.com`'s own head like every
+ * `com` op, executed once (§29.4), and aimed at one server of the account, the migrating one.
  */
-async function parseAdminControl(
+async function runControl(
   deps: ServerMigrationDeps,
   host: string,
   body: unknown,
-  action: MigrationControlAction,
-): Promise<
-  | {
-      ok: true;
-      username: string;
-      userRec: NonNullable<Awaited<ReturnType<UsernameStorage["get"]>>>;
-      control: ServerMigrationControl;
-      sig: Uint8Array;
-    }
-  | { ok: false; response: HandlerResponse }
-> {
-  const auth = await authPhoneMailbox(deps.mailbox, body);
-  if (!auth.ok) return { ok: false, response: auth.response };
-
+  action: "confirm-ready" | "abort",
+  apply: (cmd: Command, username: string) => Promise<HandlerResponse>,
+): Promise<HandlerResponse> {
+  const now = (deps.now ?? (() => Date.now()))();
   const reg = await deps.servers.get(host);
-  if (!reg) return { ok: false, response: notFound("unknown server") };
-  if (reg.username.toLowerCase() !== auth.username) {
-    return { ok: false, response: forbidden("server belongs to a different account") };
-  }
-
-  const b = body as { control?: Record<string, unknown>; signature?: unknown };
-  const c = b?.control ?? {};
-  if (
-    typeof c.serverDomain !== "string" ||
-    c.action !== action ||
-    typeof c.nonce !== "string" ||
-    typeof c.issuedAt !== "number" ||
-    typeof b?.signature !== "string" ||
-    !HEX_SIG.test(b.signature.toLowerCase())
-  ) {
-    return { ok: false, response: malformed("malformed control") };
-  }
-  if (!HEX_NONCE.test(c.nonce.toLowerCase())) {
-    return { ok: false, response: malformed("nonce must be 32 bytes hex") };
-  }
-  if (c.serverDomain.toLowerCase() !== host.toLowerCase()) {
-    return { ok: false, response: forbidden("control serverDomain does not match the domain") };
-  }
-
-  const userRec = await deps.usernames.get(reg.username);
-  if (!userRec) return { ok: false, response: notFound("unknown user") };
-
-  let sig: Uint8Array;
-  try {
-    sig = hexToBytes(b.signature);
-  } catch {
-    return { ok: false, response: malformed("invalid hex") };
-  }
-  return {
-    ok: true,
-    username: reg.username.toLowerCase(),
-    userRec,
-    control: { serverDomain: c.serverDomain, action, nonce: c.nonce, issuedAt: c.issuedAt },
-    sig,
-  };
+  if (!reg) return notFound("unknown server");
+  const command = (body as { command?: unknown } | null)?.command as Partial<Command> | undefined;
+  if (!command || typeof command !== "object" || command.op !== "com.migration-control") return malformed("send the com.migration-control command");
+  const accountId = await deps.account.accountIdOf(host);
+  if (!accountId || command.accountId !== accountId) return forbidden("server belongs to a different account");
+  const state = await deps.account.state(accountId);
+  if (!state) return notFound("the account has no authorization state");
+  const me = headServers(state).find((x) => x.domain === host.toLowerCase());
+  const pl = command.payload as { server?: unknown; action?: unknown } | undefined;
+  if (!me || pl?.server !== me.serverId || pl?.action !== action) return forbidden("the command is for another server or another step");
+  let reply: HandlerResponse | null = null;
+  const r = await submitComCommand({ store: deps.account.replay, now: () => now }, state, command, async (cmd) => {
+    reply = await apply(cmd, reg.username.toLowerCase());
+    return { status: reply.status };
+  });
+  if (!r.ok) return forbidden(`the command was refused (${r.code})`);
+  // An operation that already ran answers what it answered: the session now says where it stands.
+  if (reply) return reply;
+  const s = await deps.serverMigrations.getSession(host.toLowerCase());
+  return s ? ok({ ok: true, phase: s.phase, alreadyRecorded: true }) : notFound("no migration session");
 }
 
 export async function handlePostMigrationConfirmReady(
@@ -637,27 +564,14 @@ export async function handlePostMigrationConfirmReady(
   body: unknown,
 ): Promise<HandlerResponse> {
   const now = (deps.now ?? (() => Date.now()))();
-  const v = await parseAdminControl(deps, host, body, "confirm-ready");
-  if (!v.ok) return v.response;
-  // SENSITIVE — master-admin authority (legacy owner-IRK when no admin root is pinned).
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: v.username,
-      userRec: v.userRec,
-      verifyWith: (pub) => verifyServerMigrationControl(v.control, v.sig, hexToBytes(pub)),
-    },
-  );
-  if (!authz.ok) return forbidden("invalid signature");
-
-  const session = await deps.serverMigrations.getSession(host.toLowerCase());
-  if (!session) return notFound("no migration session");
-  if (session.phase === "ready") return ok({ ok: true, phase: "ready", alreadyRecorded: true });
-  if (session.phase !== "pre-seeded") {
-    return conflict("confirm-ready requires a pre-seeded migration");
-  }
-  await deps.serverMigrations.markReady(host.toLowerCase(), now);
-  return ok({ ok: true, phase: "ready" });
+  return runControl(deps, host, body, "confirm-ready", async () => {
+    const session = await deps.serverMigrations.getSession(host.toLowerCase());
+    if (!session) return notFound("no migration session");
+    if (session.phase === "ready") return ok({ ok: true, phase: "ready", alreadyRecorded: true });
+    if (session.phase !== "pre-seeded") return conflict("confirm-ready requires a pre-seeded migration");
+    await deps.serverMigrations.markReady(host.toLowerCase(), now);
+    return ok({ ok: true, phase: "ready" });
+  });
 }
 
 export async function handlePostMigrationAbort(
@@ -666,42 +580,23 @@ export async function handlePostMigrationAbort(
   body: unknown,
 ): Promise<HandlerResponse> {
   const now = (deps.now ?? (() => Date.now()))();
-  const v = await parseAdminControl(deps, host, body, "abort");
-  if (!v.ok) return v.response;
-  // SENSITIVE — master-admin authority (legacy owner-IRK when no admin root is pinned).
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: v.username,
-      userRec: v.userRec,
-      verifyWith: (pub) => verifyServerMigrationControl(v.control, v.sig, hexToBytes(pub)),
-    },
-  );
-  if (!authz.ok) return forbidden("invalid signature");
-
-  const session = await deps.serverMigrations.getSession(host.toLowerCase());
-  if (!session) return notFound("no migration session");
-  if (session.phase === "aborted") return ok({ ok: true, phase: "aborted", alreadyRecorded: true });
-  // The POINT OF NO RETURN: once take-over is recorded the directory is
-  // rebound and the old box's wipe confirm is already visible — `.com` can no
-  // longer retract it without racing the old box's poll. Everything earlier
-  // (including freezing) aborts cleanly: the old box stays/returns
-  // authoritative and its data is intact (wipe requires the successor confirm
-  // that only take-over sets).
-  if (session.phase === "taken-over") {
-    return conflict("migration already took over — past the point of no return");
-  }
-  await deps.serverMigrations.markAborted(host.toLowerCase(), now);
-  await auditMigration(deps, v.username, "server-migration-aborted", `Moving ${host.toLowerCase()} to a new machine / VM was cancelled.`, now);
-  // Neutralize a deposited-but-unconsumed decommission order so the old box
-  // never learns of a retracted eviction (and a mid-wait old box's migration
-  // confirm poll sees `aborted` and powers off KEEPING its data).
-  try {
-    await deps.serverEvictions.deleteEviction(host.toLowerCase(), session.oldStkPubHex);
-  } catch {
-    // best-effort — the wipe gate still can't open (no successor confirm).
-  }
-  return ok({ ok: true, phase: "aborted" });
+  return runControl(deps, host, body, "abort", async (_cmd, username) => {
+    const session = await deps.serverMigrations.getSession(host.toLowerCase());
+    if (!session) return notFound("no migration session");
+    if (session.phase === "aborted") return ok({ ok: true, phase: "aborted", alreadyRecorded: true });
+    // The POINT OF NO RETURN: once take-over is recorded the directory is rebound and the old box's wipe confirm is
+    // already visible. Everything earlier (including freezing) aborts cleanly: the old box stays authoritative.
+    if (session.phase === "taken-over") return conflict("migration already took over — past the point of no return");
+    await deps.serverMigrations.markAborted(host.toLowerCase(), now);
+    await auditMigration(deps, username, "server-migration-aborted", `Moving ${host.toLowerCase()} to a new machine / VM was cancelled.`, now);
+    // Neutralize a deposited-but-unconsumed decommission order so the old box never learns of a retracted eviction.
+    try {
+      await deps.serverEvictions.deleteEviction(host.toLowerCase(), session.oldStkPubHex);
+    } catch {
+      // best-effort — the wipe gate still can't open (no successor confirm).
+    }
+    return ok({ ok: true, phase: "aborted" });
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -715,10 +610,7 @@ export async function handlePostMigrationAbort(
  * success. The old box verifies the command itself.
  */
 export async function handlePostMigrationFreeze(
-  deps: ServerMigrationDeps & {
-    /** The box command lane deposit (`handlePostBoxCommand` for the account), and the serverId the head gives `host`. */
-    decommission: { deposit: (body: unknown) => Promise<HandlerResponse>; serverIdOf: (host: string) => Promise<string | null> };
-  },
+  deps: ServerMigrationDeps,
   host: string,
   body: unknown,
 ): Promise<HandlerResponse> {
@@ -733,11 +625,14 @@ export async function handlePostMigrationFreeze(
   if (!c || c.op !== "server.decommission" || c.payload?.mode !== "after-migrate") {
     return conflict("migration freeze requires the after-migrate decommission command");
   }
-  if (c.serverId !== (await deps.decommission.serverIdOf(host))) {
+  const accountId = await deps.account.accountIdOf(host);
+  const state = accountId ? await deps.account.state(accountId) : null;
+  const sid = state ? headServers(state).find((x) => x.domain === host.toLowerCase())?.serverId : undefined;
+  if (!sid || c.serverId !== sid) {
     return conflict("decommission order does not target the migrating instance");
   }
 
-  const res = await deps.decommission.deposit({ command: c });
+  const res = await deps.account.deposit({ command: c });
   if (res.status !== 200) return res;
 
   if (session.phase !== "freezing") {

@@ -18580,5 +18580,21 @@
   "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": {
     "en": "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.",
     "ctx": "webapp/lib/serverArchive.js"
+  },
+  "Waiting for the new server to pick this up and attach itself.": {
+    "en": "Waiting for the new server to pick this up and attach itself.",
+    "ctx": "webapp/lib/serverMigration.js"
+  },
+  "Move it to": {
+    "en": "Move it to",
+    "ctx": "webapp/views/server-detail.js"
+  },
+  "Add the new server first with Add a server. It shows up here once it is online.": {
+    "en": "Add the new server first with Add a server. It shows up here once it is online.",
+    "ctx": "webapp/views/server-detail.js"
+  },
+  "Migration started": {
+    "en": "Migration started",
+    "ctx": "webapp/views/server-detail.js"
   }
 }

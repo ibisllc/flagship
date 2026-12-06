@@ -1065,17 +1065,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     const rest = path.slice(SAVED_PATH.length);
     if (rest === "" && method === "GET") return json(200, await savedView());
     if (rest === "/schedule" && method === "PUT") return putSchedule(req);
-    if (rest === "/run" && method === "POST") {
-      let purpose: unknown;
-      try {
-        purpose = req.body.length > 0 ? (JSON.parse(req.body.toString("utf8")) as { purpose?: unknown }).purpose : undefined;
-      } catch {
-        return err(400, "invalid json");
-      }
-      // "Back up now" is the `server.backup-now` command; this route only starts a move's final backup.
-      if (purpose !== "migrate") return err(400, "send the server.backup-now command for a backup", { code: "unsupported-version" });
-      return runSaved("now", "migrate");
-    }
     if (rest === "/resume" && method === "POST") {
       if (!opts.migrate) return err(404, "not found");
       await opts.migrate.pause.resume("The move was stopped, so this server's apps are running again.");
@@ -1632,6 +1621,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     /** Another job that holds backups back while it runs (a restore into this server). */
     /** `server.backup-now` (pq-suites.md §29.5): start a saved backup now; the answer is the start route's. */
     backupNow: (): Promise<HttpResponse> => runSaved("now"),
+    /** The `server.migrate` command's effect on the old server: pause its apps and make the move's final backup (Q01 P29c). */
+    startMoveBackup: (): Promise<HttpResponse> => runSaved("now", "migrate"),
     setOtherJob(fn: () => boolean): void {
       otherJob = fn;
     },

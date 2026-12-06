@@ -4571,5 +4571,9 @@
   "This server's start-up key changed. Wait a moment and try again.": "该服务器的启动密钥已更改。请稍候再试。",
   "Can open this server's backups": "可以打开此服务器的备份",
   "Can restore onto this server": "可以恢复到此服务器",
-  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "恢复备份需要目标服务器的密钥。目前请使用手机上的 Flagship 应用。"
+  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": "恢复备份需要目标服务器的密钥。目前请使用手机上的 Flagship 应用。",
+  "Waiting for the new server to pick this up and attach itself.": "正在等待新服务器接手并自动连接。",
+  "Move it to": "迁移到",
+  "Add the new server first with Add a server. It shows up here once it is online.": "请先用“添加服务器”添加新服务器。它上线后会显示在这里。",
+  "Migration started": "迁移已开始"
 }

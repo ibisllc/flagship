@@ -117,6 +117,25 @@ describe("the box command route", () => {
   });
 });
 
+describe("a migration's new box", () => {
+  it("judges the old server's server.migrate as the named target, without running or reserving it", async () => {
+    const cabin = newServer("cabin");
+    const c = new Chain(T0, undefined, [cabin]);
+    c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+    const { holder } = await setup(c);
+    const asCabin = new BoxCommandRouter({ dataDir: dir, serverFqdn: cabin.entry.domain, hooks: () => holder.commandGateHooks(), serverId: () => serverIdForDomain(holder.head(), cabin.entry.domain, cabin.entry), now: () => now, log: () => {} });
+    const home = c.server.entry.serverId;
+    const ok = command(c, c.admin, "server.migrate", { target: cabin.entry.serverId }, home);
+    expect(await asCabin.verifyMigrateAsTarget(ok)).toEqual({ ok: true, sourceServerId: home });
+    // Judged, not run: the same command can be witnessed again, and a member phone's is refused.
+    expect((await asCabin.verifyMigrateAsTarget(ok)).ok).toBe(true);
+    expect(await asCabin.verifyMigrateAsTarget(command(c, c.member, "server.migrate", { target: cabin.entry.serverId }, home))).toEqual({ ok: false, code: "permission-denied" });
+    // A command that names another server as its target is not this box's to act on.
+    expect(await asCabin.verifyMigrateAsTarget(command(c, c.admin, "server.migrate", { target: home }, cabin.entry.serverId))).toEqual({ ok: false, code: "wrong-server" });
+    expect(await asCabin.verifyMigrateAsTarget(command(c, c.admin, "server.power", { action: "restart" }, home))).toEqual({ ok: false, code: "wrong-server" });
+  });
+});
+
 describe("the server order as a command", () => {
   it("adopts a newer verified order, ranks by STK through the head, and keeps the floor across a lost file", async () => {
     const second = newServer("cabin");

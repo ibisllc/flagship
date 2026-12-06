@@ -83,7 +83,6 @@ import {
   depositRehomeAuth,
   watchClaimThenHandoff,
 } from "../lib/serverTransfer.js";
-import { resolveReplacementContext } from "../lib/serverReplacement.js";
 import {
   BACKUP_EXCLUDES_NOTE,
   BACKUP_TITLE,
@@ -106,11 +105,9 @@ import {
   confirmMigrationReady,
   freezeMigration,
   abortMigration,
-  setMigrationHold,
   clearMigrationHold,
   migrationSteps,
   migrationWaitCopy,
-  DEFAULT_MIGRATION_DISPOSITION,
   MIGRATE_LABEL,
   MIGRATE_DATA_NOTE,
 } from "../lib/serverMigration.js";
@@ -2194,21 +2191,14 @@ function wireMigrate(body) {
 // with honest copy — the old server stays active with all its data.
 async function openMigrateDialog(body) {
   const session = getSession();
-  if (!session.umk || !session.irk) {
+  if (!session.umk) {
     toast(tr("Unlock the webapp first"), "err");
     return;
   }
   const serverFqdn = body.serverFqdn;
-  const username = session.username || body.username;
-  const signerArgs = () => ({
-    serverDomain: serverFqdn,
-    username,
-    umk: session.umk,
-    irkPubHex: bytesToHex(session.irk.publicKey),
-    // Slice D: the migration order/control sign with the admin root (when
-    // present); the co-signed mailbox-auth stays the IRK (tag-routed).
-    signWithIrk: sensitiveSigner(),
-  });
+  // The owner's orders are commands this device's credential signs (Q01 P29c); the target is a server of the account.
+  const signerArgs = () => ({ serverDomain: serverFqdn });
+  const otherServers = () => (session.authState?.body?.servers ?? []).filter((x) => x.domain !== serverFqdn.toLowerCase());
 
   const dlg = document.createElement("dialog");
   dlg.className = "modal-card";
@@ -2218,6 +2208,9 @@ async function openMigrateDialog(body) {
     <p class="modal-message" data-mig-loading>${tr("Checking for a migration in progress…")}</p>
     <div class="hidden" data-mig-init>
       <p class="note" data-mig-backup></p>
+      <label class="note small" for="mig-target">${tr("Move it to")}</label>
+      <select id="mig-target" class="full-width" data-mig-target></select>
+      <p class="note small hidden" data-mig-no-target>${tr("Add the new server first with Add a server. It shows up here once it is online.")}</p>
       <p class="note small err-text hidden" data-mig-gate></p>
       <p class="note small mt-2">${tr("The old server is retired and wiped only <em>after</em> the new one has restored the data and taken over the name: from then on it can't unlock or connect, and it wipes itself as soon as it is reachable. If anything fails first, the old server keeps serving with all its data.")}</p>
     </div>
@@ -2247,7 +2240,6 @@ async function openMigrateDialog(body) {
   const loadingEl = dlg.querySelector("[data-mig-loading]");
   const initEl = dlg.querySelector("[data-mig-init]");
   const backupEl = dlg.querySelector("[data-mig-backup]");
-  const disposition = DEFAULT_MIGRATION_DISPOSITION;
   const gateEl = dlg.querySelector("[data-mig-gate]");
   const progressEl = dlg.querySelector("[data-mig-progress]");
   const stepsEl = dlg.querySelector("[data-mig-steps]");
@@ -2258,7 +2250,8 @@ async function openMigrateDialog(body) {
   const abortRow = dlg.querySelector("[data-mig-abort-row]");
   const abortBtn = dlg.querySelector("[data-mig-abort]");
 
-  let ctx = { retiredStkPubHex: null, backupEnrolled: false };
+  const targetEl = dlg.querySelector("[data-mig-target]");
+  const noTargetEl = dlg.querySelector("[data-mig-no-target]");
   let pollTimer = null;
   const cleanup = () => {
     if (pollTimer) clearTimeout(pollTimer);
@@ -2443,7 +2436,11 @@ async function openMigrateDialog(body) {
     } else {
       gateEl.classList.add("hidden");
     }
-    actionBtn.disabled = blocked || !ctx.retiredStkPubHex;
+    const targets = otherServers();
+    targetEl.innerHTML = targets.map((x) => `<option value="${escapeHtml(x.domain)}">${escapeHtml(x.domain)}</option>`).join("");
+    targetEl.classList.toggle("hidden", targets.length === 0);
+    noTargetEl.classList.toggle("hidden", targets.length > 0);
+    actionBtn.disabled = blocked || targets.length === 0;
 
     actionBtn.onclick = async () => {
       errEl.classList.add("hidden");
@@ -2451,17 +2448,8 @@ async function openMigrateDialog(body) {
       const orig = actionBtn.textContent;
       actionBtn.textContent = tr("Signing…");
       try {
-        await startMigration({
-          ...signerArgs(),
-          oldStkPubHex: ctx.retiredStkPubHex,
-          disposition,
-        });
-        // The SWK hold makes the NEXT added pod's SWK deposit migration-aware
-        // (lib/serverMigration.js migrationSwkServerId).
-        setMigrationHold(serverFqdn);
-        toast(tr("Migration started — now add the new box"), "ok");
-        waitEl.textContent =
-          tr("Next: burn/apply a recipe for the NEW box via Add a server (any name — it becomes {0} at take-over). It attaches here automatically once online.", serverFqdn);
+        await startMigration({ ...signerArgs(), targetDomain: targetEl.value });
+        toast(tr("Migration started"), "ok");
         await poll();
       } catch (e) {
         showError(e);
@@ -2485,16 +2473,6 @@ async function openMigrateDialog(body) {
       if (existing && existing.abortedAt == null) {
         renderProgress(existing);
         pollTimer = setTimeout(poll, 5000);
-        return;
-      }
-      ctx = await resolveReplacementContext({ serverDomain: serverFqdn, username });
-      if (!ctx.retiredStkPubHex) {
-        loadingEl.classList.add("hidden");
-        showError(
-          new Error(
-            tr("Couldn't read this box's current key from the directory — is it online? It must be reachable to migrate."),
-          ),
-        );
         return;
       }
       renderInitiate();

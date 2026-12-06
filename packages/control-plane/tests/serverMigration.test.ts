@@ -5,29 +5,29 @@
  * rejected before freeze / before the final-delta barrier; wipe-confirm —
  * markNewAcked — set ONLY by take-over; abort allowed at every pre-take-over
  * phase and REJECTED after; abort keeps the old box authoritative, deleting an
- * unconsumed eviction); the auth model (forged / non-admin / wrong-account /
- * replayed-against-a-new-tenant orders rejected; gate-open accounts require the
- * admin master root); and the new-box attach checks (same account, directory-
- * bound STK, single box).
+ * unconsumed eviction); the auth model (the owner's `server.migrate` and
+ * `com.migration-control` commands: forged / non-lifecycle / wrong-account /
+ * foreign-target / stale-instance commands rejected); and the new-box attach
+ * checks (same account, directory-bound STK, named target, single box).
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
+  commandOpId,
+  commandVerdict,
   ed,
-  signServerDecommission,
+  recordHash,
+  InMemoryCommandReplayStore,
+  signCommand,
   signServerMigrationAck,
   signServerMigrationAttach,
-  signServerMigrationControl,
-  signServerMigrationOrder,
+  type Command,
+  type CommandReplayStore,
   type Keypair,
-  type ServerDecommission,
   type ServerMigrationAck,
   type ServerMigrationAttach,
-  type ServerMigrationControl,
-  type ServerMigrationOrder,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handlePostEpochComplete, handlePostAckOld, recordDecommissionCommand } from "../src/serverDecommission.js";
-import type { Command } from "@flagship/protocol";
 import {
   handleGetMigration,
   handleGetMigrationAssignment,
@@ -40,11 +40,14 @@ import {
   handlePostMigrationTakeOver,
   type ServerMigrationDeps,
 } from "../src/serverMigration.js";
-import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
+import { lifecycleAccount, type LifecycleAccount, type LifecycleCredential } from "./support/lifecycleAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const NEW_POD = "attic.alice.flagship.services";
 const USERNAME = "alice";
+const OLD_SID = "01".repeat(32);
+const NEW_SID = "02".repeat(32);
+const SID = OLD_SID;
 
 function makeKey(): Keypair {
   const priv = new Uint8Array(32);
@@ -62,88 +65,75 @@ function rand(n: number): Uint8Array {
   return b;
 }
 
-class Nonces {
-  seen = new Set<string>();
-  async claim(k: string) {
-    if (this.seen.has(k)) return false;
-    this.seen.add(k);
-    return true;
-  }
-}
-
-function readDeps() {
-  const s = new InMemoryStorage();
-  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
-}
-
-const READS = readDeps();
-const MALLORY_READS = readDeps();
-let readToken = "";
-let malloryToken = "";
-beforeAll(async () => {
-  readToken = await credentialReadToken(READS, USERNAME);
-  malloryToken = await credentialReadToken(MALLORY_READS, "mallory");
-});
-
 interface World {
   storage: InMemoryStorage;
-  irk: Keypair;       // owner membership IRK (legacy authority when no admin root)
   oldStk: Keypair;    // the migrating (old) box's registered identity
   newStk: Keypair;    // the new box's registered identity
+  acct: LifecycleAccount;
+  replay: CommandReplayStore;
+  /** The servers the account's state lists. */
+  servers: Array<{ serverId: string; domain: string; stkEd: string }>;
+  deposited: Command[];
 }
 
-async function setup(opts?: { adminRoot?: Keypair; skipNewPod?: boolean }): Promise<World> {
+async function setup(opts?: { skipNewPod?: boolean; staleHeadKey?: boolean }): Promise<World> {
   const storage = new InMemoryStorage();
-  const irk = makeKey();
   const oldStk = makeKey();
   const newStk = makeKey();
-  await storage.usernames.put({
-    username: USERNAME,
-    irkPubHex: hex(irk.publicKey),
-    claimedAt: 1,
-    ...(opts?.adminRoot ? { adminRootPubHex: hex(opts.adminRoot.publicKey) } : {}),
-  });
-  await storage.servers.put({
-    serverDomain: HOST,
-    username: USERNAME,
-    identityPubKeyHex: hex(oldStk.publicKey),
-    registeredAt: 2,
-  });
+  await storage.usernames.put({ username: USERNAME, irkPubHex: hex(makeKey().publicKey), claimedAt: 1 });
+  await storage.servers.put({ serverDomain: HOST, username: USERNAME, identityPubKeyHex: hex(oldStk.publicKey), registeredAt: 2 });
   if (!opts?.skipNewPod) {
-    await storage.servers.put({
-      serverDomain: NEW_POD,
-      username: USERNAME,
-      identityPubKeyHex: hex(newStk.publicKey),
-      registeredAt: 3,
-    });
+    await storage.servers.put({ serverDomain: NEW_POD, username: USERNAME, identityPubKeyHex: hex(newStk.publicKey), registeredAt: 3 });
   }
-  return { storage, irk, oldStk, newStk };
+  const acct = lifecycleAccount(Date.now());
+  const servers = [
+    { serverId: OLD_SID, domain: HOST, stkEd: opts?.staleHeadKey ? hex(makeKey().publicKey) : hex(oldStk.publicKey) },
+    { serverId: NEW_SID, domain: NEW_POD, stkEd: hex(newStk.publicKey) },
+  ];
+  return { storage, oldStk, newStk, acct, replay: new InMemoryCommandReplayStore(), servers, deposited: [] };
 }
 
-function deps(w: World, readTokens: ReturnType<typeof readDeps> = READS): ServerMigrationDeps {
+function deps(w: World): ServerMigrationDeps {
+  const genesis = w.acct.genesis as { body: { servers: unknown[] }; records: Array<{ edPub: string; mldsaPub: string }> };
+  const records = Object.fromEntries(genesis.records.map((r) => [recordHash(r as never), { edPub: r.edPub, mldsaPub: r.mldsaPub }]));
   return {
     servers: w.storage.servers,
     usernames: w.storage.usernames,
     serverMigrations: w.storage.serverMigrations,
     serverEvictions: w.storage.serverEvictions,
-    grants: w.storage.deviceCapabilityGrants,
-    mailbox: {
-      servers: w.storage.servers,
-      usernames: w.storage.usernames,
-      secretMailbox: w.storage.secretMailbox,
-      boxSealedLeases: w.storage.boxSealedLeases,
-      readTokens,
+    account: {
+      accountIdOf: async () => w.acct.accountId,
+      state: async () => ({
+        head: { body: { ...(genesis.body as object), servers: w.servers } as never, stateHash: w.acct.stateHash },
+        records,
+        freshness: () => "fresh" as const,
+      }),
+      replay: () => w.replay,
+      // The lane checks the signer on `.com`'s head (steps 1-7 and 9), as handlePostBoxCommand does.
+      deposit: async (body: unknown) => {
+        const command = (body as { command: Command }).command;
+        const v = commandVerdict(command, {
+          head: { body: { ...(genesis.body as object), servers: w.servers } as never, stateHash: w.acct.stateHash },
+          records,
+          serverId: command.serverId,
+          now: Date.now(),
+          freshness: () => "fresh",
+        });
+        if (!v.ok) return { status: 403, body: { ok: false, code: v.code } };
+        w.deposited.push(command);
+        return { status: 200, body: { ok: true } };
+      },
     },
   };
 }
 
-const SID = "5e".repeat(32);
 /** Q01 P29: the freeze hands its `server.decommission` command to the box lane (here: records the eviction). */
-function freezeDeps(w: World) {
+function freezeDeps(w: World): ServerMigrationDeps {
+  const d = deps(w);
   return {
-    ...deps(w),
-    decommission: {
-      serverIdOf: async (h: string) => (h === HOST ? SID : null),
+    ...d,
+    account: {
+      ...d.account,
       deposit: async (body: unknown) => {
         await recordDecommissionCommand(w.storage.serverEvictions, (body as { command: Command }).command, { domain: HOST, stkEd: hex(w.oldStk.publicKey) });
         return { status: 200, body: { ok: true } };
@@ -152,20 +142,30 @@ function freezeDeps(w: World) {
   };
 }
 
-function mailboxAuth(token = readToken) {
-  return { readToken: token };
+function commandOf(w: World, op: string, serverId: string, payload: Record<string, unknown>, over: { cred?: LifecycleCredential; accountId?: string; stateHash?: string; nonce?: string } = {}): Command {
+  const now = Date.now();
+  const cred = over.cred ?? w.acct.lifecycle;
+  return signCommand(
+    {
+      v: 1,
+      op,
+      accountId: over.accountId ?? w.acct.accountId,
+      serverId,
+      signer: cred.id,
+      authVersion: 1,
+      stateHash: over.stateHash ?? w.acct.stateHash,
+      payload: { ...payload, opId: commandOpId(now) },
+      nonce: over.nonce ?? hex(rand(16)),
+      issuedAt: now,
+      expiresAt: now + 240_000,
+    } as Parameters<typeof signCommand>[0],
+    cred.edSeed,
+    cred.mldsaSeed,
+  );
 }
 
-function startBody(w: World, over?: Partial<ServerMigrationOrder> & { signWith?: Keypair }) {
-  const order: ServerMigrationOrder = {
-    serverDomain: over?.serverDomain ?? HOST,
-    oldStkPubHex: over?.oldStkPubHex ?? hex(w.oldStk.publicKey),
-    diskDisposition: over?.diskDisposition ?? "wipe-after-handoff",
-    nonce: over?.nonce ?? hex(rand(32)),
-    issuedAt: over?.issuedAt ?? Date.now(),
-  };
-  const sig = signServerMigrationOrder(order, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(), order, signature: hex(sig) };
+function startBody(w: World, over: { target?: string; cred?: LifecycleCredential; accountId?: string; serverId?: string } = {}) {
+  return { command: commandOf(w, "server.migrate", over.serverId ?? OLD_SID, { target: over.target ?? NEW_SID }, { ...(over.cred ? { cred: over.cred } : {}), ...(over.accountId ? { accountId: over.accountId } : {}) }) };
 }
 
 function attachBody(w: World, over?: Partial<ServerMigrationAttach> & { signWith?: Keypair }) {
@@ -190,15 +190,8 @@ function ackBody(w: World, phase: ServerMigrationAck["phase"], over?: Partial<Se
   return { ack, signatureHex: hex(sig) };
 }
 
-function controlBody(w: World, action: ServerMigrationControl["action"], over?: { signWith?: Keypair }) {
-  const control: ServerMigrationControl = {
-    serverDomain: HOST,
-    action,
-    nonce: hex(rand(32)),
-    issuedAt: Date.now(),
-  };
-  const sig = signServerMigrationControl(control, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(), control, signature: hex(sig) };
+function controlBody(w: World, action: "confirm-ready" | "abort", over: { cred?: LifecycleCredential; server?: string } = {}) {
+  return { command: commandOf(w, "com.migration-control", "*", { server: over.server ?? OLD_SID, action }, over.cred ? { cred: over.cred } : {}) };
 }
 
 function freezeBody(_w: World, over?: { serverId?: string; mode?: string }) {
@@ -233,11 +226,13 @@ describe("server-migration happy path", () => {
     const w = await setup();
     const d = deps(w);
 
-    // 1. initiate
+    // 1. initiate: the owner's server.migrate command names the target the account already lists
     const start = await handlePostMigrationStart(d, HOST, startBody(w));
     expect(start.status).toBe(200);
+    expect(w.deposited.map((c) => c.op)).toEqual(["server.migrate"]);
     let s = await handleGetMigration(d, HOST);
     expect((s.body as { phase: string }).phase).toBe("initiated");
+    expect((s.body as { newServerDomain: string }).newServerDomain).toBe(NEW_POD);
 
     // 2. the new box discovers its assignment by its OWN pod name
     const assign = await handleGetMigrationAssignment(d, NEW_POD);
@@ -287,7 +282,7 @@ describe("server-migration happy path", () => {
     expect((s.body as { done: boolean }).done).toBe(true);
   });
 
-  it("re-depositing the SAME order while active is idempotent; a DIFFERENT one conflicts", async () => {
+  it("re-depositing the SAME command while active is idempotent; a DIFFERENT one conflicts", async () => {
     const w = await setup();
     const d = deps(w);
     const body = startBody(w);
@@ -332,7 +327,7 @@ describe("server-migration retires the old box", () => {
     expect((await handlePostMigrationAttach(d, HOST, attachBody(w))).status).toBe(200);
     expect((await handlePostMigrationPreSeeded(d, HOST, ackBody(w, "pre-seeded"))).status).toBe(200);
     expect((await handlePostMigrationConfirmReady(d, HOST, controlBody(w, "confirm-ready"))).status).toBe(200);
-    expect((await handlePostMigrationFreeze({ ...freezeDeps(w), ...d }, HOST, freezeBody(w))).status).toBe(200);
+    expect((await handlePostMigrationFreeze({ ...d, account: freezeDeps(w).account }, HOST, freezeBody(w))).status).toBe(200);
     expect((await handlePostEpochComplete(deps(w), HOST, { stk: hex(w.oldStk.publicKey) })).status).toBe(200);
     expect(await w.storage.autoUnlockLeases.list(HOST, Date.now())).toHaveLength(1);
 
@@ -421,59 +416,53 @@ describe("server-migration invariants (server-side enforcement)", () => {
 });
 
 describe("server-migration auth", () => {
-  it("rejects a forged order signature", async () => {
+  it("rejects a command signed by a credential the account does not list, and one without the lifecycle permission", async () => {
     const w = await setup();
-    const res = await handlePostMigrationStart(deps(w), HOST, startBody(w, { signWith: makeKey() }));
-    expect(res.status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { cred: w.acct.stranger }))).status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { cred: w.acct.browser }))).status).toBe(403);
+    expect(w.deposited).toEqual([]);
+    expect((await handleGetMigration(deps(w), HOST)).status).toBe(404);
   });
 
-  it("rejects a deposit whose mailbox-auth is not the owning account", async () => {
+  it("rejects a command for another account, another server, a foreign target or itself as the target", async () => {
     const w = await setup();
-    const body = { ...startBody(w), ...mailboxAuth(malloryToken) };
-    const res = await handlePostMigrationStart(deps(w, MALLORY_READS), HOST, body);
-    expect(res.status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { accountId: "ab".repeat(16) }))).status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { serverId: NEW_SID, target: OLD_SID }))).status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { target: "ef".repeat(32) }))).status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w, { target: OLD_SID }))).status).toBe(403);
+    expect((await handlePostMigrationStart(deps(w), HOST, { command: { op: "server.power" } })).status).toBe(400);
   });
 
-  it("rejects a deposit with a missing, tampered or unbound read token (401)", async () => {
-    const w = await setup();
-    const tampered = readToken.slice(0, -1) + (readToken.endsWith("A") ? "B" : "A");
-    for (const auth of [{ readToken: undefined }, mailboxAuth(tampered), mailboxAuth(malloryToken)]) {
-      const res = await handlePostMigrationStart(deps(w), HOST, { ...startBody(w), ...auth });
-      expect(res.status).toBe(401);
-    }
+  it("rejects a command when the account state names another key for the server than the registered one (replay against a new tenant)", async () => {
+    const w = await setup({ staleHeadKey: true });
+    expect((await handlePostMigrationStart(deps(w), HOST, startBody(w))).status).toBe(409);
   });
 
-  it("rejects an order that does not name the CURRENT instance (replay against a new tenant)", async () => {
-    const w = await setup();
-    const stale = makeKey(); // a previous tenant's STK
-    const res = await handlePostMigrationStart(deps(w), HOST, startBody(w, { oldStkPubHex: hex(stale.publicKey) }));
-    expect(res.status).toBe(409);
-  });
-
-  it("rejects wipe-now as a migration disposition", async () => {
-    const w = await setup();
-    const body = startBody(w) as unknown as { order: Record<string, unknown> };
-    body.order.diskDisposition = "wipe-now";
-    const res = await handlePostMigrationStart(deps(w), HOST, body as unknown);
-    expect(res.status).toBe(400);
-  });
-
-  it("gate OPEN (admin root pinned): an owner-IRK-signed order is rejected; the admin root signs", async () => {
-    const adminRoot = makeKey();
-    const w = await setup({ adminRoot });
-    // owner-IRK-signed → refused (the membership IRK is never a master admin)
+  it("rejects a target that is not a running server of the account", async () => {
+    const w = await setup({ skipNewPod: true });
     expect((await handlePostMigrationStart(deps(w), HOST, startBody(w))).status).toBe(403);
-    // admin-root-signed → accepted
-    expect(
-      (await handlePostMigrationStart(deps(w), HOST, startBody(w, { signWith: adminRoot }))).status,
-    ).toBe(200);
-    // controls ride the same gate
-    expect(
-      (await handlePostMigrationAbort(deps(w), HOST, controlBody(w, "abort"))).status,
-    ).toBe(403);
-    expect(
-      (await handlePostMigrationAbort(deps(w), HOST, controlBody(w, "abort", { signWith: adminRoot }))).status,
-    ).toBe(200);
+  });
+
+  it("the controls need the lifecycle permission, the migrating server and the right step", async () => {
+    const w = await setup();
+    await advanceTo(w, "pre-seeded");
+    expect((await handlePostMigrationConfirmReady(deps(w), HOST, controlBody(w, "confirm-ready", { cred: w.acct.browser }))).status).toBe(403);
+    expect((await handlePostMigrationConfirmReady(deps(w), HOST, controlBody(w, "confirm-ready", { cred: w.acct.stranger }))).status).toBe(403);
+    expect((await handlePostMigrationConfirmReady(deps(w), HOST, controlBody(w, "abort"))).status).toBe(403);
+    expect((await handlePostMigrationConfirmReady(deps(w), HOST, controlBody(w, "confirm-ready", { server: NEW_SID }))).status).toBe(403);
+    expect((await handleGetMigration(deps(w), HOST)).body).toMatchObject({ phase: "pre-seeded" });
+    expect((await handlePostMigrationAbort(deps(w), HOST, controlBody(w, "abort", { cred: w.acct.browser }))).status).toBe(403);
+    expect((await handleGetMigration(deps(w), HOST)).body).toMatchObject({ phase: "pre-seeded" });
+  });
+
+  it("a control runs once: the same signed command sent again answers where the session stands", async () => {
+    const w = await setup();
+    await advanceTo(w, "pre-seeded");
+    const body = controlBody(w, "confirm-ready");
+    expect((await handlePostMigrationConfirmReady(deps(w), HOST, body)).status).toBe(200);
+    const again = await handlePostMigrationConfirmReady(deps(w), HOST, body);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ phase: "ready", alreadyRecorded: true });
   });
 
   it("attach: a box from another account is rejected", async () => {
@@ -522,7 +511,8 @@ describe("server-migration auth", () => {
       HOST,
       attachBody(w, { newServerDomain: "shed.alice.flagship.services", newStkPubHex: hex(second.publicKey), signWith: second }),
     );
-    expect(res.status).toBe(409);
+    // The session names its one target, so no other box can attach, attached or not.
+    expect(res.status).toBe(403);
   });
 
   it("attach: the migrating server itself cannot attach as its own successor", async () => {

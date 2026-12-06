@@ -1,19 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { writeFileDurable } from "./durableFile.js";
+import { createHash } from "node:crypto";
 import {
-  isMigrationDisposition,
   signServerMigrationAck,
   signServerMigrationAttach,
-  canonicalServerMigrationOrder,
-  verifyServerMigrationOrder,
-  type AdminGrantView,
   type Keypair,
   type ServerMigrationAck,
   type ServerMigrationAttach,
-  type ServerMigrationOrder,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
-import { hybridOrderSignature } from "./pqAuthority.js";
 import type { AuthorityHub } from "./authority/hub.js";
 import { digestOf, runOrderOperation, type OrderOperationContext } from "./authority/orderOperation.js";
 
@@ -21,9 +15,9 @@ import { digestOf, runOrderOperation, type OrderOperationContext } from "./autho
  * Box-side server-migration consumer (docs/server-migration.md) — the NEW
  * box's driver. The fresh replacement box boots as an ordinary same-account
  * pod (its own provisional FQDN + STK); this consumer discovers the account's
- * migration session on `.com`, RE-VERIFIES the admin-signed MigrationOrder
- * under the config-pinned authority (`authorizeSensitiveOrder` — `.com` is
- * never a trust anchor), then drives the new-box half of the state machine:
+ * migration session on `.com`, RE-VERIFIES the owner's `server.migrate` command
+ * (the order of the session) on its own account state as the named target
+ * (`verifyOrder`; Q01 P29c — `.com` is never a trust anchor), then drives the new-box half of the state machine:
  *
  *   initiated   → attach myself (STK-signed)
  *   provisioned → pre-seed restore (peer-backup, injected) → ack pre-seeded
@@ -47,78 +41,10 @@ import { digestOf, runOrderOperation, type OrderOperationContext } from "./autho
  * instead of the replacement-eviction heuristic when a session exists.
  */
 
-const HEX = /^[0-9a-f]+$/;
-
-function hexToBytes(hexStr: string): Uint8Array {
-  if (hexStr.length % 2 !== 0) throw new Error("hex must have even length");
-  const out = new Uint8Array(hexStr.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hexStr.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
 function bytesToHex(b: Uint8Array): string {
   let s = "";
   for (const x of b) s += x.toString(16).padStart(2, "0");
   return s;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// Order decode + verify (mirrors decodeAndVerifyDecommissionOrder)
-// ──────────────────────────────────────────────────────────────────────
-
-export function decodeAndVerifyMigrationOrder(args: {
-  orderJson: string;
-  orderSignatureHex: string;
-  ownerIrkPub: Uint8Array;
-  adminRootPub?: Uint8Array;
-  username?: string;
-  activeGrants?: readonly AdminGrantView[];
-}): ServerMigrationOrder {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(args.orderJson);
-  } catch (e) {
-    throw new Error(`migration order is not valid JSON: ${(e as Error).message}`);
-  }
-  const p = parsed as Partial<ServerMigrationOrder>;
-  if (
-    typeof p.serverDomain !== "string" ||
-    typeof p.oldStkPubHex !== "string" ||
-    !isMigrationDisposition(p.diskDisposition) ||
-    typeof p.nonce !== "string" ||
-    typeof p.issuedAt !== "number"
-  ) {
-    throw new Error("migration order is missing required fields");
-  }
-  const sigHex = args.orderSignatureHex.toLowerCase();
-  if (!HEX.test(sigHex) || sigHex.length !== 128) {
-    throw new Error("migration signature is not 64 bytes hex");
-  }
-  const order: ServerMigrationOrder = {
-    serverDomain: p.serverDomain,
-    oldStkPubHex: p.oldStkPubHex,
-    diskDisposition: p.diskDisposition,
-    // v1-sec GAP 6 — `nonce` is signed but not consumed box-side; replay is
-    // already a no-op here (the idempotent migration marker file + the
-    // oldStkPubHex instance-binding + `.com`'s once-only order deposit). No
-    // separate nonce marker is needed.
-    nonce: p.nonce,
-    issuedAt: p.issuedAt,
-  };
-  if (
-    !authorizeSensitiveOrder({
-      order,
-      signature: hexToBytes(sigHex),
-      verify: verifyServerMigrationOrder,
-      ownerIrkPub: args.ownerIrkPub,
-      adminRootPub: args.adminRootPub,
-      username: args.username ?? "",
-      activeGrants: args.activeGrants,
-      hybrid: hybridOrderSignature(canonicalServerMigrationOrder(order), (p as { pqSignature?: unknown }).pqSignature),
-    })
-  ) {
-    throw new Error("migration order is not authorized (admin root / owner IRK)");
-  }
-  return order;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -131,6 +57,8 @@ export interface MigrationMarker {
   serverDomain: string;
   stage: MigrationStage;
   updatedAt: number;
+  /** SHA-256 of the session's `orderJson` this box verified when it attached (the account's head moves on, so the command is not re-judged). */
+  orderDigest?: string;
 }
 
 export interface MigrationMarkerStore {
@@ -155,6 +83,7 @@ export function fileMigrationMarkerStore(
           serverDomain: m.serverDomain.toLowerCase(),
           stage: m.stage,
           updatedAt: typeof m.updatedAt === "number" ? m.updatedAt : 0,
+          ...(typeof m.orderDigest === "string" ? { orderDigest: m.orderDigest } : {}),
         };
       } catch {
         return null;
@@ -203,13 +132,11 @@ export interface RunMigrationConsumerOptions {
   myServerDomain: string;
   /** THIS box's registered identity keypair — signs the attach + acks. */
   myStk: Keypair;
-  /** Config-pinned owner IRK — the legacy order-verification anchor. */
-  ownerIrkPub: Uint8Array;
-  /** Config-pinned admin master root (Slice D) — when present, the order must
-   *  carry master-admin authority; an owner-IRK order is refused. */
-  adminRootPub?: Uint8Array;
-  username?: string;
-  activeGrants?: readonly AdminGrantView[];
+  /**
+   * Checks the session's order, a `server.migrate` command, on THIS box's own account state: signed by a credential that
+   * may order it, naming this box as `target`, aimed at the migrating server; answers that server's domain. Never throws.
+   */
+  verifyOrder: (command: unknown) => Promise<{ ok: true; sourceDomain: string } | { ok: false; reason: string }>;
   controlPlaneBaseUrl: string;
   /**
    * The peer-backup restore pass for the MIGRATING server's data (injected;
@@ -330,24 +257,25 @@ export async function runMigrationConsumer(
     return { status: "not-mine", reason: "session targets this box itself" };
   }
 
-  // 2. RE-VERIFY the admin-signed order under OUR pinned authority. A forged
-  //    or `.com`-invented session must never make this box attach or restore.
-  let order: ServerMigrationOrder;
-  try {
-    order = decodeAndVerifyMigrationOrder({
-      orderJson: s.orderJson,
-      orderSignatureHex: s.orderSignatureHex,
-      ownerIrkPub: opts.ownerIrkPub,
-      ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-      ...(opts.username ? { username: opts.username } : {}),
-      ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}),
-    });
-  } catch (e) {
-    log(`[migration] order rejected: ${(e as Error).message}`);
-    return { status: "rejected", reason: (e as Error).message };
-  }
-  if (order.serverDomain.toLowerCase() !== domain) {
-    return { status: "rejected", reason: "order serverDomain does not match the session" };
+  // 2. RE-VERIFY the owner's `server.migrate` command on OUR account state, once, when this box attaches (the marker
+  //    keeps the digest of what it verified: the head moves on, so a later poll compares digests instead). A forged or
+  //    `.com`-invented session must never make this box attach or restore.
+  const orderDigest = createHash("sha256").update(s.orderJson).digest("hex");
+  if (marker?.orderDigest !== undefined) {
+    if (marker.orderDigest !== orderDigest) return { status: "rejected", reason: "the session's order is not the one this box verified" };
+  } else if (s.phase !== "aborted") {
+    let command: unknown;
+    try {
+      command = JSON.parse(s.orderJson);
+    } catch {
+      return { status: "rejected", reason: "the session's order is not JSON" };
+    }
+    const v = await opts.verifyOrder(command);
+    if (!v.ok) {
+      log(`[migration] order rejected: ${v.reason}`);
+      return { status: "rejected", reason: v.reason };
+    }
+    if (v.sourceDomain.toLowerCase() !== domain) return { status: "rejected", reason: "the order names another server than the session" };
   }
 
   if (s.phase === "aborted") {
@@ -379,7 +307,7 @@ export async function runMigrationConsumer(
       if (!r) return { status: "error", reason: "attach failed: unreachable" };
       if (r.status === 409) return { status: "not-mine", reason: "another box attached first" };
       if (r.status !== 200) return { status: "error", reason: `attach failed: ${r.status}` };
-      await saveMarker(opts, { serverDomain: domain, stage: "attached", updatedAt: now() }, log);
+      await saveMarker(opts, { serverDomain: domain, stage: "attached", updatedAt: now(), orderDigest }, log);
       log(`[migration] attached as the replacement for ${domain}`);
       return { status: "attached" };
     }
@@ -392,7 +320,7 @@ export async function runMigrationConsumer(
       }
       const posted = await postAck(opts, fetchImpl, base, domain, "pre-seeded", now(), log);
       if (!posted.ok) return { status: "error", reason: posted.reason };
-      await saveMarker(opts, { serverDomain: domain, stage: "pre-seeded", updatedAt: now() }, log);
+      await saveMarker(opts, { serverDomain: domain, stage: "pre-seeded", updatedAt: now(), orderDigest }, log);
       log(`[migration] pre-seed restore complete for ${domain}`);
       return { status: "pre-seeded" };
     }
@@ -416,7 +344,7 @@ export async function runMigrationConsumer(
         await ctx?.crossPointOfNoReturn();
         const posted = await postAck(opts, fetchImpl, base, domain, "take-over", now(), log);
         if (!posted.ok) return { status: "error", reason: posted.reason };
-        await saveMarker(opts, { serverDomain: domain, stage: "taken-over", updatedAt: now() }, log);
+        await saveMarker(opts, { serverDomain: domain, stage: "taken-over", updatedAt: now(), orderDigest }, log);
         await fireTakeOver(opts, domain, log);
         log(`[migration] TAKE-OVER acked for ${domain} — re-homing`);
         return { status: "taken-over" };
@@ -458,7 +386,7 @@ export async function runMigrationConsumer(
       // Crash-recovery: the ack landed but the marker (or the re-home) didn't
       // — a marker already at taken-over returned "done" at the top, so
       // reaching here means the local side never finished; finish it now.
-      await saveMarker(opts, { serverDomain: domain, stage: "taken-over", updatedAt: now() }, log);
+      await saveMarker(opts, { serverDomain: domain, stage: "taken-over", updatedAt: now(), orderDigest }, log);
       await fireTakeOver(opts, domain, log);
       return { status: "done" };
     }

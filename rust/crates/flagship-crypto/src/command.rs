@@ -140,7 +140,7 @@ pub struct OpSpec {
 }
 
 /// Ops a share credential never sends (§28.4 "co-manage, never destroy").
-const SHARE_DENIED: [&str; 7] = [
+const SHARE_DENIED: [&str; 8] = [
     "server.decommission",
     "server.migrate",
     "server.self-delete",
@@ -148,6 +148,7 @@ const SHARE_DENIED: [&str; 7] = [
     "server.rescue",
     "server.offline-control",
     "server.restore",
+    "com.migration-control",
 ];
 
 impl OpSpec {
@@ -660,6 +661,20 @@ pub const OPS: &[OpSpec] = &[
             ("proofId", H32, false),
             ("headVersion", Uint, false),
             ("headHash", H32, false),
+        ],
+    },
+    // P29c: the two admin controls of a migration session at `.com`.
+    OpSpec {
+        op: "com.migration-control",
+        target: Target::Com,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
+            ("server", Sid, false),
+            ("action", Field::Enum(&["confirm-ready", "abort"]), false),
         ],
     },
     OpSpec {
@@ -1431,6 +1446,7 @@ pub fn payload_servers(op: &str, payload: &Value) -> Vec<String> {
         "app.copy" => one("source"),
         "server.decommission" => one("successor"),
         "server.migrate" => one("target"),
+        "com.migration-control" => one("server"),
         "server.order" => payload
             .get("order")
             .and_then(Value::as_array)

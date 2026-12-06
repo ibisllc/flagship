@@ -2811,6 +2811,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `server.op-ack` **[R2, P06R]** | server | `admin` | F (settles an operation's record) | R | `{ family: "app" \| "debug" \| "keys" \| "members" \| "server" \| "share", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 | `server.equivocation-ack` **[R2, P25]** | server | `admin` | `-`, but sensitive (a held proof refuses every `F` op) | R | `{ proofId: h32, headVersion: uint, headHash: h32, opId }` (§26.7.2 "Acknowledgement") |
 | ~~`recovery.cancel`~~ | — | **[R2] removed:** a cancel is a factor-proved recovery action at `.com`, not a credential command (§32.6) | — | — | — |
+| `com.migration-control` **[P29c]** | com | `order:lifecycle` (never a share) | com (sensitive) | R | `{ server: sid, action: "confirm-ready" \| "abort", opId }` (the migration session's two admin controls, below) |
 | `com.read-token` | com | any unexpired credential | com | R | `{ scope: "account", opId }` |
 | `com.server-create` | com | `admin` | com | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
 | `com.rck-register` | com | `admin` | com | R | `{ server: sid, rckPub: hex 32 B, opId }` |
@@ -2833,6 +2834,30 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 `server.order`, `server.rescue`, `server.offline-control`, `server.restore`, every `admin` op and every op needing `order:debug`, `restore-to` or
 `lease`; **[R2]** a share holding `unlock:<id>` may send `com.unlock-wraps-read` for that covered server (its own wrap,
 §30.2); every other op is allowed to a share holding its permission, on a covered server.
+
+**[P29c, migrate as built (2026-12-06; for the reviewer)]** The migration start is `server.migrate {target}` addressed to the
+**migrating server** (`serverId` = the old box), and `target` is a server the effective head already lists, so the flow is
+now **add the new server first** (the ordinary add-a-server flow: its join, §28.12, puts its keys in the history), then
+migrate to it. The product keeps its steps (start, the new server attaches and takes the data, hand off, the old server
+retires); only their order at the start changed, as the owner decided on 2026-12-05 (RESUME §7, P29b (a)).
+- **`.com`** judges the command on its own head (`POST /api/server/<old>/migration {command}`: signer holds
+  `order:lifecycle`, `serverId` is the registered old server, `target` another running server of the account that is
+  registered under the account's name), keeps it in the box command lane for the old box, and opens its session with the
+  target already named (so no other box can claim the assignment). Disposition is always `wipe-after-handoff`; a
+  migration never authorizes `wipe-now`.
+- **The old box** runs the command through its gate (an `F` op: a fresh receipt): it pauses its apps and makes the move's
+  backup (what `POST .../backups/run {purpose: "migrate"}` did, which is deleted). The resume of an aborted move stays the
+  session-gated `.../backups/resume` until P30 replaces the paired session.
+- **The new box** checks the same command as a **witness** (`BoxCommandGate.witness`): §29.3 steps 1-9 judged **as the
+  named server** (the command's own `serverId`), run once, without reserving anything; then `target` must be itself. It
+  does this once, when it attaches, and records the SHA-256 of the session's order in its marker: later polls compare the
+  digest (the head moves on, so `signer-stale-state` would refuse a re-judgement). `.com` is never the trust anchor.
+- **The two controls** (`confirm-ready`, `abort`) are `com.migration-control`: `.com`'s own session state, judged on its
+  head and run once. `abort` is refused after take-over (the point of no return), as before. The freeze is the owner's
+  `server.decommission {mode: "after-migrate"}` command (P29).
+- **Left (P30/P24):** the new box's SWK for the migrating name (peer-backup shards, `keys.swk-deliver`); the data move
+  through `server.restore` needs the restore envelope sealed to the new box, which only the phones can make (the webapp
+  says so and stops before pausing anything).
 
 **[P29c, rescue as built (2026-12-06; for the reviewer)]** The rescue session of docs/data-sovereignty.md is a `server.rescue`
 command. `flagship/rescue-hello/v1` (signed by the box's STK, bound to the TLS leaf it is presented on, carrying a nonce
