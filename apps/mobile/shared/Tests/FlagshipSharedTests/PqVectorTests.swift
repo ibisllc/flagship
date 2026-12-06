@@ -30,6 +30,19 @@ final class PqVectorTests: XCTestCase {
 
     // MARK: pq-hybrid
 
+    func testPushSealVector() throws {
+        let vector = try load("test-vectors/push-seal/vectors.json")
+        let seed = h(vector["seedHex"])
+        let token = try XCTUnwrap(vector["tokenId"] as? String)
+        let sealed = h(vector["sealedHex"])
+        XCTAssertEqual(try PushSeal.publicKey(seed: seed).count, PushSeal.publicKeyBytes)
+        XCTAssertEqual(try PushSeal.open(seed: seed, tokenId: token, sealed: sealed), h(vector["payloadHex"]))
+        XCTAssertThrowsError(try PushSeal.open(seed: seed, tokenId: String(repeating: "f", count: 32), sealed: sealed))
+        var changed = sealed
+        changed[changed.count - 1] ^= 1
+        XCTAssertThrowsError(try PushSeal.open(seed: seed, tokenId: token, sealed: changed))
+    }
+
     func testXWingDraft11Kats() throws {
         let v = try load("test-vectors/pq-hybrid/xwing-draft11-kats.json")
         for k in v["vectors"] as! [[String: Any]] {

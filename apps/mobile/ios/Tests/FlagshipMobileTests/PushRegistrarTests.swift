@@ -51,6 +51,7 @@ final class PushRegistrarTests: XCTestCase {
         let inner = mock.registeredPushTokens.values.first!
         XCTAssertEqual(inner.username, "harry")
         XCTAssertEqual(inner.platform, "apns")
+        XCTAssertEqual(inner.pushX25519Pub.count, 2 * PushSeal.publicKeyBytes)
         XCTAssertEqual(inner.providerToken, HexUtil.encode(rawToken))
         let irk = try await Keystore.deriveIRK(reason: "test")
         let bytes = PushTokenRegister.canonicalBytes(
@@ -85,10 +86,11 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(mock.registeredPushTokens.count, 0)
     }
 
-    func test_pushX25519Key_isStableAcrossCalls() throws {
-        let a = try Keystore.loadOrCreatePushX25519()
-        let b = try Keystore.loadOrCreatePushX25519()
-        XCTAssertEqual(a.publicKey.rawRepresentation, b.publicKey.rawRepresentation)
+    func test_pushSealKey_isStableAcrossCalls() throws {
+        let a = try Keystore.loadOrCreatePushSealSeed()
+        let b = try Keystore.loadOrCreatePushSealSeed()
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(try PushSeal.publicKey(seed: a).count, PushSeal.publicKeyBytes)
     }
 
     func test_revoke_deletesTokenIdAndWipesKeychain() async throws {

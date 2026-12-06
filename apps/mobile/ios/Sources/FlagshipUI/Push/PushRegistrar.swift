@@ -75,6 +75,7 @@ public final class PushRegistrar: PushRegistrarHandle {
         self.defaults = defaults
     }
 
+    private var sealRegistrationKey: String { "\(credentialTokenKey).xwing" }
     private var credentialTokenKey: String { "flagship.q01.pushToken.\(Keystore.activeProfileId)" }
 
     /// Whether `.com` may still hold a registration for this device.
@@ -83,6 +84,7 @@ public final class PushRegistrar: PushRegistrarHandle {
     /// Registers the last token iOS gave again (a phone that just joined an account: its credential is new).
     public func registerAgain() async {
         defaults.removeObject(forKey: credentialTokenKey)
+        defaults.removeObject(forKey: sealRegistrationKey)
         await handle(deviceToken: lastToken)
     }
 
@@ -114,6 +116,7 @@ public final class PushRegistrar: PushRegistrarHandle {
                 if !forgetOnFailure { return false }
             }
             defaults.removeObject(forKey: credentialTokenKey)
+            defaults.removeObject(forKey: sealRegistrationKey)
             return true
         }
         guard let tokenId = Keystore.pushTokenId() else { return true }
@@ -166,8 +169,7 @@ public final class PushRegistrar: PushRegistrarHandle {
             let irk = try await Keystore.deriveIRK(
                 reason: String(localized: "Register push token with Flagship")
             )
-            let pushKeypair = try Keystore.loadOrCreatePushX25519()
-            let pushPubHex = HexUtil.encode(pushKeypair.publicKey.rawRepresentation)
+            let pushPubHex = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed()))
             let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
             guard let deviceId = appState.activeProfile?.deviceId, !deviceId.isEmpty else {
                 throw AccountMetadataError.malformed
@@ -206,12 +208,17 @@ public final class PushRegistrar: PushRegistrarHandle {
     /// `com.push-token` for this credential, once per token: a new token from iOS registers again.
     private func registerCredential(_ dir: CredentialDirectory, token: String) async {
         let old = defaults.string(forKey: credentialTokenKey)
-        if old == token { return }
+        if old == token && defaults.bool(forKey: sealRegistrationKey) && Keystore.pushTokenId() != nil && Keystore.pushSealSeed() != nil { return }
         do {
-            if let old { try? await dir.setPushToken(change: "revoke", platform: "apns", providerToken: old, pushKeyHex: nil) }
-            let pub = HexUtil.encode(try Keystore.loadOrCreatePushX25519().publicKey.rawRepresentation)
-            try await dir.setPushToken(platform: "apns", providerToken: token, pushKeyHex: pub)
+            if let old, old != token { _ = try? await dir.setPushToken(change: "revoke", platform: "apns", providerToken: old, pushKeyHex: nil) }
+            let pub = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed()))
+            guard let tokenId = try await dir.setPushToken(platform: "apns", providerToken: token, pushKeyHex: pub) else {
+                throw AccountMetadataError.malformed
+            }
+            try Keystore.setPushTokenId(tokenId)
             defaults.set(token, forKey: credentialTokenKey)
+            defaults.set(true, forKey: sealRegistrationKey)
+            lastRegisteredTokenId = tokenId
             lastError = nil
             if !isEnabled() { await unregister() }
         } catch {

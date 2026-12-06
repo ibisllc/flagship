@@ -1078,20 +1078,16 @@ public struct Keystore {
         }
     }
 
-    /// Per-device X25519 push key. Generated on first call and persisted
-    /// as raw 32-byte private key in the Keychain. The matching public
-    /// key is registered with .com at /api/push/register; senders seal
-    /// payloads to this pubkey, the device's daemon-side relay unwraps
-    /// them with the private half. Per-device (not UMK-derived) so a
-    /// second phone added to the account has its own push channel.
-    public static func loadOrCreatePushX25519() throws -> Curve25519.KeyAgreement.PrivateKey {
-        if let raw = keychainRead(account: KCKey.pushX25519Priv),
-           let pk = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw) {
-            return pk
-        }
-        let pk = Curve25519.KeyAgreement.PrivateKey()
-        try keychainWrite(account: KCKey.pushX25519Priv, data: pk.rawRepresentation)
-        return pk
+    public static func pushSealSeed() -> [UInt8]? {
+        guard let raw = keychainRead(account: account(KCKey.pushSealSeed)), raw.count == 32 else { return nil }
+        return Array(raw)
+    }
+
+    public static func loadOrCreatePushSealSeed() throws -> [UInt8] {
+        if let seed = pushSealSeed() { return seed }
+        let data = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        try keychainWrite(account: account(KCKey.pushSealSeed), data: data, sync: .deviceLocal)
+        return Array(data)
     }
 
     /// Last-registered push token-id, returned by .com from
@@ -1272,6 +1268,7 @@ public struct Keystore {
             accounts.append(KCKey.pushX25519Priv)
             accounts.append(KCKey.pushTokenId)
         }
+        accounts.append(account(KCKey.pushSealSeed, profile: id))
         accounts.append(account(q01CredentialSlot, profile: id))
         PhoneCredentialStore.shared.forgetChain(profile: id)
         for account in accounts {
@@ -1308,7 +1305,7 @@ public struct Keystore {
             keychainDelete(account: account(formerAccountDeviceIdSlot, profile: id))
             for base in [KCKey.wrappedUmk, KCKey.ephemeralPub, KCKey.simWrapPriv,
                          KCKey.irkVersion, KCKey.irkPendingVersion, KCKey.irkScheme,
-                         KCKey.watchDelegateSeed, KCKey.watchDelegateGrantId, KCKey.watchBootSeed,
+                         KCKey.watchDelegateSeed, KCKey.watchDelegateGrantId, KCKey.watchBootSeed, KCKey.pushSealSeed,
                          KCKey.acmeAccountKeyScalar,
                          KCKey.adminRootWrapped, KCKey.adminRootEphemeralPub,
                          KCKey.adminRootPub, KCKey.accountDeviceId] + AccountKeyRotationSlots.all {
@@ -1619,6 +1616,7 @@ public struct Keystore {
         static let seKeyTag            = "com.flagship.umk.se"
         /// After an account rename whose Secure Enclave key could not be re-tagged: the tag the slot's key keeps.
         static let seKeyTagOverride    = "com.flagship.umk.se-tag"
+        static let pushSealSeed        = "com.flagship.push.xwing.seed"
         static let pushX25519Priv      = "com.flagship.push.x25519priv"
         static let pushTokenId         = "com.flagship.push.tokenid"
         /// B7/E2 — HKDF version counter for IRK derivation. Absent → v1. */

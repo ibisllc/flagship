@@ -194,16 +194,17 @@ public struct CredentialDirectory {
     }
 
     /// Registers (or drops) this device's push token for its own credential (`com.push-token`).
-    public func setPushToken(change: String = "register", platform: String, providerToken: String, pushKeyHex: String?) async throws {
+    @discardableResult
+    public func setPushToken(change: String = "register", platform: String, providerToken: String, pushKeyHex: String?) async throws -> String? {
         var payload: [String: JSONValue] = [
             "change": .string(change), "platform": .string(platform), "tokenDigest": .string(try SubRoots.pushTokenDigest(providerToken)),
         ]
         if change == "register" {
-            guard let k = pushKeyHex, CanonicalJson.isLowerHex(k, bytes: 32) else { throw SubRootError("bad-encoding") }
+            guard let k = pushKeyHex, CanonicalJson.isLowerHex(k, bytes: PushSeal.publicKeyBytes) else { throw SubRootError("bad-encoding") }
             payload["pushKey"] = .string(k)
         }
         let op = "com.push-token"
-        try await mapped(op) {
+        return try await mapped(op) {
             try await client.pushToken(accountId: session.accountId, command: try await command(op, payload), providerToken: providerToken)
         }
     }

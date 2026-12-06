@@ -107,8 +107,8 @@ public struct AuthStateClient: Sendable {
     }
 
     /// `POST /api/accounts/<id>/push-token { command (com.push-token), providerToken }`.
-    public func pushToken(accountId: String, command: JSONValue, providerToken: String) async throws {
-        _ = try await call("POST", accountPath(accountId, "push-token"), body: ["command": command, "providerToken": .string(providerToken)])
+    public func pushToken(accountId: String, command: JSONValue, providerToken: String) async throws -> String? {
+        try await call("POST", accountPath(accountId, "push-token"), body: ["command": command, "providerToken": .string(providerToken)])["tokenId"]?.string
     }
 
     /// `POST /api/accounts/<id>/deliveries`: a grant delivery after a widening (pq-suites §33.1, P28 follow-up).

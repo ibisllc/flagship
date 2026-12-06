@@ -182,7 +182,7 @@ final class SubRootSessionTests: XCTestCase {
     func testThePushTokenRegistersAndRevokesForTheCredential() async throws {
         let w = try world(["admin", "use:apps"])
         let dir = directory(w, held: [:])
-        let key = CanonicalJson.hex(PqBin.random(32))
+        let key = CanonicalJson.hex(try PushSeal.publicKey(seed: PqBin.random(32)))
         try await dir.setPushToken(platform: "apns", providerToken: "abcd01", pushKeyHex: key)
         XCTAssertEqual(w.com.pushTokens[w.session.credId]?["abcd01"]?.string, key)
         do {

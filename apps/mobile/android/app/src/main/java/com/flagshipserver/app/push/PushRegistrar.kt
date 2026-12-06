@@ -1,5 +1,5 @@
 // Pairs this phone's push token (FCM, or a UnifiedPush endpoint; see
-// PushTransport.kt) with the user's IRK + a per-device X25519 push key
+// PushTransport.kt) with the user's IRK + a per-device X-Wing push key
 // and POSTs the result to .com so the Worker has somewhere to relay
 // encrypted push payloads.
 //
@@ -11,6 +11,7 @@
 package com.flagshipserver.app.push
 
 import com.flagshipserver.app.core.FSStrings
+import com.flagshipserver.app.core.pq.PushSeal
 import com.flagshipserver.app.R
 import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.api.PushTokenRegisterRequest
@@ -80,7 +81,7 @@ class PushRegistrar(
         PushTransport.UNIFIEDPUSH -> {
             runCatching { requestUnifiedPushEndpoint() }
             val token = transports?.unifiedPushToken
-            if (token != null && transports.lastRegistered == "unifiedpush|$token" && !Keystore.pushTokenId().isNullOrEmpty()) {
+            if (token != null && transports.lastRegistered == "unifiedpush|$token" && Keystore.isPushSealRegistered()) {
                 true
             } else {
                 register("unifiedpush", token)
@@ -97,7 +98,7 @@ class PushRegistrar(
     fun syncUnifiedPush(): Job = scope.launch {
         if (!isEnabled() || transport() != PushTransport.UNIFIEDPUSH) return@launch
         val token = transports?.unifiedPushToken ?: return@launch
-        if (transports.lastRegistered == "unifiedpush|$token" && !Keystore.pushTokenId().isNullOrEmpty()) return@launch
+        if (transports.lastRegistered == "unifiedpush|$token" && Keystore.isPushSealRegistered()) return@launch
         register("unifiedpush", token)
     }
 
@@ -106,12 +107,12 @@ class PushRegistrar(
 
     private suspend fun registerByCredential(store: PhoneCredentialStore, platform: String, token: String): Boolean = try {
         val session = requireNotNull(store.session()) { "no credential session" }
-        val push = Keystore.loadOrCreatePushX25519()
+        val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed())
         val reason = FSStrings.get(R.string.register_push_token_with_flagship)
         val tokenId = CredentialDirectory(session, authStateClient, { store.signer(reason) })
-            .setPushToken("register", platform, token, HexUtil.encode(push.publicKey))
+            .setPushToken("register", platform, token, HexUtil.encode(pushPub))
         store.pushRegistration = "$platform|$token"
-        Keystore.setPushTokenId(tokenId)
+        Keystore.setPushTokenId(tokenId, sealed = true)
         transports?.lastRegistered = "$platform|$token"
         _lastRegisteredTokenId.value = tokenId
         _lastError.value = null
@@ -130,8 +131,8 @@ class PushRegistrar(
         if (username.isNullOrEmpty()) return false  // pre-pairing
         return try {
             val irk = Keystore.deriveIRK(reason = FSStrings.get(R.string.register_push_token_with_flagship))
-            val push = Keystore.loadOrCreatePushX25519()
-            val pushPubHex = HexUtil.encode(push.publicKey)
+            val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed())
+            val pushPubHex = HexUtil.encode(pushPub)
             val issuedAt = System.currentTimeMillis()
             val deviceId = requireNotNull(appState.activeProfile?.deviceId?.takeIf { it.isNotEmpty() }) {
                 "account-scoped device identity is not initialized"
@@ -157,7 +158,7 @@ class PushRegistrar(
                 signature = signature,
             )
             val resp = client.registerPushToken(req)
-            Keystore.setPushTokenId(resp.tokenId)
+            Keystore.setPushTokenId(resp.tokenId, sealed = true)
             transports?.lastRegistered = "$platform|$token"
             _lastRegisteredTokenId.value = resp.tokenId
             _lastError.value = null

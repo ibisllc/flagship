@@ -29,6 +29,18 @@ class PqHybridVectorsTest {
         e.code
     }
 
+    @Test fun pushSealVector() {
+        val vector = PqVectors.load("packages/protocol/test-vectors/push-seal/vectors.json")
+        val seed = h(vector.s("seedHex"))
+        val token = vector.s("tokenId")
+        val sealed = h(vector.s("sealedHex"))
+        assertEquals(PushSeal.PUBLIC_KEY_BYTES, PushSeal.publicKey(seed).size)
+        assertEquals(vector.s("payloadHex"), x(PushSeal.open(seed, token, sealed)))
+        assertEquals("decrypt-failed", code { PushSeal.open(seed, "f".repeat(32), sealed) })
+        val changed = sealed.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertEquals("decrypt-failed", code { PushSeal.open(seed, token, changed) })
+    }
+
     private fun headerFrom(j: JsonObject) = PqHybrid.EnvelopeHeaderV2(
         purpose = j.s("purpose"),
         suite = j["suite"]!!.jsonPrimitive.int,

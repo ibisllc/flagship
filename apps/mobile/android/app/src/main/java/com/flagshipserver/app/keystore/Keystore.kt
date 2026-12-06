@@ -10,7 +10,6 @@ import androidx.security.crypto.MasterKey
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerKeys
 import com.google.crypto.tink.subtle.Ed25519Sign
-import com.google.crypto.tink.subtle.X25519
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
@@ -23,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   - keys derived from the UMK (IRK, AID, per-app ids, SWK, CGK, the account device key): computed
  *     when needed; the IRK seed is cached in memory for the session only, its public half on disk.
  *   - device-local keys that must work without a prompt, as on iOS (AfterFirstUnlockThisDeviceOnly):
- *     the push X25519 key, the watch-delegate key, a joined device's stored account device key, the
+ *     the push X-Wing seed, the watch-delegate key, a joined device's stored account device key, the
  *     ACME account scalar, read tokens, pins. These stay in EncryptedSharedPreferences.
  * Ed25519 isn't a first-class Keystore algorithm on every device, so the seeds are raw bytes kept
  * under Keystore-held keys rather than Keystore keys themselves.
@@ -49,6 +48,8 @@ object Keystore {
     private const val KEY_IRK_SEED = "irk.seed"
     /** The IRK's public half per version (not secret), so showing it never needs the unlock. */
     private const val KEY_IRK_PUB = "irk.pub"
+    private const val KEY_PUSH_SEAL_SEED = "push.xwing.seed"
+    private const val KEY_PUSH_SEAL_REGISTERED = "push.xwing.registered"
     private const val KEY_PUSH_X25519_PRIV = "push.x25519.priv"
     private const val KEY_PUSH_TOKEN_ID = "push.tokenId"
     /** #28 — exportable ECDSA P-256 ACME account-key scalar (32 bytes,
@@ -742,21 +743,15 @@ object Keystore {
         return !authority.isFresh() || (!PqSessionKek.isOpen() && anySealedSeed())
     }
 
-    data class X25519KeyPair(val privateKey: ByteArray, val publicKey: ByteArray)
+    fun pushSealSeed(): ByteArray? = requirePrefs().getString(pkey(KEY_PUSH_SEAL_SEED), null)
+        ?.let(HexUtil::decode)?.takeIf { it.size == 32 }
 
-    /** Load (or create + persist) the per-device X25519 keypair used to
-     *  receive encrypted push payloads. */
-    fun loadOrCreatePushX25519(): X25519KeyPair {
-        val p = requirePrefs()
-        val pushKey = pkey(KEY_PUSH_X25519_PRIV)
-        val privHex = p.getString(pushKey, null)
-        val priv = if (privHex != null) HexUtil.decode(privHex)!! else {
-            val k = X25519.generatePrivateKey()
-            p.edit().putString(pushKey, HexUtil.encode(k)).apply()
-            k
-        }
-        val pub = X25519.publicFromPrivate(priv)
-        return X25519KeyPair(privateKey = priv, publicKey = pub)
+    @Synchronized
+    fun loadOrCreatePushSealSeed(): ByteArray {
+        pushSealSeed()?.let { return it }
+        val seed = ByteArray(32).also(rng::nextBytes)
+        check(requirePrefs().edit().putString(pkey(KEY_PUSH_SEAL_SEED), HexUtil.encode(seed)).commit())
+        return seed
     }
 
     // ---- Watch delegate key (opt-in quick-approve) ---------------------
@@ -1377,10 +1372,14 @@ object Keystore {
 
     fun pushTokenId(): String? = requirePrefs().getString(pkey(KEY_PUSH_TOKEN_ID), null)
 
-    fun setPushTokenId(id: String?) {
+    fun isPushSealRegistered(): Boolean =
+        requirePrefs().getBoolean(pkey(KEY_PUSH_SEAL_REGISTERED), false) && pushSealSeed() != null
+
+    fun setPushTokenId(id: String?, sealed: Boolean = false) {
         val p = requirePrefs().edit()
         val key = pkey(KEY_PUSH_TOKEN_ID)
         if (id == null) p.remove(key) else p.putString(key, id)
+        p.putBoolean(pkey(KEY_PUSH_SEAL_REGISTERED), id != null && sealed)
         p.apply()
     }
 
@@ -1404,6 +1403,8 @@ object Keystore {
         SeedVault.remove(editor, pkey(KEY_UMK_SEED))
         editor.remove(pkey(KEY_IRK_SEED))
         editor.remove(pkey(KEY_PUSH_X25519_PRIV))
+        editor.remove(pkey(KEY_PUSH_SEAL_SEED))
+        editor.remove(pkey(KEY_PUSH_SEAL_REGISTERED))
         editor.remove(pkey(KEY_PUSH_TOKEN_ID))
         editor.remove(pkey(KEY_IRK_VERSION))
         editor.remove(pkey(KEY_IRK_SCHEME))
@@ -1482,7 +1483,7 @@ object Keystore {
         // un-suffixed (default profile) or ".<profileId>"-suffixed, plus
         // the ".vN" per-version IRK seed caches. Drop them all.
         val bases = listOf(
-            KEY_UMK_SEED, KEY_IRK_SEED, KEY_PUSH_X25519_PRIV,
+            KEY_UMK_SEED, KEY_IRK_SEED, KEY_PUSH_X25519_PRIV, KEY_PUSH_SEAL_SEED, KEY_PUSH_SEAL_REGISTERED,
             KEY_PUSH_TOKEN_ID, KEY_IRK_VERSION, KEY_IRK_PENDING_VERSION, KEY_IRK_SCHEME,
             KEY_ACME_ACCOUNT_SCALAR, SeedVault.ADMIN_ROOT, KEY_READ_TOKEN, KEY_IRK_PUB, "admin.root.pub", "account.device.seed", KEY_ACCOUNT_DEVICE_ID, KEY_FORMER_DEVICE_ID, KEY_CONFIRMED_DEVICE_ID,
             SeedVault.sealedKey(KEY_UMK_SEED), SeedVault.sealedKey(SeedVault.ADMIN_ROOT),

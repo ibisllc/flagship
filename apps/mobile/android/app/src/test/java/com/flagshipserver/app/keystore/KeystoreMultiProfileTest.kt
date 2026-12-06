@@ -125,16 +125,16 @@ class KeystoreMultiProfileTest {
 
     @Test fun pushKeyAndToken_areIndependentPerProfile() {
         Keystore.setActiveProfile("alice")
-        val alicePush = Keystore.loadOrCreatePushX25519()
+        val alicePush = Keystore.loadOrCreatePushSealSeed()
         Keystore.setPushTokenId("alice-token")
 
         Keystore.setActiveProfile("bob")
-        val bobPush = Keystore.loadOrCreatePushX25519()
+        val bobPush = Keystore.loadOrCreatePushSealSeed()
         Keystore.setPushTokenId("bob-token")
-        assertNotEquals(alicePush.privateKey.toList(), bobPush.privateKey.toList())
+        assertNotEquals(alicePush.toList(), bobPush.toList())
 
         Keystore.setActiveProfile("alice")
-        assertArrayEquals(alicePush.privateKey, Keystore.loadOrCreatePushX25519().privateKey)
+        assertArrayEquals(alicePush, Keystore.loadOrCreatePushSealSeed())
         assertEquals("alice-token", Keystore.pushTokenId())
 
         Keystore.setActiveProfile("bob")
