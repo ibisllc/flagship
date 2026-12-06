@@ -594,3 +594,82 @@ export function verifyAndOpenLeaseV4(x: {
   share.fill(0);
   return { P, lease: l };
 }
+
+// ── `.com`'s mailbox checks (§30.4-§30.9): what it verifies before keeping a posted reply or lease ───────────────
+
+/** What `.com` knows of a server's unlock authority: the projection body from the effective head (unlockProjection). */
+export type MailboxProjection = Pick<UnlockProjectionBody, "accountId" | "serverId" | "version" | "stateHash" | "unlockMode" | "unlockers" | "recoveryAuthorities">;
+
+/**
+ * A reply posted for a parked request. `.com` is a mailbox, not the authority: it keeps the reply only when the signer
+ * holds the permission on its effective head and the signature, the sealed header and the generations agree with the
+ * request the box parked (the box checks all of it again at boot against its own projection).
+ */
+export function checkPostedReplyV3(x: { reply: unknown; request: SecretRequestV3Wire; head: MailboxProjection; now: number }): BootReplyV3Wire {
+  const w = parseBootReplyV3(x.reply);
+  if (w.serverId !== x.head.serverId || w.accountId !== x.head.accountId) fail("wrong-server");
+  if (w.authVersion !== x.request.projVersion) fail("projection-mismatch");
+  if (w.kind === "unlock" && w.shareGen !== x.request.shareGen) fail("share-gen-mismatch");
+  let keys: { edPub: string; mldsaPub: string };
+  let ra: string | null = null;
+  if (w.signer.startsWith(RA_PREFIX)) {
+    ra = w.signer.slice(RA_PREFIX.length);
+    const a = x.head.recoveryAuthorities.find((r) => r.person === ra);
+    if (!a) fail("signer-unknown");
+    keys = a;
+  } else {
+    keys = signerRow(x.head as UnlockProjectionBody, w.signer, w.kind === "unlock" ? "unlock" : "restore-unlock", x.now);
+  }
+  const sealed = hexToBytes(w.sealed);
+  const replyKemPub = hexToBytes(x.request.replyKemPub);
+  const statement = canonicalBootReplyV3({
+    kind: w.kind,
+    accountId: w.accountId,
+    serverId: w.serverId,
+    bootKeyId: x.request.bootKeyId,
+    nonce: x.request.nonce,
+    replyKemKeyId: kemKeyId(replyKemPub),
+    signer: w.signer,
+    authVersion: w.authVersion,
+    projHash: x.request.projHash,
+    shareGen: w.shareGen,
+    sealedDigest: hex(sha256(sealed)),
+    issuedAt: w.issuedAt,
+  });
+  verifyBootSig(keys, TAG_BOOT_REPLY_V3, statement, w.sig, ra);
+  let header;
+  try {
+    header = decodeEnvelope(sealed).header;
+  } catch {
+    return fail("decrypt-failed");
+  }
+  if (!header.sessionNonce || hex(header.sessionNonce) !== x.request.nonce) fail("nonce-mismatch");
+  if (!header.recipientKeyId || hex(header.recipientKeyId) !== kemKeyId(replyKemPub)) fail("reply-key-mismatch");
+  return w;
+}
+
+/**
+ * A lease posted for a server: the signer holds `lease:<server>` on `.com`'s effective head, the server's mode is
+ * `lease` (O-11), the lease names this head's version and the generation the box holds (`shareGen`), and it is sealed
+ * to the box's lease key. `maxUses`/expiry are checked by form; the box counts uses.
+ */
+export function checkPostedLeaseV4(x: { lease: unknown; head: MailboxProjection; shareGen: number; leaseKemPub: Bytes; now: number }): LeaseV4Wire {
+  const l = parseLeaseV4(x.lease);
+  if (l.serverId !== x.head.serverId || l.accountId !== x.head.accountId) fail("wrong-server");
+  if (x.head.unlockMode !== "lease") fail("permission-denied", "unattended mode is off");
+  const keys = signerRow(x.head as UnlockProjectionBody, l.credId, "lease", x.now);
+  if (l.authVersion !== x.head.version || l.shareGen !== x.shareGen) fail("projection-mismatch");
+  const sealed = hexToBytes(l.sealed);
+  let header;
+  try {
+    header = decodeEnvelope(sealed).header;
+  } catch {
+    return fail("bad-encoding", "sealed");
+  }
+  if (!header.recipientKeyId || hex(header.recipientKeyId) !== kemKeyId(x.leaseKemPub)) fail("wrong-server", "lease key");
+  const statement = canonicalLeaseV4({ ...l, leaseKemKeyId: kemKeyId(x.leaseKemPub), projHash: x.head.stateHash, sealedDigest: hex(sha256(sealed)) });
+  verifyBootSig(keys, TAG_AUTO_UNLOCK_LEASE_V4, statement, l.sig, null);
+  if (l.issuedAt > x.now + AUTH_SKEW_MS) fail("not-yet-valid");
+  if (x.now >= l.expiresAt) fail("expired");
+  return l;
+}
