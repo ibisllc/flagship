@@ -246,7 +246,7 @@ public enum BootUnlockV3 {
     }
 
     public struct OpenedWrap: Sendable {
-        public let share: [UInt8]
+        public var share: [UInt8]
         public let wrap: Wrap
     }
 
