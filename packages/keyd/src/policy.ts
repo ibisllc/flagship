@@ -372,6 +372,7 @@ export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: num
   "org.head": { perSecond: 0.1, burst: 10 },
   "authority.pin": { perSecond: 0.1, burst: 3 },
   "authority.project": { perSecond: 0.1, burst: 10 },
+  "access.record": { perSecond: 2, burst: 10 },
   "disk.provision": { perSecond: 0.1, burst: 3 },
   "boot.share.status": { perSecond: 1, burst: 20 },
   "unlock.wraps": { perSecond: 0.1, burst: 10 },

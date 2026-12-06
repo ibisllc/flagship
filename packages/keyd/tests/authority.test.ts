@@ -3,11 +3,11 @@
  * only from a chain keyd verifies from the pinned genesis, never below the head it projected, and a recovery-replace
  * only after keyd's own 72 h.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyRecoveryDelta, hybridSigKeygen, proposalHash, stateHash, verifyChain, verifyUnlockProjection } from "@flagship/protocol";
+import { applyRecoveryDelta, commandOpId, hybridSigKeygen, proposalHash, signCommand, stateHash, verifyAccessExecutionReceipt, verifyChain, verifyUnlockProjection } from "@flagship/protocol";
 import { KeydService } from "../src/index.js";
 import { Chain, newServer } from "../../server-daemon/tests/authState/fixture.js";
 import { KEM_SEED, PQ_SEED, SEED } from "./helpers.js";
@@ -29,6 +29,7 @@ function setup(now: { t: number }) {
       kemSeed: KEM_SEED,
       ceremony: { token: TOKEN, notAfter: now.t + 60_000 },
       authorityPinPath: join(dir, "authority.json"),
+      receiptCaPin: chain.authority.caPin,
       bootSharePath: join(dir, "boot-share.json"),
       now: () => now.t,
     });
@@ -44,6 +45,46 @@ function setup(now: { t: number }) {
 
 const project = (s: KeydService, chain: unknown[], extra: Record<string, unknown> = {}) =>
   s.handle({ id: 2, op: "authority.project", args: { chain, ...extra } });
+
+describe("keyd access execution", () => {
+  it("records a fresh command once, returns its persisted receipt, and refuses a different command or stale head", () => {
+    const now = { t: T0 + HOUR };
+    const x = setup(now);
+    try {
+      const service = x.svc();
+      const { accountId, authority, admin, hops } = x.chain;
+      const serverId = x.box.entry.serverId;
+      const headHash = stateHash(x.chain.head.body);
+      const opId = commandOpId(now.t);
+      const command = signCommand({
+        v: 1, op: "members.access-mode", accountId, serverId, signer: admin.id, authVersion: 1,
+        stateHash: headHash, issuedAt: now.t, expiresAt: now.t + 60_000, nonce: "ab".repeat(16),
+        payload: { opId, ref: "alice--notes", mode: "open" },
+      }, admin.secret.subarray(0, 32), admin.secret.subarray(32));
+      const proof = (issuedAt: number) => authority.receipt({ accountId, stateHash: headHash, version: 1, pending: "none", issuedAt });
+      const args = { chain: hops, command, headReceipt: proof(now.t), receiptKey: authority.cert };
+      const record = (s: KeydService, overrides: Record<string, unknown> = {}) => s.handle({ id: 1, op: "access.record", args: { ...args, ...overrides } }).result.receipt;
+      expect(() => record(service)).toThrow(/no account is pinned/);
+      x.pin(service);
+      expect(() => record(service, { headReceipt: proof(now.t - 25 * HOUR) })).toThrow(/refused/);
+      const receipt = record(service);
+      const checked = verifyChain(hops, now.t);
+      if (!checked.ok) throw new Error(checked.code);
+      const context = { head: checked.state, records: Object.fromEntries(checked.state.records), serverId };
+      const stk = { ed: x.box.entry.stkEd, mldsa: x.box.entry.stkMldsa };
+      expect(verifyAccessExecutionReceipt(command, receipt, context, stk, authority.caPin, now.t + 90 * 24 * HOUR)).toEqual(command);
+      now.t += 1;
+      expect(record(x.svc())).toEqual(receipt);
+      const { sig: _sig, ...unsigned } = command;
+      const another = signCommand({ ...unsigned, nonce: "bc".repeat(16) }, admin.secret.subarray(0, 32), admin.secret.subarray(32));
+      expect(() => record(x.svc(), { command: another })).toThrow(/already recorded/);
+      writeFileSync(join(x.dir, "access-execution", `${opId}.json`), "invalid storage");
+      expect(() => record(x.svc())).toThrow(/could not record/);
+    } finally {
+      x.cleanup();
+    }
+  });
+});
 
 describe("keyd authority projection", () => {
   it("pins only with the ceremony token, once, and signs a projection the premount verifies", () => {

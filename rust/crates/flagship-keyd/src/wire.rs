@@ -53,6 +53,7 @@ pub const OPS: &[&str] = &[
     "org.head",
     "authority.pin",
     "authority.project",
+    "access.record",
     "disk.provision",
     "boot.share.status",
     "unlock.wraps",

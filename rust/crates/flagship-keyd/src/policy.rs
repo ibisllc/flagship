@@ -874,6 +874,13 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "access.record",
+        Limit {
+            per_second: 2.0,
+            burst: 10.0,
+        },
+    ),
+    (
         "disk.provision",
         Limit {
             per_second: 0.1,

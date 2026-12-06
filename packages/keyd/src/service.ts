@@ -1,5 +1,12 @@
 import { hkdfSync } from "node:crypto";
 import {
+  accessExecutionBytes,
+  accessExecutionVerdict,
+  CA_LEASE_PQ_PIN,
+  TAG_ACCESS_EXECUTION,
+  type AccessExecutionBody,
+  type CommandContext,
+  type ReceiptCaPin,
   checkMasterEvidence,
   decryptChunk,
   deriveBackupManifestKey,
@@ -48,6 +55,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, checkSign, isDiskRekeyKey, isPairingOrder, isServiceId } from "./policy.js";
 import { AcmeAccount, type AcmeRequest } from "./acme.js";
 import { ArchiveKeys } from "./archive.js";
+import { recordAccessExecution, writeDurable } from "./accessExecution.js";
 import { accountZoneOf, namesFor } from "./migrate.js";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { TLS_SLOTS, TlsKeys, isEcdheParams, tls12ServerSignedMessage, tls13ServerSignedMessage, type ActivateSlot } from "./tls.js";
@@ -182,6 +190,7 @@ export interface KeydServiceInit {
    */
   bootSharePath?: string;
   now?: () => number;
+  receiptCaPin?: ReceiptCaPin;
 }
 
 /**
@@ -213,6 +222,7 @@ export class KeydService {
   readonly #policyPath: string | null;
   #ceremony: { token: Uint8Array; notAfter: number } | null;
   readonly #now: () => number;
+  readonly #receiptCaPin: ReceiptCaPin;
   readonly #archive: ArchiveKeys;
   readonly #revocationsPath: string | null;
   /** Null when `revocations.json` is unreadable: every master assertion is refused rather than forgetting a revocation. */
@@ -250,6 +260,7 @@ export class KeydService {
       for (let i = 0; i < init.swkRetired.length; i += 32) this.#swkRetired.push(init.swkRetired.slice(i, i + 32));
     }
     this.#store = init.store;
+    this.#receiptCaPin = init.receiptCaPin ?? CA_LEASE_PQ_PIN;
     this.#purposes = init.signPurposes ?? BOX_SIGN_PURPOSES;
     this.#tls = init.tls ?? null;
     this.#acme = init.acme ?? null;
@@ -957,6 +968,33 @@ export class KeydService {
         this.#saveAuthorityPin(r.pin);
         return { result: { projection: { body: r.body, sig }, version: r.body.version } };
       }
+      case "access.record": {
+        noExtraArgs(a, ["chain", "command", "headReceipt", "receiptKey"]);
+        if (!this.#authorityPin || !this.#authorityPinPath) throw new KeydError("forbidden", "no account is pinned for this box");
+        const now = this.#now();
+        const serverId = this.#serverId();
+        let verified: ReturnType<typeof verifyChainForKeyd>;
+        try {
+          verified = verifyChainForKeyd(this.#authorityPin, { chain: a.chain }, now);
+        } catch (e) {
+          throw this.#authorityFailure(e);
+        }
+        const body: AccessExecutionBody = {
+          v: 1, executedAt: now,
+          headReceipt: a.headReceipt as AccessExecutionBody["headReceipt"],
+          receiptKey: a.receiptKey as AccessExecutionBody["receiptKey"],
+        };
+        const context: CommandContext = {
+          head: verified.head, records: Object.fromEntries(verified.head.records), serverId, now, freshness: () => "fresh",
+        };
+        const command = accessExecutionVerdict(a.command, body, context, this.#receiptCaPin);
+        if (!command || !this.#mldsaPubHex) throw new KeydError("forbidden", "access execution refused");
+        const receipt = recordAccessExecution(this.#authorityPinPath, command, context, { ed: this.#pubHex, mldsa: this.#mldsaPubHex }, this.#receiptCaPin, () => {
+          this.#saveAuthorityPin(verified.pin);
+          return { ...body, signature: this.#stkHybridSign(TAG_ACCESS_EXECUTION, accessExecutionBytes(command, body)) };
+        });
+        return { result: { receipt } };
+      }
       case "disk.provision": {
         // The install's LUKS passphrase P and the first boot share, once, with the boot ceremony's token (bootShare.ts).
         // The share goes back to the caller for /boot; P never leaves keyd.
@@ -1118,9 +1156,7 @@ export class KeydService {
 
   #saveAuthorityPin(pin: AuthorityPin): void {
     if (this.#authorityPinPath) {
-      const tmp = `${this.#authorityPinPath}.tmp`;
-      writeFileSync(tmp, authorityPinJson(pin), { mode: 0o600 });
-      renameSync(tmp, this.#authorityPinPath);
+      writeDurable(this.#authorityPinPath, authorityPinJson(pin));
     }
     this.#authorityPin = pin;
   }

@@ -2,6 +2,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { sha256 } from "@noble/hashes/sha256";
 import { AUTH_SKEW_MS, RECEIPT_MAX_AGE_MS } from "./authState.js";
 import { commandHash, commandVerdict, type Command, type CommandContext } from "./command.js";
+import { opIdExpired } from "./commandReplay.js";
 import { verifyHeadReceipt, verifyReceiptKeyCert, type HeadReceiptWire, type ReceiptCaPin, type ReceiptKeyCertWire } from "./headReceipt.js";
 import { HYBRID_SIG_LEN, SUITE_HYBRID_SIG_ED25519_MLDSA65_V1, hybridVerify, pqKeyId } from "./pqHybrid.js";
 import { canonicalJsonBytes, hexToBytes, isLowerHex } from "./webEnvelope.js";
@@ -54,7 +55,9 @@ export function accessExecutionVerdict(
     || body.executedAt - receipt.issuedAt > RECEIPT_MAX_AGE_MS
     || !head.body.servers.some((server) => server.serverId === context.serverId)) return null;
   const verdict = commandVerdict(input, { ...context, now: body.executedAt, freshness: () => "fresh" });
-  return verdict.ok && ACCESS_OPS.has(verdict.cmd.op) ? verdict.cmd : null;
+  if (!verdict.ok || !ACCESS_OPS.has(verdict.cmd.op)) return null;
+  const { opId } = verdict.cmd.payload;
+  return typeof opId === "string" && !opIdExpired(opId, verdict.spec, body.executedAt) ? verdict.cmd : null;
 }
 
 export function verifyAccessExecutionReceipt(

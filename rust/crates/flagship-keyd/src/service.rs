@@ -127,6 +127,7 @@ pub struct KeydService {
     /// TS `authorityPinPath`: the account whose chain decides the `/boot` projection (`authority.json`).
     authority_pin_path: Option<PathBuf>,
     authority_pin: Option<crate::authority::AuthorityPin>,
+    receipt_ca_pin: Option<Vec<String>>,
     /// TS `bootSharePath`: the disk passphrase and boot share (`boot-share.json`).
     boot_share_path: Option<PathBuf>,
     /// `Err(())`: the file exists but does not parse; every boot-share operation is refused.
@@ -218,6 +219,7 @@ impl KeydService {
             org_pin: None,
             authority_pin_path: None,
             authority_pin: None,
+            receipt_ca_pin: None,
             boot_share_path: None,
             boot_share: Ok(None),
         }
@@ -345,9 +347,11 @@ impl KeydService {
 
     fn save_authority_pin(&mut self, pin: crate::authority::AuthorityPin) -> KeydResult<()> {
         if let Some(path) = &self.authority_pin_path {
-            let tmp = path.with_extension("json.tmp");
-            std::fs::write(&tmp, crate::authority::pin_json(&pin))
-                .and_then(|()| std::fs::rename(&tmp, path))
+            let parent = path
+                .parent()
+                .ok_or_else(|| KeydError::failed("internal error"))?;
+            crate::files::write_atomic(path, crate::authority::pin_json(&pin).as_bytes(), 0o600)
+                .and_then(|()| std::fs::File::open(parent)?.sync_all())
                 .map_err(|_| KeydError::failed("internal error"))?;
         }
         self.authority_pin = Some(pin);
@@ -1698,6 +1702,112 @@ impl KeydService {
                 projection.insert("sig".into(), Value::from(to_hex(&sig)));
                 done(obj! { "projection" => Value::Object(projection), "version" => version })
             }
+            "access.record" => {
+                use flagship_crypto::access_execution::{
+                    TAG_ACCESS_EXECUTION, access_execution_bytes, access_execution_state,
+                    access_execution_verdict, verify_access_execution_receipt,
+                };
+                use flagship_crypto::command::{Context, Freshness, command_hash};
+
+                no_extra_args(a, &["chain", "command", "headReceipt", "receiptKey"])?;
+                let (Some(pin), Some(pin_path)) =
+                    (self.authority_pin.clone(), self.authority_pin_path.clone())
+                else {
+                    return Err(KeydError::forbidden("no account is pinned for this box"));
+                };
+                let refused = || KeydError::forbidden("access execution refused");
+                let failed = || KeydError::failed("could not record access execution");
+                let now = u64::try_from((self.clock)()).map_err(|_| refused())?;
+                let (state, next) = match crate::authority::verify_chain_for_keyd(&pin, a, now) {
+                    Ok(result) => result,
+                    Err(e) => return Err(self.authority_failure(e)),
+                };
+                let stk = self.hybrid.as_ref().ok_or_else(refused)?.verifying_key();
+                let server_id = to_hex(&stk.key_id());
+                let (head, records) = access_execution_state(&state).ok_or_else(refused)?;
+                let context = Context {
+                    head: &head,
+                    records: &records,
+                    server_id: Some(&server_id),
+                    now,
+                    freshness: &|_| Freshness::Fresh,
+                };
+                let ca_pin = self.receipt_ca_pin.as_deref();
+                let baked;
+                let ca_pin = match ca_pin {
+                    Some(pin) => pin,
+                    None => {
+                        baked = flagship_crypto::ca_time::CaLeasePqPin::baked();
+                        &baked.key_ids
+                    }
+                };
+                let input = a.get("command").ok_or_else(refused)?;
+                let mut receipt = serde_json::json!({
+                    "v": 1,
+                    "executedAt": now,
+                    "headReceipt": a.get("headReceipt"),
+                    "receiptKey": a.get("receiptKey"),
+                });
+                let command = access_execution_verdict(input, &receipt, &context, ca_pin)
+                    .ok_or_else(refused)?;
+                let op_id = command
+                    .payload
+                    .get("opId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(refused)?;
+                let hash = command_hash(&command).ok_or_else(refused)?;
+                let dir = pin_path
+                    .parent()
+                    .ok_or_else(failed)?
+                    .join("access-execution");
+                let path = dir.join(format!("{op_id}.json"));
+                match std::fs::read_to_string(&path) {
+                    Ok(saved) => {
+                        let record: Value = serde_json::from_str(&saved).map_err(|_| failed())?;
+                        if record.get("commandHash").and_then(Value::as_str) != Some(&hash) {
+                            return Err(KeydError::forbidden(
+                                "access execution operation already recorded",
+                            ));
+                        }
+                        let saved_receipt = record.get("receipt").ok_or_else(failed)?;
+                        if verify_access_execution_receipt(
+                            input,
+                            saved_receipt,
+                            &context,
+                            &stk,
+                            ca_pin,
+                        )
+                        .is_none()
+                        {
+                            return Err(KeydError::failed("access execution record is invalid"));
+                        }
+                        std::fs::File::open(&dir)
+                            .and_then(|f| f.sync_all())
+                            .map_err(|_| failed())?;
+                        return done(obj! { "receipt" => saved_receipt.clone() });
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(failed()),
+                }
+                crate::files::ensure_dir(&dir, 0o700).map_err(|_| failed())?;
+                self.save_authority_pin(next)?;
+                let message = access_execution_bytes(&command, &receipt).ok_or_else(refused)?;
+                let signature = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(refused)?
+                    .sign(TAG_ACCESS_EXECUTION, &message)
+                    .map_err(|_| failed())?;
+                receipt
+                    .as_object_mut()
+                    .ok_or_else(failed)?
+                    .insert("signature".into(), Value::from(to_hex(&signature)));
+                let record = serde_json::json!({ "commandHash": hash, "command": input, "receipt": receipt });
+                crate::files::write_atomic(&path, record.to_string().as_bytes(), 0o600)
+                    .and_then(|()| std::fs::File::open(&dir)?.sync_all())
+                    .map_err(|_| failed())?;
+                done(obj! { "receipt" => receipt })
+            }
             "disk.provision" => {
                 // TS `disk.provision`: P and the first boot share, once, with the boot ceremony's token. The share
                 // goes back for /boot; P never leaves keyd.
@@ -2125,4 +2235,115 @@ fn acme_request(a: &Args) -> KeydResult<AcmeRequest> {
         }
         _ => return Err(KeydError::bad_request("unknown ACME request kind")),
     })
+}
+
+#[cfg(test)]
+mod access_execution_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use flagship_crypto::auth_state::state_hash;
+    use flagship_crypto::command::{TAG_COMMAND_V1, command_canonical, parse_command};
+    use flagship_crypto::head_receipt::{
+        HeadReceiptFields, receipt_key_cert_statement, receipt_key_id, sign_head_receipt,
+        sign_receipt_key_cert,
+    };
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    fn seed(label: &str) -> [u8; 32] {
+        Sha256::digest(format!("flagship/q01-fixture/v1|{label}")).into()
+    }
+
+    #[test]
+    fn access_record_checks_head_and_persists_one_receipt_across_restart() {
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/auth-state/vectors.json"
+        ))
+        .unwrap();
+        let genesis = &vectors["fixtures"]["hops"]["g1"];
+        let now = vectors["now"].as_u64().unwrap();
+        let head = &genesis["body"];
+        let account_id = head["accountId"].as_str().unwrap();
+        let state_hash = state_hash(head).unwrap();
+        let server_id = &vectors["fixtures"]["servers"]["home"]["serverId"];
+        let signer = &vectors["fixtures"]["credentials"]["admin-phone"]["id"];
+        let ca =
+            HybridSigningKey::from_seeds(&seed("access-ca/ed"), &seed("access-ca/mldsa")).unwrap();
+        let receipt_key =
+            HybridSigningKey::from_seeds(&seed("access-receipt/ed"), &seed("access-receipt/mldsa"))
+                .unwrap();
+        let cert = receipt_key_cert_statement(
+            receipt_key.verifying_key().as_bytes(),
+            now - 172_800_000,
+            now + 60_000,
+        )
+        .unwrap();
+        let cert =
+            sign_receipt_key_cert(&cert, &seed("access-ca/ed"), &seed("access-ca/mldsa"), true)
+                .unwrap();
+        let proof = |issued_at| {
+            sign_head_receipt(
+                &HeadReceiptFields {
+                    account_id: account_id.into(),
+                    version: 1,
+                    state_hash: state_hash.clone(),
+                    pending: "none".into(),
+                    issued_at,
+                },
+                &receipt_key,
+                true,
+            )
+            .unwrap()
+        };
+        let op_id = format!("{now:016x}abababababababab");
+        let signed = |nonce: &str| {
+            let mut command = json!({
+                "v": 1, "op": "members.access-mode", "accountId": account_id, "authVersion": 1, "serverId": server_id,
+                "signer": signer, "stateHash": state_hash, "issuedAt": now, "expiresAt": now + 60_000,
+                "nonce": nonce, "payload": { "ref": "alice--notes", "mode": "open", "opId": op_id },
+            });
+            let parsed = parse_command(&command).unwrap().0;
+            let admin =
+                HybridSigningKey::from_seeds(&seed("admin-phone/ed"), &seed("admin-phone/mldsa"))
+                    .unwrap();
+            let canonical = command_canonical(&parsed).unwrap();
+            let sig = admin
+                .sign_deterministic(TAG_COMMAND_V1, canonical.as_bytes())
+                .unwrap();
+            let (ed, ml) = sig.split_at(64);
+            command["sig"] = json!({ "cred": signer, "ed": to_hex(ed), "mldsa": to_hex(ml) });
+            command
+        };
+        let mut args = obj! { "chain" => json!([genesis]), "command" => signed(&"ab".repeat(16)), "headReceipt" => proof(now), "receiptKey" => cert };
+        let path =
+            std::env::temp_dir().join(format!("keyd-access-execution-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let open = |clock: u64| {
+            let mut service = KeydService::new(&seed("home/stk-ed"), None, None, None, None, None)
+                .with_pq_seed(&seed("home/stk-mldsa"))
+                .unwrap()
+                .with_authority_pin(path.join("authority.json"));
+            service.clock = Box::new(move || i64::try_from(clock).unwrap());
+            service.receipt_ca_pin = Some(vec![receipt_key_id(ca.verifying_key().as_bytes())]);
+            service
+        };
+        let mut svc = open(now);
+        assert!(svc.handle("access.record", &args).is_err());
+        let pin = crate::authority::check_pin(
+            &json!({ "v": 1, "accountId": account_id, "genesisHash": state_hash }),
+        )
+        .unwrap();
+        svc.save_authority_pin(pin).unwrap();
+        args.insert("headReceipt".into(), proof(now - 90_000_000));
+        assert!(svc.handle("access.record", &args).is_err());
+        args.insert("headReceipt".into(), proof(now));
+        let issued = svc.handle("access.record", &args).unwrap().result;
+        drop(svc);
+        let mut again = open(now + 1);
+        assert_eq!(again.handle("access.record", &args).unwrap().result, issued);
+        args.insert("command".into(), signed(&"cd".repeat(16)));
+        assert!(again.handle("access.record", &args).is_err());
+        std::fs::remove_dir_all(&path).unwrap();
+    }
 }

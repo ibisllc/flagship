@@ -1,11 +1,16 @@
 //! Private box-to-box proof of access-journal command acceptance.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::HybridVerifyingKey;
-use crate::auth_state::{AUTH_SKEW_MS, RECEIPT_MAX_AGE_MS};
-use crate::command::{Command, Context, Freshness, canonical_json, command_hash, verify_command};
+use crate::auth_state::{AUTH_SKEW_MS, AuthState, RECEIPT_MAX_AGE_MS};
+use crate::command::{
+    Command, Context, CredentialEntry, Freshness, Head, RecordKeys, canonical_json, command_hash,
+    op_id_expired, verify_command,
+};
 use crate::head_receipt::{unhex, verify_head_receipt, verify_receipt_key_cert};
 use crate::sig::{ED25519_SIG_LEN, MLDSA65_SIG_LEN};
 use crate::trust::hex;
@@ -66,11 +71,73 @@ pub fn access_execution_verdict<S: AsRef<str>>(
         },
     )
     .ok()?;
-    matches!(
-        verified.command.op.as_str(),
-        "members.rank" | "members.access-mode" | "members.remove"
-    )
+    let op_id = verified.command.payload.get("opId")?.as_str()?;
+    (!op_id_expired(op_id, verified.spec, executed_at)
+        && matches!(
+            verified.command.op.as_str(),
+            "members.rank" | "members.access-mode" | "members.remove"
+        ))
     .then_some(verified.command)
+}
+
+/// Project the signing credentials exclusively from a verified account state.
+pub fn access_execution_state(state: &AuthState) -> Option<(Head, BTreeMap<String, RecordKeys>)> {
+    fn text(value: &Value, key: &str) -> Option<String> {
+        Some(value.get(key)?.as_str()?.to_owned())
+    }
+    fn texts(value: &Value) -> Option<Vec<String>> {
+        value
+            .as_array()?
+            .iter()
+            .map(|v| Some(v.as_str()?.to_owned()))
+            .collect()
+    }
+    let credentials = state
+        .body
+        .get("credentials")?
+        .as_array()?
+        .iter()
+        .map(|entry| {
+            Some(CredentialEntry {
+                id: text(entry, "id")?,
+                kind: text(entry, "kind")?,
+                record_hash: text(entry, "recordHash")?,
+                permissions: texts(entry.get("permissions")?)?,
+                custody: text(entry, "custody")?,
+                servers: entry
+                    .get("servers")
+                    .map_or_else(|| Some(Vec::new()), texts)?,
+                expires_at: entry.get("expiresAt").and_then(Value::as_u64),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let head = Head {
+        account_id: text(&state.body, "accountId")?,
+        version: state.body.get("version")?.as_u64()?,
+        state_hash: state.state_hash.clone(),
+        credentials,
+        servers: state
+            .body
+            .get("servers")?
+            .as_array()?
+            .iter()
+            .map(|entry| text(entry, "serverId"))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    let records = state
+        .records
+        .iter()
+        .map(|(hash, record)| {
+            Some((
+                hash.clone(),
+                RecordKeys {
+                    ed_pub: text(record, "edPub")?,
+                    mldsa_pub: text(record, "mldsaPub")?,
+                },
+            ))
+        })
+        .collect::<Option<_>>()?;
+    Some((head, records))
 }
 
 pub fn verify_access_execution_receipt<S: AsRef<str>>(
