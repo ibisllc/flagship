@@ -4,12 +4,12 @@
     {
       "check": "test-vectors",
       "key": "web:recipe-auth-pin",
-      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME \u00a710 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME §10 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/recipe-auth-pin/v1",
-      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME \u00a710 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
+      "reason": "Q01 P48: the webapp cannot create a server for a Q01 account yet (no account key, and a browser credential never holds admin, so it cannot sign a recipe pin; RESUME §10 \"Q01 P48\"). Remove when browser-only server creation is decided and built."
     },
     {
       "check": "test-vectors",
@@ -1043,6 +1043,21 @@
       "check": "test-vectors",
       "key": "web:boot-unlock-v3",
       "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The webapp builds replies and leases against these vectors in P20 (lib/bootUnlockV3.js); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:boot-ca-time",
+      "reason": "CA-signed time is verified only at boot, by the TS, Go and Rust box code (Q01 P18 5c); no client checks it."
     }
   ]
 }

@@ -608,7 +608,7 @@ describe("boot worker repoint — boot.flagshipserver.com + box-STK Flagship-Boo
     expect(b).toContain('boot_http GET "$LEASE_PATH" "$LEASE_RESP"');
     expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
     expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
-    expect(b).toContain('case "$1 $2" in "POST /api/boot/request") return 0;; esac');
+    expect(b).toContain('case "$1 $2" in "POST /api/boot/request"|"POST /api/time") return 0;; esac');
     expect(b).toContain('_da="$(box_auth "$1" "$2")"');
     expect(b).toContain('${_da:+-H} ${_da:+"Authorization: $_da"}');
     // The legacy .com unlock endpoints are gone, and so is the classical request signature.

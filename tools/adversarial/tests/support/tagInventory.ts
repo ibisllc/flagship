@@ -118,6 +118,8 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/boot-key-binding/v3": "vectors bootUnlockV2.test.ts (verifyBootPq)",
   "flagship/secret-request/v2": "vectors bootUnlockV2.test.ts (verifySecretRequestV2)",
   "flagship/boot-reply/v2": "aad hybrid-seal purpose of the boot reply; bootUnlockV2.test.ts",
+  "flagship/boot-reply/v3": "aad hybrid-seal purpose of the v3 boot reply; test-vectors/boot-unlock-v3 reply cases (wrong signer, other generation or state, replay, ciphertext swap)",
+  "flagship/auto-unlock-lease/v4": "aad hybrid-seal purpose of the v4 unattended lease; test-vectors/boot-unlock-v3 lease cases (other recipient, exhausted, over 16 uses, expired)",
   "flagship/disk-backup/x-wing/v1": "HKDF info for the account backup recipient's X-Wing seed (not a signature); accountBackupV3Vectors.test.ts pins the derivation (pq-suites.md §31.1)",
   "flagship/disk-backup/v3": "hybrid-seal purpose of the account's disk-key backup; accountBackupV3Vectors.test.ts (another server, another account, an old UMK, a swapped recipient, a tampered copy refused)",
   "flagship/recipe-auth-pin/v1": "credential signature over the account pin a recipe carries; recipeAuthPin.test.ts (another order, another account, a changed or extended body, an unknown signer refused)",
