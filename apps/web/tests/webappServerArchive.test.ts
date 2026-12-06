@@ -49,7 +49,7 @@ describe("server-backup passcode vectors (webapp port)", () => {
   });
 
   it("refuses a v2 backup file with a sentence", () => {
-    expect(() => fmt.parseBackupFile(`${JSON.stringify({ magic: "flagship-backup", v: 2 })}\n`)).toThrow(/another version|isn't a Flagship/);
+    expect(() => fmt.parseBackupFile(`${JSON.stringify({ magic: "flagship-backup", v: 2 })}\n`)).toThrow(/older version of Flagship/);
   });
 });
 

@@ -18548,5 +18548,17 @@
   "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": {
     "en": "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.",
     "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
+  },
+  "Can open this server's backups": {
+    "en": "Can open this server's backups",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Can restore onto this server": {
+    "en": "Can restore onto this server",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.": {
+    "en": "Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now.",
+    "ctx": "webapp/lib/serverArchive.js"
   }
 }

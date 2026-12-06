@@ -426,7 +426,7 @@ export async function credentialEditFlow(device, op, deps = {}) {
 
 /** What an admin may add to a credential (P28 follow-up), filtered by `permissionAllowed` for its kind and person. */
 const WIDEN_CANDIDATES = [
-  "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*",
+  "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*", "restore-to:*",
   "wallet", "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
 ];
 
@@ -440,6 +440,8 @@ function permissionLine(p) {
     "order:members": tr("Invite people to apps as members"),
     "order:debug": tr("Turn on debug access to a server"),
     "unlock:*": tr("Start your servers after a restart"),
+    "backup-open:*": tr("Open a server's backups"),
+    "restore-to:*": tr("Restore a backup onto a server"),
     "use:apps": tr("Sign in to your apps as you"),
     "use:directory": tr("See your devices' names"),
     "use:household": tr("Use your household's shared key"),
@@ -450,8 +452,8 @@ function permissionLine(p) {
   if (lines[p]) return lines[p];
   if (p.startsWith("unlock:")) return tr("Start one server after a restart");
   if (p.startsWith("lease:")) return tr("Keep one server starting by itself");
-  if (p.startsWith("backup-open:")) return tr("Open a server's backups");
-  if (p.startsWith("restore-to:")) return tr("Restore a backup onto a server");
+  if (p.startsWith("backup-open:")) return tr("Can open this server's backups");
+  if (p.startsWith("restore-to:")) return tr("Can restore onto this server");
   return p;
 }
 

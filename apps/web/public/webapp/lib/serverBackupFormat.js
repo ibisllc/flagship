@@ -98,7 +98,7 @@ function asBackupError(e) {
   if (!(e instanceof BackupV3Error)) return e;
   const code = V3_CODES[e.code] ?? "malformed";
   const text = {
-    version: tr("This backup is from another version of Flagship and can't be restored."),
+    version: tr("This backup is from an older version of Flagship and can't be restored."),
     locked: tr("That passcode doesn't open this backup."),
     damaged: tr("This backup file was changed or is damaged."),
     malformed: tr("That isn't a Flagship backup file."),
