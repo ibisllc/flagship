@@ -4,11 +4,12 @@
 // server (an approved download link), and this device hands it the content
 // key. Every step uses the backup primitives; nothing goes through peers.
 
-import { deriveServerArchiveKeyFromSeed, retiredUmksFor } from "../keystore.js";
+import { retiredUmksFor } from "../keystore.js";
+import { getActiveProfile } from "./profiles.js";
 import { userError } from "./humanError.js";
 import { approveArchiveDownload, commitRestore, newArchiveId, waitForRestore } from "./serverArchive.js";
 import { openWithAccountKeys, parseBackupFile, serverRestoreCanonicalBytes } from "./serverBackupFormat.js";
-import { SAVED_PATH, depositKeys, savedView } from "./savedBackups.js";
+import { SAVED_PATH, savedView } from "./savedBackups.js";
 
 import { tr } from "./i18n.js";
 const RESTORE_PATH = "/api/screens/server-restore";
@@ -50,12 +51,8 @@ export async function estimateMove({ oldClient, newClient, oldFqdn }) {
  */
 export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, sign, canSignAdmin, onProgress = () => {}, pollMs = 2000, rng }) {
   if (!umk) throw userError(tr("Unlock the webapp first."));
-  // 1. The old server needs a key for the move's backup (one approval for a batch).
+  if (!canSignAdmin) throw userError(tr("Only an admin device of this account can move a server."));
   let view = await savedView({ client: oldClient });
-  if (Number(view.keysLeft) === 0) {
-    if (!canSignAdmin) throw userError(tr("Only an admin device of this account can move a server."));
-    view = await depositKeys({ client: oldClient, serverDomain: oldFqdn, umk, count: view.keysWanted || 400, sign });
-  }
   // 2. Pause the apps and make the backup.
   const started = await oldClient.fetch(`${SAVED_PATH}/run`, { method: "POST", body: JSON.stringify({ purpose: "migrate" }) });
   const archiveId = started.archiveId;
@@ -75,7 +72,7 @@ export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, si
   // 3. Open the backup file with this account's key.
   const text = await oldClient.fetch(`${SAVED_PATH}/${archiveId}/backup-file`).then((r) => (typeof r === "string" ? r : JSON.stringify(r)));
   const file = parseBackupFile(text);
-  const opened = await openWithAccountKeys(file, [umk, ...retiredUmksFor(umk)], deriveServerArchiveKeyFromSeed);
+  const opened = openWithAccountKeys(file, [umk, ...retiredUmksFor(umk)], getActiveProfile()?.accountId);
   if (!opened) throw userError(tr("This device couldn't open the move's backup."));
   const data = opened.body.data;
   // 4. The new server waits for exactly that backup.

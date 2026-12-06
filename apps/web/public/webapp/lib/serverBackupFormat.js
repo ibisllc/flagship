@@ -1,7 +1,9 @@
 // The two files of a server backup (docs/server-backup-and-clone.md), the
-// webapp's port of packages/protocol/src/serverBackup.ts. Must pass
-// packages/protocol/test-vectors/server-backup/vectors.json and
-// server-restore/vectors.json, like the box, iOS and Android.
+// webapp's port of packages/protocol/src/serverBackup.ts. The key wraps and the
+// backup file itself are v3 (serverBackupV3.js, pq-suites.md section 31); what
+// stays here is the passcode, the picked files, the data file check and the
+// restore order. Must pass test-vectors/server-backup (passcodes) and
+// server-restore, like the box, iOS and Android.
 //
 //   <name>.flagship-backup  small JSON: key slots + a body sealed under the content key
 //   <name>.flagship-data    the apps, sealed in frames (only the box opens them)
@@ -15,8 +17,9 @@ import { sha256 } from "../vendor/noble-hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "../keystore.js";
 
 import { tr } from "./i18n.js";
+import { BackupV3Error, openBackupBodyV3, openBackupWithPasscodeV3, openBackupWithUmk, parseBackupFileV3, sealBackupFileV3 } from "./serverBackupV3.js";
 export const BACKUP_MAGIC = "flagship-backup";
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 export const BACKUP_DATA_MAGIC = "flagship-backup-data/v2\n";
 export const BACKUP_FILE_EXTENSION = ".flagship-backup";
 export const BACKUP_DATA_EXTENSION = ".flagship-data";
@@ -25,8 +28,6 @@ export const BACKUP_ARGON_PARAMS = { m: 65536, t: 3, p: 4 };
 export const BACKUP_PASSCODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 export const TAG_SERVER_RESTORE = "flagship/server-restore/v1";
 
-const TAG_SLOT = "flagship/server-backup-slot/v2";
-const TAG_BODY = "flagship/server-backup-body/v2";
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX24 = /^[0-9a-f]{24}$/;
@@ -88,99 +89,30 @@ export async function passcodeKek(passcode, kdf) {
 }
 
 // ---------------------------------------------------------------------------
-// AES-256-GCM (WebCrypto appends the tag, like the other ports)
+// The backup file (v3)
 // ---------------------------------------------------------------------------
 
-async function seal(key, nonce, aad, plain) {
-  const k = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
-  return new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, k, plain));
-}
+const V3_CODES = { "unsupported-version": "version", locked: "locked", damaged: "damaged", "decrypt-failed": "damaged" };
 
-async function open(key, nonce, aad, ct) {
-  const k = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, k, ct));
-}
-
-// ---------------------------------------------------------------------------
-// Slots
-// ---------------------------------------------------------------------------
-
-function slotAad(archiveId, slot) {
-  const parts = [TAG_SLOT, slot.kind, archiveId];
-  if (slot.kind === "passcode") {
-    const k = slot.kdf;
-    parts.push(k.algo, `m=${k.m}`, `t=${k.t}`, `p=${k.p}`, k.saltHex);
-  }
-  return enc(parts.join("|"));
-}
-
-export async function wrapAccountSlot(archiveId, contentKey, kek, nonce) {
-  const slot = { kind: "account" };
-  return { kind: "account", nonceHex: bytesToHex(nonce), wrappedHex: bytesToHex(await seal(kek, nonce, slotAad(archiveId, slot), contentKey)) };
-}
-
-export async function wrapPasscodeSlot(archiveId, contentKey, passcode, salt, nonce, params = BACKUP_ARGON_PARAMS) {
-  const kdf = { algo: "argon2id", m: params.m, t: params.t, p: params.p, saltHex: bytesToHex(salt) };
-  const kek = await passcodeKek(passcode, kdf);
-  return {
-    kind: "passcode",
-    kdf,
-    nonceHex: bytesToHex(nonce),
-    wrappedHex: bytesToHex(await seal(kek, nonce, slotAad(archiveId, { kind: "passcode", kdf }), contentKey)),
-  };
-}
-
-/** The content key from a slot, or null. */
-export async function unwrapSlot(archiveId, slot, kek) {
-  try {
-    const key = await open(kek, hexToBytes(slot.nonceHex), slotAad(archiveId, slot), hexToBytes(slot.wrappedHex));
-    return key.length === 32 ? key : null;
-  } catch {
-    return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The backup file
-// ---------------------------------------------------------------------------
-
-export function parseSlot(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  if (typeof v.nonceHex !== "string" || !HEX24.test(v.nonceHex)) return null;
-  if (typeof v.wrappedHex !== "string" || !HEX96.test(v.wrappedHex)) return null;
-  if (v.kind === "account") return { kind: "account", nonceHex: v.nonceHex, wrappedHex: v.wrappedHex };
-  if (v.kind !== "passcode") return null;
-  const k = v.kdf;
-  if (!k || k.algo !== "argon2id" || !validParams(k) || typeof k.saltHex !== "string" || !HEX32.test(k.saltHex)) return null;
-  return { kind: "passcode", kdf: { algo: "argon2id", m: k.m, t: k.t, p: k.p, saltHex: k.saltHex }, nonceHex: v.nonceHex, wrappedHex: v.wrappedHex };
+function asBackupError(e) {
+  if (!(e instanceof BackupV3Error)) return e;
+  const code = V3_CODES[e.code] ?? "malformed";
+  const text = {
+    version: tr("This backup is from another version of Flagship and can't be restored."),
+    locked: tr("That passcode doesn't open this backup."),
+    damaged: tr("This backup file was changed or is damaged."),
+    malformed: tr("That isn't a Flagship backup file."),
+  }[code];
+  return Object.assign(new BackupError(text, code), { v3Code: e.code });
 }
 
 /** The outer layer of a backup file. Throws a readable BackupError. */
 export function parseBackupFile(text) {
-  let o;
   try {
-    o = JSON.parse(text);
-  } catch {
-    throw new BackupError(tr("That isn't a Flagship backup file."), "malformed");
+    return parseBackupFileV3(text);
+  } catch (e) {
+    throw asBackupError(e);
   }
-  if (!o || typeof o !== "object" || Array.isArray(o) || o.magic !== BACKUP_MAGIC) {
-    throw new BackupError(tr("That isn't a Flagship backup file."), "malformed");
-  }
-  if (o.v !== BACKUP_VERSION) {
-    throw new BackupError(
-      typeof o.v === "number" && o.v > BACKUP_VERSION
-        ? tr("This backup is from a newer version of Flagship. Update the app and try again.")
-        : tr("This backup is from an older version of Flagship and can't be restored."),
-      "version",
-    );
-  }
-  const damaged = () => new BackupError(tr("This backup file is damaged."), "malformed");
-  if (typeof o.archiveId !== "string" || !HEX32.test(o.archiveId)) throw damaged();
-  if (typeof o.bodyNonceHex !== "string" || !HEX24.test(o.bodyNonceHex)) throw damaged();
-  if (typeof o.bodyHex !== "string" || !HEX.test(o.bodyHex) || o.bodyHex.length < 34) throw damaged();
-  const slots = Array.isArray(o.slots) ? o.slots.map(parseSlot) : null;
-  if (!slots || slots.length === 0 || slots.some((s) => s === null)) throw damaged();
-  return { magic: BACKUP_MAGIC, v: BACKUP_VERSION, archiveId: o.archiveId, slots, bodyNonceHex: o.bodyNonceHex, bodyHex: o.bodyHex };
 }
 
 export function parseBackupBody(text) {
@@ -215,58 +147,41 @@ export function parseBackupBody(text) {
   };
 }
 
-export async function openBackupBody(file, contentKey) {
-  let plain;
+export function openBackupBody(file, contentKey) {
   try {
-    plain = await open(contentKey, hexToBytes(file.bodyNonceHex), enc(`${TAG_BODY}|${file.archiveId}`), hexToBytes(file.bodyHex));
-  } catch {
-    throw new BackupError(tr("This backup file was changed or is damaged."), "damaged");
+    return openBackupBodyV3(file, contentKey);
+  } catch (e) {
+    throw asBackupError(e);
   }
-  const body = parseBackupBody(new TextDecoder().decode(plain));
-  if (!body) throw new BackupError(tr("This backup file is damaged."), "damaged");
-  return body;
-}
-
-/** Open with this account's key (deriveServerArchiveKeyFromSeed). Null if it isn't this account's backup. */
-export async function openWithAccountKey(file, accountKek) {
-  const slot = file.slots.find((s) => s.kind === "account");
-  const key = slot ? await unwrapSlot(file.archiveId, slot, accountKek) : null;
-  if (!key) return null;
-  return { file, body: await openBackupBody(file, key), contentKey: key, via: "account" };
 }
 
 /**
  * Open with this account's key, then with each key the account had before a change of account key (newest first):
- * a backup made before the change has its account slot under the older key (docs/account-key-rotation.md).
- * `umks` is `[current, ...retired]`, `deriveKek(umk, archiveId)` the account-slot key. Null if none opens it.
+ * a backup made before the change has its account wrap sealed to the older key (docs/account-key-rotation.md).
+ * `umks` is `[current, ...retired]`. Null if none opens it (another account's backup, or a wrap for another device only).
  */
-export async function openWithAccountKeys(file, umks, deriveKek) {
+export function openWithAccountKeys(file, umks, accountId) {
   for (const umk of umks) {
     if (!(umk instanceof Uint8Array)) continue;
-    const opened = await openWithAccountKey(file, await deriveKek(umk, file.archiveId));
-    if (opened) return opened;
+    try {
+      return openBackupWithUmk(file, umk, { accountId });
+    } catch (e) {
+      if (!(e instanceof BackupV3Error) || e.code === "damaged") throw asBackupError(e);
+    }
   }
   return null;
 }
 
 /** Open with the passcode. Throws `locked` for a wrong one. */
 export async function openWithPasscode(file, passcode) {
-  const slot = file.slots.find((s) => s.kind === "passcode");
-  if (!slot) throw new BackupError(tr("This backup has no passcode: open it on a device of the account that made it."), "locked");
-  const key = await unwrapSlot(file.archiveId, slot, await passcodeKek(passcode, slot.kdf));
-  if (!key) throw new BackupError(tr("That passcode doesn't open this backup."), "locked");
-  return { file, body: await openBackupBody(file, key), contentKey: key, via: "passcode" };
+  try {
+    return await openBackupWithPasscodeV3(file, passcode);
+  } catch (e) {
+    throw asBackupError(e);
+  }
 }
 
-/** Body sealing, for tests and parity with the box (the box writes real backup files). */
-export async function sealBackupFile(archiveId, contentKey, slots, body, nonce) {
-  const ct = await seal(contentKey, nonce, enc(`${TAG_BODY}|${archiveId}`), enc(JSON.stringify(body)));
-  return { magic: BACKUP_MAGIC, v: BACKUP_VERSION, archiveId, slots, bodyNonceHex: bytesToHex(nonce), bodyHex: bytesToHex(ct) };
-}
-
-export function serializeBackupFile(f) {
-  return `${JSON.stringify({ magic: f.magic, v: f.v, archiveId: f.archiveId, slots: f.slots, bodyNonceHex: f.bodyNonceHex, bodyHex: f.bodyHex })}\n`;
-}
+export { sealBackupFileV3 };
 
 // ---------------------------------------------------------------------------
 // Picked files
