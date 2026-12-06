@@ -48,6 +48,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/boot-key-binding/v2",
     "flagship/boot-key-binding/v3",
     "flagship/box-kem-binding/v1",
+    "flagship/archive-rewrap/v1",
     "flagship/pq-session-accept/v1",
     "flagship/pq-session-finish/v1",
     "flagship/inject/v1",

@@ -36,15 +36,22 @@ import {
   BACKUP_BUNDLE_HEADER_BYTES,
   archiveDownloadCode,
   backupBundleFileName,
+  archiveContentKeyExposed,
+  archiveRewrapStatement,
   backupBundleHeader,
+  backupWrapDigest,
+  checkBackupWrap,
   parseBackupBundleHeader,
+  parseBackupFileV3,
+  replaceAccountWrap,
+  serializeBackupFileV3,
   parseArchiveDownloadApproval,
   type ArchiveDownloadApproval,
   type BackupBody,
   type BackupSlotV3,
 } from "@flagship/protocol";
 import { renderDownloadPage } from "./downloadPage.js";
-import { mkdir, open, readFile, rename, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
@@ -133,6 +140,15 @@ export interface ServerArchiveServiceOptions {
     maxDiskShare?: number;
     /** Whether the schedule runs (the backup policy is phone-side, or unset). Default: always. */
     scheduleActive?: () => boolean;
+  };
+  /**
+   * A UMK rotation's per-archive step (§33.2 step 4, P27): an admin device sends a saved backup's account wrap made
+   * again for the new recipient; the box swaps it in and answers with its own signed statement. `signAsBox` signs the
+   * statement with the box's STK (keyd's `flagship/archive-rewrap/v1`); `onRewrapped` tells the migration journal.
+   */
+  exposure?: {
+    signAsBox: (message: Uint8Array) => Promise<Uint8Array> | Uint8Array;
+    onRewrapped?: (migrationId: string, archiveId: string) => Promise<void> | void;
   };
   /** Whether an import of `bytes` may come onto this server (the backup policy's limit): null, or why not. */
   admitIncoming?: (bytes: number) => string | null;
@@ -1007,7 +1023,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       /** Set while Migrate has this server's apps paused. */
       migratePause: opts.migrate?.pause.current() ?? null,
       usedBytes: backups.reduce((n, m) => n + m.bytes + m.backupBytes, 0),
-      backups,
+      /** `contentKeyExposed`: made before a compromise rotation, so a copy of the old account key could open its content key (§33.4). */
+      backups: backups.map((b) => ({ ...b, contentKeyExposed: archiveContentKeyExposed(b.createdAt, s.compromiseAt) })),
       isolation: isolation(),
     };
   }
@@ -1068,7 +1085,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       const est = await estimateServerArchive(opts.build);
       return json(200, { archiveBytes: est?.archiveBytes ?? null, apps: opts.build.apps().length });
     }
-    const m = /^\/([0-9a-f]{32})(\/backup-file|\/chunk|\/bundle|\/link)?$/.exec(rest);
+    const m = /^\/([0-9a-f]{32})(\/backup-file|\/chunk|\/bundle|\/link|\/rewrap)?$/.exec(rest);
     if (!m) return err(404, "not found");
     const id = m[1]!;
     const sub = m[2] ?? "";
@@ -1085,7 +1102,59 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     if (sub === "/chunk" && method === "GET") return chunk(await savedById(id), req);
     if (sub === "/bundle" && method === "GET") return bundleChunk(await savedById(id), req);
     if (sub === "/link" && method === "POST") return mintLink(await savedById(id));
+    if (sub === "/rewrap" && method === "POST") return rewrapSaved(id, req);
     return err(405, "method not allowed");
+  }
+
+  /**
+   * §33.2 step 4 (P27): an admin device made this backup's account wrap again for the new account recipient. The box
+   * checks the wrap's shape, sender and recipient, swaps it in (the other wraps and the data are untouched, `CK` is
+   * unchanged, so a backup made before a compromise stays marked), and signs `archiveRewrapStatement` with its STK.
+   */
+  async function rewrapSaved(id: string, req: HttpRequest): Promise<HttpResponse> {
+    if (!opts.exposure) return err(404, "not found");
+    const me = opts.restoreIds?.();
+    if (!me) return err(409, "this server doesn't know its own keys yet", { code: "not-ready" });
+    if (savedJob?.archiveId === id) return err(409, "the backup is still being made");
+    let b: { migrationId?: unknown; wrap?: unknown };
+    try {
+      b = JSON.parse(req.body.toString("utf8")) as typeof b;
+    } catch {
+      return err(400, "invalid json");
+    }
+    if (typeof b.migrationId !== "string" || !/^[0-9a-f]{32}$/.test(b.migrationId)) return err(400, "migrationId must be 16 bytes of hex");
+    const meta = (await store!.list()).find((x) => x.archiveId === id);
+    if (!meta) return err(404, "that backup isn't on this server");
+    let wrap;
+    try {
+      wrap = checkBackupWrap(b.wrap, me.serverId);
+    } catch {
+      return err(400, "that is not a backup wrap from this server", { code: "bad-wrap" });
+    }
+    if (wrap.kind !== "account") return err(400, "only the account wrap is made again", { code: "bad-wrap" });
+    const backupPath = join(store!.entryDir(id), SAVED_BACKUP_FILE);
+    let file;
+    try {
+      file = parseBackupFileV3(await readFile(backupPath, "utf8"));
+    } catch {
+      return err(409, "this backup file can't be read", { code: "damaged" });
+    }
+    if (file.accountId !== me.accountId || file.serverId !== me.serverId || file.archiveId !== id) return err(409, "this backup isn't this account's", { code: "wrong-account" });
+    if (file.slots.some((s) => s.kind === "account" && s.recipientKeyId === wrap.recipientKeyId)) return err(409, "this backup already has that wrap", { code: "already-current" });
+    const text = serializeBackupFileV3(replaceAccountWrap(file, wrap));
+    const bytes = Buffer.byteLength(text);
+    const dataPath = join(store!.entryDir(id), SAVED_DATA_FILE);
+    const tmp = `${backupPath}.tmp`;
+    await writeFile(tmp, text, { mode: 0o600 });
+    await rename(tmp, backupPath);
+    const bundleSha256 = await bundleDigest(backupPath, bytes, dataPath);
+    await store!.writeMeta({ ...meta, backupBytes: bytes, bundleBytes: BACKUP_BUNDLE_HEADER_BYTES + bytes + meta.bytes, bundleSha256, rewrappedAt: now() });
+    links.delete(id);
+    const statement = archiveRewrapStatement({ accountId: me.accountId, serverId: me.serverId, migrationId: b.migrationId, archiveId: id, newRecipientKeyId: wrap.recipientKeyId, wrapDigest: backupWrapDigest(wrap) });
+    const signature = await opts.exposure.signAsBox(new TextEncoder().encode(statement));
+    await opts.exposure.onRewrapped?.(b.migrationId, id);
+    note("server.backup.rewrapped", "A saved backup's account wrap was made again for the account's new key.");
+    return json(200, { archiveId: id, statement, signatureHex: Buffer.from(signature).toString("hex") });
   }
 
   function backupView() {
@@ -1586,6 +1655,19 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       otherJob = fn;
     },
     /** The peer engine plugs in here: told of each saved backup, and asked which it still needs. */
+    /** A UMK compromise rotation committed at `at`: every backup made before it is marked content-key-exposed (§33.4). */
+    async markCompromise(at: number): Promise<void> {
+      if (!store) return;
+      const s = await state();
+      if (s.compromiseAt.includes(at)) return;
+      s.compromiseAt = [...s.compromiseAt, at].slice(-64);
+      await store.saveState(s);
+      note("server.backup.exposed", "The account's key was changed after a compromise: older backups are marked.");
+    },
+    /** The ids of the saved backups, for the migration journal's per-archive list. */
+    async savedArchiveIds(): Promise<string[]> {
+      return store ? (await store.list()).map((m) => m.archiveId) : [];
+    },
     setSavedHooks(h: SavedHooks): void {
       hookList = [h, ...hookList.slice(1)];
     },

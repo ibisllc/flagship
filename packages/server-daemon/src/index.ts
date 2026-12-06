@@ -5081,6 +5081,11 @@ async function wireRuntimeSurfaces(deps: {
       wraps: () => archiveWrapSource(env.serverFqdn!, ownStkRef),
       restoreIds: () => archiveOwnIds(env.serverFqdn!, ownStkRef),
       restoreAuth: restoreAuthorizations,
+      // Q01 P27 (pq-suites.md §33.2 step 4): a rotation's per-archive rewrap, answered with the box's STK-signed statement.
+      exposure: {
+        signAsBox: (m) => custodian.signAsBox(m),
+        onRewrapped: (migrationId, archiveId) => umkMigrationRef.current?.archiveRewrapped(migrationId, archiveId),
+      },
       filesThroughBroker: brokerFilesActive,
       dir: join(dataDir, "archives"),
       uploadDir: join(dataDir, "restore-upload"),
@@ -6216,6 +6221,8 @@ async function wireRuntimeSurfaces(deps: {
             }
           },
           keyslotGen: async () => custodian.bootShareStatus().keyslotGen ?? 1,
+          archiveIds: async () => (await serverArchiveService?.savedArchiveIds()) ?? [],
+          onCompromise: async (at) => void (await serverArchiveService?.markCompromise(at)),
           log: (m) => console.log(m),
         });
         umkMigrationRef.current = umkMigration;

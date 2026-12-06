@@ -13,6 +13,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   accountBackupRecipient,
+  archiveRewrapStatement,
+  backupWrapDigest,
+  ed,
+  rewrapAccountWrap,
   backupRecipientPubHex,
   deriveIRK,
   hybridSealKeygen,
@@ -147,6 +151,7 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
   await writeSourceTree(join(srcClones, SERVICE), { "flagship.app.json": JSON.stringify(MANIFEST), "server.js": "listen()" });
   const events: Array<{ kind: string; detail: string; ok: boolean }> = [];
   const restoreAuth = new RestoreAuthorizations();
+  const rewrapped: string[] = [];
   const make = () =>
     buildServerArchiveService({
       dir: join(dir, "archives"),
@@ -163,11 +168,12 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
       ...(over.migrate ? { migrate: over.migrate } : {}),
       ...(over.keys ? { keys: over.keys } : {}),
       ...v3(restoreAuth, SRC_SID),
+      exposure: { signAsBox: (m) => srcBox.signAsBox(m), onRewrapped: (mig, id) => void rewrapped.push(`${mig}:${id}`) },
       now: () => clock.t,
     });
   const svc = make();
   await svc.init();
-  return { dir, clock, src, svc, make, events, sOps, restoreAuth };
+  return { dir, clock, src, svc, make, events, sOps, restoreAuth, rewrapped };
 }
 type World = Awaited<ReturnType<typeof world>>;
 type Svc = World["svc"];
@@ -529,6 +535,81 @@ describe("saved backups", () => {
     expect((tail.body as Buffer).length).toBe(1000);
     expect((tail.body as Buffer).subarray(996).toString()).toBe("TAIL");
     expect(process.memoryUsage().rss - before).toBeLessThan(256 * 1024 * 1024);
+  });
+
+  it("an admin device makes the account wrap again after a rotation: the box swaps it in, signs it, and the other wraps stay", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+    const before = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const UMK2 = new Uint8Array(32).fill(0x52);
+    const rec2 = accountBackupRecipient(UMK2);
+    const wrap = rewrapAccountWrap({ ...ids, archiveId: id, file: before, oldUmk: UMK, newRecipient: { keyId: rec2.keyId, xwingPub: rec2.xwingPub }, issuedAt: w.clock.t });
+    const migrationId = "ee".repeat(16);
+    const link0 = (await call(w.svc, "POST", `${SAVED_PATH}/${id}/link`)).json();
+    const r = await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap });
+    expect(r.status).toBe(200);
+    const out = r.json();
+    const statement = archiveRewrapStatement({ ...ids, migrationId, archiveId: id, newRecipientKeyId: rec2.keyId, wrapDigest: backupWrapDigest(wrap) });
+    expect(out.statement).toBe(statement);
+    expect(ed.verify(Buffer.from(out.signatureHex, "hex"), new TextEncoder().encode(statement), srcBox.boxPublicKey())).toBe(true);
+    expect(w.rewrapped).toEqual([`${migrationId}:${id}`]);
+    // The new key opens it, the old one no longer does, and the granted device's own wrap still works.
+    const after = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const ck = openBackupWithUmk(after, UMK2, ids).contentKey;
+    expect(() => openBackupWithUmk(after, UMK, ids)).toThrow();
+    expect(openBackupWithCredential(after, { credId: MEMBER_CRED, kemBackupSeed: MEMBER_SEED }, ids).contentKey).toEqual(ck);
+    // The one `.flagship` file's size and checksum follow the new backup file, and a link made before is gone.
+    const listed = (await call(w.svc, "GET", SAVED_PATH)).json().backups[0];
+    expect(listed.rewrappedAt).toBe(w.clock.t);
+    const whole = await call(w.svc, "GET", `${SAVED_PATH}/${id}/bundle?offset=0`);
+    expect(Number(whole.headers["x-flagship-bundle-bytes"])).toBe(listed.bundleBytes);
+    expect(whole.headers["x-flagship-bundle-sha256"]).toBe(listed.bundleSha256);
+    expect(listed.bundleSha256).not.toBe(link0.bundleSha256);
+    // Again with the same wrap, a wrap from another server, a credential wrap, and an unknown backup are refused.
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap })).json().code).toBe("already-current");
+    const foreign = rewrapAccountWrap({ ...ids, archiveId: id, file: after, oldUmk: UMK2, newRecipient: { keyId: accountBackupRecipient(new Uint8Array(32).fill(0x53)).keyId, xwingPub: accountBackupRecipient(new Uint8Array(32).fill(0x53)).xwingPub }, issuedAt: w.clock.t });
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: { ...foreign, sealedHex: foreign.sealedHex.slice(0, -2) } })).status).toBe(400);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: after.slots[1] })).status).toBe(400);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${"00".repeat(16)}/rewrap`, { migrationId, wrap })).status).toBe(404);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId: "zz", wrap })).status).toBe(400);
+  });
+
+  it("marks every backup made before a compromise rotation as content-key-exposed, and a rewrap does not clear it", async () => {
+    const w = await world();
+    const first = await runNow(w);
+    w.clock.t += DAY;
+    await w.svc.markCompromise(w.clock.t);
+    w.clock.t += DAY;
+    const second = await runNow(w);
+    const flags = () => call(w.svc, "GET", SAVED_PATH).then((r) => Object.fromEntries(r.json().backups.map((b: { archiveId: string; contentKeyExposed: boolean }) => [b.archiveId, b.contentKeyExposed])));
+    expect(await flags()).toEqual({ [first]: true, [second]: false });
+    // The mark survives a restart of the daemon.
+    const again = w.make();
+    await again.init();
+    const view = (await call(again, "GET", SAVED_PATH)).json().backups;
+    expect(view.find((b: { archiveId: string }) => b.archiveId === first).contentKeyExposed).toBe(true);
+    // Rewrapping the old backup leaves it marked: CK is unchanged.
+    const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+    const file = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${first}/backup-file`)).body));
+    const rec2 = accountBackupRecipient(new Uint8Array(32).fill(0x52));
+    const wrap = rewrapAccountWrap({ ...ids, archiveId: first, file, oldUmk: UMK, newRecipient: { keyId: rec2.keyId, xwingPub: rec2.xwingPub }, issuedAt: w.clock.t });
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${first}/rewrap`, { migrationId: "ee".repeat(16), wrap })).status).toBe(200);
+    expect((await flags())[first]).toBe(true);
+  });
+
+  it("without a signer the rewrap route does not exist", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const bare = buildServerArchiveService({
+      dir: join(w.dir, "bare"),
+      build: { serverFqdn: SRC, apps: () => [], containerName: () => "", ops: fakeOps().ops, envStore: null, access: null, accessList: null },
+      restore: { serverFqdn: SRC, platform: w.src.platform, dataProvisioner: null, ops: fakeOps().ops, signInstall: (r) => srcBox.signInstallService(r), envStore: null, access: null, egress: null, buildImage: async () => ({ ok: true as const }), pullImage: async () => {} },
+      saved: { dir: join(w.dir, "server-backups") },
+      ...v3(w.restoreAuth, SRC_SID),
+    });
+    await bare.init();
+    expect((await call(bare, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId: "ee".repeat(16), wrap: {} })).status).toBe(404);
   });
 
   it("companion sessions can't see or change saved backups", async () => {
