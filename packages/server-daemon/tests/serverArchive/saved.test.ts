@@ -12,21 +12,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  archiveKeysDigest,
+  accountBackupRecipient,
+  archiveRewrapStatement,
+  backupWrapDigest,
+  ed,
+  rewrapAccountWrap,
+  backupRecipientPubHex,
   deriveIRK,
-  deriveServerArchiveKey,
-  mintArchiveKeys,
-  openBackupWithAccountKey,
-  parseBackupFile,
+  hybridSealKeygen,
+  openBackupWithCredential,
+  openBackupWithUmk,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
+  sealRestoreEnvelope,
   signArchiveDownloadApproval,
-  signArchiveKeysDeposit,
   signInstallService,
   signServerRestoreOrder,
   verifyArchiveDownloadApproval,
-  verifyArchiveKeysDeposit,
   verifyInstallService,
-  type ArchiveKey,
 } from "@flagship/protocol";
+import { RestoreAuthorizations } from "../../src/serverArchive/restoreAuth.js";
 import { buildRestoreWait } from "../../src/serverArchive/restoreWait.js";
 import { buildMigratePause, movingPage, type MigratePause } from "../../src/serverArchive/migratePause.js";
 import { AppCopyOps } from "../../src/appCopy/ops.js";
@@ -61,7 +66,24 @@ const dstBox = testCustodian({ identityPriv: new Uint8Array(32).fill(6), swk: ne
 const SRC = "home.harry.flagship.services";
 const DST = "clone.harry.flagship.services";
 const SERVICE = "harry--notes";
-const UMK = { seed: new Uint8Array(32).fill(9) };
+const UMK = new Uint8Array(32).fill(9);
+const ACCOUNT_ID = "ab".repeat(16);
+const SRC_SID = "51".repeat(32);
+const DST_SID = "52".repeat(32);
+const MEMBER_CRED = "c1".repeat(32);
+const MEMBER_SEED = new Uint8Array(32).fill(0x33);
+const BOX_KEM_SEED = new Uint8Array(32).fill(0x71);
+const ACCOUNT_REC = accountBackupRecipient(UMK);
+const recipients = () => [
+  { role: "account" as const, recipientId: ACCOUNT_REC.keyId, pub: ACCOUNT_REC.xwingPub },
+  { role: "credential" as const, recipientId: MEMBER_CRED, pub: backupRecipientPubHex(MEMBER_SEED) },
+];
+const v3 = (w: RestoreAuthorizations, sid: string) => ({
+  wraps: async () => ({ accountId: ACCOUNT_ID, serverId: sid, recipients: recipients() }),
+  restoreIds: () => ({ serverId: sid, accountId: ACCOUNT_ID }),
+  restoreAuth: w,
+  boxKemSeed: () => BOX_KEM_SEED,
+});
 const GB = 1024 ** 3;
 const DAY = 24 * 60 * 60_000;
 const MANIFEST = {
@@ -115,14 +137,6 @@ function platformFor(box: typeof srcBox, nameKey: string) {
   return { platform, provisioner };
 }
 
-let rngN = 0;
-const rng = (n: number) => {
-  rngN += 1;
-  const b = new Uint8Array(n);
-  for (let i = 0; i < n; i++) b[i] = (rngN * 31 + i * 7) & 0xff;
-  return b;
-};
-
 async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
@@ -136,6 +150,8 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
   const srcClones = join(dir, "src-clones");
   await writeSourceTree(join(srcClones, SERVICE), { "flagship.app.json": JSON.stringify(MANIFEST), "server.js": "listen()" });
   const events: Array<{ kind: string; detail: string; ok: boolean }> = [];
+  const restoreAuth = new RestoreAuthorizations();
+  const rewrapped: string[] = [];
   const make = () =>
     buildServerArchiveService({
       dir: join(dir, "archives"),
@@ -146,17 +162,18 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
       authorizeDownload: (a, sig) => verifyArchiveDownloadApproval(a, sig, owner.publicKey),
       saved: {
         dir: join(dir, "server-backups"),
-        authorizeKeys: (d, sig) => verifyArchiveKeysDeposit(d, sig, owner.publicKey),
         diskBytes: async () => over.disk ?? 1e13,
         ...(over.scheduleActive ? { scheduleActive: over.scheduleActive } : {}),
       },
       ...(over.migrate ? { migrate: over.migrate } : {}),
       ...(over.keys ? { keys: over.keys } : {}),
+      ...v3(restoreAuth, SRC_SID),
+      exposure: { signAsBox: (m) => srcBox.signAsBox(m), onRewrapped: (mig, id) => void rewrapped.push(`${mig}:${id}`) },
       now: () => clock.t,
     });
   const svc = make();
   await svc.init();
-  return { dir, clock, src, svc, make, events, sOps };
+  return { dir, clock, src, svc, make, events, sOps, restoreAuth, rewrapped };
 }
 type World = Awaited<ReturnType<typeof world>>;
 type Svc = World["svc"];
@@ -166,16 +183,20 @@ async function call(svc: Svc, method: string, path: string, body?: unknown | Buf
   return { status: r!.status, headers: r!.headers ?? {}, body: r!.body, json: () => JSON.parse(String(r!.body)) as Record<string, any> };
 }
 
-function deposit(keys: ArchiveKey[], at: number, signer = owner, over: Partial<{ serverDomain: string; count: number }> = {}) {
-  const d = { serverDomain: SRC, count: keys.length, digest: archiveKeysDigest(keys), issuedAt: at, ...over };
-  return { deposit: d, signature: Buffer.from(signArchiveKeysDeposit(d, signer)).toString("hex"), keys };
-}
-
-async function giveKeys(w: World, n = 5): Promise<ArchiveKey[]> {
-  const keys = mintArchiveKeys(UMK, n, rng);
-  const r = await call(w.svc, "POST", `${SAVED_PATH}/keys`, deposit(keys, w.clock.t));
-  expect(r.status).toBe(200);
-  return keys;
+/** What a member's device sends to restore: the content key it opened, sealed to the destination box, noted as a verified command. */
+async function envelopeFor(w: World, id: string, sha: string, contentKey: Uint8Array) {
+  const envelope = sealRestoreEnvelope({
+    accountId: ACCOUNT_ID,
+    destinationServerId: DST_SID,
+    archiveId: id,
+    archiveDigest: sha,
+    boxKemPub: hybridSealKeygen(BOX_KEM_SEED).publicKey,
+    senderId: MEMBER_CRED,
+    contentKey,
+    issuedAt: Date.now(),
+  });
+  await w.restoreAuth.note({ signer: MEMBER_CRED, expiresAt: Date.now() + 60_000, payload: { archiveId: id, archiveDigest: sha, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) } } as never);
+  return { envelope };
 }
 
 async function fetchAll(svc: Svc, id: string, bytes: number): Promise<Buffer> {
@@ -203,41 +224,21 @@ async function runNow(w: World): Promise<string> {
 }
 
 describe("saved backups", () => {
-  it("waits for an admin device's keys, and says so in its own words", async () => {
+  it("starts with no keys to wait for: a saved backup needs nothing deposited", async () => {
     const w = await world();
     const v = (await call(w.svc, "GET", SAVED_PATH)).json();
-    expect(v).toMatchObject({ keysLeft: 0, keysWanted: 400, nextRunAt: null, backups: [], lastRun: null, running: null });
+    expect(v).toMatchObject({ nextRunAt: expect.any(Number), backups: [], lastRun: null, running: null });
+    expect(v).not.toHaveProperty("keysLeft");
+    expect(v).not.toHaveProperty("waitingReason");
     expect(v.schedule).toMatchObject({ frequency: "daily", keepDaily: 7, keepWeekly: 4 });
-    expect(v.waitingReason).toMatch(/admin device of your account hasn't approved backups/);
-    const run = await backupNow(w.svc);
-    expect(run.status).toBe(409);
-    expect(run.json()).toMatchObject({ code: "no-keys" });
-    await w.svc.tick();
-    expect((await call(w.svc, "GET", SAVED_PATH)).json().lastRun).toBeNull();
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, {})).status).toBe(404);
   });
 
-  it("takes keys only signed by the owner's authority, for this server, fresh and matching", async () => {
+  it("Back up now saves the same two files, wrapped for the account and each granted device", async () => {
     const w = await world();
-    const keys = mintArchiveKeys(UMK, 3, rng);
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, deposit(keys, w.clock.t, stranger))).status).toBe(403);
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, deposit(keys, w.clock.t, owner, { serverDomain: DST }))).status).toBe(403);
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, deposit(keys, w.clock.t - 11 * 60_000))).status).toBe(403);
-    const bad = deposit(keys, w.clock.t);
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, { ...bad, keys: keys.slice(1) })).status).toBe(400);
-    const ok = await call(w.svc, "POST", `${SAVED_PATH}/keys`, bad);
-    expect(ok.status).toBe(200);
-    expect(ok.json()).toMatchObject({ keysLeft: 3, keysWanted: 400 });
-    // The same deposit again adds nothing.
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/keys`, deposit(keys, w.clock.t))).json().keysLeft).toBe(3);
-  });
-
-  it("Back up now saves the same two files, opened by the account key, and spends one key", async () => {
-    const w = await world();
-    const keys = await giveKeys(w, 2);
-    const id = await runNow(w);
-    expect(id).toBe(keys[0]!.archiveId);
+        const id = await runNow(w);
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
     const v = (await call(w.svc, "GET", SAVED_PATH)).json();
-    expect(v.keysLeft).toBe(1);
     expect(v.lastRun).toMatchObject({ ok: true, trigger: "now", archiveId: id });
     expect(v.backups).toHaveLength(1);
     const b = v.backups[0];
@@ -246,25 +247,25 @@ describe("saved backups", () => {
     expect(b.dataFileName).toBe("home-2026-10-14-1200.flagship-data");
     const backupFile = await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`);
     expect(backupFile.headers["content-disposition"]).toContain(b.backupFileName);
-    const file = parseBackupFile(String(backupFile.body));
-    expect(file.slots.map((s) => s.kind)).toEqual(["account"]);
-    const opened = openBackupWithAccountKey(file, deriveServerArchiveKey(UMK, id))!;
+    const file = parseBackupFileV3(String(backupFile.body));
+    expect(file.slots.map((s) => s.kind)).toEqual(["account", "credential"]);
+    const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+    const opened = openBackupWithUmk(file, UMK, ids);
     expect(opened.body.data).toMatchObject({ fileName: b.dataFileName, bytes: b.bytes, sha256: b.sha256 });
     const data = await fetchAll(w.svc, id, b.bytes);
     expect(createHash("sha256").update(data).digest("hex")).toBe(b.sha256);
-    // The box kept no copy of the key it used.
-    const onDisk = await readFile(join(w.dir, "server-backups", "keys.json"), "utf8");
-    expect(onDisk).not.toContain(keys[0]!.kekHex);
+    // The granted member opens it with its own key, the admin phone offline.
+    expect(openBackupWithCredential(file, { credId: MEMBER_CRED, kemBackupSeed: MEMBER_SEED }, ids).contentKey).toEqual(opened.contentKey);
+    expect(await readdir(join(w.dir, "server-backups"))).not.toContain("keys.json");
     expect(w.events.map((e) => e.kind)).toContain("server.backup.created");
   });
 
   it("a saved backup restores onto a new server like any backup", async () => {
     const w = await world();
-    await giveKeys(w, 1);
     const id = await runNow(w);
     const b = (await call(w.svc, "GET", SAVED_PATH)).json().backups[0];
     const data = await fetchAll(w.svc, id, b.bytes);
-    const opened = openBackupWithAccountKey(parseBackupFile(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), deriveServerArchiveKey(UMK, id))!;
+    const opened = openBackupWithUmk(parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), UMK, { accountId: ACCOUNT_ID, serverId: SRC_SID });
 
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
@@ -296,11 +297,12 @@ describe("saved backups", () => {
         pullImage: async () => {},
       },
       freeBytes: async () => 1e12,
+      ...v3(w.restoreAuth, DST_SID),
     });
     expect((await target.handle(`${RESTORE_PATH}/start`, "POST", req("POST", `${RESTORE_PATH}/start`, { archiveId: id, bytes: data.length }), { companion: false }))!.status).toBe(202);
     expect((await target.handle(`${RESTORE_PATH}/chunk`, "POST", req("POST", `${RESTORE_PATH}/chunk?offset=0`, data), { companion: false }))!.status).toBe(200);
-    const key = Buffer.from(opened.contentKey).toString("hex");
-    expect((await target.handle(`${RESTORE_PATH}/commit`, "POST", req("POST", `${RESTORE_PATH}/commit`, { key }), { companion: false }))!.status).toBe(202);
+    const envBody = await envelopeFor(w, id, b.sha256, opened.contentKey);
+    expect((await target.handle(`${RESTORE_PATH}/commit`, "POST", req("POST", `${RESTORE_PATH}/commit`, envBody), { companion: false }))!.status).toBe(202);
     await target.settle();
     const view = JSON.parse(String((await target.handle(RESTORE_PATH, "GET", req("GET", RESTORE_PATH), { companion: false }))!.body));
     expect(view.restore).toMatchObject({ state: "done", apps: [{ serviceId: SERVICE, state: "done" }] });
@@ -310,7 +312,6 @@ describe("saved backups", () => {
 
   it("runs on the schedule by itself, once per day, and keeps 7 daily + 4 weekly", async () => {
     const w = await world();
-    await giveKeys(w, 60);
     for (let day = 0; day < 40; day++) {
       await w.svc.tick();
       await w.svc.settle();
@@ -320,7 +321,6 @@ describe("saved backups", () => {
       w.clock.t += DAY;
     }
     const v = (await call(w.svc, "GET", SAVED_PATH)).json();
-    expect(v.keysLeft).toBe(20);
     expect(v.lastRun).toMatchObject({ ok: true, trigger: "schedule" });
     // Activity tells a finished scheduled backup apart from one asked for by hand.
     expect(w.events.map((e) => e.kind)).toContain("server.backup.scheduled");
@@ -337,7 +337,6 @@ describe("saved backups", () => {
 
   it("the owner changes the schedule; off stops it, and fewer kept drops the rest", async () => {
     const w = await world();
-    await giveKeys(w, 10);
     for (let i = 0; i < 3; i++) {
       await runNow(w);
       w.clock.t += DAY;
@@ -353,13 +352,12 @@ describe("saved backups", () => {
     w.clock.t += 3 * DAY;
     await w.svc.tick();
     await w.svc.settle();
-    expect((await call(w.svc, "GET", SAVED_PATH)).json().keysLeft).toBe(before.keysLeft);
+    expect((await call(w.svc, "GET", SAVED_PATH)).json().backups).toEqual(before.backups);
     expect(w.events.some((e) => e.kind === "server.backup.schedule" && /turned off/.test(e.detail))).toBe(true);
   });
 
-  it("keeps its backups, schedule and keys across a restart", async () => {
+  it("keeps its backups and schedule across a restart", async () => {
     const w = await world();
-    await giveKeys(w, 4);
     const id = await runNow(w);
     await call(w.svc, "PUT", `${SAVED_PATH}/schedule`, { frequency: "weekly", minuteOfDayUtc: 120, weekdayUtc: 3, keepDaily: 2, keepWeekly: 2 });
     const again = w.make();
@@ -367,13 +365,11 @@ describe("saved backups", () => {
     const v = (await call(again, "GET", SAVED_PATH)).json();
     expect(v.backups.map((b: { archiveId: string }) => b.archiveId)).toEqual([id]);
     expect(v.schedule).toMatchObject({ frequency: "weekly", weekdayUtc: 3 });
-    expect(v.keysLeft).toBe(3);
   });
 
   it("makes room by dropping the oldest saved backups, never the newest, then refuses with how much it needs", async () => {
     let freeNow = 100 * GB;
     const w = await world({ sized: 2 * GB, free: () => freeNow });
-    await giveKeys(w, 5);
     const first = await runNow(w);
     w.clock.t += DAY;
     const second = await runNow(w);
@@ -400,7 +396,6 @@ describe("saved backups", () => {
     // Sized at 3 GB each on a 5 GB disk: half of it can't hold even one more,
     // so each new backup replaces all but the newest older one.
     const w = await world({ sized: 3 * GB, disk: 5 * GB });
-    await giveKeys(w, 5);
     const ids: string[] = [];
     for (let i = 0; i < 4; i++) {
       ids.push(await runNow(w));
@@ -412,7 +407,6 @@ describe("saved backups", () => {
 
   it("deletes a saved backup, and serves it to a browser only with the owner's approval", async () => {
     const w = await world();
-    await giveKeys(w, 2);
     const id = await runNow(w);
     const link = (await call(w.svc, "POST", `${SAVED_PATH}/${id}/link`)).json();
     expect(link).toMatchObject({ expiresAt: null, dataFileName: expect.stringMatching(/\.flagship-data$/) });
@@ -446,7 +440,6 @@ describe("saved backups", () => {
   it("the schedule runs only while the backup policy is phone-side; Back up now always works", async () => {
     let phone = false;
     const w = await world({ scheduleActive: () => phone });
-    await giveKeys(w, 3);
     await w.svc.tick();
     await w.svc.settle();
     let v = (await call(w.svc, "GET", SAVED_PATH)).json();
@@ -463,7 +456,6 @@ describe("saved backups", () => {
 
   it("tells the peer engine about each saved backup, and never drops one it pins", async () => {
     const w = await world();
-    await giveKeys(w, 10);
     const saved: Array<{ id: string; dataPath: string }> = [];
     let pin = new Set<string>();
     w.svc.setSavedHooks({ onArchiveSaved: (m, f) => void saved.push({ id: m.archiveId, dataPath: f.dataPath }), pinnedArchiveIds: () => pin });
@@ -545,6 +537,81 @@ describe("saved backups", () => {
     expect(process.memoryUsage().rss - before).toBeLessThan(256 * 1024 * 1024);
   });
 
+  it("an admin device makes the account wrap again after a rotation: the box swaps it in, signs it, and the other wraps stay", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+    const before = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const UMK2 = new Uint8Array(32).fill(0x52);
+    const rec2 = accountBackupRecipient(UMK2);
+    const wrap = rewrapAccountWrap({ ...ids, archiveId: id, file: before, oldUmk: UMK, newRecipient: { keyId: rec2.keyId, xwingPub: rec2.xwingPub }, issuedAt: w.clock.t });
+    const migrationId = "ee".repeat(16);
+    const link0 = (await call(w.svc, "POST", `${SAVED_PATH}/${id}/link`)).json();
+    const r = await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap });
+    expect(r.status).toBe(200);
+    const out = r.json();
+    const statement = archiveRewrapStatement({ ...ids, migrationId, archiveId: id, newRecipientKeyId: rec2.keyId, wrapDigest: backupWrapDigest(wrap) });
+    expect(out.statement).toBe(statement);
+    expect(ed.verify(Buffer.from(out.signatureHex, "hex"), new TextEncoder().encode(statement), srcBox.boxPublicKey())).toBe(true);
+    expect(w.rewrapped).toEqual([`${migrationId}:${id}`]);
+    // The new key opens it, the old one no longer does, and the granted device's own wrap still works.
+    const after = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const ck = openBackupWithUmk(after, UMK2, ids).contentKey;
+    expect(() => openBackupWithUmk(after, UMK, ids)).toThrow();
+    expect(openBackupWithCredential(after, { credId: MEMBER_CRED, kemBackupSeed: MEMBER_SEED }, ids).contentKey).toEqual(ck);
+    // The one `.flagship` file's size and checksum follow the new backup file, and a link made before is gone.
+    const listed = (await call(w.svc, "GET", SAVED_PATH)).json().backups[0];
+    expect(listed.rewrappedAt).toBe(w.clock.t);
+    const whole = await call(w.svc, "GET", `${SAVED_PATH}/${id}/bundle?offset=0`);
+    expect(Number(whole.headers["x-flagship-bundle-bytes"])).toBe(listed.bundleBytes);
+    expect(whole.headers["x-flagship-bundle-sha256"]).toBe(listed.bundleSha256);
+    expect(listed.bundleSha256).not.toBe(link0.bundleSha256);
+    // Again with the same wrap, a wrap from another server, a credential wrap, and an unknown backup are refused.
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap })).json().code).toBe("already-current");
+    const foreign = rewrapAccountWrap({ ...ids, archiveId: id, file: after, oldUmk: UMK2, newRecipient: { keyId: accountBackupRecipient(new Uint8Array(32).fill(0x53)).keyId, xwingPub: accountBackupRecipient(new Uint8Array(32).fill(0x53)).xwingPub }, issuedAt: w.clock.t });
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: { ...foreign, sealedHex: foreign.sealedHex.slice(0, -2) } })).status).toBe(400);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: after.slots[1] })).status).toBe(400);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${"00".repeat(16)}/rewrap`, { migrationId, wrap })).status).toBe(404);
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId: "zz", wrap })).status).toBe(400);
+  });
+
+  it("marks every backup made before a compromise rotation as content-key-exposed, and a rewrap does not clear it", async () => {
+    const w = await world();
+    const first = await runNow(w);
+    w.clock.t += DAY;
+    await w.svc.markCompromise(w.clock.t);
+    w.clock.t += DAY;
+    const second = await runNow(w);
+    const flags = () => call(w.svc, "GET", SAVED_PATH).then((r) => Object.fromEntries(r.json().backups.map((b: { archiveId: string; contentKeyExposed: boolean }) => [b.archiveId, b.contentKeyExposed])));
+    expect(await flags()).toEqual({ [first]: true, [second]: false });
+    // The mark survives a restart of the daemon.
+    const again = w.make();
+    await again.init();
+    const view = (await call(again, "GET", SAVED_PATH)).json().backups;
+    expect(view.find((b: { archiveId: string }) => b.archiveId === first).contentKeyExposed).toBe(true);
+    // Rewrapping the old backup leaves it marked: CK is unchanged.
+    const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+    const file = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${first}/backup-file`)).body));
+    const rec2 = accountBackupRecipient(new Uint8Array(32).fill(0x52));
+    const wrap = rewrapAccountWrap({ ...ids, archiveId: first, file, oldUmk: UMK, newRecipient: { keyId: rec2.keyId, xwingPub: rec2.xwingPub }, issuedAt: w.clock.t });
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${first}/rewrap`, { migrationId: "ee".repeat(16), wrap })).status).toBe(200);
+    expect((await flags())[first]).toBe(true);
+  });
+
+  it("without a signer the rewrap route does not exist", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const bare = buildServerArchiveService({
+      dir: join(w.dir, "bare"),
+      build: { serverFqdn: SRC, apps: () => [], containerName: () => "", ops: fakeOps().ops, envStore: null, access: null, accessList: null },
+      restore: { serverFqdn: SRC, platform: w.src.platform, dataProvisioner: null, ops: fakeOps().ops, signInstall: (r) => srcBox.signInstallService(r), envStore: null, access: null, egress: null, buildImage: async () => ({ ok: true as const }), pullImage: async () => {} },
+      saved: { dir: join(w.dir, "server-backups") },
+      ...v3(w.restoreAuth, SRC_SID),
+    });
+    await bare.init();
+    expect((await call(bare, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId: "ee".repeat(16), wrap: {} })).status).toBe(404);
+  });
+
   it("companion sessions can't see or change saved backups", async () => {
     const w = await world();
     const r = await w.svc.handle(SAVED_PATH, "GET", req("GET", SAVED_PATH), { companion: true });
@@ -575,7 +642,6 @@ describe("Migrate on the archive path", () => {
     const pause = pauseFor(dirP, calls);
     await pause.load();
     const w = await world({ migrate: { pause } });
-    await giveKeys(w, 3);
     // 1. The old server: pause + the backup for the move.
     const run = await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
     expect(run.status).toBe(202);
@@ -590,7 +656,7 @@ describe("Migrate on the archive path", () => {
     expect((await call(w.svc, "DELETE", `${SAVED_PATH}/${id}`)).status).toBe(409);
     // 2. The phone opens the backup file with the account key.
     const b = v.backups[0];
-    const opened = openBackupWithAccountKey(parseBackupFile(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), deriveServerArchiveKey(UMK, id))!;
+    const opened = openBackupWithUmk(parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), UMK, { accountId: ACCOUNT_ID, serverId: SRC_SID });
     // 3. The new server: a late restore order, then a box-to-box pull from an approved link.
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
@@ -619,6 +685,7 @@ describe("Migrate on the archive path", () => {
         pullImage: async () => {},
       },
       freeBytes: async () => 1e12,
+      ...v3(w.restoreAuth, DST_SID),
       fetchImpl: fetchVia(w.svc),
     });
     const tcall = async (method: string, path: string, body?: unknown) => {
@@ -646,7 +713,7 @@ describe("Migrate on the archive path", () => {
     await expect.poll(async () => (await tcall("GET", RESTORE_PATH)).json().restore.state, { timeout: 10_000 }).toBe("ready");
     expect((await tcall("GET", RESTORE_PATH)).json().restore).toMatchObject({ received: b.bytes, pulling: false });
     // 4. The phone commits the content key: the apps are restored, the server stops waiting.
-    expect((await tcall("POST", `${RESTORE_PATH}/commit`, { key: Buffer.from(opened.contentKey).toString("hex") })).status).toBe(202);
+    expect((await tcall("POST", `${RESTORE_PATH}/commit`, await envelopeFor(w, id, b.sha256, opened.contentKey))).status).toBe(202);
     await target.settle();
     expect((await tcall("GET", RESTORE_PATH)).json()).toMatchObject({ waiting: null, restore: { state: "done", apps: [{ serviceId: SERVICE, state: "done" }] } });
     expect(wait.restoredAny()).toBe(true);
@@ -662,7 +729,6 @@ describe("Migrate on the archive path", () => {
     const pause = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls);
     await pause.load();
     const w = await world({ migrate: { pause } });
-    await giveKeys(w, 3);
     await call(w.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
     await w.svc.settle();
     const resumed = await call(w.svc, "POST", `${SAVED_PATH}/resume`);
@@ -685,7 +751,6 @@ describe("Migrate on the archive path", () => {
     const calls3: string[][] = [];
     const p4 = pauseFor(mkdtempSync(join(tmpdir(), "migrate-pause-")), calls3);
     const w2 = await world({ migrate: { pause: p4 }, sized: 50 * GB, free: () => GB });
-    await giveKeys(w2, 2);
     await call(w2.svc, "POST", `${SAVED_PATH}/run`, { purpose: "migrate" });
     await w2.svc.settle();
     expect(p4.paused()).toBe(false);
@@ -697,11 +762,10 @@ describe("Migrate on the archive path", () => {
 describe("restore from peer backups", () => {
   it("a waiting server takes its backup from the peer engine, then restores it like an upload", async () => {
     const w = await world();
-    await giveKeys(w, 1);
     const id = await runNow(w);
     const b = (await call(w.svc, "GET", SAVED_PATH)).json().backups[0];
     const data = await readFile(join(w.dir, "server-backups", id, "data.flagship-data"));
-    const opened = openBackupWithAccountKey(parseBackupFile(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), deriveServerArchiveKey(UMK, id))!;
+    const opened = openBackupWithUmk(parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)), UMK, { accountId: ACCOUNT_ID, serverId: SRC_SID });
     const dst = platformFor(dstBox, "t".repeat(40));
     const tOps = fakeOps();
     const wait = buildRestoreWait({ path: join(w.dir, "pw.json"), donePath: join(w.dir, "pd.json"), serverDomain: DST, ownerIrkPub: owner.publicKey, username: "harry" });
@@ -729,6 +793,7 @@ describe("restore from peer backups", () => {
         pullImage: async () => {},
       },
       freeBytes: async () => 1e12,
+      ...v3(w.restoreAuth, DST_SID),
     });
     const tcall = async (method: string, path: string, body?: unknown) => {
       const r = await target.handle(path.split("?")[0]!, method, req(method, path, body), { companion: false });
@@ -751,7 +816,7 @@ describe("restore from peer backups", () => {
     expect((await tcall("POST", `${RESTORE_PATH}/from-peers`, body)).status).toBe(202);
     await expect.poll(async () => (await tcall("GET", RESTORE_PATH)).json().restore.state).toBe("ready");
     expect(asked).toEqual([{ serverId: SRC, archiveId: id, bytes: b.bytes, sha256: b.sha256 }]);
-    expect((await tcall("POST", `${RESTORE_PATH}/commit`, { key: Buffer.from(opened.contentKey).toString("hex") })).status).toBe(202);
+    expect((await tcall("POST", `${RESTORE_PATH}/commit`, await envelopeFor(w, id, b.sha256, opened.contentKey))).status).toBe(202);
     await target.settle();
     expect((await tcall("GET", RESTORE_PATH)).json().restore).toMatchObject({ state: "done", apps: [{ serviceId: SERVICE, state: "done" }] });
   });
@@ -759,61 +824,34 @@ describe("restore from peer backups", () => {
 
 describe("backup keys in flagship-keyd (plan G6)", () => {
   async function keydFor(dir: string) {
-    const service = new KeydService({ identitySeed: new Uint8Array(32).fill(9), archivePoolPath: join(dir, "archive-keks.json") });
+    const service = new KeydService({ identitySeed: new Uint8Array(32).fill(9), kemSeed: BOX_KEM_SEED });
     const server = new KeydServer({ socketPath: join(dir, "k.sock"), service, rateLimits: { "*": { perSecond: 1e5, burst: 1e5 } } });
     await server.start();
     return { sock: join(dir, "k.sock"), stop: () => server.stop() };
   }
 
-  it("the deposited keys and every content key stay in keyd; the backup opens with the account key and restores", async () => {
+  it("every content key stays in keyd; the backup opens with the account key and the member's own key, and restores", async () => {
     const kd = mkdtempSync(join(tmpdir(), "kd-"));
     const k = await keydFor(kd);
     try {
       const custody = keydCustody(keydCallerFor(k.sock));
       const w = await world({ keys: custody });
-      const keys = await giveKeys(w, 2);
-      // The daemon's own file holds no account key; keyd's does.
-      expect(await readFile(join(w.dir, "server-backups", "keys.json"), "utf8").catch(() => "")).not.toContain(keys[0]!.kekHex);
-      expect(await readFile(join(kd, "archive-keks.json"), "utf8")).toContain(keys[1]!.kekHex);
       const id = await runNow(w);
       const v = (await call(w.svc, "GET", SAVED_PATH)).json();
-      expect(v.keysLeft).toBe(1);
       expect(v.lastRun).toMatchObject({ ok: true, archiveId: id });
       expect(v.isolation).toMatchObject({ keys: "keyd" });
       expect(v.isolation.counts.keydArchives).toBeGreaterThanOrEqual(1);
       expect(v.isolation.counts.keydFrames).toBeGreaterThanOrEqual(2);
-      // Used once: gone from keyd's pool on disk.
-      expect(await readFile(join(kd, "archive-keks.json"), "utf8")).not.toContain(keys[0]!.kekHex);
-      const file = parseBackupFile(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
-      const opened = openBackupWithAccountKey(file, deriveServerArchiveKey(UMK, id))!;
+      const file = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+      const ids = { accountId: ACCOUNT_ID, serverId: SRC_SID };
+      const opened = openBackupWithUmk(file, UMK, ids);
       expect(opened.body.apps).toEqual([{ serviceId: SERVICE, name: "notes" }]);
-      // A restart reads the pool back from keyd.
-      const again = w.make();
-      await again.init();
-      expect((await call(again, "GET", SAVED_PATH)).json().keysLeft).toBe(1);
-    } finally {
-      await k.stop();
-    }
-  });
-
-  it("keys an earlier release kept on disk move into keyd once", async () => {
-    const w = await world();
-    const keys = await giveKeys(w, 3);
-    expect(await readFile(join(w.dir, "server-backups", "keys.json"), "utf8")).toContain(keys[0]!.kekHex);
-    const kd = mkdtempSync(join(tmpdir(), "kd-"));
-    const k = await keydFor(kd);
-    try {
-      const moved = buildServerArchiveService({
-        dir: join(w.dir, "archives"),
-        build: { serverFqdn: SRC, apps: () => [], containerName: () => "", ops: fakeOps().ops, envStore: null, access: null, accessList: null },
-        restore: { serverFqdn: SRC, platform: w.src.platform, dataProvisioner: null, ops: fakeOps().ops, signInstall: (r) => srcBox.signInstallService(r), envStore: null, access: null, egress: null, buildImage: async () => ({ ok: true as const }), pullImage: async () => {} },
-        saved: { dir: join(w.dir, "server-backups"), authorizeKeys: () => true },
-        keys: keydCustody(keydCallerFor(k.sock)),
-      });
-      await moved.init();
-      expect((await call(moved, "GET", SAVED_PATH)).json().keysLeft).toBe(3);
-      expect(await readFile(join(w.dir, "server-backups", "keys.json"), "utf8")).not.toContain(keys[0]!.kekHex);
-      expect(await readFile(join(kd, "archive-keks.json"), "utf8")).toContain(keys[2]!.kekHex);
+      expect(openBackupWithCredential(file, { credId: MEMBER_CRED, kemBackupSeed: MEMBER_SEED }, ids).contentKey).toEqual(opened.contentKey);
+      // keyd keeps no key file for backups: nothing in its directory carries the content key.
+      for (const n of await readdir(kd)) {
+        if (n === "k.sock") continue;
+        expect(await readFile(join(kd, n), "utf8").catch(() => "")).not.toContain(Buffer.from(opened.contentKey).toString("hex"));
+      }
     } finally {
       await k.stop();
     }

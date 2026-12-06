@@ -976,7 +976,7 @@ describe.skipIf(!HAVE_BIN)("server-archive keys in the Rust keyd (plan G6)", () 
   it("gives the TS backend's answers, codes and messages, and identical frames", async () => {
     const k = await startRust();
     const t = mkdtempSync(join(tmpdir(), "tkeyd-archive-"));
-    const service = new KeydService({ identitySeed: SEED, swk: SWK, cgk: CGK, archivePoolPath: join(t, "archive-keks.json") });
+    const service = new KeydService({ identitySeed: SEED, swk: SWK, cgk: CGK, kemSeed: new Uint8Array(32).fill(0x61) });
     const server = new KeydServer({ socketPath: join(t, "k.sock"), service, rateLimits: OPEN_LIMITS });
     await server.start();
     try {
@@ -994,38 +994,54 @@ describe.skipIf(!HAVE_BIN)("server-archive keys in the Rust keyd (plan G6)", () 
         return [await run(rc), await run(tc)] as const;
       };
       const id = "00112233445566778899aabbccddeeff";
+      const acc = "ab".repeat(16);
+      const sid = "51".repeat(32);
+      const ids = { archiveId: id, accountId: acc, serverId: sid };
       const key = "40".repeat(32);
       for (const [op, args] of [
-        ["archive.import", { archiveId: "XY", key }],
-        ["archive.import", { archiveId: id, key: "00" }],
-        ["archive.import", { archiveId: id, key, extra: 1 }],
+        ["archive.import", { ...ids, archiveId: "XY", key }],
+        ["archive.import", { ...ids, accountId: "zz", key }],
+        ["archive.import", { ...ids, serverId: "00", key }],
+        ["archive.import", { ...ids, key: "00" }],
+        ["archive.import", { ...ids, key, extra: 1 }],
         ["archive.pool.add", { keys: [] }],
-        ["archive.pool.add", { keys: [{ archiveId: id }] }],
-        ["archive.create", { archiveId: id }],
+        ["archive.create", { ...ids, issuedAt: 1, recipients: [] }],
+        ["archive.create", { ...ids, issuedAt: -1, recipients: [] }],
+        ["archive.create", { ...ids, issuedAt: 1, recipients: [{ role: "admin", recipientId: sid, pub: "00".repeat(1216) }] }],
+        ["archive.create", { ...ids, issuedAt: 1, recipients: [{ role: "credential", recipientId: sid, pub: "00".repeat(1216) }] }],
+        ["archive.create", { ...ids, issuedAt: 1, recipients: [{ role: "account", recipientId: sid, pub: "00".repeat(1216) }] }],
+        ["archive.passcodeSlot", { handle: "nope", passcode: "x" }],
+        ["archive.restoreOpen", { ...ids, archiveDigest: "00", keyEnvelopeDigest: sid, envelope: "00" }],
         ["archive.sealFrame", { handle: "nope", index: 0, last: true, plain: "" }],
         ["archive.openBody", { handle: "nope", nonce: "00", sealed: "00" }],
         ["archive.close", { handle: "nope" }],
-        ["archive.pool.list", {}],
       ] as const) {
         const [r, s] = await both(op, args as Record<string, unknown>);
         expect(r, `${op} ${JSON.stringify(args)}`).toEqual(s);
       }
       // The same key and frame index give the same frame from either backend.
-      const [hr, ht] = await both("archive.import", { archiveId: id, key });
+      const [hr, ht] = await both("archive.import", { ...ids, key });
       expect(hr.ok && ht.ok).toBe(true);
       const fr = await rc.call("archive.sealFrame" as never, { handle: (hr as { r: { handle: string } }).r.handle, index: 0, last: true, plain: hex(enc("one frame")) });
       const ft = await tc.call("archive.sealFrame" as never, { handle: (ht as { r: { handle: string } }).r.handle, index: 0, last: true, plain: hex(enc("one frame")) });
       expect(fr.frame).toBe(ft.frame);
+      // And the body opens across backends.
+      const body = await rc.call("archive.sealBody" as never, { handle: (hr as { r: { handle: string } }).r.handle, body: hex(enc("one body")) });
+      const back = await tc.call("archive.openBody" as never, { handle: (ht as { r: { handle: string } }).r.handle, nonce: body.nonce, sealed: body.sealed });
+      expect(back.body).toBe(hex(enc("one body")));
       const again = await both("archive.sealFrame", { handle: "x", index: 0, last: true, plain: "" });
       expect(again[0]).toEqual(again[1]);
-      // The pool is the same file format: what one wrote the other reads.
-      await rc.call("archive.pool.add" as never, { keys: [{ archiveId: id, kekHex: "3e".repeat(32) }] });
-      const pool = JSON.parse(readFileSync(join(k.dir, "archive-keks.json"), "utf8")) as { keys: Array<{ archiveId: string }> };
-      expect(pool.keys.map((x) => x.archiveId)).toEqual([id]);
-      expect(statSync(join(k.dir, "archive-keks.json")).mode & 0o077).toBe(0);
-      const made = await rc.call("archive.create" as never, { archiveId: id });
-      expect((made.slot as { kind: string }).kind).toBe("account");
-      expect(JSON.parse(readFileSync(join(k.dir, "archive-keks.json"), "utf8")).keys).toEqual([]);
+      // A new backup from either backend has the same wrap shape, and a refused passcode in each.
+      const pair = hybridSealKeygen(new Uint8Array(32).fill(0x24));
+      const recipients = [{ role: "account", recipientId: "ab".repeat(32), pub: hex(pair.publicKey) }];
+      const [cr, ct] = await both("archive.create", { ...ids, issuedAt: 1_790_000_000_000, recipients });
+      expect(cr.ok && ct.ok).toBe(true);
+      const shape = (x: unknown) => Object.keys(((x as { r: { wraps: object[] } }).r.wraps[0]) as object);
+      expect(shape(cr)).toEqual(shape(ct));
+      for (const [c, r] of [[rc, cr], [tc, ct]] as const) {
+        const slot = await c.call("archive.passcodeSlot" as never, { handle: (r as { r: { handle: string } }).r.handle, passcode: "k7qm-2xhd-9twp-4frn-6cyb" });
+        expect(Object.keys(slot.slot as object)).toEqual(["kind", "kdf", "nonceHex", "wrappedHex"]);
+      }
       rc.close();
       tc.close();
     } finally {

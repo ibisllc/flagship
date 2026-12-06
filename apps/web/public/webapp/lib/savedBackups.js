@@ -2,70 +2,18 @@
 // "Scheduled backups"): the same two files as Back up now, made by the box on
 // a schedule, kept on the server, listed, downloaded and deleted here.
 //
-// The box can't make a backup's account slot by itself, so an admin device
-// hands it a signed batch of archive ids with their slot keys:
-//
-//   flagship/server-archive-keys/v1|<serverDomain>|<count>|<digest>|<issuedAt>
-//   digest = SHA-256 hex of the lines "<archiveId>:<kekHex>" joined with "\n"
-//
-// Must pass packages/protocol/test-vectors/server-archive-keys/vectors.json.
+// The box wraps each backup's content key itself, for the account and for the
+// devices allowed to open this server's backups (pq-suites.md section 31), so
+// no archive keys are handed over any more.
 
 import { commandServer } from "./boxCommand.js";
-import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
 import { approveArchiveDownload, newArchiveId, startBrowserDownload } from "./serverArchive.js";
 
 import { tr, trn, dateLocale } from "./i18n.js";
 export const SAVED_PATH = "/api/screens/server-archive/backups";
-export const TAG_SERVER_ARCHIVE_KEYS = "flagship/server-archive-keys/v1";
-export const MAX_KEYS_PER_DEPOSIT = 400;
 export const SAVED_FILES_NOTE =
   tr("Each backup is one .flagship file. Import a backup on Home restores it. It opens on your own devices without a passcode.");
 export const DELETE_CONFIRM = tr("Delete this backup from the server?");
-
-const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-
-export async function archiveKeysDigest(keys) {
-  for (const k of keys) {
-    if (!/^[0-9a-f]{32}$/.test(k.archiveId) || !/^[0-9a-f]{64}$/.test(k.kekHex)) throw new Error("archive-keys: bad key");
-  }
-  const text = keys.map((k) => `${k.archiveId}:${k.kekHex}`).join("\n");
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-}
-
-export function archiveKeysCanonicalBytes({ serverDomain, count, digest, issuedAt }) {
-  if (!serverDomain || /[|\r\n]/.test(serverDomain)) throw new Error("archive-keys: bad serverDomain");
-  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_KEYS_PER_DEPOSIT) throw new Error("archive-keys: bad count");
-  if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("archive-keys: bad digest");
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("archive-keys: bad issuedAt");
-  return new TextEncoder().encode([TAG_SERVER_ARCHIVE_KEYS, serverDomain, String(count), digest, String(issuedAt)].join("|"));
-}
-
-/** `count` fresh archive ids with their account-slot keys. */
-export async function mintArchiveKeys(umk, count, rng) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const archiveId = newArchiveId(rng);
-    out.push({ archiveId, kekHex: toHex(await deriveServerArchiveKeyFromSeed(umk, archiveId)) });
-  }
-  return out;
-}
-
-/** The deposit body for `keys`, signed with the sensitive-order key. */
-export async function keysDeposit({ serverDomain, keys, sign, issuedAt = Date.now() }) {
-  const deposit = { serverDomain: String(serverDomain).toLowerCase(), count: keys.length, digest: await archiveKeysDigest(keys), issuedAt };
-  return { deposit, signature: toHex(await sign(archiveKeysCanonicalBytes(deposit))), keys };
-}
-
-/** Whether this device should send keys now: an admin device, and the box asks for some. */
-export function shouldDepositKeys(view, canSignAdmin) {
-  return !!canSignAdmin && Number(view?.keysWanted) > 0;
-}
-
-export async function depositKeys({ client, serverDomain, umk, count, sign, rng }) {
-  const keys = await mintArchiveKeys(umk, Math.min(MAX_KEYS_PER_DEPOSIT, Math.max(1, count)), rng);
-  const body = await keysDeposit({ serverDomain, keys, sign });
-  return client.fetch(`${SAVED_PATH}/keys`, { method: "POST", body: JSON.stringify(body) });
-}
 
 export async function savedView({ client }) {
   return client.fetch(SAVED_PATH);

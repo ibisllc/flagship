@@ -153,7 +153,6 @@ fn run() -> Result<(), String> {
         service = service.with_owner(irk, f);
         service = service.with_state_dir(state.clone());
     }
-    service = service.with_archive_pool(state.join("archive-keks.json"));
     service = service.with_org_pin(state.join("org.json"));
     service = service.with_authority_pin(state.join("authority.json"));
     service = service.with_boot_share(state.join("boot-share.json"));

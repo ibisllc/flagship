@@ -74,7 +74,6 @@ function hooks() {
     reissueStableIds: async (o, n) => (calls.push(`reissue ${o.slice(0, 4)}>${n.slice(0, 4)}`), 2),
     persistIrk: async (n) => void calls.push(`persist ${n.slice(0, 4)}`),
     clearOwnerSessions: async () => (calls.push("sessions"), 3),
-    discardArchiveKeys: async () => (calls.push("archive-keys"), 5),
     note: (kind) => void calls.push(kind),
     restart: () => void calls.push("restart"),
   };
@@ -117,7 +116,6 @@ describe("account-key rotation on the box", () => {
       `reissue ${hex(a0.irk.publicKey).slice(0, 4)}>${hex(a1.irk.publicKey).slice(0, 4)}`,
       `persist ${hex(a1.irk.publicKey).slice(0, 4)}`,
       "sessions",
-      "archive-keys",
       "account.key.rotated",
       "restart",
     ]);

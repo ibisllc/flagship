@@ -68,6 +68,10 @@ export interface UmkMigrationOptions {
   wrapsCommitted(): Promise<boolean>;
   /** keyd's current keyslot generation. */
   keyslotGen(): Promise<number>;
+  /** The saved backups whose account wrap an admin device makes again (P27's per-archive step); default none. */
+  archiveIds?: () => Promise<string[]>;
+  /** A compromise rotation began: backups made before `at` have a content key the old UMK could open (§33.4). */
+  onCompromise?: (at: number) => Promise<void>;
   randomKey?: () => Uint8Array;
   now?: () => number;
   log?: (m: string) => void;
@@ -162,6 +166,8 @@ export class UmkMigrationDriver {
     }
     const head = this.o.head();
     const gen = await this.o.keyslotGen();
+    const archives: Record<string, "pending" | "rewrapped"> = {};
+    for (const id of (await this.o.archiveIds?.()) ?? []) archives[id] = "pending";
     const record: UmkMigrationRecord = {
       v: 1,
       accountId: req.accountId,
@@ -172,7 +178,7 @@ export class UmkMigrationDriver {
       compromise: req.compromise,
       step: "staged",
       keyslotGen: gen,
-      archives: {},
+      archives,
       reencrypt: req.compromise ? "requested" : "not-needed",
       updatedAt: this.now(),
     };
@@ -183,8 +189,16 @@ export class UmkMigrationDriver {
       ...(req.compromise ? { newKeyHex: Buffer.from((this.o.randomKey ?? (() => randomBytes(64)))()).toString("hex") } : {}),
     };
     await this.write(fresh);
+    if (req.compromise) await this.o.onCompromise?.(this.now());
     this.o.log?.(`[umk-migration] ${req.migrationId} to epoch ${req.toEpoch}${req.compromise ? " (compromise)" : ""} started`);
     return record;
+  }
+
+  /** An admin device made saved backup `archiveId`'s account wrap again (the box signed its statement). */
+  async archiveRewrapped(migrationId: string, archiveId: string): Promise<void> {
+    const j = await this.read();
+    if (!j || j.record.migrationId !== migrationId) return;
+    await this.write({ ...j, record: { ...j.record, archives: { ...j.record.archives, [archiveId]: "rewrapped" }, updatedAt: this.now() } });
   }
 
   /** `server.disk-backup-verified`: true when it names the backup the journal waits for. */

@@ -17,34 +17,10 @@ import { signWithIrk } from "../public/webapp/keystore.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => JSON.parse(readFileSync(join(here, "../../..", path), "utf8"));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const K = read("packages/protocol/test-vectors/server-archive-keys/vectors.json") as any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const P = read("packages/protocol/test-vectors/backup-policy/vectors.json") as any;
 const seed = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const GB = 1024 ** 3;
-
-describe("server-archive-keys in the webapp (shared vectors)", () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  it.each(K.cases.map((c: any, i: number) => [i, c] as const))("case #%i", async (_i, c: any) => {
-    expect(await saved.archiveKeysDigest(c.keys)).toBe(c.digest);
-    const d = { serverDomain: c.serverDomain, count: c.keys.length, digest: c.digest, issuedAt: c.issuedAt };
-    expect(new TextDecoder().decode(saved.archiveKeysCanonicalBytes(d))).toBe(c.canonical);
-    expect(hex(await signWithIrk(seed(K.umkSeedHex), saved.archiveKeysCanonicalBytes(d)))).toBe(c.signature);
-    let n = 0;
-    const minted = await saved.mintArchiveKeys(seed(K.umkSeedHex), 1, () => seed(c.keys[n++]!.archiveId));
-    expect(minted[0]).toEqual(c.keys[0]);
-  });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  it.each(K.invalid.map((c: any, i: number) => [i, c] as const))("refuses invalid #%i", (_i, c) => {
-    expect(() => saved.archiveKeysCanonicalBytes(c)).toThrow();
-  });
-  it("deposits only on an admin device, and only when the box asks", () => {
-    expect(saved.shouldDepositKeys({ keysWanted: 400 }, true)).toBe(true);
-    expect(saved.shouldDepositKeys({ keysWanted: 0 }, true)).toBe(false);
-    expect(saved.shouldDepositKeys({ keysWanted: 400 }, false)).toBe(false);
-  });
-});
 
 describe("backup-policy in the webapp (shared vectors)", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

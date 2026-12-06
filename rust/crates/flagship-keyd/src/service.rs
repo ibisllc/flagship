@@ -164,7 +164,7 @@ impl KeydService {
             ceremony: None,
             state_dir: None,
             clock: system_clock(),
-            archive: crate::archive::ArchiveKeys::load(None),
+            archive: crate::archive::ArchiveKeys::new(),
             held: Some(crate::revocations::HeldRevocations::default()),
             held_path: None,
             ca_keys_path: None,
@@ -363,13 +363,6 @@ impl KeydService {
     #[must_use]
     pub fn with_state_dir(mut self, dir: std::path::PathBuf) -> Self {
         self.state_dir = Some(dir);
-        self
-    }
-
-    /// Where the server-archive account keys are kept (`archive-keks.json` in keyd's state).
-    #[must_use]
-    pub fn with_archive_pool(mut self, path: std::path::PathBuf) -> Self {
-        self.archive = crate::archive::ArchiveKeys::load(Some(path));
         self
     }
 
@@ -1946,11 +1939,11 @@ impl KeydService {
                 })?;
                 done(obj! { "version" => version })
             }
-            "archive.pool.add" | "archive.pool.list" | "archive.create" | "archive.import"
+            "archive.create" | "archive.passcodeSlot" | "archive.import" | "archive.restoreOpen"
             | "archive.sealFrame" | "archive.openFrame" | "archive.sealBody"
             | "archive.openBody" | "archive.close" => {
                 let now = (self.clock)();
-                done(self.archive.handle(op, a, now)?)
+                done(self.archive.handle(op, a, now, self.kem.as_ref())?)
             }
             _ => Err(KeydError::new(ErrorCode::UnknownOp, "unknown operation")),
         }

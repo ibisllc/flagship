@@ -3,18 +3,15 @@
 // downloads it, and later restores it onto a new
 // server that was created to wait for exactly that backup.
 //
-// This device makes the content key and the key slots (a passcode slot via
-// Argon2id, and an account slot from the UMK), hands the box the key and the
-// slots over the pinned session for the minutes it needs them, and never
-// writes the key anywhere. The format lives in serverBackupFormat.js.
+// The box makes the content key (keyd holds it, the daemon never sees it) and
+// wraps it for the account and for every device allowed to open this server's
+// backups; the passcode slot is the only thing this device sends. The format
+// lives in serverBackupV3.js (docs/architecture-v2/pq-suites.md section 31).
 
-import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
 import { asSentence, boxErrorText, userError } from "./humanError.js";
 import {
   BACKUP_DATA_EXTENSION,
   BACKUP_FILE_EXTENSION,
-  wrapAccountSlot,
-  wrapPasscodeSlot,
 } from "./serverBackupFormat.js";
 
 import { tr, trn } from "./i18n.js";
@@ -68,7 +65,7 @@ export function backupFileNames(sourceServer, createdAt) {
  * this account's devices). Resolves to the archive id. A backup already being
  * made (the dialog was closed and reopened) is followed instead.
  */
-export async function startServerBackup({ client, umk, passcode, rng = random, argonParams }) {
+export async function startServerBackup({ client, umk, passcode, rng = random }) {
   if (!umk) throw userError(tr("Unlock the webapp first."));
   const current = await backupStatus({ client }).catch(() => null);
   if (current?.state === "building") return current.archiveId;
@@ -76,19 +73,10 @@ export async function startServerBackup({ client, umk, passcode, rng = random, a
   if (current?.state === "ready" && !passcode) return current.archiveId;
   if (!passcode) throw userError(tr("Choose a passcode first."));
   const archiveId = newArchiveId(rng);
-  const contentKey = rng(32);
-  try {
-    const slots = [
-      await wrapPasscodeSlot(archiveId, contentKey, passcode, rng(16), rng(12), argonParams),
-      await wrapAccountSlot(archiveId, contentKey, await deriveServerArchiveKeyFromSeed(umk, archiveId), rng(12)),
-    ];
-    await client.fetch(`${ARCHIVE_PATH}/start`, {
-      method: "POST",
-      body: JSON.stringify({ archiveId, key: toHex(contentKey), slots }),
-    });
-  } finally {
-    contentKey.fill(0);
-  }
+  await client.fetch(`${ARCHIVE_PATH}/start`, {
+    method: "POST",
+    body: JSON.stringify({ archiveId, passcode }),
+  });
   return archiveId;
 }
 
@@ -240,11 +228,16 @@ export async function uploadDataFile({ client, blob, archiveId, onBytes, fetchIm
   }
 }
 
-/** Hand the server the content key: it checks the data file, opens it and restores the apps. */
-export async function commitRestore({ client, contentKey }) {
+/**
+ * Hand the server the restore envelope: the content key sealed to the destination box's receive key
+ * (`sealRestoreEnvelope`, serverBackupV3.js) by the device that opened the backup, whose signed `server.restore`
+ * command named this envelope's digest. The box checks the digest, the signer and the destination permission.
+ */
+export async function commitRestore({ client, envelope }) {
+  if (typeof envelope !== "string") throw userError(tr("Restoring a backup needs the destination server's key. Use the Flagship app on your phone for now."));
   await client.fetch(`${RESTORE_PATH}/commit`, {
     method: "POST",
-    body: JSON.stringify({ key: toHex(contentKey) }),
+    body: JSON.stringify({ envelope }),
   });
 }
 

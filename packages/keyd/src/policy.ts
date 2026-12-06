@@ -67,6 +67,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/boot-key-binding/v3",
   // The STK vouching for the box's X-Wing receive key (packages/protocol/src/boxKem.ts, pq-suites.md §23).
   "flagship/box-kem-binding/v1",
+  // The box's statement that a saved backup's account wrap was made again after a UMK rotation (umkRotation.ts archiveRewrapStatement).
+  "flagship/archive-rewrap/v1",
   // The PQ session (pq-suites.md §13): the box answers as the responder, and opens box-to-box
   // sessions (access sync) as the initiator. Hybrid only, naming this box.
   "flagship/pq-session-accept/v1",
@@ -366,8 +368,9 @@ export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: num
   "owner.rotate": { perSecond: 0.1, burst: 10 },
   "rekey.cgk": { perSecond: 0.1, burst: 5 },
   "rekey.swk": { perSecond: 0.1, burst: 5 },
-  "archive.pool.add": { perSecond: 0.1, burst: 5 },
   "archive.create": { perSecond: 0.1, burst: 10 },
+  "archive.passcodeSlot": { perSecond: 0.1, burst: 10 },
   "archive.import": { perSecond: 0.1, burst: 10 },
+  "archive.restoreOpen": { perSecond: 0.1, burst: 10 },
   "*": { perSecond: 5000, burst: 10000 },
 };

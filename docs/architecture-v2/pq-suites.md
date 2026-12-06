@@ -3266,6 +3266,27 @@ verifies (§29.3, an `F` op), names this server, `archiveId` and `archiveDigest`
 digest over the whole `.flagship` file), and `SHA-256(envelope)` equals `keyEnvelopeDigest`. A swapped archive,
 envelope or destination fails before any data is decrypted.
 
+### 31.7 Server backups v3, as built **[P24, as built (2026-12-06)]**
+
+- **Protocol.** `packages/protocol/src/serverBackupV3.ts` and webapp `lib/serverBackupV3.js` (vectors `server-backup-v3`, 49 cases).
+  Deleted: `deriveServerArchiveKey` (and the webapp's `deriveServerArchiveKeyFromSeed`), `archiveKeys.ts` and its vectors
+  `server-archive-keys`, the v2 slot, file and frame code in `serverBackup.ts` (what stays: the body type, the passcode helpers and
+  vectors `server-backup`, the restore order, the bundle header).
+- **Box.** keyd (TS and Rust) holds the content key and does `create`, `passcodeSlot`, `import`, `restoreOpen`, `sealFrame`, `openFrame`,
+  `sealBody`, `openBody`, `close`; the daemon's `serverArchive/` builds and restores v3 only. A restore takes a content-key envelope sealed to
+  the destination's receive key and needs a `server.restore` command (`restore-to:<destination>`) that named its digest
+  (`RestoreAuthorizations`, taken once); `restore-mismatch` otherwise. Tests (`tests/serverArchive/`): with the admin phone offline an
+  enrolled member restores a granted backup; a backup it was not granted, a destination it may not restore onto and a revoked signer are refused.
+- **Exposure (P27, §33.2-§33.4).** `POST .../backups/<id>/rewrap {migrationId, wrap}` swaps in a new account wrap (the new recipient's key
+  id and the wrap's digest are signed with the STK as `flagship/archive-rewrap/v1`, a box purpose in keyd's policy, TS and Rust);
+  `UmkMigrationDriver` lists the saved backups as pending and records each rewrap; a compromise rotation marks every older backup
+  `contentKeyExposed`, and a rewrap never clears it.
+- **Webapp.** Back up now sends `{archiveId, passcode}`; the saved-backups page no longer approves keys; files open through the v3 library;
+  the permission editor reads "Can open this server's backups" and "Can restore onto this server" (scoped) and offers `restore-to:*`.
+- **Open.** iOS (`ScheduledBackups.swift`, `ServerBackupFormat.swift`) and Android (`BackupOrders.kt`) still carry the v2 format and the
+  pre-mint, which could not be compiled here; a restore from a browser needs the destination's receive key (the webapp says "use the app");
+  the gym and live-e2e backup suites (`gym-archive`, `gym-backups`, `gym-restoremerge`, `groups/backups|archive|migrate`) still build v2 files.
+
 ### 31.5 Enrolment secrets outside the channel **[R2]**
 
 The secrets of §34.4 travel only inside the authenticated QR or recovery-surface channel. If any of them is stored or

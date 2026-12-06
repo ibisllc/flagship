@@ -1,22 +1,18 @@
 /**
  * The server's saved backups on its own disk (docs/server-backup-and-clone.md,
  * "Scheduled backups"): `<dir>/<archiveId>/` holds the two files and a
- * `meta.json`, `<dir>/state.json` the schedule and the last runs, and
- * `<dir>/keys.json` (0600) the unused account-slot keys an admin device
- * deposited. Each key is used for one backup and deleted before it is used.
+ * `meta.json`, and `<dir>/state.json` the schedule, the last runs and when the
+ * account's key was last compromised. A backup needs no deposited key: the box
+ * wraps each content key for the account recipient and the granted devices
+ * itself (pq-suites.md §31.3).
  */
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ArchiveKey } from "@flagship/protocol";
 import { DEFAULT_SCHEDULE, parseSchedule, type BackupSchedule, type RunHistory } from "./schedule.js";
 
 export const SAVED_BACKUP_FILE = "backup.flagship-backup";
 export const SAVED_DATA_FILE = "data.flagship-data";
-/** The pool holds at most this many unused keys. */
-export const KEY_POOL_MAX = 800;
-/** Below this many unused keys the apps top the pool up (one approval). */
-export const KEY_POOL_LOW = 30;
-/** Ids already used, remembered so a replayed deposit can't reuse one. */
+/** Ids already used, remembered so a backup id is never made twice. */
 const USED_IDS_MAX = 4000;
 
 export interface SavedBackupMeta {
@@ -37,6 +33,8 @@ export interface SavedBackupMeta {
   dataFileName: string;
   apps: Array<{ serviceId: string; name: string }>;
   left: Array<{ serviceId: string; name: string; reason: string }>;
+  /** When an admin device last made the account wrap again for a new recipient (P27); `CK` is unchanged. */
+  rewrappedAt?: number;
 }
 
 export interface LastRun {
@@ -53,12 +51,14 @@ export interface SavedState {
   history: RunHistory;
   lastRun: LastRun | null;
   usedIds: string[];
+  /** When a UMK compromise rotation committed (§33.4): a backup made before one has a content key the old UMK could open. */
+  compromiseAt: number[];
 }
 
 const EMPTY_HISTORY: RunHistory = { lastAttemptAt: null, lastOk: null, triesThisSlot: 0, triesSlot: null };
 
 export function freshState(): SavedState {
-  return { schedule: { ...DEFAULT_SCHEDULE }, history: { ...EMPTY_HISTORY }, lastRun: null, usedIds: [] };
+  return { schedule: { ...DEFAULT_SCHEDULE }, history: { ...EMPTY_HISTORY }, lastRun: null, usedIds: [], compromiseAt: [] };
 }
 
 async function writeAtomic(path: string, text: string): Promise<void> {
@@ -72,9 +72,6 @@ export class SavedBackups {
 
   private statePath() {
     return join(this.dir, "state.json");
-  }
-  private keysPath() {
-    return join(this.dir, "keys.json");
   }
   entryDir(archiveId: string) {
     return join(this.dir, archiveId);
@@ -101,6 +98,7 @@ export class SavedBackups {
         history: { ...base.history, ...(raw.history ?? {}) },
         lastRun: raw.lastRun ?? null,
         usedIds: Array.isArray(raw.usedIds) ? raw.usedIds.filter((x) => typeof x === "string") : [],
+        compromiseAt: Array.isArray(raw.compromiseAt) ? raw.compromiseAt.filter((x) => Number.isSafeInteger(x) && x >= 0).slice(-64) : [],
       };
     } catch {
       return freshState();
@@ -110,19 +108,6 @@ export class SavedBackups {
   async saveState(s: SavedState): Promise<void> {
     if (s.usedIds.length > USED_IDS_MAX) s.usedIds = s.usedIds.slice(-USED_IDS_MAX);
     await writeAtomic(this.statePath(), JSON.stringify(s));
-  }
-
-  async loadKeys(): Promise<ArchiveKey[]> {
-    try {
-      const raw = JSON.parse(await readFile(this.keysPath(), "utf8")) as unknown;
-      return Array.isArray(raw) ? (raw as ArchiveKey[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  async saveKeys(keys: ArchiveKey[]): Promise<void> {
-    await writeAtomic(this.keysPath(), JSON.stringify(keys));
   }
 
   /** Every complete saved backup, newest first. */
@@ -152,6 +137,12 @@ export class SavedBackups {
     const from = this.buildingDir(meta.archiveId);
     await writeFile(join(from, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
     await rename(from, this.entryDir(meta.archiveId));
+  }
+
+  /** Rewrite one backup's `meta.json` (its backup file changed). */
+  async writeMeta(meta: SavedBackupMeta): Promise<void> {
+    const to = join(this.entryDir(meta.archiveId), "meta.json");
+    await writeAtomic(to, JSON.stringify(meta));
   }
 
   async remove(archiveId: string): Promise<void> {

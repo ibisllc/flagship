@@ -8,8 +8,8 @@ import { makeSensitiveSigner } from "../public/webapp/lib/adminRoot.js";
 import * as C from "../public/webapp/lib/accountKeyChange.js";
 import { deviceGrantCanonicalBytes } from "../public/webapp/lib/adminByGrant.js";
 import { openWithAccountKeys, parseBackupFile } from "../public/webapp/lib/serverBackupFormat.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { accountBackupRecipient } from "../public/webapp/lib/accountBackupRecipient.js";
+import { sealBackupFileV3, sealBackupWrap, serializeBackupFileV3 } from "../public/webapp/lib/serverBackupV3.js";
 import { ed25519 } from "../public/webapp/vendor/noble-post-quantum/pq-seal.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -108,21 +108,19 @@ describe("the later admin-root pin", () => {
 });
 
 describe("old backups after a change of account key", () => {
-  it("opens the account slot with a retired account key, newest first", async () => {
-    const B = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/test-vectors/server-backup/vectors.json"), "utf8"));
-    const file = parseBackupFile(B.file);
+  it("opens the account wrap with a retired account key, newest first", () => {
+    const ids = { accountId: "ab".repeat(16), serverId: "51".repeat(32), archiveId: "00112233445566778899aabbccddeeff" };
+    const ck = seed(0x5a);
     const oldUmk = seed(0x31);
     const newUmk = seed(0x32);
-    const tried: string[] = [];
-    // The vector's account-slot key stands for the key the old account key derives.
-    const kekOf = async (umk: Uint8Array) => {
-      tried.push(hex(umk));
-      return hex(umk) === hex(oldUmk) ? Uint8Array.from(Buffer.from(B.accountKekHex, "hex")) : seed(0x77);
-    };
-    expect(await openWithAccountKeys(file, [newUmk], kekOf)).toBeNull();
-    const opened = await openWithAccountKeys(file, [newUmk, oldUmk], kekOf);
+    const rec = accountBackupRecipient(oldUmk);
+    const wrap = sealBackupWrap({ ...ids, role: "account", recipientId: rec.keyId, recipientPub: Uint8Array.from(Buffer.from(rec.xwingPub, "hex")), contentKey: ck, issuedAt: 1792000000000 });
+    const body = { createdAt: 1792000000000, server: { name: "home", domain: "home.harry.flagship.services", bootUnlockMode: "approve", diskEncryption: "luks" }, apps: [], left: [], includes: [], excludes: [], data: { fileName: "x.flagship-data", bytes: 100, sha256: "ab".repeat(32), frameBytes: 1048576 } };
+    const file = parseBackupFile(serializeBackupFileV3(sealBackupFileV3({ ...ids, contentKey: ck, slots: [wrap], body, nonce: new Uint8Array(12).fill(7) })));
+    expect(openWithAccountKeys(file, [newUmk], ids.accountId)).toBeNull();
+    const opened = openWithAccountKeys(file, [newUmk, oldUmk], ids.accountId);
     expect(opened?.via).toBe("account");
-    expect(opened?.body).toEqual(B.body);
-    expect(tried).toEqual([hex(newUmk), hex(newUmk), hex(oldUmk)]);
+    expect(opened?.body).toEqual(body);
+    expect(hex(opened.contentKey)).toBe(hex(ck));
   });
 });

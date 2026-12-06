@@ -40,7 +40,6 @@ import {
   DELETE_CONFIRM,
   SAVED_FILES_NOTE,
   deleteSaved,
-  depositKeys,
   downloadSaved,
   localToUtc,
   putSchedule,
@@ -48,7 +47,6 @@ import {
   runNow,
   savedView,
   scheduleLine,
-  shouldDepositKeys,
   statusLines,
   utcToLocal,
 } from "../lib/savedBackups.js";
@@ -142,7 +140,6 @@ export function backupsSectionHtml(body) {
             <button id="bk-schedule-save">${tr("Save")}</button>
           </div>
         </div>
-        <button id="bk-approve-keys" class="full-width mt-2 hidden">${tr("Approve backups for this server")}</button>
         <button id="bk-run-now" class="full-width mt-2"${admin ? "" : " disabled"}>${tr("Back up now")}</button>
         <ul class="list mt-2" id="bk-list"></ul>
         <p class="faint-sm mt-2">${escapeHtml(SAVED_FILES_NOTE)}</p>
@@ -166,7 +163,6 @@ export function wireBackupsSection(body, deps = {}) {
   let policyView = null;
   let saved = null;
   let pollTimer = null;
-  let depositing = false;
   let undoPoints = [];
 
   const renderPolicy = () => {
@@ -209,7 +205,6 @@ export function wireBackupsSection(body, deps = {}) {
     $("bk-schedule-line").textContent = active ? scheduleLine(v.schedule) : "";
     show($("bk-schedule-row"), active);
     show($("bk-schedule-change"), active);
-    show($("bk-approve-keys"), admin && Number(v.keysWanted) > 0 && Number(v.keysLeft) === 0);
     $("bk-run-now").disabled = !admin || !!v.running;
     const list = $("bk-list");
     list.innerHTML = (v.backups ?? [])
@@ -236,24 +231,6 @@ export function wireBackupsSection(body, deps = {}) {
     } else toast(text, "err");
   };
 
-  async function topUp() {
-    const session = getSession();
-    if (depositing || !saved || !shouldDepositKeys(saved, admin) || !session?.umk) return;
-    depositing = true;
-    try {
-      saved = await depositKeys({
-        client,
-        serverDomain: fqdn,
-        umk: session.umk,
-        count: saved.keysWanted,
-        sign: (bytes) => sensitiveSigner()(session.umk, bytes),
-      });
-      renderSaved();
-    } finally {
-      depositing = false;
-    }
-  }
-
   async function load() {
     try {
       [policyView, saved] = await Promise.all([fetchPolicy({ client }), savedView({ client })]);
@@ -265,8 +242,6 @@ export function wireBackupsSection(body, deps = {}) {
     }
     renderPolicy();
     renderSaved();
-    // An admin device keeps the server's keys topped up without asking (the webapp is already unlocked).
-    await topUp().catch((e) => fail(e));
     await vaultSetUp().catch((e) => fail(e));
     schedulePoll();
   }
@@ -405,19 +380,13 @@ export function wireBackupsSection(body, deps = {}) {
   });
 
   // ---- keys, run, list ----
-  $("bk-approve-keys")?.addEventListener("click", () => topUp().catch((e) => fail(e)));
   $("bk-run-now")?.addEventListener("click", async () => {
     if (!admin) return;
     try {
       await runNow({ session: getSession(), serverDomain: fqdn });
     } catch (e) {
-      if (e?.code === "no-keys" && admin) {
-        await topUp();
-        await runNow({ session: getSession(), serverDomain: fqdn }).catch((e2) => fail(e2));
-      } else {
-        fail(e);
-        return;
-      }
+      fail(e);
+      return;
     }
     saved = await savedView({ client }).catch(() => saved);
     renderSaved();

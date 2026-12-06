@@ -56,6 +56,9 @@ export const REFUSALS = new Set([
   // R2 P27 (§33.2-§33.3): a delivered UMK that does not derive to the committed state, a delivery for another holder or
   // signer, a reader that is no UMK holder in its effective head, a journal step out of order.
   "umk-mismatch", "delivery-mismatch", "not-a-holder", "migration-step",
+  // R2 P24 (§31.3-§31.4): server backups v3: a backup of another account or archive, a device not granted this backup, a
+  // wrong passcode, a damaged file, a restore envelope that is not the one the command named.
+  "wrong-account", "wrong-archive", "no-wrap", "locked", "damaged", "restore-mismatch",
 ]);
 // R2 (§26.6 "Result schema"): `ok` is the one shared outcome; a set lists its own non-error statuses (`needs-fetch`,
 // `already-done`, …) in a top-level `statuses` array.
