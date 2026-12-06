@@ -49,6 +49,7 @@ FLAGSHIP_APEX = "flagship.services"
 SERVICES_PASSTHROUGH_IPV4 = "149.248.216.86"
 SERVICES_PASSTHROUGH_IPV6 = "2a09:8280:1::110:d2b6:0"
 RPC_REPLAY_WINDOW_MS = "300000"
+RPC_RETIRED = "1"
 # ACME_ACCOUNT_THUMBPRINTS = "<thumbprint of .com's issuance account>"
 
 # Hourly: challenge TXT records older than an hour (.com's own cron did this while it held the token).
