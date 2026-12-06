@@ -20,7 +20,6 @@ import {
   verifyRootEntitlement,
   verifyArchiveDownloadApproval,
   verifyRescueSession,
-  verifyArchiveKeysDeposit,
   verifyBackupPolicy,
   verifyOfflineSecrets,
   verifyServerShareGrant,

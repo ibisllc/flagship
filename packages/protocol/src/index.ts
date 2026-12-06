@@ -88,7 +88,6 @@ export * from "./appSync.js";
 export * from "./appSyncCrown.js";
 export * from "./archiveDownload.js";
 export * from "./rescue.js";
-export * from "./archiveKeys.js";
 export * from "./backupPolicy.js";
 export * from "./serviceEnvChange.js";
 export * from "./serverBackup.js";

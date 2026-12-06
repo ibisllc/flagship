@@ -156,18 +156,6 @@ export function deriveHouseholdKey(umk: UserMasterKey): Bytes {
   return derive(umk, INFO_HOUSEHOLD_KEY);
 }
 
-/**
- * Key that seals ONE server archive ("Backup/clone server"). UMK-derived and
- * independent of any server id, so any device of the account can open an
- * archive and import it onto a server with a different name. The archive id
- * (random, public, in the archive header) makes every archive's key distinct.
- * The phone derives it and hands it to the box over the pinned pipe, both to
- * seal an archive and to open one on import; the box never holds the UMK.
- */
-export function deriveServerArchiveKey(umk: UserMasterKey, archiveIdHex: string): Bytes {
-  if (!/^[0-9a-f]{32}$/.test(archiveIdHex)) throw new Error("archive id must be 16 bytes of lowercase hex");
-  return derive(umk, `${INFO_SERVER_ARCHIVE}|${archiveIdHex}`);
-}
 
 export function deriveBAK(umk: UserMasterKey, serverId: ServerId): Keypair {
   return seedToKeypair(derive(umk, `${INFO_BAK}|${serverId}`));
