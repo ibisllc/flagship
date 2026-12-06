@@ -25,6 +25,9 @@
  * every attestation fails closed.
  */
 import { ed } from "./edSync.js";
+import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqWire } from "./caKeyPq.js";
+import { type CaLeasePqPin } from "./caLeasePq.js";
+import { HYBRID_SIG_LEN } from "./pqHybrid.js";
 import { legacyFieldGuard } from "./canonicalBase.js";
 import {
   authorizedCaKeysOrFailClosed,
@@ -35,6 +38,8 @@ import {
 import type { Bytes, Keypair } from "./types.js";
 
 export const TAG_ACCOUNT_KEY_ATTESTATION = "flagship/account-key-attestation/v1";
+export const TAG_ACCOUNT_KEY_ATTESTATION_V2 = "flagship/account-key-attestation/v2";
+const HYBRID_SUITE = "hybrid-ed25519-mldsa65/v1";
 
 /** Long enough for the owner to confirm a share a week after it was accepted. */
 export const ACCOUNT_KEY_ATTESTATION_TTL_MS = 14 * 24 * 3600_000;
@@ -63,6 +68,15 @@ export interface AccountKeyAttestation extends AccountKeyAttestationBody {
   signature: string;
 }
 
+export interface HybridAccountKeyAttestation extends AccountKeyAttestationBody {
+  kind: "AccountKeyAttestation";
+  version: 2;
+  suite: typeof HYBRID_SUITE;
+  signedBy: string;
+  signature: string;
+  caPq: CaKeyPqWire;
+}
+
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX128 = /^[0-9a-f]{128}$/;
 
@@ -71,6 +85,10 @@ function isTime(v: unknown): v is number {
 }
 
 export function canonicalAccountKeyAttestation(b: AccountKeyAttestationBody): Bytes {
+  return accountKeyAttestationBytes(b, TAG_ACCOUNT_KEY_ATTESTATION);
+}
+
+function accountKeyAttestationBytes(b: AccountKeyAttestationBody, tag: string): Bytes {
   if (!ACCOUNT_KEY_KINDS.includes(b.keyKind)) throw new Error(`${TAG_ACCOUNT_KEY_ATTESTATION}: bad keyKind`);
   if (typeof b.keyPubHex !== "string" || !HEX64.test(b.keyPubHex)) {
     throw new Error(`${TAG_ACCOUNT_KEY_ATTESTATION}: keyPubHex must be 64 lowercase hex`);
@@ -78,7 +96,7 @@ export function canonicalAccountKeyAttestation(b: AccountKeyAttestationBody): By
   if (!isTime(b.issuedAt) || !isTime(b.expiresAt)) throw new Error(`${TAG_ACCOUNT_KEY_ATTESTATION}: bad time`);
   if (b.expiresAt <= b.issuedAt) throw new Error(`${TAG_ACCOUNT_KEY_ATTESTATION}: expires before it is issued`);
   return new TextEncoder().encode(
-    [TAG_ACCOUNT_KEY_ATTESTATION, b.keyKind, b.keyPubHex, String(b.issuedAt), String(b.expiresAt)].join("|"),
+    [tag, b.keyKind, b.keyPubHex, String(b.issuedAt), String(b.expiresAt)].join("|"),
   );
 }
 
@@ -153,6 +171,64 @@ export function verifyCaSignedAccountKeyAttestation(
     }
   }
   return { ok: false, reason: "signature-unverified" };
+}
+
+export function signHybridAccountKeyAttestation(
+  body: AccountKeyAttestationBody,
+  ca: CaHybridSigner,
+): HybridAccountKeyAttestation {
+  const message = accountKeyAttestationBytes(body, TAG_ACCOUNT_KEY_ATTESTATION_V2);
+  return {
+    keyKind: body.keyKind,
+    keyPubHex: body.keyPubHex,
+    issuedAt: body.issuedAt,
+    expiresAt: body.expiresAt,
+    kind: "AccountKeyAttestation",
+    version: 2,
+    suite: HYBRID_SUITE,
+    signedBy: ca.caPq.caEd25519PubHex,
+    signature: signAsCaHybrid(ca.edSeed, ca.mldsaSeed, TAG_ACCOUNT_KEY_ATTESTATION_V2, message),
+    caPq: ca.caPq,
+  };
+}
+
+export function parseHybridAccountKeyAttestation(input: unknown): HybridAccountKeyAttestation | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const a = input as HybridAccountKeyAttestation;
+  if (a.kind !== "AccountKeyAttestation" || a.version !== 2 || a.suite !== HYBRID_SUITE
+    || typeof a.signedBy !== "string" || !HEX64.test(a.signedBy)
+    || typeof a.signature !== "string" || a.signature.length !== HYBRID_SIG_LEN * 2 || !/^[0-9a-f]+$/.test(a.signature)
+    || !a.caPq || typeof a.caPq !== "object" || a.caPq.caEd25519PubHex !== a.signedBy) return null;
+  try {
+    accountKeyAttestationBytes(a, TAG_ACCOUNT_KEY_ATTESTATION_V2);
+    return a;
+  } catch {
+    return null;
+  }
+}
+
+export function verifyHybridAccountKeyAttestation(
+  input: unknown,
+  chain: CaTrustChain | null,
+  now: number,
+  opts: { holderBindings: readonly unknown[]; pinnedMandateHash?: string; pin?: CaLeasePqPin },
+): { ok: true } | { ok: false; reason: CaArtifactReject } {
+  const gate = authorizedCaKeysOrFailClosed(chain, now, opts.pinnedMandateHash ?? MAINTAINER_PINNED_MANDATE_HASH);
+  if (!gate.ok) return gate;
+  const a = parseHybridAccountKeyAttestation(input);
+  if (!a) return { ok: false, reason: "signature-unverified" };
+  if (!(now >= a.issuedAt && now < a.expiresAt)) return { ok: false, reason: "artifact-expired" };
+  const v = verifyCaHybridArtifact({
+    message: accountKeyAttestationBytes(a, TAG_ACCOUNT_KEY_ATTESTATION_V2),
+    purpose: TAG_ACCOUNT_KEY_ATTESTATION_V2,
+    signatureHex: a.signature,
+    caPq: a.caPq,
+    authorizedCaKeys: gate.keys,
+    holderBindings: opts.holderBindings,
+    now,
+    ...(opts.pin ? { pin: opts.pin } : {}),
+  });
+  return v.ok ? { ok: true } : { ok: false, reason: "signature-unverified" };
 }
 
 export const TAG_SHARE_KEY_ATTESTATION_REQUEST = "flagship/share-key-attestation-request/v1";

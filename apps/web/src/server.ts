@@ -714,7 +714,6 @@ async function startMeshRelay(o: {
     log: (m) => console.log(m),
   });
   const r = await wireMeshRelay({
-    bindingLookup: comBindingLookup({ comBaseUrl: o.comBaseUrl }),
     httpServer: o.app.server,
     registry: o.registry,
     node,
@@ -806,8 +805,6 @@ export async function wireMeshRelay(o: {
   blessing: RelayBlessingProvider;
   servicesApex: string;
   mailboxes?: MailboxRegistry | undefined;
-  /** The committed ML-DSA digest for the hybrid hello (`comBindingLookup`); without it a version 3 hello is refused. */
-  bindingLookup?: (serverId: string) => Promise<string | null>;
   tunnelTcpPort?: number;
   host?: string;
   meter?: UsageMeter | undefined;
@@ -856,7 +853,7 @@ export async function wireMeshRelay(o: {
     ...(o.outboundRelay ? { outboundRelay: o.outboundRelay } : {}),
     ...(o.mailboxes ? { mailboxes: o.mailboxes } : {}),
     authLookup: lookups.authLookup,
-    ...(o.bindingLookup ? { bindingLookup: o.bindingLookup } : {}),
+    bindingLookup: lookups.bindingLookup,
     irkLookup: lookups.irkLookup,
     authorityLookup: lookups.authorityLookup,
     revocationLookup: lookups.revocationLookup,

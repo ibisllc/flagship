@@ -165,10 +165,12 @@ export function sealShareJson(key: Bytes, aad: Bytes, value: unknown, nonce?: By
   return hex(out);
 }
 
+export const MAX_SHARE_ACCEPTANCE_HEX = 65_536;
+
 /** Throws on a wrong key, wrong AAD or tampered ciphertext. */
 export function openShareJson(key: Bytes, aad: Bytes, sealedHex: string): unknown {
   if (key.length !== 32) throw new Error("server-share: key must be 32 bytes");
-  if (!/^([0-9a-f]{2})+$/.test(sealedHex)) throw new Error("server-share: sealed payload must be hex");
+  if (sealedHex.length > MAX_SHARE_ACCEPTANCE_HEX || !/^([0-9a-f]{2})+$/.test(sealedHex)) throw new Error("server-share: sealed payload must be hex");
   const buf = fromHex(sealedHex);
   if (buf.length < 12 + 16) throw new Error("server-share: sealed payload too short");
   const plain = gcm(key, buf.slice(0, 12), aad).decrypt(buf.slice(12));

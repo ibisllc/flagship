@@ -23,6 +23,7 @@ import {
   relayLogPolicyHead,
   servingDecision,
   signServingRecord,
+  tunnelBindingDigestHex,
   verifyRelayBlessing,
   verifyRelayDirectory,
   verifyRelayLogHead,
@@ -174,6 +175,35 @@ async function claimAlice(w: World) {
 // ── the log: one entry per writer, in the writer's transaction ────────────
 
 describe("relay log writers (migration 0122 triggers)", () => {
+  it("commits the current registration's binding without publishing its bytes", async () => {
+    const w = await setup();
+    try {
+      const serverDomain = "home.alice.flagship.services";
+      const mldsaPubHex = "ab".repeat(1952);
+      await claimAlice(w);
+      await w.storage.servers.put({ serverDomain, username: "alice", identityPubKeyHex: BOX, registeredAt: 1 });
+      expect(relayLogBox(await relayState(w.db), serverDomain)?.stkBindingDigest).toBeUndefined();
+      const save = (ed: string, mldsa: string, at: number) => w.db.prepare(
+        "INSERT INTO pq_key_bindings VALUES ('box-stk', ?, ?, ?, ?, '', ?) " +
+        "ON CONFLICT(role, subject_id) DO UPDATE SET ed25519_pub_hex = excluded.ed25519_pub_hex, " +
+        "mldsa_pub_hex = excluded.mldsa_pub_hex, issued_at = excluded.issued_at, stored_at = excluded.stored_at",
+      ).bind(serverDomain, ed, mldsa, at, at).run();
+      await save(BOX, mldsaPubHex, 2);
+      const bound = await relayState(w.db);
+      expect(relayLogBox(bound, serverDomain)?.stkBindingDigest).toBe(tunnelBindingDigestHex(mldsaPubHex));
+      expect((await rows(w.db)).filter((r) => r.signature).some((r) => r.f4 === mldsaPubHex)).toBe(false);
+      await save(BOX, mldsaPubHex, 3);
+      expect((await relayState(w.db)).sequence).toBe(bound.sequence);
+      await w.storage.servers.put({ serverDomain, username: "alice", identityPubKeyHex: BOX2, registeredAt: 4 });
+      expect(relayLogBox(await relayState(w.db), serverDomain)).toMatchObject({ boxPub: BOX2 });
+      expect(relayLogBox(await relayState(w.db), serverDomain)?.stkBindingDigest).toBeUndefined();
+      await save(BOX2, "cd".repeat(1952), 5);
+      expect(relayLogBox(await relayState(w.db), serverDomain)?.stkBindingDigest).toBe(tunnelBindingDigestHex("cd".repeat(1952)));
+    } finally {
+      w.close();
+    }
+  });
+
   it("server register, re-key, revoke, un-revoke and delete", async () => {
     const w = await setup();
     try {

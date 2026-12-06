@@ -295,6 +295,7 @@ impl Com {
             name_hash: rm::name_hash(pod).unwrap(),
             box_pub: pubhex(stk),
             reg_gen: 1,
+            stk_binding_digest: None,
         });
     }
 
@@ -1158,6 +1159,89 @@ async fn a_revoked_box_is_dropped_by_every_relay_within_the_deadline() {
 /// An un-revoke (the owner's, or the operator's unsuspend) is `.com`'s `box-register` at the next regGen: the same
 /// key is admitted again at that generation only, a later revoke at it closes the tunnel, and a register re-sent at the
 /// revoked generation brings nothing back.
+#[tokio::test]
+async fn mesh_authenticates_a_hybrid_hello_against_its_signed_log() {
+    use flagship_crypto::{HybridSigningKey, tunnel_hello};
+    use flagship_protocol::parse::parse_lower_hex;
+
+    let w = world(Tune::default()).await;
+    let account = alice();
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../../packages/protocol/test-vectors/tunnel-hello-v3/vectors.json"
+    ))
+    .unwrap();
+    let case = &vector["cases"][0];
+    let pod = case["serverId"].as_str().unwrap();
+    let pub_hex = case["stkPubHex"].as_str().unwrap();
+    let seed: [u8; 32] = parse_lower_hex(vector["stk"]["seedHex"].as_str().unwrap(), 32, 32)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let ml_seed: [u8; 32] =
+        parse_lower_hex(vector["stk"]["mldsaSeedHex"].as_str().unwrap(), 32, 32)
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let hybrid = HybridSigningKey::from_seeds(&seed, &ml_seed).unwrap();
+    let stk = SigningKey::from_bytes(&seed);
+    let make_hello = || {
+        let issued_at = now();
+        let nonce = rand_hex(32);
+        let bytes = tunnel_hello::canonical(pod, pub_hex, &nonce, issued_at).unwrap();
+        json!({
+            "version": 3, "serverId": pod, "issuedAt": issued_at, "nonce": nonce,
+            "signature": hex(&hybrid.sign(tunnel_hello::TAG, &bytes).unwrap()),
+            "binding": case["bindingWire"], "servingAdminKey": pubhex(&account.admin),
+            "capabilities": ["mesh-v1"],
+        })
+    };
+    let log_entry = |digest: String| RelayLogBody::BoxRegister {
+        name_hash: rm::name_hash(pod).unwrap(),
+        box_pub: pub_hex.into(),
+        reg_gen: 1,
+        stk_binding_digest: Some(digest),
+    };
+    let hub = w.node(IDS[0]).r().hub_addr;
+    let send_hello = |hello: Value| async move {
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{hub}/tunnel"))
+            .await
+            .unwrap();
+        let frame = Frame::new(0, FRAME_HELLO, hello.to_string().into_bytes());
+        ws.send(Message::Binary(frame::encode_frame(&frame).unwrap().into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+    };
+
+    w.com.account(&account);
+    w.com.append(log_entry("00".repeat(32)));
+    synced(&w).await;
+    let ack = |message| {
+        let Message::Binary(bytes) = message else {
+            panic!("expected a HELLO_ACK frame")
+        };
+        let mut decoder = FrameDecoder::new(TypeSet::V1, 8 << 20);
+        decoder.push(&bytes).unwrap();
+        let frame = decoder.next_frame().unwrap().unwrap();
+        assert_eq!(frame.frame_type, FRAME_HELLO_ACK);
+        payload::parse_hello_ack(&frame.payload).unwrap()
+    };
+    let wrong = ack(send_hello(make_hello()).await);
+    assert!(!wrong.ok);
+    assert!(wrong.reason.unwrap().contains("hello-binding"));
+    w.com
+        .append(log_entry(case["digestHex"].as_str().unwrap().into()));
+    synced(&w).await;
+    let classical = ack(send_hello(hello_json(&account, pod, &stk, &BoxOpts::default())).await);
+    assert!(!classical.ok);
+    assert_eq!(classical.reason.as_deref(), Some("hybrid-required"));
+    assert!(ack(send_hello(make_hello()).await).ok);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_unrevoked_box_serves_again_at_its_new_reg_gen_until_revoked_again() {
     let w = world(Tune::default()).await;
@@ -1172,6 +1256,7 @@ async fn an_unrevoked_box_serves_again_at_its_new_reg_gen_until_revoked_again() 
         name_hash: rm::name_hash(&pod).unwrap(),
         box_pub: pubhex(&stk),
         reg_gen: g,
+        stk_binding_digest: None,
     };
     let revoke = |g: u64| RelayLogBody::BoxRevoke {
         box_pub: pubhex(&stk),

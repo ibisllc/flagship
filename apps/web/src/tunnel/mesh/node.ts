@@ -429,6 +429,11 @@ export class MeshNode {
         if (presented && toHex(presented) !== reg.boxPub) return presented;
         return fromHex(reg.boxPub);
       },
+      bindingLookup: async (serverId: string) => {
+        const s = state();
+        const reg = relayLogBox(s, serverId.toLowerCase());
+        return reg && (s.revokedBoxes.get(reg.boxPub) ?? 0) < reg.regGen ? reg.stkBindingDigest ?? null : null;
+      },
       irkLookup: (u: string): Uint8Array | null => {
         const a = authority(u);
         return a ? fromHex(a.irkPub) : null;

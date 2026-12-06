@@ -73,6 +73,28 @@ impl Directory for LogDirectory {
         })
     }
 
+    fn stk_binding_digest<'a>(&'a self, server_id: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move {
+            let name = server_id.to_ascii_lowercase();
+            self.0
+                .with_state(|state| {
+                    let reg = relay_log_box(&state.log, &name)?;
+                    if state
+                        .log
+                        .revoked_boxes
+                        .get(&reg.box_pub)
+                        .copied()
+                        .unwrap_or(0)
+                        >= reg.reg_gen
+                    {
+                        return None;
+                    }
+                    reg.stk_binding_digest.clone()
+                })
+                .flatten()
+        })
+    }
+
     fn retired<'a>(&'a self, pod: &'a str, stk: &'a str) -> BoxFut<'a, bool> {
         Box::pin(async move {
             let name = pod.to_ascii_lowercase();

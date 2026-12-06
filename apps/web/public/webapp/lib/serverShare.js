@@ -258,7 +258,7 @@ export async function sealShareJson(key, aad, plaintext, nonce) {
 /** Parsed JSON. Rejects on a wrong key, wrong AAD or tampered ciphertext. */
 export async function openShareJson(key, aad, sealedHex) {
   const k = await gcmKey(key);
-  if (typeof sealedHex !== "string" || !/^([0-9a-f]{2})+$/.test(sealedHex)) {
+  if (typeof sealedHex !== "string" || sealedHex.length > 65_536 || !/^([0-9a-f]{2})+$/.test(sealedHex)) {
     throw new Error("server-share: sealed payload must be hex");
   }
   const buf = fromHex(sealedHex);

@@ -666,7 +666,7 @@ export interface SignedRelayLogEntry {
 
 /** The typed meaning of an entry's fields. */
 export type RelayLogBody =
-  | { kind: "box-register"; nameHash: string; boxPub: string; regGen: number }
+  | { kind: "box-register"; nameHash: string; boxPub: string; regGen: number; stkBindingDigest?: string }
   | { kind: "box-revoke"; boxPub: string; regGen: number }
   | { kind: "account-authority"; accountHash: string; adminRootPub: string | null; irkPub: string; authorityGen: number }
   | { kind: "policy-head"; boxPub: string; regGen: number; policyGen: number; policySha256: string }
@@ -691,7 +691,7 @@ export function makeRelayLogEntry(sequence: number, at: number, b: RelayLogBody)
   let e: RelayLogEntry;
   switch (b.kind) {
     case "box-register":
-      e = row(b.nameHash, b.boxPub, String(b.regGen));
+      e = row(b.nameHash, b.boxPub, String(b.regGen), b.stkBindingDigest);
       break;
     case "box-revoke":
       e = row(b.boxPub, String(b.regGen));
@@ -731,8 +731,11 @@ export function parseRelayLogEntry(e: RelayLogEntry): RelayLogBody {
     case "box-register":
       hexField("f1 nameHash", e.f1);
       hexField("f2 boxPub", e.f2);
-      empty("f4", e.f4);
-      return { kind: e.kind, nameHash: e.f1, boxPub: e.f2, regGen: decimal("f3 regGen", e.f3, 1) };
+      if (e.f4) hexField("f4 stkBindingDigest", e.f4);
+      return {
+        kind: e.kind, nameHash: e.f1, boxPub: e.f2, regGen: decimal("f3 regGen", e.f3, 1),
+        ...(e.f4 ? { stkBindingDigest: e.f4 } : {}),
+      };
     case "box-revoke":
       hexField("f1 boxPub", e.f1);
       empty("f3", e.f3);
@@ -1033,6 +1036,7 @@ export function verifyRelayLogEntry(servicesApex: string, e: RelayLogEntry, sigH
 
 export interface RelayLogBox {
   boxPub: string;
+  stkBindingDigest?: string;
   regGen: number;
   /** The `box-register` entry's sequence. */
   sequence: number;
@@ -1133,7 +1137,10 @@ function applyBody(next: RelayLogState, b: RelayLogBody, seq: number): void {
       if (had && had.boxPub !== b.boxPub && next.boxNames.get(had.boxPub) === b.nameHash) next.boxNames.delete(had.boxPub);
       const oldName = next.boxNames.get(b.boxPub);
       if (oldName !== undefined && oldName !== b.nameHash) next.boxesByName.delete(oldName);
-      next.boxesByName.set(b.nameHash, { boxPub: b.boxPub, regGen: b.regGen, sequence: seq });
+      next.boxesByName.set(b.nameHash, {
+        boxPub: b.boxPub, regGen: b.regGen, sequence: seq,
+        ...(b.stkBindingDigest ? { stkBindingDigest: b.stkBindingDigest } : {}),
+      });
       next.boxNames.set(b.boxPub, b.nameHash);
       return;
     }

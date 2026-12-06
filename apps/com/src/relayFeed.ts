@@ -29,6 +29,7 @@ import {
   RELAY_LOG_ZERO_TIP,
   relayLogEntryHash,
   signRelayLogEntry,
+  tunnelBindingDigestHex,
   type RelayLogEntry,
   type RelayLogHead,
   type RelayLogKind,
@@ -144,6 +145,9 @@ async function completeRow(r: LogRow): Promise<RelayLogEntry> {
     if (r.kind === "box-register") f1 = nameHash(r.src ?? "");
     else if (r.kind === "account-authority" || r.kind === "cert-revoke") f1 = accountHash(r.account ?? "");
     else throw new Error(`${r.kind} needs f1`);
+  }
+  if (r.kind === "box-register" && f4?.length === 3904) {
+    f4 = tunnelBindingDigestHex(f4);
   }
   if (f4 === null) {
     if (r.kind !== "policy-head") throw new Error(`${r.kind} needs f4`);
