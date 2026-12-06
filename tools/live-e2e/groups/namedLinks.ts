@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import { signUninstallService, signVoiciNameOrder, type ServerOrder, type UninstallServiceRequest, type VoiciNameOrder } from "@flagship/protocol";
 import { depositCgk, waitGossiping } from "../lib/cgk.js";
+import { setServerOrder, waitJoined } from "../lib/accountHistory.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, SERVICES, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { installWhoami } from "./gating.js";
@@ -139,12 +140,10 @@ export const namedLinks: Group = {
       throw new Error(`${what}: not within ${Math.round(ms / 1000)} s`);
     };
     await rec.check("home leads in the server order and the canonical address serves", async () => {
-      const [k1, k2] = [await stkOf(b1.fqdn), await stkOf(b2.fqdn)];
-      const draft: ServerOrder = { user: A.username, stks: [k1, k2], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
-      // Strict from genesis (B-1): hybrid, with each sibling's PQ key id, or the boxes drop each other.
-      const body = await hybridServerOrder(A, draft, [{ fqdn: b1.fqdn, stk: k1 }, { fqdn: b2.fqdn, stk: k2 }]);
-      const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, body);
-      assert(r.status === 200, `order ${r.status}: ${short(r.text)}`);
+      await waitJoined(A, b1.fqdn);
+      await waitJoined(A, b2.fqdn);
+      const ord = await setServerOrder(A, [b1, b2], [b1.fqdn, b2.fqdn]);
+      for (const r of ord.results) assert(r.status === 200, `${r.box.serverName} order ${r.status}: ${r.text}`);
       await until("canonical address", serves, 6 * 60_000);
       return "200";
     });

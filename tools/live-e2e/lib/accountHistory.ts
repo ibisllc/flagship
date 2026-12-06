@@ -137,3 +137,33 @@ export async function sendCommand(acct: Account, box: Box, op: string, payload: 
   );
   return postJson(`https://${box.fqdn}/api/commands`, { command, ...(attachment ? { attachment } : {}) }, {}, 120_000);
 }
+
+/**
+ * The owner's server order (§29.5 `server.order`, an account op): one command naming the account's servers by id in
+ * `domains` order, handed to every box in `boxes` (each adopts it through its command gate; the boxes also pass it on).
+ */
+export async function setServerOrder(acct: Account, boxes: Box[], domains: string[]): Promise<{ issuedAt: number; results: Array<{ box: Box; status: number; text: string }> }> {
+  const signer = adminCredential(acct);
+  const h = await readHistory(acct);
+  const order = domains.map((d) => {
+    const e = h.head.body.servers.find((s) => s.domain === d);
+    assert(e, `${d} has not joined the account yet`);
+    return e.serverId;
+  });
+  const now = Date.now();
+  const command: Command = signCommand(
+    {
+      v: 1, op: "server.order", accountId: h.accountId, serverId: "*", signer: signer.credId, authVersion: h.head.body.version,
+      stateHash: h.head.stateHash, payload: { order, opId: commandOpId(now) }, nonce: bytesToHex(randomBytes(16)),
+      issuedAt: now, expiresAt: now + 600_000,
+    },
+    signer.secrets.edSeed,
+    signer.secrets.mldsaSeed,
+  );
+  const results: Array<{ box: Box; status: number; text: string }> = [];
+  for (const box of boxes) {
+    const r = await postJson(`https://${box.fqdn}/api/commands`, { command }, {}, 120_000);
+    results.push({ box, status: r.status, text: short(r.text) });
+  }
+  return { issuedAt: now, results };
+}
