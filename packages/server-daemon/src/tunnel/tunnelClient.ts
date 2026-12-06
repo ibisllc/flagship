@@ -170,7 +170,7 @@ export interface TunnelClientOptions {
    */
   getEntitlements?: () => EntitlementBundle | Promise<EntitlementBundle>;
   /**
-   * The hybrid hello (pq-suites.md §35). While `ready()` is true (`.com` holds the STK's hybrid binding and keyd signs
+   * The hybrid hello (pq-suites.md §36). While `ready()` is true (`.com` holds the STK's hybrid binding and keyd signs
    * with both keys) the HELLO is version 3: no certificates, one statement signed by the STK's two keys. Otherwise the
    * version 2 hello from `getEntitlements` is sent, as before.
    */

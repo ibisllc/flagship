@@ -1,5 +1,5 @@
 /**
- * The tunnel hello, version 3 (pq-suites.md §35, Q01 P34, closes D13's hello).
+ * The tunnel hello, version 3 (pq-suites.md §36, Q01 P34, closes D13's hello).
  *
  * A box proves at the relay that it is the server `.com` registered under a name. v2 did that with an Ed25519
  * signature by the STK and two IRK-signed certificates (RootEntitlement, ServiceEntitlement). v3 drops the

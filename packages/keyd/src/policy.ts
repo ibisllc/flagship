@@ -107,7 +107,7 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/box-claim-receipt/v1",
   // The server join (pq-suites.md §28.12): the box signs its own `server-join` hop. Hybrid only, the "server" role only.
   "flagship/server-join/v1",
-  // The tunnel hello (pq-suites.md §35): the box proves at the relay that it is the server `.com` registered. Hybrid only.
+  // The tunnel hello (pq-suites.md §36): the box proves at the relay that it is the server `.com` registered. Hybrid only.
   "flagship/tunnel-hello/v3",
   // Older peer-backup messages that predate the tag convention.
   "pb-put",

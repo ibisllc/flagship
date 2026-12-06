@@ -333,7 +333,7 @@ export async function handleServerLookup(
   const reg = await deps.servers.get(serverDomain);
   if (!reg) return notFound("unknown server");
   // What `.com` commits to for the server's hybrid STK key: the SHA-256 of the ML-DSA key of its verified `box-stk`
-  // binding (pq-suites.md §35). The hello carries the binding; the relay accepts it only for this key.
+  // binding (pq-suites.md §36). The hello carries the binding; the relay accepts it only for this key.
   let stkBindingDigest: string | null = null;
   if (deps.pqTrust && !reg.revokedAt) {
     const rec = await deps.pqTrust.getBinding("box-stk", reg.serverDomain.toLowerCase());

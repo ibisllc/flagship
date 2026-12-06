@@ -150,7 +150,7 @@ export interface TunnelHubOptions {
   authLookup?: TunnelAuthLookup;
   /**
    * What `.com` (or the relay log) commits to for a server's hybrid STK key: the SHA-256 of its ML-DSA public key, hex
-   * (pq-suites.md §35). A version 3 hello carries its binding and is accepted only when that key is the committed one;
+   * (pq-suites.md §36). A version 3 hello carries its binding and is accepted only when that key is the committed one;
    * once a server has a commitment, its version 2 hello is refused (`hybrid-required`). `null` means none on file.
    * Without this lookup version 3 is refused and version 2 behaves as before.
    */
@@ -1222,7 +1222,7 @@ async function authenticateHello(
     return { ok: false, reason: "HELLO issuedAt is stale or in the future", closeCode: 1008 };
   }
   if (hello.v3) return authenticateHelloV3(hello, hello.v3, opts, now);
-  // Downgrade rule (pq-suites.md §35): a server whose hybrid binding `.com` holds speaks version 3 only.
+  // Downgrade rule (pq-suites.md §36): a server whose hybrid binding `.com` holds speaks version 3 only.
   if (opts.bindingLookup && (await opts.bindingLookup(hello.serverId.toLowerCase()))) {
     return { ok: false, reason: "hybrid-required", closeCode: 1008 };
   }

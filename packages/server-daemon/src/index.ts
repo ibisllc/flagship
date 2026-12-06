@@ -1632,7 +1632,7 @@ async function main(): Promise<void> {
   const stkHybridRef: { current: ((msg: Uint8Array) => Uint8Array) | null } = { current: null };
   // The box's side of the PQ session (pqChannel.ts): its verified STK binding and keyd's signer.
   const stkPqIdentityRef: { current: PqSessionIdentity | null } = { current: null };
-  // The same binding as it travels: the hybrid tunnel hello carries it (pq-suites.md §35).
+  // The same binding as it travels: the hybrid tunnel hello carries it (pq-suites.md §36).
   const stkBindingWireRef: { current: unknown } = { current: null };
   if (env.controlPlaneBaseUrl) {
     const base = env.controlPlaneBaseUrl;

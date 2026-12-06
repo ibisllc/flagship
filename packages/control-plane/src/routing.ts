@@ -78,7 +78,7 @@ export interface RoutingDeps {
   apex?: string;
   freshnessMs?: number;
   now?: () => number;
-  /** The account's authorization state, for `com.rck-register` commands (pq-suites.md §35). */
+  /** The account's authorization state, for `com.rck-register` commands (pq-suites.md §36). */
   authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
   /** Refuse the pre-0.5 IRK/admin-root signed request on a real account (a demo account keeps it). */
   requireCommand?: boolean;

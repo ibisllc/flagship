@@ -113,7 +113,7 @@ fn grant_of(wire: &Value) -> Option<ServiceGrant> {
 }
 
 impl<D: Directory> DirectoryAuthority<D> {
-    /// Hello v3 (pq-suites.md §35): the registered STK, its committed binding and a hybrid signature; no entitlements.
+    /// Hello v3 (pq-suites.md §36): the registered STK, its committed binding and a hybrid signature; no entitlements.
     async fn check_v3(&self, h: &ParsedHello, v3: &HelloV3, now_ms: f64) -> Result<Vec<usize>, AuthFailure> {
         let refuse = |why: &str| fail(why, 1008);
         let id = h.server_id.to_ascii_lowercase();

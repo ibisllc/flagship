@@ -76,7 +76,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/box-claim-receipt/v1",
     // The server join (pq-suites.md §28.12): hybrid only, the "server" role only.
     "flagship/server-join/v1",
-    // The tunnel hello (pq-suites.md §35): hybrid only, this box's own key.
+    // The tunnel hello (pq-suites.md §36): hybrid only, this box's own key.
     "flagship/tunnel-hello/v3",
     "pb-put",
     "pb-resp",

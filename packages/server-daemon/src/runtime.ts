@@ -286,7 +286,7 @@ export interface DaemonRuntimeOptions {
    */
   entitlements?: () => import("./tunnel/tunnelClient.js").EntitlementBundle | Promise<import("./tunnel/tunnelClient.js").EntitlementBundle>;
   /**
-   * The hybrid tunnel hello (pq-suites.md §35): sent instead of the certificates while `ready()` holds. With it
+   * The hybrid tunnel hello (pq-suites.md §36): sent instead of the certificates while `ready()` holds. With it
    * `entitlements` is only the fallback for a relay that predates version 3.
    */
   hybridHello?: import("./tunnel/tunnelClient.js").TunnelClientOptions["hybridHello"];

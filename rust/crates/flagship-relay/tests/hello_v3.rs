@@ -4,7 +4,7 @@
     clippy::indexing_slicing,
     clippy::panic
 )]
-//! Hello v3 at the relay (pq-suites.md §35): the registered STK, its committed binding digest and a hybrid signature.
+//! Hello v3 at the relay (pq-suites.md §36): the registered STK, its committed binding digest and a hybrid signature.
 //! The valid hello is the first case of packages/protocol/test-vectors/tunnel-hello-v3.
 
 use std::collections::HashSet;

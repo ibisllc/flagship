@@ -137,7 +137,7 @@ describe("daemon-status through the gate", () => {
   });
 });
 
-describe("/api/server/by-domain/:host stkBindingDigest (pq-suites.md §35)", () => {
+describe("/api/server/by-domain/:host stkBindingDigest (pq-suites.md §36)", () => {
   it("commits to the ML-DSA key of a verified binding, and to nothing without one or once revoked", async () => {
     const w = await world();
     const deps = { authCodes: w.storage.authCodes, servers: w.storage.servers, pqTrust: w.storage.pqTrust, now: () => T };

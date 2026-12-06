@@ -1,4 +1,4 @@
-//! The hybrid tunnel hello (`packages/protocol/src/tunnelHelloV3.ts`, pq-suites.md §35).
+//! The hybrid tunnel hello (`packages/protocol/src/tunnelHelloV3.ts`, pq-suites.md §36).
 //!
 //! A box proves at the relay that it is the server `.com` registered under a name, with one fresh statement signed by
 //! both halves of its STK (hybrid only). Same order of checks and same codes as the TypeScript port.

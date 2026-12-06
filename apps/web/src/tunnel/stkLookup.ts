@@ -55,7 +55,7 @@ export function comStkLookup(opts: StkLookupOptions): TunnelAuthLookup {
 
 /**
  * The commitment `.com` holds for a server's hybrid STK key (`stkBindingDigest`: SHA-256 of its ML-DSA public key,
- * pq-suites.md §35), for the hybrid tunnel hello and its downgrade rule. Cached for `ttlMs`; "none on file" only for a
+ * pq-suites.md §36), for the hybrid tunnel hello and its downgrade rule. Cached for `ttlMs`; "none on file" only for a
  * few seconds, so a box that has just published its binding is not turned away for minutes. A `.com` that cannot be
  * reached answers `null`: a v3 hello then fails closed, and a v2 hello keeps its old behaviour.
  */

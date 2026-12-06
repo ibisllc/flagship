@@ -109,7 +109,7 @@ afterEach(async () => {
   app = null;
 });
 
-describe("tunnel hub: the hybrid hello (pq-suites.md §35)", () => {
+describe("tunnel hub: the hybrid hello (pq-suites.md §36)", () => {
   it("registers a box that proves itself with both STK keys, with no certificates", async () => {
     const { port, registry } = await start(lookups(DIGEST));
     expect((await hello(port, v3())).ok).toBe(true);

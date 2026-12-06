@@ -8,7 +8,7 @@ const ROOT = resolve(__dirname, "../../..");
 const V = JSON.parse(readFileSync(resolve(__dirname, "../test-vectors/tunnel-hello-v3/vectors.json"), "utf8"));
 const unhex = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 
-describe("hybrid tunnel hello (tunnelHelloV3.ts, pq-suites.md §35)", () => {
+describe("hybrid tunnel hello (tunnelHelloV3.ts, pq-suites.md §36)", () => {
   it("the file is what the generator writes", () => {
     execFileSync("npx", ["tsx", resolve(ROOT, "tools/tunnel-hello-vectors.ts"), "--check"], { cwd: ROOT });
   });
