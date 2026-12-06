@@ -2874,11 +2874,26 @@ network before the gate (`refuseRescueOffLan`). Every open session is an Activit
 signing credential's id prefix) and an alert to the admin devices, so the owner sees it at reconnect; so is every
 offline control, and refusals (throttled to one a ten seconds). `server.offline-control` binds to the open session by the
 same `helloDigest` and is run once by the gate; `target` is the app's service id for an app action and the server's own
-domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the 24-hour cooling of
-a newly granted admin device (the account history records no time a credential became an admin, and the order is `-`),
-the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
+domain for a server action (`offline-order-refused` otherwise). **What is gone and not replaced:** the offline delivery of device revocations and admin-root rotations over `/api/rescue/revoke` and
 `/api/rescue/admin-root-rotation` (a box adopts account-history hops only under a head receipt, §28.5, so a phone cannot
 hand one over without `.com`). Both are listed for the reviewer in the P29c report.
+
+**[P36 step 1, rescue follow-ups as built (2026-12-06)]** *Cooling.* The 24-hour cooling of a newly enrolled admin is back,
+counted on the box and from nothing a signer or `.com` says: `CredentialFirstSeen` (`rescue/firstSeen.ts`,
+`<dataDir>/rescue-first-seen.json`) stamps each credential the first time the box's accepted head lists it (every head
+the holder adopts, the head held at start, and a lookup at rescue time as a backstop) and forgets one the head drops (a
+credential re-enrolled cools again). `executeRescue` refuses a signer first seen less than 24 h ago, or never seen, with
+`admin-cooling` (403), after the gate verified the command, so the refusal is recorded like any executor refusal. A box with no
+record (new, upgraded, or a damaged file set aside) counts every credential as first seen now: rescue waits one cooling
+period, which fails safe; the first 24 h after an update cannot rescue. The stamp uses `trustedNow()`. *History.* A phone
+whose copy of the account lags the box head met `signer-stale-state` and had no way to catch up offline.
+`POST /api/rescue/history {exchange, after, sig}` (no session yet) returns up to 64 entries of the box's accepted chain
+above `after`, with `headVersion` and `more`. It answers only a credential of the head (any kind, unexpired): `sig` is that
+credential's hybrid signature, purpose `flagship/rescue-history/v1`, over `flagship/rescue-history/v1|<helloDigest>|<after>`,
+bound to a hello the box issued, unexpired, on its current certificate, and spending nothing (the same hello then opens the
+session). A stranger on the network learns nothing about the account. The phone replays the entries it lacks through its own
+chain verification, signs the command against the new head, and opens the session. Phones (P19/P20 for iOS/Android) do not
+call it yet.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`
@@ -4409,3 +4424,22 @@ The Rust mesh `LogDirectory` has no digest source (needs a `box-binding` relay-l
 is refused in mesh mode and v2 stays. Relay mesh links and the feed seal on X-Wing and hybrid relay blessings (D14) wait on B-8
 and belong with P37. The webapp, iOS and Android still send the IRK-signed `auth-code/issue` and `register-rck`
 (`create-server.js`, `FlagshipServerClient.swift`, `FlagshipServerClient.kt`), so `COM_REQUIRE_COMMAND_AUTH` stays off.
+
+## 31. Box-to-box (Q01 P36, built 2026-12-06)
+
+**B-17, peer-backup mail.** `flagship/pb-mail/v2` (`peerBackupMail.ts`): `0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM`, keys
+`HKDF(X-Wing.Encaps(holder key).ss, salt = mailboxId, "flagship/pb-mail/v2|req" / "|resp")`; the holder's `xPub` is the
+1216-byte X-Wing key (2432 hex in the checkin, the PIK bind and the directory) and its secret a 32-byte seed. Version 1
+is refused. The PIK binding of the holder's key and the checkin signature stay Ed25519 (a pool identity, not an
+account credential; named for the reviewer). A holder and an owner on different releases cannot mail each other; bricks stay
+and placement repairs as holders re-check in.
+
+**B-19, key exchange.** A box offers another Flagship machine only `X25519MLKEM768` (`PEER_ECDH_CURVE`,
+`outboundNet.ts`): the tunnel to the relay, sibling connections, the app-sync stream, peer calls (access sync, gossip, app-sync
+peer), the LAN-direct copy fetch. A peer that cannot do it fails the handshake; there is no classical fallback and no opt-out
+(through an outbound proxy the curve still applies: `ecdhCurve` is passed to the TLS wrap). Everything that is not a Flagship
+machine (AI providers, registries) keeps Node's defaults. Listeners stay mixed: browsers and visitors share :443. A relay
+that does not offer the hybrid group refuses a box now: the Rust relay (rustls) and Node 24 do. **App-sync hello:** hybrid
+(Ed25519 + ML-DSA-65 under keyd's `flagship/app-sync-hello/v1`), checked against the caller's keys in the account's own head
+(`stkEd ‖ stkMldsa`), never `.com`'s directory; a box without the ML-DSA key cannot sync (it already could not be crowned).
+**Open (B-19b):** the app-copy hello and the `lan-hint` are still STK Ed25519.

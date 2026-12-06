@@ -369,6 +369,9 @@ function u(n: number, what: string): string {
   return String(n);
 }
 
+/** A holder's mail key on the wire: an X-Wing public key, 1216 bytes (Q01 P36, B-17). */
+export const PB_XPUB_HEX_LEN = 2432;
+
 function assertHex(s: string, len: number, what: string): void {
   if (typeof s !== "string" || s.length !== len || !/^[0-9a-f]*$/.test(s)) throw new Error(`${what} must be ${len / 2} bytes of lowercase hex`);
 }
@@ -386,7 +389,7 @@ export interface PbCheckin {
 export function canonicalPbCheckin(c: PbCheckin): Bytes {
   assertCanonicalField(c.serverDomain, "peer-backup", "serverDomain");
   assertHex(c.pikPubHex, 64, "pikPubHex");
-  assertHex(c.xPubHex, 64, "xPubHex");
+  assertHex(c.xPubHex, PB_XPUB_HEX_LEN, "xPubHex");
   return te.encode(
     [
       "flagship/pb-checkin/v1",
@@ -405,7 +408,7 @@ export function canonicalPbCheckin(c: PbCheckin): Bytes {
 export function canonicalPbPikBind(serverDomain: string, pikPubHex: string, xPubHex: string): Bytes {
   assertCanonicalField(serverDomain, "peer-backup", "serverDomain");
   assertHex(pikPubHex, 64, "pikPubHex");
-  assertHex(xPubHex, 64, "xPubHex");
+  assertHex(xPubHex, PB_XPUB_HEX_LEN, "xPubHex");
   return te.encode(`flagship/pb-pik-bind/v1|${serverDomain}|${pikPubHex}|${xPubHex}`);
 }
 

@@ -14,6 +14,8 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  // ---- rescue (Q01 P29c follow-up)
+  "flagship/rescue-history/v1": "vectors: server-daemon tests/rescue.test.ts (a signature for another `after`, a stranger's credential and no signature are each refused; the request spends no hello)",
   // ---- live app sync (docs/app-sync-and-failover.md)
   "flagship/app-sync/v1": "vectors: test-vectors/app-sync (field change, bad servers, separator); verified with authorizeSensitiveOrder like the app-copy order",
   // ---- marketplace (docs/marketplace.md)
@@ -231,7 +233,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/pb-brick-id/v1": "hash peer-backup brick id",
   "flagship/pb-brick/v1": "kdf peer-backup brick key",
   "flagship/pb-filler/v1": "kdf peer-backup filler",
-  "flagship/pb-mail/v1": "kdf peer-backup mailbox request/response keys",
+  "flagship/pb-mail/v2": "kdf peer-backup mailbox request/response keys (X-Wing)",
   "flagship/pb-mailbox/v1": "kdf peer-backup mailbox id",
   "flagship/pb-root/v1": "kdf peer-backup root",
   "flagship/pb-token/v1": "hash peer-backup token serial",

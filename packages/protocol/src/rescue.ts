@@ -26,6 +26,10 @@ import type { Bytes } from "./types.js";
 export const TAG_RESCUE_HELLO = "flagship/rescue-hello/v1";
 const TAG_RESCUE_DISCOVERY = "flagship/lan-discovery/v1";
 
+/** The purpose a phone's credential signs a history request under (Q01 P29c follow-up): one hello, one `after`. */
+export const TAG_RESCUE_HISTORY = "flagship/rescue-history/v1";
+export const rescueHistoryBytes = (helloDigest: string, after: number): Bytes => new TextEncoder().encode(`${TAG_RESCUE_HISTORY}|${helloDigest}|${after}`);
+
 /** A hello and the order that answers it are good for this long. */
 export const RESCUE_HELLO_TTL_MS = 2 * 60_000;
 const CLOCK_SKEW_MS = 2 * 60_000;

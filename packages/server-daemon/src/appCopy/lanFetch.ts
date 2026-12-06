@@ -6,6 +6,7 @@
  * source's LAN listener pipes it into the same TLS server the tunnel feeds.
  * Something else holding that address can't answer as the source.
  */
+import { PEER_ECDH_CURVE } from "../outboundProxy/outboundNet.js";
 import https from "node:https";
 import type { LookupFunction } from "node:net";
 import type { LanEndpoint } from "@flagship/protocol";
@@ -23,7 +24,7 @@ export type LanFetch = (
 export function makeLanFetch(o: { connectTimeoutMs?: number; idleTimeoutMs?: number; ca?: string } = {}): LanFetch {
   const connectTimeoutMs = o.connectTimeoutMs ?? 3_000;
   const idleTimeoutMs = o.idleTimeoutMs ?? 15_000;
-  const agent = new https.Agent({ keepAlive: true, maxSockets: 8, ...(o.ca ? { ca: o.ca } : {}) });
+  const agent = new https.Agent({ keepAlive: true, maxSockets: 8, ecdhCurve: PEER_ECDH_CURVE, ...(o.ca ? { ca: o.ca } : {}) });
   return (endpoint, url, init) =>
     new Promise<Response>((resolve, reject) => {
       const u = new URL(url);

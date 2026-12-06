@@ -78,6 +78,7 @@ export function commandStatus(r: BoxCommandResult | { ok: false; code: string })
     case "mixed-credential":
     case "signature-missing":
     case "wrong-server":
+    case "admin-cooling":
       return 403;
     default:
       return 400;

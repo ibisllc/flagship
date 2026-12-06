@@ -116,8 +116,7 @@ export interface WebSocketFactory {
 
 export const defaultWebSocketFactory: WebSocketFactory = Object.assign(
   ((url: string) => {
-    const agent = outboundNet.agentFor(url);
-    const ws = new WebSocket(url, agent ? { agent } : {}) as unknown as TunnelWebSocketLike;
+    const ws = new WebSocket(url, outboundNet.peerWsOptions(url)) as unknown as TunnelWebSocketLike;
     ws.binaryType = "arraybuffer";
     return ws;
   }) as (url: string) => TunnelWebSocketLike,

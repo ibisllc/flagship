@@ -35,6 +35,7 @@
  * ending) makes every server but the lead one drop its list and take the
  * leader's.
  */
+import { outboundNet } from "./outboundProxy/outboundNet.js";
 import { createHash, createHmac } from "node:crypto";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
@@ -178,7 +179,7 @@ export interface AccessSync {
 export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
   const now = opts.now ?? (() => Date.now());
   const log = opts.log ?? (() => {});
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = opts.fetchImpl ?? outboundNet.peerFetch;
   const baseUrl = opts.baseUrl ?? ((f: string) => `https://${f}`);
   const scope = (ref: string): AccessScope => opts.scopes?.scope(ref) ?? opts.scope?.(ref) ?? "account";
   const epochOf = (ref: string): string => opts.scopes?.epoch(ref) ?? "0:account";

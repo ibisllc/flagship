@@ -283,8 +283,7 @@ export function startPersistentSiblingClient(
 }
 
 function defaultWsFactory(url: string): WsLike {
-  const agent = outboundNet.agentFor(url);
-  const ws = new WebSocket(url, agent ? { agent } : {});
+  const ws = new WebSocket(url, outboundNet.peerWsOptions(url));
   return ws as unknown as WsLike;
 }
 

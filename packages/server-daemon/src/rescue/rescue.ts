@@ -5,6 +5,7 @@
  *   POST /api/rescue/hello    {clientNonce}                         -> the box's STK-signed hello (+ its hybrid half), without
  *                                                                     the server's name: the phone knows it and puts it back
  *   POST /api/rescue/session  {command, exchange}                   -> {token, expiresAt}
+ *   POST /api/rescue/history  {exchange, after, sig}                -> a page of the accepted account history
  *   GET  /api/rescue/server                                         -> status and the apps, with their state
  *   POST /api/rescue/control  {command}                             -> start/stop/restart an app, restart/shut down
  *   ...  /api/rescue/archive/<route>                                -> the backup routes below
@@ -30,6 +31,7 @@ import {
   RESCUE_HELLO_TTL_MS,
   rescueHelloCanonicalBytes,
   rescueHelloDigest,
+  rescueHistoryBytes,
   signRescueHello,
   type Bytes,
   type Command,
@@ -42,6 +44,8 @@ import { ARCHIVE_PATH } from "../serverArchive/service.js";
 
 export const RESCUE_PATH = "/api/rescue";
 export const RESCUE_SESSION_TTL_MS = 60 * 60_000;
+export const RESCUE_ADMIN_COOLING_MS = 24 * 3600_000;
+const HISTORY_PAGE = 64;
 /** The offline actions of `server.offline-control` (pq-suites.md §29.5). */
 export type OfflineControlAction = "app-start" | "app-stop" | "app-restart" | "server-restart" | "server-shutdown";
 
@@ -83,6 +87,16 @@ export interface RescueDeps {
    * on the box's last confirmed head with no fresh receipt, and runs its executor (below) at most once.
    */
   submit: (command: unknown) => Promise<{ ok: true; alreadyDone: boolean; state: "done" | "failed"; reason?: string } | { ok: false; code: string; detail?: string }>;
+  /**
+   * When this box first saw a credential in its accepted head (`CredentialFirstSeen`). A signer first seen less than
+   * `RESCUE_COOLING_MS` ago, or not seen at all, may not open a session: the account history carries no time a
+   * credential became an admin, so a newly enrolled admin waits out its cooling on the box's own clock.
+   */
+  firstSeenAt?: ((credentialId: string) => number | null) | null;
+  /** The accepted account history from entry `after` on (a page), for a phone whose copy lags the box head. */
+  history?: ((after: number, limit: number) => { headVersion: number; after: number; entries: unknown[]; more: boolean } | null) | null;
+  /** Whether `sig` is a signature by a credential of the box's head (any kind, unexpired) over `payload`. */
+  verifyRequester?: ((payload: Bytes, sig: unknown) => boolean) | null;
   /** The backup routes (serverArchive.handle). */
   archive: {
     handle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
@@ -262,6 +276,12 @@ export function buildRescue(deps: RescueDeps) {
     const p = pending.get(digest);
     if (!p) throw new CommandEffectError("rescue-refused", "no hello of this server is waiting for that command");
     const { exchange } = p;
+    if (deps.firstSeenAt) {
+      const first = deps.firstSeenAt(cmd.signer);
+      if (first === null || now() - first < RESCUE_ADMIN_COOLING_MS) {
+        throw new CommandEffectError("admin-cooling", "this admin device was added to the account too recently to open a rescue session on this server");
+      }
+    }
     if (spentNonces.has(exchange.boxNonce)) throw new CommandEffectError("rescue-refused", "already used nonce");
     if (sessions.size >= MAX_SESSIONS) {
       const oldest = [...sessions.entries()].sort((a, c) => a[1].exp - c[1].exp)[0];
@@ -345,6 +365,42 @@ export function buildRescue(deps: RescueDeps) {
     return json(status, { error: `the order was refused: ${why}`, code: "offline-order-refused", ...(reason ? { reason } : {}) });
   }
 
+  /**
+   * `POST /api/rescue/history {exchange, after, sig}`: a page of the box's accepted account history, for a phone whose
+   * copy lags the box head (it would meet `signer-stale-state` otherwise). It is asked BEFORE a session exists, so it
+   * answers only a credential of the account: `sig` is that credential's signature over
+   * `flagship/rescue-history/v1|<helloDigest>|<after>`, bound to a hello this box issued a moment ago (not spent: the
+   * same hello still opens the session). A stranger on the network gets nothing about the account.
+   */
+  function history(req: HttpRequest): HttpResponse {
+    if (!deps.history || !deps.verifyRequester) return err(503, "this server holds no account history", "history-unavailable");
+    let b: { exchange?: { clientNonce?: unknown; boxNonce?: unknown; issuedAt?: unknown }; after?: unknown; sig?: unknown };
+    try {
+      b = JSON.parse(req.body.toString("utf8")) as typeof b;
+    } catch {
+      return err(400, "invalid json");
+    }
+    const x = b.exchange;
+    if (!x || typeof x.clientNonce !== "string" || typeof x.boxNonce !== "string" || typeof x.issuedAt !== "number") return refuse("malformed request", 400);
+    if (typeof b.after !== "number" || !Number.isSafeInteger(b.after) || b.after < 0) return refuse("after must be a whole number", 400);
+    const issuedAt = /^[0-9a-f]{32}$/.test(x.clientNonce) && /^[0-9a-f]{32}$/.test(x.boxNonce) ? issuedAtOf(x.boxNonce, x.clientNonce) : null;
+    if (issuedAt === null) return refuse("not a nonce this server issued for this hello");
+    if (issuedAt > now() + NONCE_FUTURE_SLACK_MS || now() - issuedAt > RESCUE_HELLO_TTL_MS) return refuse("the hello is too old");
+    const cert = deps.certSha256();
+    if (!cert) return refuse("another certificate");
+    if (!Number.isSafeInteger(x.issuedAt) || Math.abs(now() - x.issuedAt) > RESCUE_HELLO_TTL_MS) return refuse("stale");
+    const digest = rescueHelloDigest({ serverDomain: deps.serverFqdn, clientNonce: x.clientNonce, boxNonce: x.boxNonce, certSha256: cert, issuedAt: x.issuedAt });
+    let ok = false;
+    try {
+      ok = deps.verifyRequester(rescueHistoryBytes(digest, b.after), b.sig);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return refuse("the request is not signed by a device of this account", 403, "rescue-refused", "signer-unknown");
+    const page = deps.history(b.after, HISTORY_PAGE);
+    return page ? json(200, page) : err(503, "this server holds no account history", "history-unavailable");
+  }
+
   function tokenOf(req: HttpRequest): string | null {
     const h = req.headers["x-flagship-rescue"] ?? req.headers["X-Flagship-Rescue"];
     return typeof h === "string" && /^[0-9a-f]{64}$/.test(h) ? h : null;
@@ -392,6 +448,7 @@ export function buildRescue(deps: RescueDeps) {
       const rest = path.slice(RESCUE_PATH.length).replace(/^\//, "");
       if (method === "POST" && rest === "hello") return hello(req);
       if (method === "POST" && rest === "session") return session(req);
+      if (method === "POST" && rest === "history") return history(req);
       const row = authed(req);
       if (!row) return err(401, "open a rescue session first", "rescue-session-required");
       if (method === "GET" && rest === "server") return server(row);

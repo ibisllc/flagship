@@ -143,11 +143,11 @@ Key establishment is hybrid wherever the client offers it.
 |---|---|---|---|---|---|---|---|---|
 | E1 | Disk unlock | D8, D9, D10, D11 | see rows | see rows | LUKS2 AES (sym) | hybrid (D8, v2/v3) + classical (D11, v1) | — | **OPEN B-12b** |
 | E2 | Server backups `.flagship` file | box → owner, restore | — | AEAD | passcode slot (Argon2id) + account slot (UMK, sym) | sym | — | IMPL (sym) |
-| E3 | Peer backup bricks / mail | box ↔ box via relay mailbox | X25519 (`peerBackupMail.ts`) | — | bricks under PBK (sym) | bricks sym / mail classical | — | IMPL (bricks) / **OPEN B-17** (mail, box-only) |
+| E3 | Peer backup bricks / mail | box ↔ box via relay mailbox | X-Wing (`peerBackupMail.ts`, `flagship/pb-mail/v2`) | — | bricks under PBK (sym) | bricks sym / mail hybrid | — | **IMPL** (B-17; the PIK binding of the holder's key and the checkin stay Ed25519, the PIK being the holder's classical pool identity) |
 | E4 | Vault | box (writer) / owner → `.com` R2 | — | Ed25519 owner and writer keys (`vault.ts`) | archive keys (sym) | sym content / classical control | a forger can delete or list, not read | IMPL (content) / **OPEN B-18** (control) |
-| E5 | Live sync rows + files mirror (replication stream) | standby ↔ primary | box TLS (Node 24 client offers hybrid; ingress prefers it; not required) | STK Ed25519 hello + SCRAM | Postgres on LUKS | hybrid KEX in practice / classical hello | — | **OPEN B-19** (require hybrid KEX + hybrid hello; both ends Flagship) |
+| E5 | Live sync rows + files mirror (replication stream) | standby ↔ primary | box TLS, client offers `X25519MLKEM768` only (`PEER_ECDH_CURVE`) | STK hybrid hello (Ed25519 + ML-DSA-65, `flagship/app-sync-hello/v1`) + SCRAM | Postgres on LUKS | hybrid | — | **IMPL** (B-19) |
 | E6 | Access sync, gossip | box ↔ box | PQ session strict-only (`pqStrictGuard`); CGK MAC (sym) | hybrid strict-only | — | hybrid; strict from genesis (B-1); siblings need the hybrid server order | — | IMPL (B-1, 2026-12-04) |
-| E7 | App copy, LAN direct | box ↔ box | box TLS; relay under strict | STK-signed `lan-hint` | — | as E5 | — | OPEN B-19 |
+| E7 | App copy, LAN direct | box ↔ box | box TLS, client offers `X25519MLKEM768` only (`lanFetch.ts`, relay path as E5) | STK Ed25519 app-copy hello and `lan-hint` | — | hybrid KEX / **classical hello** | the hello and hint are short-lived and bound to the connection | KEX **IMPL**; signatures **OPEN B-19b** (hybrid app-copy hello via the head's keys, as E5; `lan-hint` hybrid) |
 | E8 | Overlay (QUIC) | box ↔ peer | QUIC with STK-vouched P-256 cert (outer) | inner box TLS + PQ session | — | inner as C3 | — | IMPL via inner (outer is path only) |
 | E9 | Rescue / offline control | phone ↔ box (LAN) | hybrid (`ver.rescue-hello`) | hybrid | — | hybrid | — | IMPL |
 | E10 | App secrets on the box | keyd SWK | — | — | AES-256-GCM (sym) | sym | depends on D7 | IMPL (sym) / D7 |
@@ -214,9 +214,9 @@ their compatibility paths are deleted rather than kept.
 | B-14 | ~~OHTTP HPKE X25519~~ | **Done 2026-12-06** (`0.5/q01-p35`): HPKE with the X-Wing KEM in TS gateway/client, Go helper, webapp, Swift, Kotlin; shared vectors; owner must mint a fresh `OHTTP_GATEWAY_KEYS` seed under a new key id | — |
 | B-15 | Push inner seal X25519 | X-Wing seal (fits the 4 KB APNs payload) | 2 days |
 | B-16 | Adapter / publisher signatures | hybrid, or keep the marketplace off (WITHHELD) | 2 days or a decision |
-| B-17 | Peer-backup mail X25519 (box ↔ box only) | X-Wing, vectors | 1 day |
+| B-17 | ~~Peer-backup mail X25519 (box ↔ box only)~~ | **Done 2026-12-06** (`0.5/q01-p36`): X-Wing mail, `pb-mail/v2`, v1 refused, vectors regenerated, holder key 1216 bytes on the wire | — |
 | B-18 | Vault owner/writer Ed25519 | hybrid keys and `.com` verify | 2 days |
-| B-19 | Box ↔ box TLS accepts classical key exchange; app-sync hello Ed25519 | `ecdhCurve: X25519MLKEM768` for Flagship peers (tunnel, sibling, sync), hybrid hello | 1-2 days |
+| B-19 | ~~Box ↔ box TLS accepts classical key exchange; app-sync hello Ed25519~~ | **Done 2026-12-06** (`0.5/q01-p36`): client side hybrid-only to the relay tunnel, siblings, sync stream and peer calls, gossip, LAN-direct copy; app-sync hello hybrid, verified against the head. Remaining (E7): the app-copy hello and the `lan-hint` are still STK Ed25519 (named in the P36 report); listeners stay mixed because browsers and `.services` visitors share :443 | — |
 | E-1 | Evidence: DTLS/TURNS on Safari, Firefox, iOS/Android libwebrtc; iOS 18-25 and Android TLS groups toward a box | probes on devices | 1 day with devices |
 
 ## Downgrade paths (§13.4)
