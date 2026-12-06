@@ -4966,8 +4966,12 @@ async function wireRuntimeSurfaces(deps: {
         const n = mainName(id);
         return !!n && runtime.urlController.list().some((f) => f.toLowerCase() === n);
       },
-      signAsBox: (msg) => custodian.signAsBox(msg),
-      resolveCallerKey: buildComStkResolver({ controlPlaneBaseUrl: env.controlPlaneBaseUrl }),
+      signHybridAsBox: deps.stkHybridSigner,
+      // The caller's keys come from the account's own head (both halves, bound by the serverId), never from `.com`.
+      resolveCallerHybridKey: async (serverId) => {
+        const s = authStateRef.current?.holder.head()?.body.servers.find((x) => x.domain.toLowerCase() === serverId.toLowerCase());
+        return s ? Buffer.from(s.stkEd + s.stkMldsa, "hex") : null;
+      },
       fetch: (u, i) => (deps.siblingFetchRef.current?.fetch ?? fetch)(u, i as never) as Promise<Response>,
       instance: async (id) => {
         const a = platform.byServiceId(id);

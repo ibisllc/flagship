@@ -6,6 +6,7 @@
  * server. The bytes inside are Postgres's own protocol under the replication role's SCRAM password; the socket itself
  * rides the same relayed TLS (or LAN or direct address) as every box-to-box call, and ends on the primary.
  */
+import { PEER_ECDH_CURVE } from "../outboundProxy/outboundNet.js";
 import { createServer, connect, type Server, type Socket } from "node:net";
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
@@ -133,7 +134,7 @@ export async function openStreamListener(deps: StreamClientDeps): Promise<{ port
     sockets.add(tcp);
     tcp.on("close", () => sockets.delete(tcp));
     tcp.pause();
-    const ws = new WebSocket(deps.url, deps.wsOptions ?? {});
+    const ws = new WebSocket(deps.url, { ...(deps.wsOptions ?? {}), ecdhCurve: PEER_ECDH_CURVE });
     const timer = setTimeout(() => ws.terminate(), deps.connectTimeoutMs ?? 15_000);
     ws.once("open", async () => {
       try {

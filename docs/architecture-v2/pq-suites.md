@@ -4357,3 +4357,22 @@ apps never say "protected by your fingerprint at each signature". The physical-d
 exact key operation, the unlock fallback, software exposure) is what the packet reports, separated into observed
 outcomes, reference vectors and pending work. The §26.3 wording "hardware-wrapped" for the UMK on admin phones means
 the platform's key wraps the stored UMK; software-custody admin phones (O-1) hold it in software and are labelled so.
+
+## 31. Box-to-box (Q01 P36, built 2026-12-06)
+
+**B-17, peer-backup mail.** `flagship/pb-mail/v2` (`peerBackupMail.ts`): `0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM`, keys
+`HKDF(X-Wing.Encaps(holder key).ss, salt = mailboxId, "flagship/pb-mail/v2|req" / "|resp")`; the holder's `xPub` is the
+1216-byte X-Wing key (2432 hex in the checkin, the PIK bind and the directory) and its secret a 32-byte seed. Version 1
+is refused. The PIK binding of the holder's key and the checkin signature stay Ed25519 (a pool identity, not an
+account credential; named for the reviewer). A holder and an owner on different releases cannot mail each other; bricks stay
+and placement repairs as holders re-check in.
+
+**B-19, key exchange.** A box offers another Flagship machine only `X25519MLKEM768` (`PEER_ECDH_CURVE`,
+`outboundNet.ts`): the tunnel to the relay, sibling connections, the app-sync stream, peer calls (access sync, gossip, app-sync
+peer), the LAN-direct copy fetch. A peer that cannot do it fails the handshake; there is no classical fallback and no opt-out
+(through an outbound proxy the curve still applies: `ecdhCurve` is passed to the TLS wrap). Everything that is not a Flagship
+machine (AI providers, registries) keeps Node's defaults. Listeners stay mixed: browsers and visitors share :443. A relay
+that does not offer the hybrid group refuses a box now: the Rust relay (rustls) and Node 24 do. **App-sync hello:** hybrid
+(Ed25519 + ML-DSA-65 under keyd's `flagship/app-sync-hello/v1`), checked against the caller's keys in the account's own head
+(`stkEd ‖ stkMldsa`), never `.com`'s directory; a box without the ML-DSA key cannot sync (it already could not be crowned).
+**Open (B-19b):** the app-copy hello and the `lan-hint` are still STK Ed25519.

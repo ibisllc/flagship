@@ -98,8 +98,8 @@ describe("peer-backup vectors", () => {
     expect(hex(opened.plaintext)).toBe(m.plaintextHex);
     expect(hex(openPbMailResponse(opened.keys, V.mailbox.mailboxId, fromHex(m.responseHex)))).toBe(m.responsePlainHex);
     const again = sealPbMailRequest(fromHex(m.xPubHex), V.mailbox.mailboxId, fromHex(m.plaintextHex), {
-      ephSecret: fromHex(m.ephSecretHex),
-      nonce: fromHex(m.requestHex).subarray(33, 45),
+      eseed: fromHex(m.eseedHex),
+      nonce: fromHex(m.requestHex).subarray(1121, 1133),
     });
     expect(hex(again.envelope)).toBe(m.requestHex);
   });
@@ -228,7 +228,7 @@ describe("network constants", () => {
 
   it("canonical bytes refuse separators", () => {
     expect(() =>
-      canonicalPbCheckin({ serverDomain: "a|b", pikPubHex: "00".repeat(32), xPubHex: "00".repeat(32), poolBytes: 1, fillerHeld: 0, leaving: false, issuedAt: 1 }),
+      canonicalPbCheckin({ serverDomain: "a|b", pikPubHex: "00".repeat(32), xPubHex: "00".repeat(1216), poolBytes: 1, fillerHeld: 0, leaving: false, issuedAt: 1 }),
     ).toThrow();
     expect(() =>
       canonicalPbOp({ op: "x", mailboxId: "00".repeat(16), leaseId: "-", issuedAt: 1, nonceHex: "00".repeat(16), argsJson: "{}", bodySha256Hex: "00".repeat(32) }),

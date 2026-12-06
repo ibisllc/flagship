@@ -3,20 +3,26 @@
  * (docs/peer-backup.md §5.3). The relay sees the mailbox id, sizes and
  * timing; nothing else.
  *
- *   request  = 0x01 ‖ ephX25519Pub(32) ‖ nonce(12) ‖ AES-256-GCM(kReq, nonce, plaintext, aad = mailboxId)
- *   response = 0x01 ‖ nonce(12) ‖ AES-256-GCM(kResp, nonce, plaintext, aad = mailboxId)
- *   kReq/kResp = HKDF(X25519(eph, holderXPub), salt = mailboxId, info "flagship/pb-mail/v1|req" / "|resp")
+ *   request  = 0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM(kReq, nonce, plaintext, aad = mailboxId)
+ *   response = 0x02 ‖ nonce(12) ‖ AES-256-GCM(kResp, nonce, plaintext, aad = mailboxId)
+ *   (enc, ss) = X-Wing.Encaps(holderXPub)   (ML-KEM-768 + X25519, 1216-byte key, 32-byte seed secret)
+ *   kReq/kResp = HKDF(ss, salt = mailboxId, info "flagship/pb-mail/v2|req" / "|resp")
+ *
+ * Version 0x01 (classical X25519) is refused, never read (Q01 P36, B-17): the mail is box to box and both ends are ours.
  *   plaintext  = u32 BE headerLen ‖ header JSON (UTF-8) ‖ raw body
  */
 import { gcm } from "@noble/ciphers/aes";
-import { x25519 } from "@noble/curves/ed25519.js";
+import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
+import { HYBRID_SEAL_ENC_LEN, HYBRID_SEAL_RANDOMNESS_LEN, HYBRID_SEAL_SECRET_KEY_LEN, hybridSealKeygen, parseHybridSealPublicKey } from "./pqHybrid.js";
 import type { Bytes } from "./types.js";
 
 const te = new TextEncoder();
 const td = new TextDecoder();
-const VERSION = 0x01;
+const VERSION = 0x02;
+const ENC = HYBRID_SEAL_ENC_LEN;
+const REQ_HEAD = 1 + ENC + 12;
 const MAX_HEADER = 256 * 1024;
 
 /**
@@ -47,18 +53,19 @@ export interface PbMailKeys {
 function keysFrom(shared: Bytes, mailboxId: string): PbMailKeys {
   const salt = te.encode(mailboxId);
   return {
-    req: hkdf(sha256, shared, salt, te.encode("flagship/pb-mail/v1|req"), 32),
-    resp: hkdf(sha256, shared, salt, te.encode("flagship/pb-mail/v1|resp"), 32),
+    req: hkdf(sha256, shared, salt, te.encode("flagship/pb-mail/v2|req"), 32),
+    resp: hkdf(sha256, shared, salt, te.encode("flagship/pb-mail/v2|resp"), 32),
   };
 }
 
-export function pbGenerateXKeypair(): { secretKey: Bytes; publicKey: Bytes } {
-  const secretKey = x25519.utils.randomSecretKey();
-  return { secretKey, publicKey: x25519.getPublicKey(secretKey) };
+/** A holder's mail key: a 32-byte X-Wing seed and its 1216-byte public key. */
+export function pbGenerateXKeypair(seed: Bytes = crypto.getRandomValues(new Uint8Array(HYBRID_SEAL_SECRET_KEY_LEN))): { secretKey: Bytes; publicKey: Bytes } {
+  const k = hybridSealKeygen(seed);
+  return { secretKey: k.secretKey, publicKey: k.publicKey };
 }
 
 export function pbXPublicKey(secretKey: Bytes): Bytes {
-  return x25519.getPublicKey(secretKey);
+  return hybridSealKeygen(secretKey).publicKey;
 }
 
 export function encodePbMailPlaintext(m: PbMailMessage): Bytes {
@@ -82,37 +89,37 @@ export function decodePbMailPlaintext(p: Bytes): PbMailMessage & { headerJson: s
   return { header: header as Record<string, unknown>, headerJson, body: p.subarray(4 + len) };
 }
 
-/** Owner side: seal a request. Keep `keys.resp` to open the reply. */
+/** Owner side: seal a request. Keep `keys.resp` to open the reply. `opts.eseed` (64 bytes) is for vectors only. */
 export function sealPbMailRequest(
   holderXPub: Bytes,
   mailboxId: string,
   plaintext: Bytes,
-  opts: { ephSecret?: Bytes; nonce?: Bytes; aead?: PbAead } = {},
+  opts: { eseed?: Bytes; nonce?: Bytes; aead?: PbAead } = {},
 ): { envelope: Bytes; keys: PbMailKeys } {
-  const eph = opts.ephSecret ?? x25519.utils.randomSecretKey();
-  const ephPub = x25519.getPublicKey(eph);
-  const keys = keysFrom(x25519.getSharedSecret(eph, holderXPub), mailboxId);
+  parseHybridSealPublicKey(holderXPub);
+  const { cipherText, sharedSecret } = ml_kem768_x25519.encapsulate(holderXPub, opts.eseed ?? crypto.getRandomValues(new Uint8Array(HYBRID_SEAL_RANDOMNESS_LEN)));
+  const keys = keysFrom(sharedSecret, mailboxId);
   const nonce = opts.nonce ?? crypto.getRandomValues(new Uint8Array(12));
   const ct = (opts.aead ?? nobleAead).seal(keys.req, nonce, te.encode(mailboxId), plaintext);
-  const envelope = new Uint8Array(1 + 32 + 12 + ct.length);
+  const envelope = new Uint8Array(REQ_HEAD + ct.length);
   envelope[0] = VERSION;
-  envelope.set(ephPub, 1);
-  envelope.set(nonce, 33);
-  envelope.set(ct, 45);
+  envelope.set(cipherText, 1);
+  envelope.set(nonce, 1 + ENC);
+  envelope.set(ct, REQ_HEAD);
   return { envelope, keys };
 }
 
-/** Holder side: open a request. Throws on anything that isn't sealed to this key. */
+/** Holder side: open a request. Throws on anything that isn't sealed to this key (a version 1 envelope included). */
 export function openPbMailRequest(
   holderXSecret: Bytes,
   mailboxId: string,
   envelope: Bytes,
   aead: PbAead = nobleAead,
 ): { plaintext: Bytes; keys: PbMailKeys } {
-  if (envelope.length < 45 + 16 || envelope[0] !== VERSION) throw new Error("not a peer-backup envelope");
-  const ephPub = envelope.subarray(1, 33);
-  const keys = keysFrom(x25519.getSharedSecret(holderXSecret, ephPub), mailboxId);
-  const plaintext = aead.open(keys.req, envelope.subarray(33, 45), te.encode(mailboxId), envelope.subarray(45));
+  if (envelope.length < REQ_HEAD + 16 || envelope[0] !== VERSION) throw new Error("not a peer-backup envelope");
+  const sharedSecret = ml_kem768_x25519.decapsulate(envelope.subarray(1, 1 + ENC), holderXSecret);
+  const keys = keysFrom(sharedSecret, mailboxId);
+  const plaintext = aead.open(keys.req, envelope.subarray(1 + ENC, REQ_HEAD), te.encode(mailboxId), envelope.subarray(REQ_HEAD));
   return { plaintext, keys };
 }
 

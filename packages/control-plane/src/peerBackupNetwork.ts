@@ -235,6 +235,7 @@ const nowOf = (d: PbNetDeps) => (d.now ?? Date.now)();
 
 const HEX = (len: number) => new RegExp(`^[0-9a-f]{${len}}$`);
 const HEX64 = HEX(64);
+const HEX_XPUB = HEX(2432);
 const HEX32 = HEX(32);
 const HEX128 = HEX(128);
 
@@ -367,7 +368,7 @@ export interface PbCheckinBody {
 export async function handlePbCheckin(d: PbNetDeps, body: PbCheckinBody, clientIp: string | null): Promise<HandlerResponseWithHeaders> {
   if (!configured(d)) return notSetUp();
   const b = body ?? {};
-  if (typeof b.pikPubHex !== "string" || !HEX64.test(b.pikPubHex) || typeof b.xPubHex !== "string" || !HEX64.test(b.xPubHex)) {
+  if (typeof b.pikPubHex !== "string" || !HEX64.test(b.pikPubHex) || typeof b.xPubHex !== "string" || !HEX_XPUB.test(b.xPubHex)) {
     return malformed("malformed peer identity");
   }
   if (typeof b.poolBytes !== "number" || !Number.isSafeInteger(b.poolBytes) || b.poolBytes < 0) return malformed("malformed poolBytes");

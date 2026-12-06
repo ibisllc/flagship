@@ -188,8 +188,12 @@ returns the sealed reply. The owner never learns the holder's name or
 address, and the holder never learns the owner's.
 
 **Envelope** (`packages/protocol/src/peerBackupMail.ts`):
-`0x01 ‖ ephX25519Pub(32) ‖ nonce(12) ‖ AES-256-GCM(k, nonce, plaintext, aad = mailboxId)`,
-where `k = HKDF(X25519(eph, holderXPub), salt = mailboxId, info "flagship/pb-mail/v1|req")`.
+`0x02 ‖ enc(1120) ‖ nonce(12) ‖ AES-256-GCM(k, nonce, plaintext, aad = mailboxId)`,
+where `(enc, ss) = X-Wing.Encaps(holderXPub)` (ML-KEM-768 + X25519; the holder's `xPub` is the 1216-byte X-Wing key,
+2432 hex on the wire, and its secret a 32-byte seed) and `k = HKDF(ss, salt = mailboxId, info "flagship/pb-mail/v2|req")`.
+Version 1 (classical X25519) is refused (Q01 P36, B-17; both ends are Flagship boxes, so there is no legacy peer to
+keep). Until every box runs the release, a holder and an owner on different releases cannot mail each other: bricks
+already placed stay, and placement repairs through the directory as holders re-check in with their new key.
 The reply is sealed under `info "…|resp"` with a fresh nonce. The plaintext
 is `u32 headerLen ‖ header JSON ‖ raw bytes`. The hub sees only the mailbox
 id, sizes and timing.

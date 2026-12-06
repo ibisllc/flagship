@@ -53,8 +53,7 @@ export async function openSiblingConnection(
   const scheme = args.scheme ?? "wss";
   const path = args.path ?? "/.flagship/sibling-handshake";
   const url = `${scheme}://${args.peerFqdn}${path}`;
-  const agent = outboundNet.agentFor(url);
-  const ws = new WebSocket(url, agent ? { agent } : {});
+  const ws = new WebSocket(url, outboundNet.peerWsOptions(url));
   const timeout = args.connectTimeoutMs ?? 10_000;
 
   await new Promise<void>((resolve, reject) => {

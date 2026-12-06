@@ -16,6 +16,7 @@
  * once immediately on start) so a freshly-learned dead/alive sibling is reflected
  * promptly.
  */
+import { outboundNet } from "../outboundProxy/outboundNet.js";
 import {
   type GossipAnnouncement,
   type Command,
@@ -123,7 +124,7 @@ export interface GossipLoop {
 
 export function buildGossipLoop(deps: GossipLoopDeps): GossipLoop {
   const intervalMs = deps.intervalMs ?? ANNOUNCE_INTERVAL_MS;
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? outboundNet.peerFetch;
   const now = deps.now ?? (() => Date.now());
   const log = deps.onLog ?? (() => {});
   const crypto = asGossipCrypto(deps.cgk);

@@ -27,6 +27,9 @@ const C = "cabin.alice.flagship.services";
 const SID = "alice--notes";
 const owner = { privateKey: new Uint8Array(32).fill(7), publicKey: ed.getPublicKey(new Uint8Array(32).fill(7)) };
 const cabinKey = new Uint8Array(32).fill(9);
+const cabinSecret = Uint8Array.from([...cabinKey, ...new Uint8Array(32).fill(0x49)]);
+/** The cabin sibling's hello: hybrid (Ed25519 + ML-DSA-65), purpose `flagship/app-sync-hello/v1`. */
+const cabinHello = (h: SyncHello, key: Uint8Array = cabinKey) => hex(hybridSign(Uint8Array.from([...key, ...new Uint8Array(32).fill(0x49)]), "flagship/app-sync-hello/v1", syncHelloBytes(h)));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const creds = (profile: "dedicated" | undefined) => ({ creator: "alice", slug: "notes", postgres: { main: { url: "postgresql://r:pw-aaaaaaaaaaaaaaaa@h:1/d", database: "d", role: "r", ...(profile ? { profile } : {}) } } });
 
@@ -89,8 +92,8 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     username: "alice",
     ownerIrkPub: owner.publicKey,
     holdsRoute: () => o.holds ?? true,
-    signAsBox: (m) => ed.sign(m, new Uint8Array(32).fill(3)),
-    resolveCallerKey: async (s) => (s === C ? ed.getPublicKey(cabinKey) : null),
+    signHybridAsBox: (m) => hybridSign(boxSecret, "flagship/app-sync-hello/v1", m),
+    resolveCallerHybridKey: async (s) => (s === C ? hybridSigKeygen(cabinKey, cabinSecret.subarray(32)).publicKey : null),
     fetch: async (url) => (o.peer ? new Response(JSON.stringify(o.peer(url)), { status: 200 }) : new Response("{}", { status: 503 })),
     instance: async () => ({ key: "a".repeat(24), adminPassword: "x".repeat(24), diskBytes: 1 << 30, host: "127.0.0.1", port: 1 }),
     ensureInstance: async () => {},
@@ -118,7 +121,7 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
 }
 const helloReq = (m: ReturnType<typeof make>, over: Partial<SyncHello> = {}, key = cabinKey, channel = "state") => {
   const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 0, term: 0, issuedAt: m.now(), ...over };
-  return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), key)) })) };
+  return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: cabinHello(h, key) })) };
 };
 const order = (now: number, over: Partial<AppSyncOrder> = {}): AppSyncOrder => ({ serviceId: SID, enabled: true, issuedAt: now, ...over });
 const post = (o: AppSyncOrder, sig = hex(signAppSyncOrder(o, owner))) => ({ method: "POST", path: "/api/screens/app-sync/order", headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: sig })) });
@@ -217,6 +220,15 @@ describe("app sync service: a peer's hello", () => {
     expect((await m.svc.peerHandle(helloReq(m, {}, new Uint8Array(32).fill(1))))!.status).toBe(403);
     expect((await m.svc.peerHandle(helloReq(m, { from: "vps.alice.flagship.services" })))!.status).toBe(403);
   });
+  it("takes only a hybrid hello: a classical Ed25519 signature alone, or an ML-DSA half from another key, is refused (Q01 P36, B-19)", async () => {
+    const m = await primary();
+    const h: SyncHello = { from: C, to: H, serviceId: SID, channel: "state", orderIssuedAt: 0, term: 0, issuedAt: m.now() };
+    const send = (signature: string) => m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature })) });
+    expect((await send(hex(ed.sign(syncHelloBytes(h), cabinKey))))!.status).toBe(400);
+    const wrongPq = hybridSign(Uint8Array.from([...cabinKey, ...new Uint8Array(32).fill(0x50)]), "flagship/app-sync-hello/v1", syncHelloBytes(h));
+    expect((await send(hex(wrongPq)))!.status).toBe(403);
+    expect((await send(cabinHello(h)))!.status).toBe(200);
+  });
   it("hands a pairing only from the primary, to a named standby", async () => {
     const m = await primary();
     const r = await m.svc.peerHandle(helloReq(m, {}, cabinKey, "pair"));
@@ -259,7 +271,7 @@ describe("app sync service: the switch's sources", () => {
 describe("app sync service: an order offered in a probe", () => {
   const probe = (m: ReturnType<typeof make>, order: unknown, orderSignature: string) => {
     const h: SyncHello = { from: C, to: H, serviceId: SID, channel: "state", orderIssuedAt: 0, term: 0, issuedAt: m.now() };
-    return m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), cabinKey)), order, orderSignature })) });
+    return m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: cabinHello(h), order, orderSignature })) });
   };
   it("a server that never heard of sync for the app learns the owner's switch from a member's probe", async () => {
     const m = make();
