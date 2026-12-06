@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script
-import { cmdCheck, cmdEnsure, cmdInit, gymK } from "./gym-ca-pq.mjs";
+import { cmdCheck, cmdEnsure, cmdInit, gymK, holderOf, receiptCerts, receiptSecretOf, readCaKey } from "./gym-ca-pq.mjs";
 // @ts-expect-error plain ESM script
-import { cmdInit as initReleaseKey } from "./gym-pq-release-key.mjs";
+import { cmdInit as initReleaseKey, readKey as readReleaseKey } from "./gym-pq-release-key.mjs";
+import { receiptKeyFromSecret, receiptKeysFrom } from "@flagship/protocol";
 
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "gym-ca-pq-"));
@@ -99,5 +100,12 @@ describe("gym CA PQ half", () => {
     const wt = worktree("prod", { gym: false });
     await expect(cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet)).rejects.toThrow(/not a gym worktree/);
     expect(readFileSync(join(wt, PIN_FILES[0]!), "utf8")).toContain(PROD_HOLDER);
+  });
+
+  it("certifies a head-receipt key a gym box accepts", async () => {
+    const certs = await receiptCerts({ keyFile: caKeyFile, releaseKeyFile });
+    const pin = { keyIds: [holderOf(readReleaseKey(releaseKeyFile)).keyId] };
+    const keys = receiptKeysFrom(certs, pin, Date.now());
+    expect(keys.map((k) => k.keyId)).toEqual([receiptKeyFromSecret(receiptSecretOf(readCaKey(caKeyFile))).keyId]);
   });
 });

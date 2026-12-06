@@ -285,6 +285,10 @@ else
   # statement committed on the gym branch names its public key, so a stale secret would sign what no box accepts.
   put_gym_secret FLAGSHIP_CA_MLDSA_SEED_HEX "$(cd "$WT" && node scripts/gym-ca-pq.mjs seed-hex)" \
     && say "set FLAGSHIP_CA_MLDSA_SEED_HEX (the gym CA's ML-DSA seed)" || die "could not set FLAGSHIP_CA_MLDSA_SEED_HEX on the gym Worker"
+  # Head receipts (pq-suites §26.7): gym boxes adopt their join (§28.12), and so take owner commands, only under them.
+  put_gym_secret HEAD_RECEIPT_KEY "$(cd "$WT" && node scripts/gym-ca-pq.mjs receipt-secret-hex)" \
+    && put_gym_secret HEAD_RECEIPT_KEY_CERTS "$(cd "$WT" && node scripts/gym-ca-pq.mjs receipt-certs)" \
+    && say "set HEAD_RECEIPT_KEY and its certificate (90 days)" || die "could not set the gym head-receipt key"
   prod_names="$(secret_names)"
   gym_names="$(secret_names --config "$CFG")"
   [ -n "$prod_names" ] || die "could not list prod secret names (wrangler not authed?)"

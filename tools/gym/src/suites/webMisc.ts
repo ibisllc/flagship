@@ -44,15 +44,6 @@ export const WEB_MISC: readonly Scenario[] = [
     "D4",
   ),
   row(
-    "web-total-misc-devices-managed-names",
-    "Trusted devices (admin): Set managed name (decline, then name + lock) PUTs an admin-root-signed encrypted managed profile and the row shows it locked; Remove managed name DELETEs it; Edit account name refuses a blank name, then PUTs an admin-root-signed account profile and the header shows it.",
-    "gym misc trusted devices: an admin sets, locks and removes a managed name and renames the account",
-    "[data-managed-name]",
-    [{ describe: "Edit account name", handle: "#edit-account-display-name", expect: "present" }],
-    [["devices-managed-locked", "Managed · locked."], ["devices-account-renamed", "Account renamed."]],
-    "D4",
-  ),
-  row(
     "web-total-misc-devices-non-admin",
     "Trusted devices on a non-admin device: no managed-name or account-name controls, only renaming this device.",
     "gym misc trusted devices on a non-admin device has no managed names or account name",

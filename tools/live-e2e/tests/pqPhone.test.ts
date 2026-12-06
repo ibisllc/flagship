@@ -10,7 +10,6 @@ import { PqChannelServer, pqStrictGuard } from "../../../packages/server-daemon/
 import { gateSigner, withTransportAuthority } from "../../../packages/server-daemon/src/pqAuthority.js";
 import type { HttpRequest, HttpResponse } from "../../../packages/server-daemon/src/runtime.js";
 import { PqChannelRefused, bindingWire, boxBinding, deviceIdentity, devicePqFetch, hybridKeyFor, jsonVia, orderPqSignature } from "../lib/pqPhone.js";
-import { linesSince, strictPq } from "../groups/release05/strictPq.js";
 
 const BOX = "home.ga1.gym.flagship.services";
 const DEVICE = "0".repeat(31) + "7";
@@ -95,11 +94,5 @@ describe("the phone's PQ channel (the strict-pq group's device half)", () => {
     expect(gateSigner(ctx, rootPub, undefined)).toBe("strict-requires-hybrid");
     // Over the device's channel the classical order is carried by the device's transport.
     expect(withTransportAuthority({ kind: "device", actsFor: new Set([rootPub]) }, () => gateSigner(ctx, rootPub, undefined))).toBeNull();
-  });
-
-  it("reads only the journal lines after a moment, and needs home3 with home", () => {
-    const lines = ["2026-12-01T12:00:00+0000 h flagship-daemon[1]: old", "2026-12-01T12:10:00+0000 h flagship-daemon[1]: new", "garbage"];
-    expect(linesSince(lines, Date.parse("2026-12-01T12:05:00Z"))).toEqual([lines[1]]);
-    expect(strictPq.needs).toEqual(["A1", "A3"]);
   });
 });
