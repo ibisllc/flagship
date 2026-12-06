@@ -1096,17 +1096,7 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/server-backup-body/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/server-backup-body/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/server-backup-data/v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
@@ -1116,27 +1106,12 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/server-backup-slot/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/server-backup-slot/v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/server-backup-wrap/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/server-backup-wrap/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "test-vectors",
-      "key": "swift:server-backup-v3",
       "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
     },
     {
