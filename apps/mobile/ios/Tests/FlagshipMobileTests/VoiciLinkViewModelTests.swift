@@ -93,7 +93,6 @@ final class VoiciLinkMessageTests: XCTestCase {
 
 @MainActor
 final class VoiciLinkViewModelTests: XCTestCase {
-    private let key = Curve25519.Signing.PrivateKey()
 
     private func vm(
         _ client: MockVoiciNameClient, name: String? = nil, held: Int = 0, admin: Bool = true
@@ -101,7 +100,7 @@ final class VoiciLinkViewModelTests: XCTestCase {
         VoiciLinkViewModel(
             client: client, username: "Fresh-Poppy", serviceId: "fresh-poppy--party",
             link: VoiciLinkState(name: name, held: held, limit: 5, changesLeft: 3),
-            shortCode: "k3j9a2", admin: admin, signer: { [key] _ in key }, now: { 1_000 }, debounceNanos: 60_000_000_000
+            shortCode: "k3j9a2", admin: admin, signer: { .object(["op": .string("com.voici-name"), "payload": .object($0)]) }, now: { 1_000 }, debounceNanos: 60_000_000_000
         )
     }
 
@@ -136,14 +135,11 @@ final class VoiciLinkViewModelTests: XCTestCase {
         await model.requestSave()
 
         let body = try XCTUnwrap(client.saves.first)
-        XCTAssertEqual(body.order.op, "set")
-        XCTAssertEqual(body.order.user, "fresh-poppy")
-        XCTAssertEqual(body.order.name, "halloween")
-        let order = VoiciNameOrder(
-            user: body.order.user, serviceId: body.order.serviceId, name: body.order.name, op: .set,
-            issuedAt: body.order.issuedAt, nonce: body.order.nonce
-        )
-        XCTAssertTrue(order.verify(signatureHex: body.signature, publicKey: key.publicKey))
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body.command.data) as? [String: Any])
+        XCTAssertEqual(wire["op"] as? String, "com.voici-name")
+        XCTAssertEqual(wire["payload"] as? [String: String], [
+            "change": "claim", "name": "halloween", "ref": "fresh-poppy--party",
+        ])
         XCTAssertEqual(model.link.name, "halloween")
         XCTAssertEqual(changed?.name, "halloween")
         XCTAssertNil(model.pendingChange)
@@ -161,8 +157,11 @@ final class VoiciLinkViewModelTests: XCTestCase {
         await model.requestUseDefault()
         let pending = try XCTUnwrap(model.pendingChange)
         await model.confirmPending(pending)
-        XCTAssertEqual(client.saves.first?.order.op, "clear")
-        XCTAssertEqual(client.saves.first?.order.name, "")
+        let body = try XCTUnwrap(client.saves.first)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body.command.data) as? [String: Any])
+        let payload = wire["payload"] as? [String: String]
+        XCTAssertEqual(payload?["change"], "release")
+        XCTAssertEqual(payload?["name"], "")
         XCTAssertNil(model.link.name)
         XCTAssertEqual(model.typed, "k3j9a2")
     }
@@ -201,7 +200,9 @@ final class VoiciLinkViewModelTests: XCTestCase {
         let pending = try XCTUnwrap(model.pendingChange)
         XCTAssertEqual(pending.replacing, "other-party")
         await model.confirmPending(pending)
-        XCTAssertEqual(client.saves.first?.order.serviceId, "fresh-poppy--other")
+        let body = try XCTUnwrap(client.saves.first)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body.command.data) as? [String: Any])
+        XCTAssertEqual((wire["payload"] as? [String: String])?["ref"], "fresh-poppy--other")
         XCTAssertEqual(model.link.held, 4)
         XCTAssertEqual(model.typed, "k3j9a2")
         XCTAssertFalse(model.showsFreeUp)

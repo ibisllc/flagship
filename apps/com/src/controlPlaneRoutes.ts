@@ -3778,7 +3778,7 @@ export async function tryControlPlane(
   }
   if (method === "POST" && (m = path.match(ROUTE_RE.VOICI_NAME_SET))) {
     return finish(
-      await handleVoiciNameSet(voiciNamesDeps(storage, env), decodeURIComponent(m[1]!), decodeURIComponent(m[2]!), await readJson(request)),
+      await handleVoiciNameSet({ ...voiciNamesDeps(storage, env), authState: authStateDeps(storage, env) }, decodeURIComponent(m[1]!), decodeURIComponent(m[2]!), await readJson(request)),
     );
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.VOICI_NAME_CHECK))) {
@@ -5319,7 +5319,6 @@ function voiciNamesDeps(storage: D1Storage, env: ControlPlaneEnv) {
     names: storage.names,
     tiers: storage.tiers,
     rights: new D1RightsPolicyStorage(env.DB),
-    grants: storage.deviceCapabilityGrants,
     auditEvents: storage.auditEvents,
     dibs: {
       claims: storage.nameDibsClaims,

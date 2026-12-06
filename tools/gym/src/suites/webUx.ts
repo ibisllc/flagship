@@ -160,16 +160,15 @@ export const WEB_UX: readonly Scenario[] = [
     },
   ),
   webTotal(
-    "web-ux-named-link-admin-root",
-    "An admin device signs the voici-name order with the admin root, the only key .com accepts on an admin-pinned account (expected to fail until lib/adminRoot.js lists flagship/voici-name/v1).",
-    "gym ux named links an admin device signs the order with the admin root, as .com requires",
+    "web-ux-named-link-read-only",
+    "A browser credential without order:apps can see the link and cannot edit it.",
+    "gym ux named links a credential without order:apps cannot change the name",
     {
       steps: [
-        { kind: "type", describe: "halloweenparty", handle: "[data-lf=input]" },
-        { kind: "tap", describe: "Save.", handle: "[data-lf=actions] button" },
+        { kind: "launch", describe: "Open the notes service page with a read-only credential." },
       ],
-      assertions: [{ describe: "Name kept", handle: "[data-lf=input]", expect: "present" }],
-      screenshots: [shot("named-link-admin-root", "The field after Save.")],
+      assertions: [{ describe: "Link shown", handle: "[data-lf=input]", expect: "present" }],
+      screenshots: [shot("named-link-read-only", "The read-only field.")],
       dimension: "D6",
     },
   ),

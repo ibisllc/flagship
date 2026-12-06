@@ -4264,7 +4264,7 @@
     },
     {
       "id": "named-links",
-      "title": "A service's voi.ci link is an editable field: a custom name on top of the permanent random code, admin devices only, signed flagship/voici-name/v1; limits, waiting period and the domain-proof hand-off are decided on .com (docs/named-links.md)",
+      "title": "A service's voi.ci link is an editable field: a custom name on top of the permanent random code, credentials with order:apps sign com.voici-name; limits, waiting period and the domain-proof hand-off are decided on .com (docs/named-links.md)",
       "ref": "web",
       "surfaces": {
         "web": {
@@ -4276,7 +4276,7 @@
             ],
             [
               "apps/web/public/webapp/lib/voiciName.js",
-              "flagship/voici-name/v1"
+              "com.voici-name"
             ]
           ]
         },
@@ -4284,8 +4284,8 @@
           "status": "present",
           "anchors": [
             [
-              "apps/mobile/shared/Sources/FlagshipCore/VoiciName.swift",
-              "flagship/voici-name/v1"
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/VoiciLinkViewModel.swift",
+              "com.voici-name"
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/ViewModels/VoiciLinkViewModel.swift",
@@ -4305,8 +4305,8 @@
               "object LinkField"
             ],
             [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/VoiciName.kt",
-              "flagship/voici-name/v1"
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/LinkFieldViewModel.kt",
+              "com.voici-name"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/LinkFieldSection.kt",

@@ -718,7 +718,8 @@
 //  v329: Q01 P30: app install, uninstall, env, access mode, rank, removal, journal and front-page orders are commands (lib/appCommands.js).
 //  v330: Q01 server creation by command: a browser-only owner creates a server through the recovery window (lib/browserCreate.js).
 //  v331: Q01 P30b: chat approvals, API keys, database writes, access lists, egress and app copies are commands (lib/appCommands.js; no signed route is left for them).
-const SHELL_VERSION = "v331";
+//  v332: Q01 P33: custom link changes use com.voici-name and credential sessions mint account read tokens.
+const SHELL_VERSION = "v332";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

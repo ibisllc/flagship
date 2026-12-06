@@ -2,11 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ed, verifyVoiciNameOrder } from "@flagship/protocol";
 import {
   VoiciNameError,
-  buildVoiciNameOrder,
-  canonicalVoiciNameBytes,
   checkVoiciName,
   saveVoiciName,
   voiciNameKey,
@@ -16,18 +13,10 @@ import {
 const V = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../packages/protocol/test-vectors/voici-name/vectors.json"), "utf8"),
 );
-const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
-const seed = fromHex(V.keys.seedHex);
-const sign = async (_umk: Uint8Array, bytes: Uint8Array) => ed.sign(bytes, seed);
-const deps = (extra = {}) => ({ umk: new Uint8Array(32), sign, origin: "https://flagshipserver.com", ...extra });
+const signSessionCommand = async (_session: unknown, input: unknown) => input;
+const deps = (extra = {}) => ({ signSessionCommand, origin: "https://flagshipserver.com", ...extra });
 
 describe("webapp voici-name (shared vectors)", () => {
-  it("builds the canonical bytes the protocol pins", () => {
-    for (const which of ["set", "clear"] as const) {
-      expect(new TextDecoder().decode(canonicalVoiciNameBytes(V[which].fields))).toBe(V[which].canonical);
-    }
-  });
-
   it("the name rules give the pinned answers", () => {
     for (const n of V.names) {
       expect(voiciNameProblem(n.typed), n.typed).toBe(n.problem);
@@ -35,24 +24,6 @@ describe("webapp voici-name (shared vectors)", () => {
     }
   });
 
-  it("signs an order the server's verifier accepts, lower-casing the name", async () => {
-    const { order, signature } = await buildVoiciNameOrder(
-      { username: "Plucky-Avocet", serviceId: "plucky-avocet--halloween-party", name: "HalloweenParty", op: "set" },
-      deps({ now: () => 1760000000000, nonceHex: V.set.fields.nonce }),
-    );
-    expect(order).toEqual(V.set.fields);
-    expect(signature).toBe(V.set.signatureHex);
-    expect(verifyVoiciNameOrder(order, fromHex(signature), fromHex(V.keys.pubHex))).toBe(true);
-  });
-
-  it("a clear carries no name", async () => {
-    const { order, signature } = await buildVoiciNameOrder(
-      { username: "plucky-avocet", serviceId: "plucky-avocet--halloween-party", name: "ignored", op: "clear" },
-      deps({ now: () => 1760000000000, nonceHex: V.clear.fields.nonce }),
-    );
-    expect(order).toEqual(V.clear.fields);
-    expect(signature).toBe(V.clear.signatureHex);
-  });
 });
 
 describe("webapp voici-name requests", () => {
@@ -61,10 +32,14 @@ describe("webapp voici-name requests", () => {
   it("saveVoiciName posts the signed order and returns the new link state", async () => {
     const calls: Array<{ url: string; init: any }> = [];
     const fetch = async (url: string, init: any) => (calls.push({ url, init }), { ok: true, status: 200, json: async () => ({ ok: true, link: { name: "party", held: 1 } }) });
-    const link = await saveVoiciName({ username: "alice", serviceId: "alice--party", name: "party-time" }, deps({ fetch }));
+    const link = await saveVoiciName({ username: "alice", serviceId: "alice--party", name: "Party-Time" }, deps({ fetch }));
     expect(link).toEqual({ name: "party", held: 1 });
     expect(calls[0]!.url).toBe("https://flagshipserver.com/api/users/alice/apps/alice--party/voici-name");
-    expect(JSON.parse(calls[0]!.init.body).order).toMatchObject({ user: "alice", name: "party-time", op: "set" });
+    expect(JSON.parse(calls[0]!.init.body).command).toEqual({
+      op: "com.voici-name", payload: { ref: "alice--party", name: "party-time", change: "claim" },
+    });
+    await saveVoiciName({ username: "alice", serviceId: "alice--party", name: "" }, deps({ fetch }));
+    expect(JSON.parse(calls[1]!.init.body).command.payload).toEqual({ ref: "alice--party", name: "", change: "release" });
   });
 
   it("a refusal throws with its code and data", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { deriveIRK, ed, signVoiciNameOrder, type Keypair, type VoiciNameOrder } from "@flagship/protocol";
-import { D1Storage, InMemoryStorage, type Storage } from "@flagship/storage";
+import { deriveIRK, InMemoryCommandReplayStore } from "@flagship/protocol";
+import { D1Storage, InMemoryAuthStateStorage, InMemoryStorage, type Storage } from "@flagship/storage";
 import { createSqliteD1 } from "../../storage/tests/support/sqliteD1.js";
 import {
   VOICI_CHANGES_PER_ACCOUNT_DAY,
@@ -18,6 +18,10 @@ import {
 } from "../src/voiciNames.js";
 import { resolveVoiciPath, type VoiciResolveDeps } from "../src/voici.js";
 import type { DibsFetch } from "../src/nameDibs.js";
+import type { AuthStateServiceDeps } from "../src/authStateService.js";
+import { fixtureCommand, fixtureCredential, seedCredentialAccount } from "./support/credentialAccount.js";
+
+type WriteDeps = VoiciNamesDeps & { authState: AuthStateServiceDeps };
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 1);
@@ -25,7 +29,6 @@ const WINDOW = { start: Date.UTC(2026, 9, 15), end: Date.UTC(2027, 3, 15) };
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 const alice = deriveIRK({ seed: new Uint8Array(32).fill(1) });
-const mallory = deriveIRK({ seed: new Uint8Array(32).fill(9) });
 const SVC = "alice--party";
 const SVC2 = "alice--wiki";
 
@@ -46,7 +49,11 @@ async function setup(opts: { registered?: string[]; failDns?: boolean; window?: 
   await s.usernames.put({ username: "bob", irkPubHex: hex(deriveIRK({ seed: new Uint8Array(32).fill(2) }).publicKey), claimedAt: 1 });
   if (opts.tier && opts.tier !== "free") await s.tiers.put({ username: "alice", tier: opts.tier, updatedAt: 1 });
   const clock = { t: NOW };
-  const deps: VoiciNamesDeps = {
+  const store = new InMemoryAuthStateStorage();
+  const replay = new InMemoryCommandReplayStore();
+  await seedCredentialAccount(store, "alice");
+  const deps: WriteDeps = {
+    authState: { store, replay: () => replay },
     usernames: s.usernames,
     voiciLinks: s.voiciLinks,
     voiciNames: s.voiciNames,
@@ -59,22 +66,12 @@ async function setup(opts: { registered?: string[]; failDns?: boolean; window?: 
   return { s, deps, clock };
 }
 
-let nonceN = 0;
-function order(o: Partial<VoiciNameOrder> & { name?: string; op?: "set" | "clear" }, key: Keypair = alice, at = NOW) {
-  const op = o.op ?? "set";
-  const full: VoiciNameOrder = {
-    user: o.user ?? "alice",
-    serviceId: o.serviceId ?? SVC,
-    name: op === "clear" ? "" : (o.name ?? "halloweenparty"),
-    op,
-    issuedAt: o.issuedAt ?? at,
-    nonce: o.nonce ?? (++nonceN).toString(16).padStart(64, "0"),
-  };
-  return { order: full, signature: hex(signVoiciNameOrder(full, key)) };
+function order(name: string, ref = SVC, opts: Parameters<typeof fixtureCommand>[2] = {}) {
+  return { command: fixtureCommand("com.voici-name", { name, ref, change: name ? "claim" : "release" }, { now: NOW, cred: fixtureCredential("browser"), ...opts }) };
 }
-const set = (d: VoiciNamesDeps, name: string, serviceId = SVC, extra: Partial<VoiciNameOrder> = {}, key = alice) =>
-  handleVoiciNameSet(d, "alice", serviceId, order({ name, serviceId, ...extra }, key, d.now!()));
-const clear = (d: VoiciNamesDeps, serviceId = SVC) => handleVoiciNameSet(d, "alice", serviceId, order({ op: "clear", serviceId }, alice, d.now!()));
+const set = (d: WriteDeps, name: string, serviceId = SVC) =>
+  handleVoiciNameSet(d, "alice", serviceId, order(name, serviceId, { now: d.now!() }));
+const clear = (d: WriteDeps, serviceId = SVC) => set(d, "", serviceId);
 const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
 describe("checkVoiciName", () => {
@@ -158,7 +155,7 @@ describe("handleVoiciNameSet", () => {
   it("refuses a name for an app none of the account's servers runs, and still lets one be cleared", async () => {
     const { deps, s } = await setup();
     await set(deps, "halloweenparty");
-    const gone: VoiciNamesDeps = { ...deps, appRunning: async (_u, sid) => sid !== SVC };
+    const gone: WriteDeps = { ...deps, appRunning: async (_u, sid) => sid !== SVC };
     const r = await set(gone, "springparty");
     expect(r.status).toBe(409);
     expect(code(r)).toBe("app-not-running");
@@ -212,21 +209,28 @@ describe("handleVoiciNameSet", () => {
     expect(code(await set(down.deps, "nike"))).toBe("dibs-unchecked");
   });
 
-  it("only an admin device can change a link: another key is refused", async () => {
+  it("refuses a credential outside the account and legacy orders", async () => {
     const { deps } = await setup();
-    const r = await set(deps, "mynotes", SVC, {}, mallory);
-    expect(r.status).toBe(403);
-    expect(code(r)).toBe("not-admin");
+    const signed = order("mynotes", SVC, { cred: fixtureCredential("stranger") });
+    const adminOnly = order("mynotes", SVC, { cred: fixtureCredential("admin-phone") });
+    expect(code(await handleVoiciNameSet(deps, "alice", SVC, adminOnly))).toBe("permission-denied");
+    expect(await handleVoiciNameSet(deps, "alice", SVC, signed)).toMatchObject({ status: 403, body: { code: "signer-unknown" } });
+    expect(await handleVoiciNameSet(deps, "alice", SVC, { order: {}, signature: "" })).toMatchObject({
+      status: 400, body: { code: "unsupported-version" },
+    });
   });
 
-  it("refuses a stale order, another account's order, a url mismatch and a replayed nonce", async () => {
+  it("checks expiry, account and app binding, and returns the recorded result on retry", async () => {
     const { deps } = await setup();
-    expect(code(await set(deps, "mynotes", SVC, { issuedAt: NOW - 10 * 60_000 }))).toBe("stale");
-    expect((await handleVoiciNameSet(deps, "alice", SVC, order({ user: "bob", name: "mynotes" }))).status).toBe(403);
-    expect((await handleVoiciNameSet(deps, "alice", SVC2, order({ name: "mynotes" }))).status).toBe(403);
-    const o = order({ name: "mynotes" });
-    expect((await handleVoiciNameSet(deps, "alice", SVC, o)).status).toBe(200);
-    expect(code(await handleVoiciNameSet(deps, "alice", SVC, o))).toBe("replayed");
+    const stale = order("mynotes", SVC, { now: NOW - 10 * 60_000 });
+    expect(code(await handleVoiciNameSet(deps, "alice", SVC, stale))).toBe("expired");
+    const signed = order("mynotes");
+    expect((await handleVoiciNameSet(deps, "bob", SVC, signed)).status).toBe(404);
+    expect((await handleVoiciNameSet(deps, "alice", SVC2, signed)).status).toBe(403);
+    const first = await handleVoiciNameSet(deps, "alice", SVC, signed);
+    expect(first.status).toBe(200);
+    expect(await handleVoiciNameSet(deps, "alice", SVC, signed)).toEqual(first);
+    expect((await voiciLinkState(deps, "alice", SVC)).claimsLeft).toBe(VOICI_CLAIM_BUDGETS.free - 1);
   });
 
   it("holds each plan to its number of names: a new name needs a free slot, a replace needs to be within the limit", async () => {
@@ -327,7 +331,7 @@ describe("handleVoiciNameSet", () => {
   it("giving up the name of an app no server runs any more is never limited", async () => {
     const { deps, s, clock } = await setup();
     let running = true;
-    const d: VoiciNamesDeps = { ...deps, appRunning: async () => running };
+    const d: WriteDeps = { ...deps, appRunning: async () => running };
     await set(d, "mynotes");
     clock.t += DAY;
     expect(code(await clear(d))).toBe("change-limit");

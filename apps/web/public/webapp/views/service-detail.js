@@ -124,7 +124,7 @@ import { openUpstreamSync, syncRepoOf, syncRowHtml } from "../lib/upstreamSync.j
 
 import { tr } from "../lib/i18n.js";
 import { renderLinkField, bindLinkField } from "../lib/linkField.js";
-import { isAdminDevice } from "../lib/memberRoles.js";
+import { maySign } from "../lib/browserSession.js";
 import { directLinkSlotHtml, loadDirectLinkShare } from "./direct-access.js";
 const COM_BASE = controlApex();
 
@@ -1317,7 +1317,7 @@ function renderWebDomainsSection(service, links) {
     </div>
     <div class="card">
       ${customDomainBlock}
-      ${links?.link ? renderLinkField({ link: links.link, shortCode: links.shortCode, admin: isAdminDevice(getSession()) }) : ""}
+      ${links?.link ? renderLinkField({ link: links.link, shortCode: links.shortCode, admin: maySign(getSession(), "com.voici-name") }) : ""}
       <div class="mt-3">
         <div class="label-tiny">${tr("CANONICAL (SHARED BY ALL INSTANCES)")}</div>
         <div class="muted-sm text-xs">${tr("Permanent, verifiable address — share this when the exact name matters.")}</div>
@@ -1350,7 +1350,7 @@ function bindWebDomainsHandlers(service) {
       serviceId: service.serviceId,
       link: currentServiceLinks.link,
       shortCode: currentServiceLinks.shortCode,
-      admin: isAdminDevice(session),
+      admin: maySign(session, "com.voici-name"),
       onChanged: (link) => { currentServiceLinks = { ...currentServiceLinks, link }; },
       onDibs: async (name) => {
         const { enterNameDibs } = await import("./name-dibs.js");

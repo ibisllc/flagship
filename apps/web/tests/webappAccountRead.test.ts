@@ -56,6 +56,22 @@ describe("accountReadFetch", () => {
     expect(accountReadUsername(`https://com.test/api/users/${U}/re-pair/veto`)).toBeNull();
   });
 
+  it("attaches a credential token to a name check and renews it after a 401", async () => {
+    const url = `https://com.test/api/users/${U}/voici-name-check?name=notes`;
+    const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).get("authorization") === "Bearer renewed"
+        ? json({ status: "available" })
+        : json({ error: "expired" }, 401));
+    const sessionReadToken = vi.fn(async (_session: unknown, opts: { force?: boolean }) => opts.force ? "renewed" : "old");
+    const response = await accountReadFetch(url, {}, {
+      fetch, sessionReadToken, getSession: () => ({ username: U, credential: {} }),
+      getProfile: profile, isCompanion: () => false, baseUrl: "https://com.test",
+    });
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sessionReadToken.mock.calls[1]?.[1].force).toBe(true);
+  });
+
   it("mints with the device key, then reads with the token", async () => {
     const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url.endsWith("/read-token")) return json({ token: "art1.t.m", expiresAt: Date.now() + 86_400_000 });

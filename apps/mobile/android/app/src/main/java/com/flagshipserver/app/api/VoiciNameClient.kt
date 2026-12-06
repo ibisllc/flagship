@@ -3,7 +3,7 @@
 //
 //   GET  /api/users/:u/voici-name-check?name=&service=   account read token
 //   GET  /api/users/:u/voici-names                       account read token
-//   POST /api/users/:u/apps/:id/voici-name               signed order { order, signature }
+//   POST /api/users/:u/apps/:id/voici-name               signed { command }
 //
 // Wire types are pure; the VM signs with the sensitive-order key via core.
 
@@ -53,17 +53,7 @@ data class VoiciNameEntry(
 data class VoiciNameList(val names: List<VoiciNameEntry> = emptyList())
 
 @Serializable
-data class VoiciNameOrderFields(
-    val user: String,
-    val serviceId: String,
-    val name: String,
-    val op: String,
-    val issuedAt: Long,
-    val nonce: String,
-)
-
-@Serializable
-data class VoiciNameOrderBody(val order: VoiciNameOrderFields, val signature: String)
+data class VoiciNameOrderBody(val command: kotlinx.serialization.json.JsonObject)
 
 @Serializable
 data class VoiciNameSaved(val link: AppLinkState)

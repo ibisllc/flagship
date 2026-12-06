@@ -1,5 +1,8 @@
 package com.flagshipserver.app.api
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
 /** The random code every mock service starts with. */
 const val MOCK_SHORT_CODE = "k3x9qa"
 
@@ -25,9 +28,10 @@ class MockVoiciNameClient : VoiciNameClient {
     override suspend fun save(username: String, serviceId: String, body: VoiciNameOrderBody): AppLinkState {
         saves += body
         saveError?.let { throw it }
-        val next = if (body.order.op == "set") {
+        val payload = body.command["payload"]?.jsonObject
+        val next = if (payload?.get("change")?.jsonPrimitive?.content == "claim") {
             link.copy(
-                name = body.order.name,
+                name = payload["name"]?.jsonPrimitive?.content,
                 held = if (link.name == null) link.held + 1 else link.held,
                 changesLeft = maxOf(0, link.changesLeft - 1),
                 releasesAt = 1L,

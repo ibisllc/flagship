@@ -254,9 +254,9 @@ export async function signSessionCommand(session, { op, serverId = "*", payload 
 const tokenCache = new Map();
 
 /** A read token for the session's account (`com.read-token`, 30 days), minted by accountId so a rename keeps it. */
-export async function sessionReadToken(session, { fetchImpl = fetch, apex = controlApex(), now = Date.now } = {}) {
+export async function sessionReadToken(session, { fetchImpl = fetch, apex = controlApex(), now = Date.now, force = false } = {}) {
   const cached = tokenCache.get(session.credId);
-  if (cached && cached.expiresAt - READ_TOKEN_MARGIN_MS > now()) return cached.token;
+  if (!force && cached && cached.expiresAt - READ_TOKEN_MARGIN_MS > now()) return cached.token;
   const command = await signSessionCommand(session, { op: "com.read-token", payload: { scope: "account" }, now });
   const r = await fetchImpl(`${apex}/api/accounts/${encodeURIComponent(session.accountId)}/read-token`, {
     method: "POST",

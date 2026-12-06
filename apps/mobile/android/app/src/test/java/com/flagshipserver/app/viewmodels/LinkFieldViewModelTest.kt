@@ -5,15 +5,13 @@ import com.flagshipserver.app.api.MockVoiciNameClient
 import com.flagshipserver.app.api.VoiciNameCheck
 import com.flagshipserver.app.api.VoiciNameEntry
 import com.flagshipserver.app.api.VoiciNameException
-import com.flagshipserver.app.core.HexUtil
-import com.flagshipserver.app.core.VoiciName
-import com.google.crypto.tink.subtle.Ed25519Sign
-import com.google.crypto.tink.subtle.Ed25519Verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,16 +109,14 @@ class LinkFieldViewModelTest {
 
     // ---- the view model ---------------------------------------------------------------------
 
-    private val pair = Ed25519Sign.KeyPair.newKeyPair()
 
     private fun vm(client: MockVoiciNameClient, link: AppLinkState = link(), admin: Boolean = true): LinkFieldViewModel {
         val model = LinkFieldViewModel(
             client = client,
             username = { "Fresh-Poppy" },
             serviceId = "fresh-poppy--halloween",
-            signer = { Ed25519Sign(pair.privateKey) },
+            signer = { JsonObject(mapOf("op" to JsonPrimitive("com.voici-name"), "payload" to it)) },
             now = { 1_000L },
-            randomBytes = { n -> ByteArray(n) { 7 } },
             debounceMs = 0,
             scopeOverride = CoroutineScope(Dispatchers.Unconfined),
         )
@@ -166,15 +162,13 @@ class LinkFieldViewModelTest {
         model.requestSave()
 
         assertNull(model.confirm.value)
-        val body = client.saves.single()
-        assertEquals("fresh-poppy", body.order.user)
-        assertEquals("halloweenparty", body.order.name)
-        assertEquals("set", body.order.op)
-        assertEquals("07".repeat(32), body.order.nonce)
-        val bytes = VoiciName.canonicalBytes(
-            body.order.user, body.order.serviceId, body.order.name, body.order.op, body.order.issuedAt, body.order.nonce,
-        )
-        Ed25519Verify(pair.publicKey).verify(HexUtil.decode(body.signature)!!, bytes) // throws on mismatch
+        val command = client.saves.single().command
+        assertEquals("com.voici-name", command["op"]?.jsonPrimitive?.content)
+        assertEquals(JsonObject(mapOf(
+            "ref" to JsonPrimitive("fresh-poppy--halloween"),
+            "name" to JsonPrimitive("halloweenparty"),
+            "change" to JsonPrimitive("claim"),
+        )), command["payload"])
         assertEquals("halloweenparty", model.linkState.value.name)
         assertEquals("halloweenparty", model.typed.value)
         assertEquals(1, model.linkState.value.held)
@@ -193,7 +187,7 @@ class LinkFieldViewModelTest {
 
         model.requestSave()
         model.confirmPending()
-        assertEquals("halloweenparty", client.saves.single().order.name)
+        assertEquals("halloweenparty", client.saves.single().command["payload"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
         assertNull(model.confirm.value)
     }
 
@@ -205,9 +199,9 @@ class LinkFieldViewModelTest {
         assertTrue(client.saves.isEmpty())
         model.confirmPending()
 
-        val order = client.saves.single().order
-        assertEquals("clear", order.op)
-        assertEquals("", order.name)
+        val payload = client.saves.single().command["payload"]?.jsonObject
+        assertEquals("release", payload?.get("change")?.jsonPrimitive?.content)
+        assertEquals("", payload?.get("name")?.jsonPrimitive?.content)
         assertNull(model.linkState.value.name)
         assertEquals("k3j9a2", model.typed.value)
         assertFalse(model.canUseDefault.value)
@@ -240,9 +234,9 @@ class LinkFieldViewModelTest {
         assertEquals("other-name", model.confirm.value?.replacing)
         model.confirmPending()
 
-        val sent = client.saves.single()
-        assertEquals("fresh-poppy--other", sent.order.serviceId)
-        assertEquals("clear", sent.order.op)
+        val payload = client.saves.single().command["payload"]?.jsonObject
+        assertEquals("fresh-poppy--other", payload?.get("ref")?.jsonPrimitive?.content)
+        assertEquals("release", payload?.get("change")?.jsonPrimitive?.content)
         assertEquals(4, model.linkState.value.held)
         assertNull(model.freeUp.value)
     }

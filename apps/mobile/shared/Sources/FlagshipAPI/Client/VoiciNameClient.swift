@@ -5,9 +5,9 @@ import Foundation
 ///
 ///   GET  /api/users/:u/voici-name-check?name=&service=   read token
 ///   GET  /api/users/:u/voici-names                       read token
-///   POST /api/users/:u/apps/:id/voici-name               signed `{ order, signature }`
+///   POST /api/users/:u/apps/:id/voici-name               signed `{ command }`
 ///
-/// Wire types are pure; the view model signs via `FlagshipCore.VoiciNameOrder`.
+/// The view model signs with the active phone credential.
 public protocol VoiciNameClient: Sendable {
     func check(username: String, serviceId: String, name: String) async throws -> VoiciNameCheck
     func list(username: String) async throws -> [VoiciNameListed]
@@ -54,23 +54,9 @@ public struct VoiciNameListed: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
-public struct VoiciNameOrderWire: Codable, Equatable, Sendable {
-    public let user: String
-    public let serviceId: String
-    public let name: String
-    public let op: String
-    public let issuedAt: Int64
-    public let nonce: String
-    public init(user: String, serviceId: String, name: String, op: String, issuedAt: Int64, nonce: String) {
-        self.user = user; self.serviceId = serviceId; self.name = name; self.op = op
-        self.issuedAt = issuedAt; self.nonce = nonce
-    }
-}
-
 public struct VoiciNameSaveBody: Encodable, Equatable, Sendable {
-    public let order: VoiciNameOrderWire
-    public let signature: String
-    public init(order: VoiciNameOrderWire, signature: String) { self.order = order; self.signature = signature }
+    public let command: JSONObjectData
+    public init(command: JSONObjectData) { self.command = command }
 }
 
 /// A refusal from `.com`: `code` says why (taken, reserved, invalid, dibs,
@@ -213,7 +199,9 @@ public final class MockVoiciNameClient: VoiciNameClient, @unchecked Sendable {
         saves.append(body)
         if let saveError { throw saveError }
         if let scriptedSaveResult { return scriptedSaveResult }
-        let name = body.order.op == "set" ? body.order.name : nil
+        let wire = try JSONSerialization.jsonObject(with: body.command.data) as? [String: Any]
+        let payload = wire?["payload"] as? [String: String]
+        let name = payload?["change"] == "claim" ? payload?["name"] : nil
         return VoiciLinkState(name: name, held: name == nil ? 0 : 1, limit: 5, changesLeft: 2)
     }
 }

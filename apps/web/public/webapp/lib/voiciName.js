@@ -4,27 +4,14 @@
 // top. The name rules live in nameRules.js (the one format usernames share,
 // docs/voici-namespace-spec.md); `.com` stays the authority on what is taken
 // or held for a .com owner.
-// Setting or clearing a name is a sensitive order: signed with the admin root
-// when this device holds it, else the account key.
+// A credential with order:apps can claim or release a name.
 
 import { controlApex } from "./apex.js";
 import { accountReadFetch } from "./accountRead.js";
 import { getSession } from "./state.js";
-import { sensitiveSigner } from "./adminRoot.js";
-
-const TAG = "flagship/voici-name/v1";
-const enc = (s) => new TextEncoder().encode(s);
+import { signSessionCommand } from "./browserSession.js";
 
 export { VOICI_NAME_MIN, VOICI_NAME_MAX, voiciNameProblem, voiciNameKey } from "./nameRules.js";
-
-/** @param {{user:string,serviceId:string,name:string,op:"set"|"clear",issuedAt:number,nonce:string}} o */
-export function canonicalVoiciNameBytes(o) {
-  return enc([TAG, o.user, o.serviceId, o.name, o.op, o.issuedAt, o.nonce].join("|"));
-}
-
-function toHex(b) {
-  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
 
 /** A refusal from `.com`: `code` says why (taken, reserved, dibs, change-limit, name-limit, ...), the rest is its data. */
 export class VoiciNameError extends Error {
@@ -34,26 +21,6 @@ export class VoiciNameError extends Error {
     this.code = body?.code ?? null;
     this.data = body ?? {};
   }
-}
-
-/** Build and sign one order. `name` is "" for a clear. */
-export async function buildVoiciNameOrder({ username, serviceId, name, op }, deps = {}) {
-  const session = deps.session ?? getSession();
-  const umk = deps.umk ?? session?.umk;
-  if (!umk) throw new Error("unlock the webapp first");
-  const nonce = new Uint8Array(32);
-  crypto.getRandomValues(nonce);
-  const order = {
-    user: String(username).toLowerCase(),
-    serviceId,
-    name: op === "clear" ? "" : String(name).toLowerCase(),
-    op,
-    issuedAt: (deps.now ?? Date.now)(),
-    nonce: deps.nonceHex ?? toHex(nonce),
-  };
-  const sign = deps.sign ?? sensitiveSigner();
-  const sig = await sign(umk, canonicalVoiciNameBytes(order));
-  return { order, signature: toHex(sig) };
 }
 
 async function asBody(r) {
@@ -89,13 +56,16 @@ export async function listVoiciNames(username, deps = {}) {
 /** Set (`name` given) or clear (`name` ""): resolves to the service's new link state, or throws a {@link VoiciNameError}. */
 export async function saveVoiciName({ username, serviceId, name }, deps = {}) {
   const origin = deps.origin ?? controlApex();
-  const op = name ? "set" : "clear";
-  const signed = await buildVoiciNameOrder({ username, serviceId, name: name ?? "", op }, deps);
+  const sign = deps.signSessionCommand ?? signSessionCommand;
+  const command = await sign(deps.session ?? getSession(), {
+    op: "com.voici-name",
+    payload: { ref: serviceId, name: String(name ?? "").toLowerCase(), change: name ? "claim" : "release" },
+  });
   const f = deps.fetch ?? fetch;
   const r = await f(`${origin}/api/users/${encodeURIComponent(username)}/apps/${encodeURIComponent(serviceId)}/voici-name`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(signed),
+    body: JSON.stringify({ command }),
   });
   const body = await asBody(r);
   if (!r.ok) throw new VoiciNameError(r.status, body);

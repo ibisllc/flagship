@@ -21,15 +21,11 @@
 
 import {
   parseServiceId,
-  parseSignedVoiciNameOrder,
-  verifyVoiciNameOrder,
   voiciNameProblem,
-  type SignedVoiciNameOrder,
   type VoiciNameProblem,
 } from "@flagship/protocol";
 import type {
   AuditEventStorage,
-  DeviceCapabilityGrantStorage,
   NameRegistryStorage,
   RightsPolicyStorage,
   TierName,
@@ -40,9 +36,9 @@ import type {
   VoiciNameReleaseReason,
   VoiciNameStorage,
 } from "@flagship/storage";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
+import { comAccountCommandState, type AuthStateServiceDeps } from "./authStateService.js";
+import { submitComCommand } from "./commandGate.js";
 import { recordAuditEvent } from "./auditEvents.js";
-import { hexToBytes } from "./hex.js";
 import { isReservedName } from "./labels.js";
 import { effectiveTierOf } from "./meter.js";
 import { activeRightsPolicy } from "./rightsPolicy.js";
@@ -69,7 +65,6 @@ export const VOICI_CHANGES_PER_ACCOUNT_DAY = 10;
 export const VOICI_NAME_INACTIVE_MS = 60 * DAY;
 /** Warnings go out this long before the release (30 days, then 7 days). */
 export const VOICI_WARN_BEFORE_MS = [30 * DAY, 7 * DAY] as const;
-const FRESHNESS_MS = 5 * 60_000;
 
 export interface VoiciNamesDeps {
   usernames: UsernameStorage;
@@ -78,7 +73,6 @@ export interface VoiciNamesDeps {
   tiers?: TierStorage;
   /** The feature-rights policy (`voici.names`, `voici.name-claims`); absent: the compiled tables. */
   rights?: RightsPolicyStorage;
-  grants?: DeviceCapabilityGrantStorage;
   auditEvents?: AuditEventStorage;
   /** The dibs window, the `.com` lookup and the proofs (nameDibs.ts). */
   dibs: Pick<NameDibsDeps, "window" | "claims" | "fetch">;
@@ -300,57 +294,73 @@ async function audit(
 
 /** `POST /api/users/:u/apps/:serviceId/voici-name` */
 export async function handleVoiciNameSet(
-  deps: VoiciNamesDeps,
+  deps: VoiciNamesDeps & { authState: AuthStateServiceDeps },
   username: string,
-  serviceIdFromUrl: string,
+  serviceId: string,
   body: unknown,
 ): Promise<HandlerResponseWithHeaders> {
-  const now = nowOf(deps);
   const u = username.toLowerCase();
-  const signed: SignedVoiciNameOrder | null = parseSignedVoiciNameOrder(body);
-  if (!signed) return malformed("malformed voici-name order");
-  const { order, signature } = signed;
-  if (order.user.toLowerCase() !== u) return forbidden("order is for another account");
-  if (order.serviceId !== serviceIdFromUrl) return forbidden("serviceId / url mismatch");
-  if (!parseServiceId(order.serviceId)) return malformed("malformed serviceId");
-  if (Math.abs(now - order.issuedAt) > FRESHNESS_MS) return refuse(403, "stale", "stale request");
+  const input = (body as { command?: { op?: unknown; payload?: { ref?: unknown } } } | null)?.command;
+  if (input?.op !== "com.voici-name") return refuse(400, "unsupported-version", "expected com.voici-name");
+  if (!parseServiceId(serviceId)) return malformed("malformed serviceId");
+  if (input.payload?.ref !== serviceId) return forbidden("serviceId / url mismatch");
 
-  const userRec = await deps.usernames.get(u);
-  if (!userRec) return notFound("unknown account");
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: () => now },
-    { username: u, userRec, verifyWith: (pub) => verifyVoiciNameOrder(order, hexToBytes(signature), hexToBytes(pub)) },
-  );
-  if (!authz.ok) return refuse(403, "not-admin", "only an admin device can change a link");
-  if (await deps.voiciNames.nonceUsed(order.nonce)) return refuse(409, "replayed", "this order was already used");
+  const { authState } = deps;
+  const now = nowOf(deps);
+  const accountId = await authState.store.accountIdFor(u);
+  const state = accountId ? await comAccountCommandState(authState, accountId) : null;
+  const result = await submitComCommand({ store: authState.replay, now: () => now }, state, input, (cmd) => {
+    const { name, change } = cmd.payload as { name: string; change: "claim" | "release" };
+    return applyVoiciNameChange(deps, u, serviceId, name, change, cmd.nonce, now);
+  });
+  if (!result.ok) {
+    const status = result.code === "auth-state-unknown" ? 404
+      : result.code === "bad-encoding" ? 400
+      : result.code === "nonce-store-failed" ? 503
+      : ["op-conflict", "in-progress", "outcome-unknown", "replayed"].includes(result.code) ? 409
+      : 403;
+    return refuse(status, result.code, result.code);
+  }
+  if (result.state !== "done") return refuse(409, result.reason ?? "outcome-unknown", "name change did not complete");
+  return result.outcome as HandlerResponseWithHeaders;
+}
 
-  const current = await deps.voiciNames.getLiveByService(u, order.serviceId);
+async function applyVoiciNameChange(
+  deps: VoiciNamesDeps,
+  u: string,
+  serviceId: string,
+  name: string,
+  change: "claim" | "release",
+  nonce: string,
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
+  const current = await deps.voiciNames.getLiveByService(u, serviceId);
 
-  if (order.op === "clear") {
+  if (change === "release") {
     if (current) {
       // Giving up the name of an app no server of the account runs any more (it was deleted) is never limited.
-      const gone = deps.appRunning ? !(await deps.appRunning(u, order.serviceId)) : false;
-      const svc = await serviceLimits(deps, u, order.serviceId, now);
+      const gone = deps.appRunning ? !(await deps.appRunning(u, serviceId)) : false;
+      const svc = await serviceLimits(deps, u, serviceId, now);
       const free = gone || svc.correctionUntil !== null;
       if (!free && svc.blockedUntil !== null) {
         return refuse(429, "change-limit", "too many changes for this service", { nextChangeAt: svc.blockedUntil });
       }
-      await deps.voiciNames.release(u, order.serviceId, "cleared", now);
-      await deps.voiciNames.recordChange(u, order.serviceId, now, order.nonce, { op: "clear", counted: !free });
+      await deps.voiciNames.release(u, serviceId, "cleared", now);
+      await deps.voiciNames.recordChange(u, serviceId, now, nonce, { op: "clear", counted: !free });
       await audit(deps, u, "voici-name-cleared", `voi.ci/${current.display}`, now);
     }
-    return ok({ ok: true, link: await voiciLinkState(deps, u, order.serviceId) });
+    return ok({ ok: true, link: await voiciLinkState(deps, u, serviceId) });
   }
 
-  const typed = order.name.toLowerCase();
+  const typed = name.toLowerCase();
   const problem = voiciNameProblem(typed);
   if (problem) return refuse(400, "invalid", "that isn't a valid name", { problem });
   if (current && current.key === typed) {
     // Same name again: nothing changes, nothing is counted.
-    return ok({ ok: true, link: await voiciLinkState(deps, u, order.serviceId) });
+    return ok({ ok: true, link: await voiciLinkState(deps, u, serviceId) });
   }
 
-  if (deps.appRunning && !(await deps.appRunning(u, order.serviceId))) {
+  if (deps.appRunning && !(await deps.appRunning(u, serviceId))) {
     return refuse(409, "app-not-running", "none of this account's servers runs this app");
   }
 
@@ -361,7 +371,7 @@ export async function handleVoiciNameSet(
   const limit = lim.names;
   const allowed = current ? held <= limit : held + 1 <= limit;
   if (!allowed) return refuse(409, "name-limit", "all of this plan's custom names are in use", { held, limit });
-  const svc = await serviceLimits(deps, u, order.serviceId, now);
+  const svc = await serviceLimits(deps, u, serviceId, now);
   const correction = svc.correctionUntil !== null;
   if (!correction && svc.blockedUntil !== null) {
     return refuse(429, "change-limit", "too many changes for this service", { nextChangeAt: svc.blockedUntil });
@@ -375,7 +385,7 @@ export async function handleVoiciNameSet(
     return refuse(429, "rate-limited", "too many changes today", { retryAfterSec: Math.ceil(DAY / 1000) });
   }
 
-  const check = await checkVoiciName(deps, u, order.serviceId, typed);
+  const check = await checkVoiciName(deps, u, serviceId, typed);
   if (check.status === "taken") return refuse(409, "taken", "taken or too similar to an existing name");
   if (check.status === "dibs") return refuse(409, "dibs", "that name is reserved for the owner of its .com", { domain: check.domain, until: check.until });
   if (check.status === "dibs-unchecked") {
@@ -383,7 +393,7 @@ export async function handleVoiciNameSet(
   }
 
   const rec: VoiciNameRecord = {
-    key: typed, display: typed, username: u, serviceId: order.serviceId, state: "live", setAt: now, lastActiveAt: now, warned: 0,
+    key: typed, display: typed, username: u, serviceId: serviceId, state: "live", setAt: now, lastActiveAt: now, warned: 0,
   };
   // The registry insert is the collision check (anything holding the safety key refuses it) and holds the plan's
   // name limit itself, so parallel orders can't all pass the count above.
@@ -392,10 +402,10 @@ export async function handleVoiciNameSet(
     return refuse(409, "name-limit", "all of this plan's custom names are in use", { held: await deps.voiciNames.countLive(u), limit });
   }
   if (!claimed.ok) return refuse(409, "taken", "taken or too similar to an existing name");
-  if (current) await deps.voiciNames.release(u, order.serviceId, "replaced", now, current.key);
-  await deps.voiciNames.recordChange(u, order.serviceId, now, order.nonce, { op: "set", counted: !correction });
+  if (current) await deps.voiciNames.release(u, serviceId, "replaced", now, current.key);
+  await deps.voiciNames.recordChange(u, serviceId, now, nonce, { op: "set", counted: !correction });
   await audit(deps, u, "voici-name-set", `voi.ci/${typed}${current ? ` (was ${current.display})` : ""}`, now);
-  return ok({ ok: true, link: await voiciLinkState(deps, u, order.serviceId) });
+  return ok({ ok: true, link: await voiciLinkState(deps, u, serviceId) });
 }
 
 /** The account was deleted: its names and its codes are retired for good (usernames.delete does the same in its

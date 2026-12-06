@@ -20,6 +20,7 @@ import { isCompanionProfile } from "./companionGuard.js";
 import { isDemoProfile } from "./demoAccount.js";
 import { getActiveProfile } from "./profiles.js";
 import { getSession, onSessionLock } from "./state.js";
+import { sessionReadToken } from "./browserSession.js";
 import { answerIfAccountGone, noteAccountGoneResponse } from "./accountGone.js";
 import { bytesToHex, deriveAccountDeviceKeyFromSeed, deriveIrkFromSeed, signWithIrk } from "../keystore.js";
 
@@ -28,7 +29,7 @@ export const ACCOUNT_READ_TOKEN_LABEL = "account-read-token";
 const TAG_DEVICE_ENDPOINT_CLAIM = "flagship/device-endpoint-claim/v1";
 /** Re-mint a token this long before `.com` would stop accepting it. */
 const REFRESH_MARGIN_MS = 10 * 60_000;
-const GATED_PATH = /\/api\/users\/([^/?#]+)\/(?:pods|stream|audit|re-pair|abuse-notices|allowance|purchases|apps\/aliases|apps\/[^/?#]+\/links)(?:[?#]|$)/;
+const GATED_PATH = /\/api\/users\/([^/?#]+)\/(?:pods|stream|audit|re-pair|abuse-notices|allowance|purchases|voici-name-check|voici-names|apps\/aliases|apps\/[^/?#]+\/links)(?:[?#]|$)/;
 
 /** @type {Map<string, { token: string, expiresAt: number }>} */
 const tokens = new Map();
@@ -89,6 +90,20 @@ export async function accountReadFetch(url, init = {}, deps = {}) {
   const goneAnswer = username ? answerIfAccountGone(url) : null;
   if (goneAnswer) return goneAnswer;
   if (!username || isDemoProfile(profile)) return noted(url, await f(url, init));
+  const session = (deps.getSession ?? getSession)();
+  if (session?.credential && String(session.username ?? "").toLowerCase() === username) {
+    const mint = deps.sessionReadToken ?? sessionReadToken;
+    const options = { fetchImpl: f, apex: deps.baseUrl ?? controlApex(), now: deps.now ?? Date.now };
+    const token = await mint(session, options).catch(() => null);
+    let response = await f(url, withToken(init, token));
+    if (response.status === 401 && token) {
+      const fresh = await mint(session, { ...options, force: true }).catch(() => null);
+      if (fresh) response = await f(url, withToken(init, fresh));
+    }
+    if (response.status === 401) setPaused(true);
+    else if (response.ok) setPaused(false);
+    return noted(url, response);
+  }
   let entry = await tokenFor(username, deps, false);
   let r = await f(url, withToken(init, entry?.token));
   if (r.status === 401 && canMint(username, deps)) {

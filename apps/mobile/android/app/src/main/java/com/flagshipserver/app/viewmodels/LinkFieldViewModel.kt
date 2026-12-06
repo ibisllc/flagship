@@ -19,13 +19,12 @@ import com.flagshipserver.app.api.VoiciNameClient
 import com.flagshipserver.app.api.VoiciNameEntry
 import com.flagshipserver.app.api.VoiciNameException
 import com.flagshipserver.app.api.VoiciNameOrderBody
-import com.flagshipserver.app.api.VoiciNameOrderFields
 import com.flagshipserver.app.core.FSStrings
-import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.VoiciName
 import com.flagshipserver.app.keystore.BiometricCancelled
-import com.flagshipserver.app.keystore.Keystore
-import com.google.crypto.tink.subtle.Ed25519Sign
+import com.flagshipserver.app.keystore.PhoneCredentialStore
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,7 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.security.SecureRandom
 import java.text.DateFormat
 import java.util.Date
 
@@ -118,10 +116,13 @@ class LinkFieldViewModel(
     private val client: VoiciNameClient,
     private val username: () -> String?,
     private val serviceId: String,
-    /** The sensitive-order key: the admin root when held, else the IRK. */
-    private val signer: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
     private val now: () -> Long = { System.currentTimeMillis() },
-    private val randomBytes: (Int) -> ByteArray = { n -> ByteArray(n).also(SecureRandom()::nextBytes) },
+    private val signer: suspend (JsonObject) -> JsonObject = { payload ->
+        val store = PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw IllegalStateException("no-credential")
+        session.signCommand("com.voici-name", payload = payload, now = now,
+            signer = { store.signer(FSStrings.get(R.string.change_your_link)) }).wire()
+    },
     private val debounceMs: Long = LinkField.DEBOUNCE_MS,
     /** Where the debounced check runs; the view model's own scope when null. */
     private val scopeOverride: CoroutineScope? = null,
@@ -232,20 +233,12 @@ class LinkFieldViewModel(
         val user = username()?.lowercase() ?: return
         _busy.value = true
         try {
-            val op = if (change.name.isEmpty()) VoiciName.OP_CLEAR else VoiciName.OP_SET
-            val fields = VoiciNameOrderFields(
-                user = user,
-                serviceId = change.serviceId,
-                name = change.name.lowercase(),
-                op = op,
-                issuedAt = now(),
-                nonce = HexUtil.encode(randomBytes(32)),
-            )
-            val key = signer(FSStrings.get(R.string.change_your_link))
-            val signature = key.sign(
-                VoiciName.canonicalBytes(fields.user, fields.serviceId, fields.name, fields.op, fields.issuedAt, fields.nonce),
-            )
-            val next = client.save(user, change.serviceId, VoiciNameOrderBody(fields, HexUtil.encode(signature)))
+            val payload = JsonObject(mapOf(
+                "ref" to JsonPrimitive(change.serviceId),
+                "name" to JsonPrimitive(change.name.lowercase()),
+                "change" to JsonPrimitive(if (change.name.isEmpty()) "release" else "claim"),
+            ))
+            val next = client.save(user, change.serviceId, VoiciNameOrderBody(signer(payload)))
             if (change.serviceId == serviceId) {
                 link = next
                 last = null

@@ -1,5 +1,5 @@
 // Custom voi.ci names (docs/named-links.md) on account A's two live boxes.
-// .com side: the link state of a new app, an admin-root-signed set, the name
+// .com side: the link state of a new app, a credential-signed claim, the name
 // rules and reserved words, the per-service change limit. Box side: the
 // canonical address <app>.<user>.<services apex> is served by the first live
 // server in the order that runs the app, and passes to the other one when that
@@ -11,14 +11,13 @@
 // boxes' next heartbeat after the install. Not yet run live.
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signUninstallService, signVoiciNameOrder, type ServerOrder, type UninstallServiceRequest, type VoiciNameOrder } from "@flagship/protocol";
+import { signVoiciNameOrder, type VoiciNameOrder } from "@flagship/protocol";
 import { depositCgk, waitGossiping } from "../lib/cgk.js";
-import { setServerOrder, waitJoined } from "../lib/accountHistory.js";
+import { readWithCredential, sendCommand, setServerOrder, signCreateCommand, waitJoined } from "../lib/accountHistory.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, SERVICES, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { installWhoami } from "./gating.js";
 import type { Group } from "./types.js";
-import { hybridServerOrder } from "../lib/hybridOrders.js";
 
 export const namedLinks: Group = {
   name: "named-links",
@@ -32,9 +31,10 @@ export const namedLinks: Group = {
     const serviceId = `${A.username}--${slug}`;
     const base = `https://${CONTROL}/api/users/${A.username}`;
     const links = async () => (await http(`${base}/apps/${serviceId}/links`)).json ?? {};
-    const setName = async (name: string) => {
-      const order: VoiciNameOrder = { user: A.username, serviceId, name, op: name ? "set" : "clear", issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
-      return postJson(`${base}/apps/${serviceId}/voici-name`, { order, signature: bytesToHex(signVoiciNameOrder(order, A.keys.adminRoot)) });
+    readWithCredential(A);
+    const setName = async (name: string, ref = serviceId) => {
+      const command = await signCreateCommand(A, "com.voici-name", { ref, name, change: name ? "claim" : "release" });
+      return postJson(`${base}/apps/${ref}/voici-name`, { command });
     };
 
     const installed = await rec.check("the app runs on both servers", async () => {
@@ -55,23 +55,22 @@ export const namedLinks: Group = {
       return `${l.shortCode}, ${l.link.held}/${l.link.limit} names`;
     });
 
-    await rec.check("an order signed with the owner IRK is refused (admin-pinned account)", async () => {
+    await rec.check("an order signed with the owner IRK is refused", async () => {
       const order: VoiciNameOrder = { user: A.username, serviceId, name: "gymlinkirk", op: "set", issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
       const r = await postJson(`${base}/apps/${serviceId}/voici-name`, { order, signature: bytesToHex(signVoiciNameOrder(order, A.keys.irk)) });
-      assert(r.status === 403, `expected 403, got ${r.status}: ${short(r.text)}`);
-      return "403";
+      assert(r.status === 400 && r.json?.code === "unsupported-version", `legacy form: ${r.status} ${short(r.text)}`);
+      return "400 unsupported-version";
     });
 
     await rec.check("a name for an app no server runs is refused with app-not-running", async () => {
       const ghost = `${A.username}--nolinkapp`;
-      const order: VoiciNameOrder = { user: A.username, serviceId: ghost, name: `gym-${randomBytes(3).toString("hex")}-ghost`, op: "set", issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
-      const r = await postJson(`${base}/apps/${ghost}/voici-name`, { order, signature: bytesToHex(signVoiciNameOrder(order, A.keys.adminRoot)) });
+      const r = await setName(`gym-${randomBytes(3).toString("hex")}-ghost`, ghost);
       assert(r.status === 409 && r.json?.code === "app-not-running", `expected 409 app-not-running, got ${r.status}: ${short(r.text)}`);
       return "409 app-not-running";
     });
 
     const name = `gym-${randomBytes(3).toString("hex")}-link`;
-    await rec.check("an admin-root-signed order sets the custom name once a box reports the app running; the random code stays", async () => {
+    await rec.check("a credential command sets the custom name once a box reports the app running; the random code stays", async () => {
       const before = (await links()).shortCode;
       // A refusal for app-not-running is made before any change is counted, so retrying is free.
       let r = await setName(name);
@@ -148,12 +147,7 @@ export const namedLinks: Group = {
       return "200";
     });
     await rec.check("when home stops running the app the canonical address still serves, from home2", async () => {
-      const req: UninstallServiceRequest = { serverId: b1.fqdn, creator: A.username, slug, issuedAt: Date.now() };
-      const r = await http(`https://${b1.fqdn}/api/services/${encodeURIComponent(serviceId)}`, {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, A.keys.adminRoot)) }),
-      }, 120_000);
+      const r = await sendCommand(A, b1, "app.uninstall", { ref: serviceId });
       assert(r.status === 200, `uninstall on home ${r.status}: ${short(r.text)}`);
       const gone = Date.now() + 6 * 60_000;
       let held = false;

@@ -2971,6 +2971,10 @@ manifest the box lists for `release` (the swapper refuses another). `server.deco
 off, `after-migrate` → the hand-off closeout; `.com` records the eviction when it keeps the command. `debug.revoke` ends
 the open grant (its `grantId` is audit only). A box trusts a sibling's PQ key only as the head's `servers` entry lists it.
 
+**[P33 custom link names]** The existing username and service URL resolves the account and binds the app to
+`com.voici-name.payload.ref`. A credential with `order:apps` may claim or release a name. The command gate
+reserves the operation before applying the existing limits and returns the stored response on a retry.
+
 Org seat operations that today accept the IRK (`orgAuthority.ts`) are **not** in this table; owner decision O-10
 moves org seats to per-device credentials (plan P45), which adds their ops here. P29-P33 add ops only by amending this table,
 and **[R2]** every op they add states its F class and its reason.

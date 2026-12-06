@@ -238,9 +238,12 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
     val certMismatch by detailVm.certMismatch.collectAsState()
     val phase by renameVm.phase.collectAsState()
     val appLinks by renameVm.links.collectAsState()
-    LaunchedEffect(appLinks, adminDevice) {
+    val canChangeLink = runCatching {
+        com.flagshipserver.app.keystore.PhoneCredentialStore.shared.session()?.permissions?.contains("order:apps") == true
+    }.getOrDefault(false)
+    LaunchedEffect(appLinks, canChangeLink) {
         val l = appLinks ?: return@LaunchedEffect
-        l.link?.let { linkVm.bind(l.shortCode.orEmpty(), it, adminDevice) }
+        l.link?.let { linkVm.bind(l.shortCode.orEmpty(), it, canChangeLink) }
     }
 
     var showReplaceDialog by remember { mutableStateOf(false) }

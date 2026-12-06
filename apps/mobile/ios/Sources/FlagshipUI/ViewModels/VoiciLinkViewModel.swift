@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import CryptoKit
 import Flagship
 import FlagshipAPI
 import FlagshipCore
@@ -62,7 +61,7 @@ public final class VoiciLinkViewModel {
 
     private let client: any VoiciNameClient
     private let username: String
-    private let signer: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey
+    private let signer: @MainActor ([String: JSONValue]) async throws -> JSONValue
     private let now: () -> Int64
     private let debounce: UInt64
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
@@ -75,7 +74,7 @@ public final class VoiciLinkViewModel {
         link: VoiciLinkState,
         shortCode: String,
         admin: Bool,
-        signer: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
+        signer: (@MainActor ([String: JSONValue]) async throws -> JSONValue)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         debounceNanos: UInt64 = VoiciLinkViewModel.debounceNanos
     ) {
@@ -85,7 +84,13 @@ public final class VoiciLinkViewModel {
         self.link = link
         self.shortCode = shortCode
         self.admin = admin
-        self.signer = signer ?? { reason in try await ServerOrderSaver.sensitiveOrderKey(reason: reason) }
+        self.signer = signer ?? { payload in
+            let store = PhoneCredentialStore.shared
+            guard let session = try store.session() else { throw VoiciNameError(status: 403, code: "permission-denied") }
+            let command = try await session.signCommand(op: "com.voici-name", payload: payload, now: now,
+                signer: { try await store.signer(reason: String(localized: "Change your link")) })
+            return command.wire
+        }
         self.now = now
         self.debounce = debounceNanos
         self.typed = link.name ?? shortCode
@@ -269,17 +274,13 @@ public final class VoiciLinkViewModel {
         defer { isSaving = false }
         refusal = nil
         do {
-            let key = try await signer(String(localized: "Change your link"))
-            let order = VoiciNameOrder.make(
-                user: username, serviceId: target, name: name, op: name.isEmpty ? .clear : .set, now: now()
-            )
-            let signature = try order.sign(with: key)
-            let wire = VoiciNameOrderWire(
-                user: order.user, serviceId: order.serviceId, name: order.name, op: order.op.rawValue,
-                issuedAt: order.issuedAt, nonce: order.nonce
-            )
+            let command = try await signer([
+                "ref": .string(target), "name": .string(name.lowercased()),
+                "change": .string(name.isEmpty ? "release" : "claim"),
+            ])
+            let wire = JSONObjectData(Data(try CanonicalJson.canonicalJsonBytes(command)))
             let next = try await client.save(
-                username: username, serviceId: target, body: VoiciNameSaveBody(order: wire, signature: signature)
+                username: username, serviceId: target, body: VoiciNameSaveBody(command: wire)
             )
             lastCheck = nil
             if target == serviceId {

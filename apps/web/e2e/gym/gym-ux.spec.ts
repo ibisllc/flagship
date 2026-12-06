@@ -6,7 +6,7 @@
  *     screens' English sentences left; an English browser stays English;
  *     pt-BR and zh-Hans spot checks;
  *   - named links (docs/named-links.md): the service page's "Your link"
- *     field sets a name with an admin-signed order, writes a sentence for each
+ *     field sets a name with a credential command, writes a sentence for each
  *     `.com` refusal, and clearing brings the random code back;
  *   - the `.com` name dibs notice on Home while the window is open, and the
  *     claim screen it opens;
@@ -261,9 +261,29 @@ function appDetail() {
   };
 }
 
-async function servicePage(page: Page, link: LinkState): Promise<{ m: Mock; keys: Keys; state: { link: LinkState } }> {
-  const keys = await reachHome(page, { kind: "admin", servers: [HOME] });
+async function servicePage(page: Page, link: LinkState, permissions = ["order:apps"]): Promise<{ m: Mock; keys: { edPub: string; mldsaPub: string }; state: { link: LinkState } }> {
+  await page.route("**/app.js", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
+  await page.goto("/index.html");
+  const keys = await page.evaluate(async ({ permissions, home }) => {
+    const { generateBrowserCredential } = await import("/lib/credential.js");
+    const { setCredentialSession } = await import("/lib/state.js");
+    const { addProfile } = await import("/lib/profiles.js");
+    const { set } = await import("/lib/profilesStore.js");
+    const { setPodBaseUrl, setSessionToken, setSessionTokenForPod } = await import("/lib/api.js");
+    addProfile({ cloudName: "smoketest", accountId: "ab".repeat(16) });
+    set("username", "smoketest");
+    setPodBaseUrl(`https://${home}`);
+    setSessionToken(`gym-token-${home}`);
+    setSessionTokenForPod(home, `gym-token-${home}`);
+    const { stored, record, credId } = await generateBrowserCredential();
+    setCredentialSession({
+      username: "smoketest", accountId: "ab".repeat(16), credId, credential: stored,
+      permissions, authState: { body: { version: 1 }, stateHash: "cd".repeat(32) },
+    });
+    return { edPub: record.edPub, mldsaPub: record.mldsaPub };
+  }, { permissions, home: HOME });
   const m = await mock(page);
+  m.post(`/api/accounts/${"ab".repeat(16)}/read-token`, { token: "gym-read-token", expiresAt: Date.now() + DAY });
   const state = { link };
   m.get("/api/users/smoketest/pods", { pods: [livePod(HOME)] });
   m.get(box(HOME, `/api/screens/app-detail/${SERVICE_ID}`), appDetail());
@@ -284,14 +304,15 @@ function answerChecks(m: Mock, answers: Record<string, unknown>): void {
   });
 }
 
-const VOICI: [string, string] = ["/lib/voiciName.js", "canonicalVoiciNameBytes"];
-
-/** Answers a voici-name order signed by this browser with either key (the
- *  admin-root rule itself is pinned by its own test below), else 403. */
-function signedOrder(page: Page, keys: Keys, ok: (call: Call) => { json: unknown }) {
+function signedOrder(page: Page, keys: { edPub: string; mldsaPub: string }, ok: (call: Call) => { json: unknown }) {
   return async (call: Call) => {
-    const who = await signer(page, keys, VOICI, call.body?.order, call.body?.signature);
-    return who ? ok(call) : { status: 403, json: { error: "invalid signature", code: "not-admin" } };
+    const valid = await page.evaluate(async ({ keys, command }) => {
+      const { verifyCredentialSignature } = await import("/lib/credential.js");
+      const { TAG_COMMAND_V1, commandCanonical } = await import("/lib/command.js");
+      if (command?.op !== "com.voici-name") return false;
+      return await verifyCredentialSignature(keys, TAG_COMMAND_V1, new TextEncoder().encode(commandCanonical(command)), command.sig) === "ok";
+    }, { keys, command: call.body?.command });
+    return valid ? ok(call) : { status: 403, json: { error: "invalid signature", code: "bad-signature" } };
   };
 }
 
@@ -326,35 +347,26 @@ test.describe("gym ux named links", () => {
     m.post(
       `/api/users/smoketest/apps/${SERVICE_ID}/voici-name`,
       signedOrder(page, keys, (c) => {
-        state.link = freshLink({ name: c.body.order.name, held: 1, changesLeft: 2, releasesAt: Date.now() + 60 * DAY });
+        state.link = freshLink({ name: c.body.command.payload.name, held: 1, changesLeft: 2, releasesAt: Date.now() + 60 * DAY });
         return { json: { ok: true, link: state.link } };
       }),
     );
     await typeAvailable(page, "halloweenparty");
     await fieldButton(page, "Save").click();
     const sent = await m.waitFor("/voici-name");
-    expect(sent.body.order).toMatchObject({ user: "smoketest", serviceId: SERVICE_ID, name: "halloweenparty", op: "set" });
+    expect(sent.body.command).toMatchObject({ op: "com.voici-name", payload: { ref: SERVICE_ID, name: "halloweenparty", change: "claim" } });
     await expect(fieldMsg(page)).toHaveText("");
     await expect(field(page)).toHaveValue("halloweenparty");
     await expect(fieldButton(page, "Use default")).toBeVisible();
     await shot(page, testInfo, "named-link-set");
   });
 
-  test("gym ux named links an admin device signs the order with the admin root, as .com requires", async ({ page }, testInfo) => {
-    const { m, keys } = await servicePage(page, freshLink());
-    answerChecks(m, {});
-    m.post(
-      `/api/users/smoketest/apps/${SERVICE_ID}/voici-name`,
-      sensitive(page, keys, VOICI, (b) => ({ arg: b.order, sig: b.signature }), (c) => ({
-        json: { ok: true, link: freshLink({ name: c.body.order.name, held: 1, changesLeft: 2, releasesAt: Date.now() + 60 * DAY }) },
-      })),
-    );
-    await typeAvailable(page, "halloweenparty");
-    await fieldButton(page, "Save").click();
-    const sent = await m.waitFor("/voici-name");
-    await shot(page, testInfo, "named-link-admin-root");
-    expect(await signer(page, keys, VOICI, sent.body.order, sent.body.signature)).toBe("admin");
-    await expect(field(page)).toHaveValue("halloweenparty");
+  test("gym ux named links a credential without order:apps cannot change the name", async ({ page }, testInfo) => {
+    const { m } = await servicePage(page, freshLink(), ["admin"]);
+    await expect(field(page)).toHaveAttribute("readonly", "");
+    await expect(fieldButton(page, "Save")).toHaveCount(0);
+    expect(m.sent("/voici-name")).toHaveLength(0);
+    await shot(page, testInfo, "named-link-read-only");
   });
 
   test("gym ux named links each refusal from .com reads as a sentence", async ({ page }, testInfo) => {
@@ -370,7 +382,7 @@ test.describe("gym ux named links", () => {
       "gym-today": { status: 429, json: { error: "too many changes today", code: "rate-limited", retryAfterSec: 86_400 } },
       "gym-stopped": { status: 409, json: { error: "none of this account's servers runs this app", code: "app-not-running" } },
     };
-    m.post(`/api/users/smoketest/apps/${SERVICE_ID}/voici-name`, (c: Call) => refusals[c.body?.order?.name] ?? { status: 500, json: { error: "gym: unexpected" } });
+    m.post(`/api/users/smoketest/apps/${SERVICE_ID}/voici-name`, (c: Call) => refusals[c.body?.command?.payload?.name] ?? { status: 500, json: { error: "gym: unexpected" } });
     const nextText = await page.evaluate(async (t) => (await import("/lib/dateFormat.js")).formatWhen(t), next);
     const expected: Record<string, string> = {
       "gym-taken": "Taken or too similar to an existing name",
@@ -438,7 +450,7 @@ test.describe("gym ux named links", () => {
     await fieldButton(page, "Use default").click();
     await page.click("[data-modal-ok]");
     const sent = await m.waitFor("/voici-name");
-    expect(sent.body.order).toMatchObject({ name: "", op: "clear" });
+    expect(sent.body.command.payload).toMatchObject({ ref: SERVICE_ID, name: "", change: "release" });
     await expect(field(page)).toHaveValue(CODE);
     await expect(fieldButton(page, "Use default")).toHaveCount(0);
     await shot(page, testInfo, "named-link-cleared");

@@ -33,7 +33,7 @@ public struct VoiciLinkField: View {
         guard let state = links.link, let code = links.shortCode else { return nil }
         let model = VoiciLinkViewModel(
             client: client, username: username, serviceId: links.serviceId,
-            link: state, shortCode: code, admin: Keystore.hasAdminRoot
+            link: state, shortCode: code, admin: (try? PhoneCredentialStore.shared.session())?.permissions.contains("order:apps") == true
         )
         model.onChanged = onChanged
         return VoiciLinkField(vm: model, username: username)
