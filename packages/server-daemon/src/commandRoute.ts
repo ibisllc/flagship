@@ -245,8 +245,23 @@ export class BoxCommandRouter {
   }
 }
 
-/** The serverId of `domain` in a head's server list (§28.1), or null. */
-export function serverIdForDomain(head: { body: { servers?: ReadonlyArray<{ serverId: string; domain: string }> } } | null, domain: string): string | null {
+/** The keys this box holds itself, to recognise its own entry in the state; `stkMldsa` null without keyd's. */
+export interface OwnServerKeys {
+  stkEd: string;
+  stkMldsa: string | null;
+}
+
+/**
+ * This box's serverId in the head: the `servers` entry for its domain, only while that entry names the box's own keys.
+ * An entry naming another key for the domain is not this box, so no command addressed to it runs here (§28.1, P47).
+ */
+export function serverIdForDomain(
+  head: { body: { servers?: ReadonlyArray<{ serverId: string; domain: string; stkEd: string; stkMldsa: string }> } } | null,
+  domain: string,
+  own: OwnServerKeys | null,
+): string | null {
   const d = domain.toLowerCase();
-  return head?.body.servers?.find((s) => s.domain === d)?.serverId ?? null;
+  const e = head?.body.servers?.find((s) => s.domain === d);
+  if (!e || !own || e.stkEd !== own.stkEd.toLowerCase()) return null;
+  return own.stkMldsa && e.stkMldsa !== own.stkMldsa.toLowerCase() ? null : e.serverId;
 }

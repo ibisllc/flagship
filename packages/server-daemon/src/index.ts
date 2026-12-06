@@ -487,7 +487,7 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
-import { BoxCommandRouter, CommandEffectError, serverIdForDomain } from "./commandRoute.js";
+import { BoxCommandRouter, CommandEffectError, serverIdForDomain, type OwnServerKeys } from "./commandRoute.js";
 import { bootShareCustody, provisionStagedDisk } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
@@ -1102,6 +1102,8 @@ async function main(): Promise<void> {
   // What happened on this box (apps' Activity tab). One log for the whole
   // process; shares, migration, updates, backups and app changes all write to it.
   const activityLog = new ActivityLog(defaultActivityLogPath(dataDir));
+  // Set once the box's keys are loaded; until then no entry in the state is recognised as this box.
+  const ownStkRef: { current: OwnServerKeys | null } = { current: null };
   // Every owner order is a command v1 (pq-suites.md §29): one gate on the holder's effective head, executors
   // registered by each subsystem below as it comes up.
   if (env.serverFqdn) {
@@ -1110,7 +1112,7 @@ async function main(): Promise<void> {
       dataDir,
       serverFqdn: fqdn,
       hooks: () => authStateRef.current?.holder.commandGateHooks() ?? null,
-      serverId: () => serverIdForDomain(authStateRef.current?.holder.head() ?? null, fqdn),
+      serverId: () => serverIdForDomain(authStateRef.current?.holder.head() ?? null, fqdn, ownStkRef.current),
     });
   }
   await activityLog.load().catch((e: Error) => console.warn(`[activity] load failed: ${e.message}`));
@@ -1619,6 +1621,7 @@ async function main(): Promise<void> {
     privateKey: identityPrivKey,
     publicKey: ed.getPublicKey(identityPrivKey),
   };
+  ownStkRef.current = { stkEd: bytesToHexLocal(identityKeypair.publicKey), stkMldsa: keyd?.pqPublicKeyHex() ?? null };
   // The six-digit server code on the machine's own screen, for the owner to compare with the phone's
   // at first contact (enrollment.ts). Public: it is a digest of the public key.
   if (env.serverFqdn) void showServerCode({ stkPubHex: bytesToHexLocal(identityKeypair.publicKey), serverDomain: env.serverFqdn }).catch(() => {});
