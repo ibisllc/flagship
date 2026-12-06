@@ -163,11 +163,14 @@ worker_v4() {
     | node -e 'try { process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).passthroughIPv4 ?? "")) } catch {}' || true
 }
 
+# A probe that never closes (a relay holding the connection) must not stall a run: openssl has no timeout of its own.
+TIMEOUT_CMD="$(command -v timeout || command -v gtimeout || true)"
+
 # 0 when <addr> reaches this relay: the :8444 echo names it, or (a profile without the echo) :8443 health answers.
 relay_answers_on() {
   local addr="$1" host="$V4_APP.fly.dev" echo_out
   echo_out="$(printf 'GET /echo HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$host" \
-    | openssl s_client -quiet -connect "$addr:8444" -servername "$host" 2>/dev/null | tr -d '\r' | tail -3 || true)"
+    | ${TIMEOUT_CMD:+$TIMEOUT_CMD 15} openssl s_client -quiet -connect "$addr:8444" -servername "$host" 2>/dev/null | tr -d '\r' | tail -3 || true)"
   if [ -n "$echo_out" ]; then
     if printf '%s' "$echo_out" | grep -qF "$addr"; then echo "  relay echo on $addr:8444 names $addr"; return 0; fi
     echo "  relay echo on $addr:8444 answered without the address: $(printf '%s' "$echo_out" | tr '\n' ' ' | cut -c1-160)" >&2
