@@ -888,16 +888,15 @@ export async function signInToShare(entry, deps = {}, { force = false } = {}) {
 
 /**
  * Where views/app-db.js reads an app's data on a server shared with "Can see
- * app data" (docs/share-a-server.md §5.5): the share session, and writes
- * signed with the per-share key, which the box takes only at "Can manage".
+ * app data" (docs/share-a-server.md §5.5): the share session, read only (an
+ * `app.db-write` command is never taken from a share credential, Q01 P30b).
  */
 export async function shareDbSource(entry, me, { back, deps = {} } = {}) {
   const client = shareBoxClient(entry, deps);
-  const canWrite = me?.level === "manage" && !!me?.seeAppData;
-  const signWith = canWrite ? await shareMemberSigner(entry, deps) : null;
+  const canWrite = false;
   return {
     fetchJson: (path, init) => client.fetch(path, init),
-    signer: () => ({ serverDomain: lower(entry.serverDomain), umk: getSession()?.umk ?? null, signWithIrk: signWith }),
+    signer: () => ({ serverDomain: lower(entry.serverDomain) }),
     writeRefusal: () => (canWrite ? "" : SHARED_DB_WRITE_REFUSED),
     csvAuth: async () => ({ base: boxUrl(entry.serverDomain, ""), token: (await signInToShare(entry, deps)).token }),
     back: back ?? (async () => {}),

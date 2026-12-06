@@ -105,6 +105,9 @@ import { buildRelayMeshBox } from "./tunnel/relayMeshWiring.js";
 import { ServingLockController } from "./servingLock.js";
 import { BootSuspensionClient, bootBaseFromControl } from "./bootSuspensionClient.js";
 import { buildFrontPageHttp, frontPageExecutor, FrontPageStore } from "./frontPage.js";
+import { appApiKeyCreateExecutor, appApiKeyRevokeExecutor } from "./appApiKeys.js";
+import { appAccessListExecutor, appEgressExecutor } from "./egress/approvals.js";
+import { chatApprovalExecutor } from "./chat/approvalCommands.js";
 import { appEnvExecutor, appInstallExecutor, appUninstallExecutor } from "./appCommands.js";
 import { buildJournalHttp, journalReadExecutor, JournalctlReader } from "./journalHttp.js";
 import { buildLegacyClientRoutes } from "./legacyClientRoutes.js";
@@ -300,7 +303,8 @@ import {
 import { claimEntitlementDeposit, fetchEntitlementViaRelay } from "./entitlementRelay.js";
 import { authorizeSensitiveOrder, setAdminGrantSource } from "./adminAuthorityLocal.js";
 import { appSqlRunner } from "./dataLayer/appSql.js";
-import { DbWriteLedger, buildOwnerDbHttp } from "./dataLayer/ownerDb.js";
+import { DbWriteHandOver, appDbWriteExecutor, buildOwnerDbHttp } from "./dataLayer/ownerDb.js";
+import { DbWriteLedger } from "./dataLayer/useOnceLedger.js";
 import { ActivityLog, defaultActivityLogPath } from "./shares/activityLog.js";
 import { quotaNotices } from "./appQuota/notices.js";
 import { readRetailImage, type RetailImage } from "./retailClaim/wipe.js";
@@ -510,6 +514,8 @@ const restoreAuthorizations = new RestoreAuthorizations();
 const umkMigrationRef: { current: UmkMigrationDriver | null } = { current: null };
 /** The one box command gate of this process and its executors (commandRoute.ts, q01-plan-v2 P29). */
 const commandRouterRef: { current: BoxCommandRouter | null } = { current: null };
+/** The rows of an `app.db-write` run, held for the request that sent it (dataLayer/ownerDb.ts). */
+const dbWriteHandOver = new DbWriteHandOver();
 /** Polls `.com`'s command lane now (after a doorbell ring or an adopted state). */
 const commandLanePollRef: { current: (() => void) | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
@@ -1114,6 +1120,7 @@ async function main(): Promise<void> {
       serverFqdn: fqdn,
       hooks: () => authStateRef.current?.holder.commandGateHooks() ?? null,
       serverId: () => serverIdForDomain(authStateRef.current?.holder.head() ?? null, fqdn, ownStkRef.current),
+      domainOf: (sid) => authStateRef.current?.holder.head()?.body.servers.find((x) => x.serverId === sid)?.domain.toLowerCase() ?? null,
     });
   }
   await activityLog.load().catch((e: Error) => console.warn(`[activity] load failed: ${e.message}`));
@@ -2609,6 +2616,7 @@ async function main(): Promise<void> {
     });
     const syncHeldAtBoot = heldAtBoot(dataDir);
     runtime = await startDaemonRuntime({
+      submitCommand: (command, beside) => commandRouterRef.current?.submit(command, beside) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
       ...(directAccess ? { directAccess } : {}),
       // Live sync's write fence (docs/app-sync-and-failover.md §10): a copy, or a master without the crown, never starts.
       appStartGate: (id) => {
@@ -4804,7 +4812,7 @@ async function wireRuntimeSurfaces(deps: {
 
   // App chat: a held request reaches an open owner app on the screens socket and wakes the phone
   // through the push relay, content-free, like an internet-access request. The admin's answer is
-  // signed (chat/approvals.ts).
+  // an `app.chat-approval` command (chat/approvalCommands.ts).
   runtime.chat?.setNotifier({
     approval: (r) => {
       screensEvents.publish({ type: "chat-request", kind: r.kind });
@@ -4902,16 +4910,11 @@ async function wireRuntimeSurfaces(deps: {
   const appCopyTarget = await (async () => {
     const platform = runtime.servicePlatform;
     if (!cfg || !platform || !env.controlPlaneBaseUrl) return null;
-    const authority = {
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-    };
     const ops = realAppCopyOps();
     const envKey = custodian.hasCgk ? (info: Uint8Array) => custodian.deriveAppCopyEnvKey(info) : null;
     const source = buildAppCopySource({
-      ...authority,
       serverFqdn: env.serverFqdn,
+      verifyCommand: (command) => commandRouterRef.current?.verifyCopyAsSource(command) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
       app: (id) => runtime.servicePlatform?.byServiceId(id),
       containerName: (id) => `flagship-${id}`,
       ops,
@@ -4934,8 +4937,8 @@ async function wireRuntimeSurfaces(deps: {
     const store = new AppCopyStore(join(dataDir, "data", "app-copies.json"));
     const interrupted = await store.load();
     const target = buildAppCopyTarget({
-      ...authority,
       serverFqdn: env.serverFqdn,
+      serverDomainOf: (sid) => commandRouterRef.current?.serverDomainOf(sid) ?? null,
       platform,
       ...(backupCap ? { admitIncoming: (bytes: number) => backupCap.admit(bytes) } : {}),
       dataProvisioner: runtime.dataProvisioner,
@@ -4955,7 +4958,6 @@ async function wireRuntimeSurfaces(deps: {
         },
       },
       egress: { noteCopied: (id, list, declared) => runtime.egress.noteCopied(id, list, declared) },
-      ledger: new DbWriteLedger(join(dataDir, "data", "app-copy-orders.json"), undefined, 60 * 60_000),
       // While strict the source takes the owner's order only over the PQ channel (pqAuthority.ts),
       // which runs through the relay: a copy then skips the local network.
       fetch: (u, i) => (deps.siblingFetchRef.current?.fetch ?? fetch)(u, i),
@@ -4971,6 +4973,7 @@ async function wireRuntimeSurfaces(deps: {
       log: (m) => console.log(m),
     });
     void target.recover(interrupted).catch((e: Error) => console.warn(`[app-copy] recovery failed: ${e.message}`));
+    commandRouterRef.current?.register("app.copy", (cmd) => target.execute(cmd));
     return target;
   })();
 
@@ -5768,18 +5771,7 @@ async function wireRuntimeSurfaces(deps: {
           onFirstGrant: () => runtime.renewCertificates?.(),
         })
       : null,
-    chatApprovals: runtime.chat && cfg
-      ? (await import("./chat/approvals.js")).buildChatApprovalsHttp({
-          serverDomain: env.serverFqdn!,
-          harness: runtime.chat,
-          authority: () => ({
-            ownerIrkPub: cfg.irkPublicKey,
-            ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-            username: cfg.userId,
-            activeGrants: deps.accessPrincipals.book?.adminGrants() ?? [],
-          }),
-        })
-      : null,
+    chatApprovals: runtime.chat ? (await import("./chat/approvals.js")).buildChatApprovalsHttp({ harness: runtime.chat }) : null,
     appCopy: appCopyTarget,
     appSync: appSyncRef.current,
     serverArchive: serverArchiveService,
@@ -5798,17 +5790,13 @@ async function wireRuntimeSurfaces(deps: {
       cfg && runtime.servicePlatform && runtime.dataProvisioner
         ? {
             handle: buildOwnerDbHttp({
-              serverDomain: env.serverFqdn,
-              ownerIrkPub: cfg.irkPublicKey,
-              ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-              username: cfg.userId,
               app: (id) => {
                 const a = runtime.servicePlatform?.byServiceId(id);
                 return a ? { data: a.data } : null;
               },
               sql: appSqlRunner(),
-              ledger: new DbWriteLedger(join(dataDir, "data", "app-db-writes.json")),
-              log: (m) => console.log(m),
+              handOver: dbWriteHandOver,
+              submit: (command, beside) => commandRouterRef.current?.submit(command, beside) ?? Promise.resolve({ ok: false as const, code: "auth-state-unknown" }),
             }),
           }
         : null,
@@ -6421,6 +6409,25 @@ async function wireOwnerHandlers(deps: {
     commandRouterRef.current?.register("app.install", appInstallExecutor(appOpts));
     commandRouterRef.current?.register("app.uninstall", appUninstallExecutor(appOpts));
     commandRouterRef.current?.register("app.env", appEnvExecutor(appOpts));
+    const keyOpts = { store: runtime.appApiKeyStore, serverDomain: env.serverFqdn, installed: (id: string) => deps.servicePlatformRef.current?.byServiceId(id) !== undefined, handOver: runtime.apiKeyHandOver };
+    commandRouterRef.current?.register("app.api-key-create", appApiKeyCreateExecutor(keyOpts));
+    commandRouterRef.current?.register("app.api-key-revoke", appApiKeyRevokeExecutor(keyOpts));
+    const accessCmds = runtime.egress.appEgress?.commands;
+    if (accessCmds) {
+      commandRouterRef.current?.register("app.access-list", appAccessListExecutor(accessCmds));
+      commandRouterRef.current?.register("app.egress", appEgressExecutor(accessCmds));
+    }
+    commandRouterRef.current?.register("app.db-write", appDbWriteExecutor({
+      app: (id) => {
+        const a = runtime.servicePlatform?.byServiceId(id);
+        return a ? { data: a.data } : null;
+      },
+      sql: appSqlRunner(),
+      handOver: dbWriteHandOver,
+      signerIsShare: (signer) => commandRouterRef.current?.credentialKind(signer) === "share",
+      log: (m) => console.log(m),
+    }));
+    commandRouterRef.current?.register("app.chat-approval", chatApprovalExecutor({ harness: () => runtime.chat ?? undefined }));
   }
   // Routes 0.3 retired that a 0.2 app still calls: a sentence telling it to update (F9).
   runtime.addHandler(buildLegacyClientRoutes());

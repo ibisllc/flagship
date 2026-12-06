@@ -17,13 +17,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   deriveIRK,
   ed,
-  signAppCopyGrant,
   signInstallService,
   verifyInstallService,
   type AppCopyGrant,
   type Bytes,
 } from "@flagship/protocol";
 import { buildAppCopySource } from "../src/appCopy/source.js";
+import { CommandEffectError } from "../src/commandRoute.js";
 import { AppCopyStore, INTERRUPTED_REASON } from "../src/appCopy/store.js";
 import { buildAppCopyTarget, COPIES_PATH, COPY_PATH } from "../src/appCopy/target.js";
 import type { AppCopyOps } from "../src/appCopy/ops.js";
@@ -33,7 +33,7 @@ import { selfSigned } from "./helpers/selfSignedTls.js";
 import { pickLanEndpoint } from "../src/appCopy/target.js";
 import { APP_COPY_CHUNK_BYTES, APP_COPY_EXPORT_PATH, APP_COPY_PARALLEL, copyEnvKeyFromCgk, fetchEnvelopeBytes } from "../src/appCopy/wire.js";
 import { punchOfferSha256, type PunchOffer } from "@flagship/protocol";
-import { DbWriteLedger } from "../src/dataLayer/ownerDb.js";
+import { DbWriteLedger } from "../src/dataLayer/useOnceLedger.js";
 import { DataProvisioner, InMemoryFilesAdmin, InMemoryPostgresAdmin } from "../src/dataLayer/index.js";
 import { AppAccessStore } from "../src/egress/accessStore.js";
 import { ServicePlatform } from "../src/servicePlatform.js";
@@ -175,8 +175,6 @@ interface WorldOpts {
 async function world(o: WorldOpts = {}) {
   const now = o.now ?? (() => Date.now());
   const dir = mkdtempSync(join(tmpdir(), "app-copy-"));
-  const authority = { ownerIrkPub: owner.publicKey, username: "harry", ...(o.adminRootPub ? { adminRootPub: o.adminRootPub } : {}) };
-
   // ── source: the app, its data, members, env, signed list and an API key ──
   const src = platformFor(srcBox, "s".repeat(40));
   const request = {
@@ -197,19 +195,15 @@ async function world(o: WorldOpts = {}) {
   await srcAccess.addAllowed(SERVICE, AID, "invite1");
   const srcLists = new AppAccessStore(null, null);
   const srcList = "allow api.example.com\nallow cdn.example.org\ndeny all\n";
-  await srcLists.putSigned(SERVICE, srcList, {
-    v: 2,
-    grant: { serverDomain: SRC, serviceId: SERVICE, listSha256: "0".repeat(64), issuedAt: 1 },
-    signature: "00".repeat(64),
-  });
+  await srcLists.putList(SERVICE, srcList, { issuedAt: 1 });
   await writeSourceTree(join(dir, "src-clones", SERVICE), { "flagship.app.json": JSON.stringify(MANIFEST), "server.js": "listen()" }, {
     binaries: { "logo.png": Buffer.from([0, 1, 2, 3]) },
   });
   const sOps = fakeOps(o.sourceOps);
   const keys: Record<string, Bytes> = { [DST]: dstBox.boxPublicKey(), "media.harry.flagship.services": otherBox.boxPublicKey(), "box.mallory.flagship.services": otherBox.boxPublicKey() };
   const source = buildAppCopySource({
-    ...authority,
     serverFqdn: SRC,
+    verifyCommand: async (c) => fakeSourceGate(c, now),
     app: (id) => src.platform.byServiceId(id),
     containerName: (id) => `flagship-${id}`,
     ops: sOps.ops,
@@ -237,8 +231,8 @@ async function world(o: WorldOpts = {}) {
   const fetchLog: Array<{ part: string; status: number }> = [];
   const targetCgk = o.targetCgk === undefined ? new Uint8Array(32).fill(5) : o.targetCgk;
   const target = buildAppCopyTarget({
-    ...authority,
     serverFqdn: DST,
+    serverDomainOf: (sid) => DOMAINS[sid] ?? null,
     platform: dst.platform,
     dataProvisioner: dst.provisioner,
     store,
@@ -255,7 +249,6 @@ async function world(o: WorldOpts = {}) {
         await dstLists.draftFromCopy(id, list, declared);
       },
     },
-    ledger: new DbWriteLedger(join(dir, "dst-ledger.json"), now, 60 * 60_000),
     fetch: async (url, init) => {
       expect(url).toBe(`https://${SRC}${APP_COPY_EXPORT_PATH}`);
       const r = await source.handle({ method: init.method, path: new URL(url).pathname, headers: init.headers, body: Buffer.from(init.body) });
@@ -285,12 +278,58 @@ async function world(o: WorldOpts = {}) {
   return { dir, src, dst, source, target, store, sOps, tOps, srcEnv, dstEnv, dstAccess, dstLists, srcList, fetchLog, screens };
 }
 
+const SIDS: Record<string, string> = {
+  [SRC]: "a".repeat(64),
+  [DST]: "b".repeat(64),
+  "media.harry.flagship.services": "c".repeat(64),
+  "box.mallory.flagship.services": "d".repeat(64),
+};
+const DOMAINS: Record<string, string> = Object.fromEntries(Object.entries(SIDS).map(([d, sid]) => [sid, d]));
+
+let nonceCounter = 0;
+/**
+ * The `app.copy` command the owner signed for the target, as the box command gate hands it over. The gate's own checks
+ * (credential, permission, window, receipt) are tested with it (commandGate.test.ts); `signer` stays on the object so a
+ * test can show the source judging it on ITS head.
+ */
 function grant(over: Partial<AppCopyGrant> = {}, signer: { privateKey: Uint8Array; publicKey: Uint8Array } = owner) {
   const g: AppCopyGrant = { sourceServer: SRC, targetServer: DST, serviceId: SERVICE, issuedAt: Date.now(), ...over };
-  return { grant: g, signature: hex(signAppCopyGrant(g, signer)) };
+  const command = {
+    v: 1,
+    op: "app.copy",
+    serverId: SIDS[g.targetServer] ?? "e".repeat(64),
+    nonce: (++nonceCounter).toString(16).padStart(32, "0"),
+    issuedAt: g.issuedAt,
+    signer: signer === owner ? "owner" : "stranger",
+    payload: { ref: g.serviceId, source: SIDS[g.sourceServer] ?? "f".repeat(64), opId: nonceCounter.toString(16).padStart(16, "0") },
+  };
+  return { grant: g, command };
 }
 
+/** What the source's box would answer judging that command on its own head. */
+function fakeSourceGate(c: unknown, now: () => number) {
+  const x = c as ReturnType<typeof grant>["command"];
+  if (x.signer !== "owner") return { ok: false as const, code: "bad-signature" };
+  if (x.payload.source !== SIDS[SRC]) return { ok: false as const, code: "wrong-server" };
+  const targetDomain = DOMAINS[x.serverId];
+  if (!targetDomain) return { ok: false as const, code: "signer-unknown" };
+  if (Math.abs(now() - x.issuedAt) > 15 * 60_000) return { ok: false as const, code: "expired" };
+  return { ok: true as const, serviceId: x.payload.ref, targetDomain, issuedAt: x.issuedAt, nonce: x.nonce };
+}
+
+const copyStatus = (code: string) => (code === "already-here" || code === "already-copying" ? 409 : code === "foreign-source" ? 403 : 400);
+
 async function call(w: Awaited<ReturnType<typeof world>>, method: string, path: string, body?: unknown, companion = false) {
+  if (method === "POST" && path === COPY_PATH) {
+    if (companion) return { status: 403, json: { error: "companion sessions can't copy apps" } as Record<string, any> };
+    try {
+      const out = (await w.target.execute((body as ReturnType<typeof grant>).command as never)).outcome as { copyId: string };
+      return { status: 202, json: out as Record<string, any> };
+    } catch (e) {
+      if (e instanceof CommandEffectError) return { status: copyStatus(e.code), json: { error: e.message, code: e.code } as Record<string, any> };
+      throw e;
+    }
+  }
   const r = await w.screens(companion)(req(method, path, body));
   return { status: r!.status, json: JSON.parse(String(r!.body)) as Record<string, any> };
 }
@@ -623,31 +662,15 @@ describe("the owner's order on the target (POST /api/screens/services/copy)", ()
     expect(copies.json.copies[0]).toMatchObject({ state: "done", pendingEnv: ["MODE", "OPENAI_KEY"] });
   });
 
-  it("400 for a malformed order; 403 bad signature, not this box, another account, stale", async () => {
+  it("refuses a source that is the target, or isn't one of the account's servers; nothing is recorded", async () => {
     const w = await world();
-    expect((await call(w, "POST", COPY_PATH, { grant: { sourceServer: SRC } , signature: "00" })).status).toBe(400);
-    expect((await call(w, "POST", COPY_PATH, { ...grant(), signature: "zz" })).status).toBe(400);
     expect((await call(w, "POST", COPY_PATH, grant({ sourceServer: DST }))).status).toBe(400);
-    const badSig = await call(w, "POST", COPY_PATH, grant({}, stranger));
-    expect(badSig).toMatchObject({ status: 403, json: { error: "invalid signature" } });
-    const otherBox = await call(w, "POST", COPY_PATH, grant({ targetServer: "media.harry.flagship.services" }));
-    expect(otherBox).toMatchObject({ status: 403, json: { error: "the order is for a different server" } });
-    const otherAccount = await call(w, "POST", COPY_PATH, grant({ sourceServer: "box.mallory.flagship.services" }));
-    expect(otherAccount.status).toBe(403);
-    const stale = await call(w, "POST", COPY_PATH, grant({ issuedAt: Date.now() - 11 * 60_000 }));
-    expect(stale).toMatchObject({ status: 403, json: { error: "the order is stale: sign it again" } });
+    expect((await call(w, "POST", COPY_PATH, grant({ sourceServer: "box.mallory.flagship.services" }))).status).toBe(403);
+    expect((await call(w, "POST", COPY_PATH, grant({ sourceServer: "ghost.harry.flagship.services" }))).status).toBe(400);
     expect(w.store.list()).toEqual([]);
   });
 
-  it("with an admin root pinned, only the admin root's order works", async () => {
-    const w = await world({ adminRootPub: adminRoot.publicKey });
-    expect((await call(w, "POST", COPY_PATH, grant())).status).toBe(403);
-    expect((await call(w, "POST", COPY_PATH, grant({}, adminRoot))).status).toBe(202);
-    await w.target.settle();
-    expect(w.dst.platform.byServiceId(SERVICE)).toBeTruthy();
-  });
-
-  it("409 when the app is already here, already being copied, or the order was used", async () => {
+  it("409 when the app is already here or already being copied", async () => {
     const w = await world();
     const held = deferred();
     w.sOps.hold(held.promise);
@@ -664,16 +687,7 @@ describe("the owner's order on the target (POST /api/screens/services/copy)", ()
   });
 
 
-  it("a used order can't start a second copy (replay after a failure)", async () => {
-    const w = await world({ targetOps: { restoreDatabase: async () => Promise.reject(new Error("pg_restore: boom")) } });
-    const g = grant();
-    expect((await call(w, "POST", COPY_PATH, g)).status).toBe(202);
-    await w.target.settle();
-    const replay = await call(w, "POST", COPY_PATH, g);
-    expect(replay).toMatchObject({ status: 409, json: { error: "this signed order was already used: sign it again" } });
-  });
-
-  it("companion sessions get 403 on both endpoints", async () => {
+  it("companion sessions get 403 on the list", async () => {
     const w = await world();
     const post = await call(w, "POST", COPY_PATH, grant(), true);
     expect(post.status).toBe(403);
@@ -756,9 +770,8 @@ describe("a restart during a copy", () => {
     await env.put(SERVICE, { A: "1" });
     await writeFile(join(dir, "leftover"), "x");
     const target = buildAppCopyTarget({
-      ownerIrkPub: owner.publicKey,
-      username: "harry",
       serverFqdn: DST,
+      serverDomainOf: (sid) => DOMAINS[sid] ?? null,
       platform: d.platform,
       dataProvisioner: d.provisioner,
       store: after,
@@ -770,7 +783,6 @@ describe("a restart during a copy", () => {
       envStore: env,
       access: null,
       egress: null,
-      ledger: new DbWriteLedger(null),
     });
     await target.recover(interrupted);
     expect(d.pg.databases.size).toBe(0);
@@ -791,9 +803,8 @@ describe("a restart during a copy", () => {
     const r = { serverId: DST, creator: "harry", slug: "notes", manifestJson: JSON.stringify(MANIFEST), addOwnerToMembership: false, issuedAt: Date.now() };
     expect((await d.platform.install({ request: r, signature: dstBox.signInstallService(r), verify: verifyInstallService })).ok).toBe(true);
     const target = buildAppCopyTarget({
-      ownerIrkPub: owner.publicKey,
-      username: "harry",
       serverFqdn: DST,
+      serverDomainOf: (sid) => DOMAINS[sid] ?? null,
       platform: d.platform,
       dataProvisioner: d.provisioner,
       store: reloaded,
@@ -805,7 +816,6 @@ describe("a restart during a copy", () => {
       envStore: null,
       access: null,
       egress: null,
-      ledger: new DbWriteLedger(null),
     });
     await target.recover(interrupted);
     expect(reloaded.get("c1")).toMatchObject({ state: "done" });
@@ -824,9 +834,9 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
     const issuedAt = o.issuedAt ?? Date.now();
     const part = o.part ?? "meta";
     const auth = (o.box ?? dstBox).signAsBox(
-      fetchEnvelopeBytes({ from, to: SRC, serviceId: g.grant.serviceId, grantIssuedAt: g.grant.issuedAt, grantSignature: g.signature, part, offset: 0, issuedAt }),
+      fetchEnvelopeBytes({ from, to: SRC, serviceId: g.grant.serviceId, commandNonce: g.command.nonce, part, offset: 0, issuedAt }),
     );
-    const r = await w.source.handle(req("POST", APP_COPY_EXPORT_PATH, { from, grant: g.grant, signature: g.signature, part, offset: 0, issuedAt, auth: hex(auth) }));
+    const r = await w.source.handle(req("POST", APP_COPY_EXPORT_PATH, { from, command: g.command, part, offset: 0, issuedAt, auth: hex(auth) }));
     return { status: r!.status, json: r!.headers?.["content-type"] === "application/json" ? (JSON.parse(String(r!.body)) as Record<string, any>) : null };
   }
 
@@ -857,9 +867,9 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
     const offer: PunchOffer = { v: 1, nonce: "ab".repeat(16), candidates: [{ kind: "srflx", address: "203.0.114.7", port: 61000 }], mapping: "independent" };
     const punchCall = async (signed: PunchOffer, sent: unknown) => {
       const issuedAt = Date.now();
-      const env = { from: DST, to: SRC, serviceId: g.grant.serviceId, grantIssuedAt: g.grant.issuedAt, grantSignature: g.signature, part: "punch", offset: 0, issuedAt };
+      const env = { from: DST, to: SRC, serviceId: g.grant.serviceId, commandNonce: g.command.nonce, part: "punch", offset: 0, issuedAt };
       const auth = dstBox.signAsBox(fetchEnvelopeBytes({ ...env, punchOfferSha256: punchOfferSha256(signed) }));
-      const r = await w.source.handle(req("POST", APP_COPY_EXPORT_PATH, { from: DST, grant: g.grant, signature: g.signature, part: "punch", offset: 0, issuedAt, auth: hex(auth), punch: sent }));
+      const r = await w.source.handle(req("POST", APP_COPY_EXPORT_PATH, { from: DST, command: g.command, part: "punch", offset: 0, issuedAt, auth: hex(auth), punch: sent }));
       return { status: r!.status, json: JSON.parse(String(r!.body)) as Record<string, unknown> };
     };
     const swapped = { ...offer, candidates: [{ kind: "srflx", address: "93.184.216.34", port: 61000 }] };
@@ -872,7 +882,7 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
   });
 
   it("signs a punch digest only on the punch part", () => {
-    const env = { from: DST, to: SRC, serviceId: SERVICE, grantIssuedAt: 1, grantSignature: "00".repeat(64), offset: 0, issuedAt: 1 };
+    const env = { from: DST, to: SRC, serviceId: SERVICE, commandNonce: "00".repeat(16), offset: 0, issuedAt: 1 };
     expect(() => fetchEnvelopeBytes({ ...env, part: "punch" })).toThrow();
     expect(() => fetchEnvelopeBytes({ ...env, part: "meta", punchOfferSha256: "0".repeat(64) })).toThrow();
     expect(new TextDecoder().decode(fetchEnvelopeBytes({ ...env, part: "punch", punchOfferSha256: "0".repeat(64) })).endsWith(`|punch|0|1|${"0".repeat(64)}`)).toBe(true);
@@ -895,11 +905,11 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
   it("refuses an order naming another source, another account's target, a bad owner signature, a stale order", async () => {
     const w = await world();
     const wrongSource = await exportCall(w, { g: grant({ sourceServer: "media.harry.flagship.services" }) });
-    expect(wrongSource).toMatchObject({ status: 403, json: { error: "the order is for a different source server" } });
+    expect(wrongSource).toMatchObject({ status: 403, json: { error: "the owner's order wasn't accepted (wrong-server)" } });
     const otherAccount = await exportCall(w, { from: "box.mallory.flagship.services", box: otherBox, g: grant({ targetServer: "box.mallory.flagship.services" }) });
     expect(otherAccount).toMatchObject({ status: 403, json: { error: "the caller isn't one of this account's servers" } });
-    expect((await exportCall(w, { g: grant({}, stranger) })).json!.error).toBe("invalid signature");
-    expect((await exportCall(w, { g: grant({ issuedAt: Date.now() - 16 * 60_000 }) })).json!.error).toBe("the order is stale: sign it again");
+    expect((await exportCall(w, { g: grant({}, stranger) })).json!.error).toMatch(/wasn't accepted \(bad-signature\)/);
+    expect((await exportCall(w, { g: grant({ issuedAt: Date.now() - 16 * 60_000 }) })).json!.error).toMatch(/\(expired\)/);
     expect(w.source.openExports()).toBe(0);
   });
 
@@ -908,7 +918,7 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
     const g = grant();
     expect((await exportCall(w, { g })).status).toBe(202);
     expect((await exportCall(w, { g, part: "done" })).status).toBe(200);
-    expect(await exportCall(w, { g })).toMatchObject({ status: 409, json: { error: "this signed order was already used: sign it again" } });
+    expect(await exportCall(w, { g })).toMatchObject({ status: 409, json: { error: "this order was already used: send a new one" } });
   });
 
   it("ignores everything but POST on its path", async () => {

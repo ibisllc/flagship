@@ -405,7 +405,7 @@ to run `npm run rate-limits` (needs `FLAGSHIP_ADMIN_SECRET`; `-- --days 30`
 for a month) and decide whether any budget in `apps/com/src/rateLimit.ts`
 needs moving: many distinct sources refused means real people hit it;
 many near passes with no refusals means little headroom. Record the date
-of the last check here: **2026-11-27** (7 days: recovery-by-username refused 75 from 30 sources, 57 by username;
+of the last check here: **2026-12-06** (owner checked; all OK, no changes needed). Previous: **2026-11-27** (7 days: recovery-by-username refused 75 from 30 sources, 57 by username;
 org-write 18 from 2 and account-read-token 18 from 1 source; budgets left as they are).
 
 ### Urgent

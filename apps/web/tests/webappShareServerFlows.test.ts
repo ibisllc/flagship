@@ -478,22 +478,18 @@ describe("share this server — owner and member flows", () => {
     expect(seen.ended).toMatchObject([{ label: "Sam", reason: "left" }]);
   });
 
-  it("a manage share signs an access list with its member key", async () => {
+  it("a share session can't send an access list or write data: those are owner commands now (P30b)", async () => {
     const w = await world();
-    const { created, entry } = await sharedWithB(w);
+    const { entry } = await sharedWithB(w);
     const { sendAccessList } = await import("../public/webapp/lib/appAccess.js");
     const client = shares.shareBoxClient(entry, w.depsB);
-    await sendAccessList(
-      { serverDomain: S, serviceId: "notes", list: "allow api.example.com\n", umk: umkB, signWithIrk: await shares.shareMemberSigner(entry, w.depsB), fetchJson: client.fetch },
-      { requireOwnerProfile: () => {} },
-    );
-    const [post] = w.accessPosts;
-    const memberPub = deriveShareMemberKey({ seed: umkB }, created.shareId).publicKey;
-    expect(post.memberPubHex).toBe(hex(memberPub));
-    expect(verifyAppAccessGrant(post.body.grant as never, fromHex(post.body.signature as string), memberPub)).toBe(true);
+    await expect(
+      sendAccessList({ serverDomain: S, serviceId: "notes", list: "allow api.example.com\n", fetchJson: client.fetch }, { requireOwnerProfile: () => {}, session: { authState: { body: { servers: [] } } } }),
+    ).rejects.toThrow(/isn't in the account/);
+    expect(w.accessPosts).toEqual([]);
   });
 
-  it("the Database on a shared server reads over the share session and writes only at manage", async () => {
+  it("the Database on a shared server reads over the share session and never writes", async () => {
     const w = await world();
     const { entry } = await sharedWithB(w);
     const back = vi.fn(async () => {});
@@ -507,12 +503,8 @@ describe("share this server — owner and member flows", () => {
     expect(back).toHaveBeenCalledOnce();
 
     const manager = await shares.shareDbSource(entry, { level: "manage", seeAppData: true }, { deps: w.depsB });
-    expect(manager.writeRefusal()).toBe("");
-    const s = manager.signer();
-    expect(s.serverDomain).toBe(S);
-    const sig = await s.signWithIrk(null, new Uint8Array([1, 2, 3]));
-    const { ed25519 } = await import("@noble/curves/ed25519.js");
-    expect(ed25519.verify(sig, new Uint8Array([1, 2, 3]), deriveShareMemberKey({ seed: umkB }, entry.shareId).publicKey)).toBe(true);
+    expect(manager.writeRefusal()).toBe("Only someone who can manage this server can change its apps' data. You can read it.");
+    expect(manager.signer().serverDomain).toBe(S);
   });
 });
 

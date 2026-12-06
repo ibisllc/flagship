@@ -852,10 +852,7 @@ async function createFromPage(btn) {
       serviceId: st.app.serviceId,
       label: checked.label,
       scope,
-      umk: session.umk,
-      signWithIrk: sensitiveSigner(),
       fetchJson,
-      bytesToHex,
     });
     let keys = await fetchApiKeys(st.app.serviceId, fetchJson).catch(() => null);
     if (!Array.isArray(keys) || !keys.some((k) => k.keyId === made.keyId)) {
@@ -886,7 +883,7 @@ async function revokeFromPage(btn) {
   if (!ok) return;
   btn.disabled = true;
   try {
-    await revokeApiKey({ serviceId: st.app.serviceId, keyId, fetchJson: (path, init) => screensFetch(path, init) });
+    await revokeApiKey({ serverDomain: serverDomainOfPod(), serviceId: st.app.serviceId, keyId });
     if (currentServiceId !== st.app.serviceId) return;
     apiKeysState = { ...apiKeysState, keys: apiKeysState.keys.filter((k) => k.keyId !== keyId), error: "" };
     paintApiKeysSection();

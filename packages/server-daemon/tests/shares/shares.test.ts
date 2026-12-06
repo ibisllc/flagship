@@ -27,9 +27,8 @@ import {
   type ServerShareGrant,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../../src/adminAuthorityLocal.js";
-import { buildOwnerDbHttp } from "../../src/dataLayer/ownerDb.js";
 import { AppAccessStore } from "../../src/egress/accessStore.js";
-import { accessAuthorizer, accessSummary, buildAppAccessHttp, egressView } from "../../src/egress/approvals.js";
+import { accessSummary, buildAppAccessHttp, egressView } from "../../src/egress/approvals.js";
 import type { HttpRequest, HttpResponse } from "../../src/runtime.js";
 import { buildScreensHttp } from "../../src/screens/screensHttp.js";
 import { ActivityLog } from "../../src/shares/activityLog.js";
@@ -99,11 +98,8 @@ function setup(
   };
   const accessStore = new AppAccessStore(null, null, { now });
   const accessHandle = buildAppAccessHttp({
-    serverDomain: BOX,
-    ...auth,
     store: accessStore,
     app: (id) => (id === APP.serviceId ? { name: "weather", declared: APP.manifest.network.egress } : null),
-    now,
   });
   const screens = buildScreensHttp({
     gate: shares.gate(paired),
@@ -318,33 +314,6 @@ describe("levels", () => {
   });
 });
 
-describe("signed actions at manage level", () => {
-  const list = "allow api.open-meteo.com\n";
-  const accessGrant = () => ({ serverDomain: BOX, serviceId: "harry-weather", listSha256: accessListSha256(list), issuedAt: clock });
-
-  it("takes an access list the member signed, chained to the owner's grant", async () => {
-    const x = setup();
-    await grant(x, { level: "manage" });
-    const token = (await signIn(x)).body.token as string;
-    const g = accessGrant();
-    const bad = await x.http(req("POST", "/api/screens/services/harry-weather/access", token, { list, grant: g, signature: hex(signAppAccessGrant(g, stranger)) }));
-    expect(bad!.status).toBe(403);
-    const r = await x.http(req("POST", "/api/screens/services/harry-weather/access", token, { list, grant: g, signature: hex(signAppAccessGrant(g, member)) }));
-    expect(r!.status).toBe(200);
-    const held = x.accessStore.held("harry-weather");
-    expect(held && "by" in held && held.by?.grant.shareId).toBe(SHARE);
-    // The chain re-verifies on its own (what a reload does), and only for a manage grant.
-    const auth = accessAuthorizer(x.auth);
-    expect(auth.v2ByShare(g, Buffer.from(held!.signature, "hex"), (held as { by: never }).by)).toBe(true);
-    const viewGrant = grantOf({ level: "view" });
-    expect(auth.v2ByShare(g, Buffer.from(held!.signature, "hex"), { grant: viewGrant, signature: hex(signServerShareGrant(viewGrant, owner)) })).toBe(false);
-    // The owner's own signature still works over an owner session.
-    clock += 1;
-    const g2 = accessGrant();
-    expect((await x.http(req("POST", "/api/screens/services/harry-weather/access", OWNER_TOKEN, { list, grant: g2, signature: hex(signAppAccessGrant(g2, owner)) })))!.status).toBe(200);
-  });
-});
-
 describe("activity log", () => {
   it("names the owner or the share's label, and skips reads", async () => {
     const x = setup();
@@ -525,52 +494,6 @@ describe("route map", () => {
     const read = shareRouteNeed("POST", "/api/screens/services/a/db/default/query", Buffer.from('{"sql":"select 1"}'));
     expect(shareRefusal({ level: "view", seeAppData: true }, read)).toBeNull();
     expect(shareRouteNeed("POST", "/api/screens/lineage-resolve", Buffer.from('{"decision":"accept","serviceId":"a"}'))).toMatchObject({ level: "manage", target: "a" });
-  });
-});
-
-describe("app data at manage level", () => {
-  const sql = "DELETE FROM notes;";
-  const dbGrant = () => ({ serverDomain: BOX, serviceId: "harry-notes", store: "default", sqlSha256: appDbSqlSha256(sql), issuedAt: clock });
-  const Q = "/api/screens/services/harry-notes/db/default/query";
-
-  async function dbAs(o: Partial<ServerShareGrant>) {
-    const x = setup();
-    await grant(x, o);
-    const token = (await signIn(x)).body.token as string;
-    const ran: boolean[] = [];
-    const db = buildOwnerDbHttp({
-      serverDomain: BOX,
-      username: "harry",
-      ownerIrkPub: owner.publicKey,
-      app: () => ({ data: { creator: "harry", slug: "notes", postgresSingleton: true, postgres: { default: { url: "postgresql://x", database: "d", role: "r" } } } }),
-      sql: {
-        query: async (a: { readOnly: boolean }) => {
-          ran.push(!a.readOnly);
-          return { command: "DELETE", columns: [], rows: [], rowCount: 0, truncated: false };
-        },
-      } as never,
-      now,
-      log: () => {},
-    });
-    const gate = x.shares.gate({ check: () => ({ status: 401, body: "{}" }) });
-    const send = async (signer: Keypair) => {
-      const g = dbGrant();
-      const r = req("POST", Q, token, { sql, grant: g, signature: hex(signAppDbWriteGrant(g, signer)) });
-      const denied = gate.check(r);
-      if (denied) return parse(denied);
-      return parse(await db(Q, "POST", r));
-    };
-    return { send, ran };
-  }
-
-  it("runs a statement the member signed only with manage and the app-data opt-in", async () => {
-    expect((await (await dbAs({ level: "manage", seeAppData: false })).send(member)).body.error).toBe("app-data-not-shared");
-    expect((await (await dbAs({ level: "view", seeAppData: true })).send(member)).body.error).toBe("manage-only");
-    const ok = await dbAs({ level: "manage", seeAppData: true });
-    expect((await ok.send(stranger)).status).toBe(403);
-    expect((await ok.send(owner)).status).toBe(403);
-    expect((await ok.send(member)).status).toBe(200);
-    expect(ok.ran).toEqual([true]);
   });
 });
 

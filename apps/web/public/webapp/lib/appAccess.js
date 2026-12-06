@@ -1,18 +1,18 @@
 // A live app's access list: which hosts it may reach (docs/ai-privacy-and-staging.md
 // §3a). One `allow`/`deny` rule per line, checked top to bottom; the first rule
 // that matches decides and a host no rule matches is denied. The box enforces
-// only a list the owner signed with the sensitive-order key:
-//
-//   flagship/app-access/v1|<serverDomain>|<serviceId>|<sha256 hex of the normalized list>|<issuedAt ms>
+// only a list the owner sent as an `app.access-list` command (pq-suites §29.5; Q01 P30b):
+// the signed payload names every allowed and denied host and the list's SHA-256, and the
+// list rides beside it.
 //
 // The normalizer, parser (exact error texts), matcher and withRule must pass
 // packages/protocol/test-vectors/app-access/vectors.json, like every platform's.
 
 import { requireOwnerProfile } from "./companionGuard.js";
+import { commandApp, textAttachment } from "./appCommands.js";
 
 import { tr, trn } from "./i18n.js";
 import { accessRequestAppName } from "./appDisplayName.js";
-export const TAG_APP_ACCESS = "flagship/app-access/v1";
 export const MAX_ACCESS_RULES = 200;
 /** A new app's list: denies everything and shows how to open it up. The box
  *  returns it for an app it holds no signed list for. */
@@ -194,16 +194,6 @@ export async function accessListSha256(list) {
   return toHex(new Uint8Array(digest));
 }
 
-export function canonicalAppAccessBytes({ serverDomain, serviceId, listSha256, issuedAt }) {
-  if (!serverDomain) throw new Error("app-access: empty serverDomain");
-  if (!serviceId) throw new Error("app-access: empty serviceId");
-  if (!/^[0-9a-f]{64}$/.test(String(listSha256 ?? ""))) throw new Error("app-access: bad listSha256");
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("app-access: bad issuedAt");
-  return new TextEncoder().encode(
-    [TAG_APP_ACCESS, serverDomain, serviceId, listSha256, String(issuedAt)].join("|"),
-  );
-}
-
 /** Thrown before signing when the list doesn't parse; carries the errors. */
 export class AccessListError extends Error {
   constructor(errors) {
@@ -213,17 +203,13 @@ export class AccessListError extends Error {
   }
 }
 
-/**
- * Normalize, check, hash and sign a list. Resolves to the POST body
- * `{list, grant: {serverDomain, serviceId, listSha256, issuedAt}, signature}`.
- */
-export async function signAccessList({ serverDomain, serviceId, list, issuedAt, umk, signWithIrk, bytesToHex = toHex }) {
+/** The payload of `app.access-list` for `list`, and the normalized list that rides beside it. Throws `AccessListError`. */
+export async function accessListCommand(serviceId, list) {
   const text = normalizeAccessList(list);
-  const { errors } = parseAccessList(text);
+  const { rules, errors } = parseAccessList(text);
   if (errors.length > 0) throw new AccessListError(errors);
-  const grant = { serverDomain, serviceId, listSha256: await accessListSha256(text), issuedAt };
-  const sig = await signWithIrk(umk, canonicalAppAccessBytes(grant));
-  return { list: text, grant, signature: bytesToHex(sig) };
+  const names = (action) => [...new Set(rules.filter((r) => r.action === action).map((r) => r.target))].sort();
+  return { text, payload: { ref: serviceId, allow: names("allow"), deny: names("deny"), listDigest: await accessListSha256(text) } };
 }
 
 /** `{list, listSha256, pending, draft}` from a GET or POST answer, or null. */
@@ -386,33 +372,21 @@ export async function dismissAccessDraft({ serviceId, fetchJson }, deps = {}) {
 }
 
 /**
- * Sign `list` and send it. Resolves to the box's new access state.
+ * Send `list` as an `app.access-list` command to the box. Resolves to the box's new access state.
  *
  * @param {object} args
  * @param {string} args.serverDomain
  * @param {string} args.serviceId
  * @param {string} args.list
- * @param {Uint8Array} args.umk
- * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk  the sensitive-order signer
  * @param {(path: string, init?: object) => Promise<any>} args.fetchJson  screensFetch
- * @param {(b: Uint8Array) => string} [args.bytesToHex]
- * @param {{ now?: () => number, requireOwnerProfile?: () => void }} [deps]
+ * @param {{ requireOwnerProfile?: () => void, session?: object, sign?: Function, post?: Function }} [deps]
  */
 export async function sendAccessList(args, deps = {}) {
-  const { serverDomain, serviceId, list, umk, signWithIrk, fetchJson, bytesToHex } = args;
+  const { serverDomain, serviceId, list, fetchJson } = args;
   (deps.requireOwnerProfile ?? requireOwnerProfile)();
-  if (!umk || typeof signWithIrk !== "function") throw new Error(tr("Unlock the webapp first"));
-  const body = await signAccessList({
-    serverDomain,
-    serviceId,
-    list,
-    issuedAt: (deps.now || Date.now)(),
-    umk,
-    signWithIrk,
-    ...(bytesToHex ? { bytesToHex } : {}),
-  });
-  const r = await fetchJson(accessPath(serviceId), { method: "POST", body: JSON.stringify(body) });
-  return readAccessState(r) ?? { list: body.list, listSha256: body.grant.listSha256, pending: [], draft: null };
+  const { text, payload } = await accessListCommand(serviceId, list);
+  await commandApp("app.access-list", payload, { baseUrl: `https://${serverDomain}`, attachment: textAttachment(text), deps });
+  return (await fetchServiceAccess(serviceId, fetchJson)) ?? { list: text, listSha256: payload.listDigest, pending: [], draft: null };
 }
 
 /**

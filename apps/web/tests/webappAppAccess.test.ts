@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
-import { deriveIRK } from "@flagship/protocol";
 import { buildServer } from "../src/server.js";
 // @ts-expect-error — plain-JS webapp module, no types
 import { ScreensError } from "../public/webapp/lib/api.js";
@@ -32,7 +31,6 @@ async function asset(path: string): Promise<string> {
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
-const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 const owner = { requireOwnerProfile: () => {} };
 
 describe("access lists — the shared vectors", () => {
@@ -73,24 +71,17 @@ describe("access lists — the shared vectors", () => {
     expect(decideAccess(DEFAULT_ACCESS_LIST, "example.com")).toEqual({ result: "deny", rule: null });
   });
 
-  it("hashes, builds the canonical bytes and signs with the IRK of the UMK seed", async () => {
-    const { accessListSha256, canonicalAppAccessBytes, signAccessList } = await loadAccess();
-    const { signWithIrk } = await load("keystore.js");
-    const seed = fromHex(VECTORS.sign.umkSeedHex);
-    expect(hex(deriveIRK({ seed }).publicKey)).toBe(VECTORS.sign.pub);
-    for (const c of VECTORS.sign.cases) {
-      expect(await accessListSha256(c.list)).toBe(c.listSha256);
-      const grant = { serverDomain: c.serverDomain, serviceId: c.serviceId, listSha256: c.listSha256, issuedAt: c.issuedAt };
-      expect(utf8(canonicalAppAccessBytes(grant))).toBe(c.canonical);
-      expect(hex(await signWithIrk(seed, canonicalAppAccessBytes(grant)))).toBe(c.signature);
-      const body = await signAccessList({ ...grant, list: c.list, umk: seed, signWithIrk });
-      expect(body).toEqual({ list: c.list, grant, signature: c.signature });
-    }
-  });
-
-  it("signs with the sensitive-order key (admin root when held)", async () => {
-    const { SENSITIVE_TAGS } = await load("lib/adminRoot.js");
-    expect(SENSITIVE_TAGS.has("flagship/app-access/v1")).toBe(true);
+  it("hashes the normalized list and builds the app.access-list payload from its rules", async () => {
+    const { accessListSha256, accessListCommand } = await loadAccess();
+    for (const c of VECTORS.sign.cases) expect(await accessListSha256(c.list)).toBe(c.listSha256);
+    const { text, payload } = await accessListCommand("harry--weather", "deny b.com\nallow *.a.com\nallow c.com\ndeny b.com\n# x\n");
+    expect(payload).toEqual({
+      ref: "harry--weather",
+      allow: ["*.a.com", "c.com"],
+      deny: ["b.com"],
+      listDigest: await accessListSha256(text),
+    });
+    await expect(accessListCommand("x", "permit a.com\n")).rejects.toThrow();
   });
 });
 
@@ -126,69 +117,45 @@ describe("access lists — more parser edges", () => {
 describe("access lists — the box calls", () => {
   const c = VECTORS.sign.cases[0];
 
-  it("Save signs the normalized list and posts what the box verifies", async () => {
+  const session = { authState: { body: { servers: [{ domain: "home.harry.flagship.services", serverId: "ab".repeat(32) }] } } };
+
+  it("Save sends the normalized list as an app.access-list command and reads the state back", async () => {
     const { sendAccessList } = await loadAccess();
-    const { signWithIrk } = await load("keystore.js");
-    const fetchJson = vi.fn(async () => ({ ok: true, access: { list: c.list, listSha256: c.listSha256, pending: [] } }));
+    const fetchJson = vi.fn(async () => ({ list: c.list, listSha256: c.listSha256, pending: [] }));
+    const sign = vi.fn(async (p: Record<string, unknown>) => ({ op: "app.access-list", payload: p }));
+    const post = vi.fn(async () => ({ ok: true }));
     const out = await sendAccessList(
-      {
-        serverDomain: c.serverDomain,
-        serviceId: c.serviceId,
-        list: c.list.replace(/\n/g, "\r\n") + "\n\n",
-        umk: fromHex(VECTORS.sign.umkSeedHex),
-        signWithIrk,
-        fetchJson,
-      },
-      { ...owner, now: () => c.issuedAt },
+      { serverDomain: "home.harry.flagship.services", serviceId: "harry--weather", list: c.list.replace(/\n/g, "\r\n") + "\n\n", fetchJson },
+      { ...owner, session, sign, post },
     );
     expect(out).toEqual({ list: c.list, listSha256: c.listSha256, pending: [], draft: null });
-    const [path, init] = fetchJson.mock.calls[0] as unknown as [string, { method: string; body: string }];
-    expect(path).toBe("/api/screens/services/harry-weather/access");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({
-      list: c.list,
-      grant: { serverDomain: c.serverDomain, serviceId: c.serviceId, listSha256: c.listSha256, issuedAt: c.issuedAt },
-      signature: c.signature,
-    });
+    expect(sign.mock.calls[0]![0]).toMatchObject({ ref: "harry--weather", listDigest: c.listSha256 });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(fetchJson).toHaveBeenCalledWith("/api/screens/services/harry--weather/access");
   });
 
-  it("won't sign a list with errors, or on a companion", async () => {
+  it("won't send a list with errors, or on a companion", async () => {
     const { sendAccessList, AccessListError } = await loadAccess();
     const sign = vi.fn();
-    const args = { serverDomain: "s", serviceId: "x", umk: new Uint8Array(32), signWithIrk: sign, fetchJson: vi.fn() };
-    await expect(sendAccessList({ ...args, list: "permit a.com\n" }, owner)).rejects.toBeInstanceOf(AccessListError);
+    const args = { serverDomain: "home.harry.flagship.services", serviceId: "x", fetchJson: vi.fn() };
+    await expect(sendAccessList({ ...args, list: "permit a.com\n" }, { ...owner, session, sign })).rejects.toBeInstanceOf(AccessListError);
     await expect(
-      sendAccessList({ ...args, list: "allow a.com\n" }, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); } }),
+      sendAccessList({ ...args, list: "allow a.com\n" }, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); }, session, sign }),
     ).rejects.toThrow(/can't sign/);
     expect(sign).not.toHaveBeenCalled();
   });
 
-  it("Allow reads the list, puts the rule on top, and retries once on 409", async () => {
+  it("Allow reads the list and puts the rule on top", async () => {
     const { answerAccessRequest } = await loadAccess();
-    const lists = ["allow a.com\n", `${VECTORS.defaultList}`];
-    const posts: string[] = [];
-    let postCount = 0;
-    const fetchJson = vi.fn(async (path: string, init?: { method?: string; body?: string }) => {
-      if (!init?.method) return { list: lists.shift(), listSha256: "", pending: [{ host: "api.github.com", source: "attempt", attempts: 2 }] };
-      const body = JSON.parse(init.body!);
-      posts.push(body.list);
-      if (postCount++ === 0) throw new ScreensError("not newer", 409, { error: "not newer" });
-      return { ok: true, access: { list: body.list, listSha256: body.grant.listSha256, pending: [] } };
-    });
-    const out = await answerAccessRequest(
-      {
-        serverDomain: "home.harry.flagship.services",
-        serviceId: "harry-weather",
-        host: "API.GitHub.com",
-        action: "allow",
-        umk: new Uint8Array(32),
-        signWithIrk: async () => new Uint8Array(64),
-        fetchJson,
-      },
-      owner,
+    const lists: string[] = [];
+    const fetchJson = vi.fn(async () => ({ list: "allow a.com\n", listSha256: "", pending: [{ host: "api.github.com", source: "attempt", attempts: 2 }] }));
+    const sign = vi.fn(async (p: Record<string, unknown>) => ({ op: "app.access-list", payload: p }));
+    const post = vi.fn(async (_c: unknown, attachment?: string) => (lists.push(attachment ?? ""), { ok: true }));
+    await answerAccessRequest(
+      { serverDomain: "home.harry.flagship.services", serviceId: "harry--weather", host: "API.GitHub.com", action: "allow", fetchJson },
+      { ...owner, session, sign, post },
     );
-    expect(posts).toEqual(["allow api.github.com\nallow a.com\n", `allow api.github.com\n${VECTORS.defaultList}`]);
-    expect(out.list).toBe(`allow api.github.com\n${VECTORS.defaultList}`);
+    expect(sign.mock.calls[0]![0]).toMatchObject({ allow: ["a.com", "api.github.com"], deny: [] });
   });
 
   it("Ignore dismisses without a signature; requests and summaries are read defensively", async () => {

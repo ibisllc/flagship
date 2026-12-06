@@ -1,16 +1,12 @@
 // A live app's internet access. An app reaches nothing by default; its
 // manifest may declare hosts (`network.egress`) and the box opens exactly the
-// hosts of the newest grant the owner signed for it, with the sensitive-order
-// key (admin root when held, else the owner IRK). An empty host list revokes.
-// docs/ai-privacy-and-staging.md §3.
-//
-// Canonical bytes (packages/protocol/src/appEgress.ts):
-//   flagship/app-egress/v1|<serverDomain>|<serviceId>|<hosts sorted, comma-joined>|<issuedAt ms>
+// hosts of the newest `app.egress` command the owner sent for it (pq-suites §29.5;
+// Q01 P30b). An empty host list revokes. docs/ai-privacy-and-staging.md §3.
 
 import { requireOwnerProfile } from "./companionGuard.js";
+import { commandApp } from "./appCommands.js";
 
 import { tr } from "./i18n.js";
-export const TAG_APP_EGRESS = "flagship/app-egress/v1";
 
 export const EGRESS_TITLE = tr("This app wants to reach the internet");
 export const EGRESS_NOTE =
@@ -29,16 +25,6 @@ export function normalizeEgressHosts(hosts) {
     if (v) set.add(v);
   }
   return [...set].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-export function canonicalAppEgressBytes({ serverDomain, serviceId, hosts, issuedAt }) {
-  if (!serverDomain) throw new Error("app-egress: empty serverDomain");
-  if (!serviceId) throw new Error("app-egress: empty serviceId");
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("app-egress: bad issuedAt");
-  const sorted = normalizeEgressHosts(hosts);
-  return new TextEncoder().encode(
-    [TAG_APP_EGRESS, serverDomain, serviceId, sorted.join(","), String(issuedAt)].join("|"),
-  );
 }
 
 /** `{declared, approved}` from an apps-list entry or app detail, or null
@@ -94,34 +80,20 @@ export function egressErrorMessage(e) {
 }
 
 /**
- * Sign the grant and send it to the box. `hosts` are the ones to allow
- * (all of the declared hosts to allow, [] to stop access). Resolves to the
- * box's new `{declared, approved}`; throws the screens error otherwise.
+ * Send an `app.egress` command: `hosts` are the ones to allow (all of the declared hosts to allow, [] to stop access).
+ * Resolves to the box's new `{declared, approved}`; throws the screens error otherwise.
  *
  * @param {object} args
  * @param {string} args.serverDomain   the box's FQDN
  * @param {string} args.serviceId
  * @param {string[]} args.hosts
- * @param {Uint8Array} args.umk
- * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk  the sensitive-order signer
  * @param {(path: string, init: object) => Promise<any>} args.fetchJson  screensFetch
- * @param {(b: Uint8Array) => string} args.bytesToHex
- * @param {{ now?: () => number, requireOwnerProfile?: () => void }} [deps]
+ * @param {{ requireOwnerProfile?: () => void, session?: object, sign?: Function, post?: Function }} [deps]
  */
 export async function sendEgressGrant(args, deps = {}) {
-  const { serverDomain, serviceId, hosts, umk, signWithIrk, fetchJson, bytesToHex } = args;
+  const { serverDomain, serviceId, hosts, fetchJson } = args;
   (deps.requireOwnerProfile ?? requireOwnerProfile)();
-  if (!umk || typeof signWithIrk !== "function") throw new Error(tr("Unlock the webapp first"));
-  const grant = {
-    serverDomain,
-    serviceId,
-    hosts: normalizeEgressHosts(hosts),
-    issuedAt: (deps.now || Date.now)(),
-  };
-  const sig = await signWithIrk(umk, canonicalAppEgressBytes(grant));
-  const r = await fetchJson(`/api/screens/services/${encodeURIComponent(serviceId)}/egress`, {
-    method: "POST",
-    body: JSON.stringify({ grant, signature: bytesToHex(sig) }),
-  });
-  return readEgress(r) ?? { declared: [], approved: grant.hosts };
+  const allow = normalizeEgressHosts(hosts);
+  await commandApp("app.egress", { ref: serviceId, allow, deny: [] }, { baseUrl: `https://${serverDomain}`, deps });
+  return readEgress({ egress: await fetchJson(`/api/screens/services/${encodeURIComponent(serviceId)}/egress`) }) ?? { declared: [], approved: allow };
 }

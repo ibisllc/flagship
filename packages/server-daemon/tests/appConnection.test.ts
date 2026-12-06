@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { deriveIRK, ed, signAppApiKeyGrant, type Keypair } from "@flagship/protocol";
 import { AppConnectionLimiter, handleAppConnection, type AppConnectionLimits } from "../src/appConnection.js";
-import { AppApiKeyStore, apiKeyAuthorizer, buildAppApiKeysHttp } from "../src/appApiKeys.js";
+import { AppApiKeyStore } from "../src/appApiKeys.js";
 import { prepareAppRequest, type AppProxyDeps } from "../src/serviceProxy.js";
 import type { InstalledService } from "../src/servicePlatform.js";
 import type { HttpRequest, HttpResponse } from "../src/runtime.js";
@@ -398,17 +398,8 @@ describe("API keys through the live proxy", () => {
 
   async function keyFor(scope: "read" | "write"): Promise<{ store: AppApiKeyStore; key: string }> {
     const store = new AppApiKeyStore(null, null);
-    const http = buildAppApiKeysHttp({
-      serverDomain: FQDN,
-      store,
-      authorize: apiKeyAuthorizer({ username: "alice", ownerIrkPub: owner.publicKey }),
-      installed: () => true,
-    });
-    const grant = { serverDomain: FQDN, serviceId: SVC, keyId: "00000000000000aa", scope, expiresAt: 0, issuedAt: Date.now() };
-    const body = JSON.stringify({ grant, signature: Buffer.from(signAppApiKeyGrant(grant, owner)).toString("hex"), label: "cron" });
-    const path = `/api/screens/services/${SVC}/api-keys`;
-    const r = await http.handle(path, "POST", { method: "POST", path, headers: {}, body: Buffer.from(body) }, { companion: false });
-    return { store, key: String(JSON.parse(String(r!.body)).key) };
+    const made = await store.create({ serverDomain: FQDN, serviceId: SVC, keyId: "00000000000000aa", scope, expiresAt: 0 }, "cron");
+    return { store, key: made.key };
   }
 
   it("a valid key reaches a private path as apikey:<keyId>, with the header stripped and the scope signed", async () => {

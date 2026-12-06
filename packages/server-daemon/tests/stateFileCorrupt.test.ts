@@ -223,7 +223,7 @@ describe("sealed stores keep an unreadable file instead of overwriting it", () =
     const path = join(dir, "app-api-keys.sealed");
     await writeFile(path, "00ff".repeat(20));
     const s = new AppApiKeyStore(path, swk);
-    await expect(s.load(() => true, "home.alice.flagship.services")).rejects.toThrow();
+    await expect(s.load("home.alice.flagship.services")).rejects.toThrow();
     await keptAsideAndReported(path);
   });
 

@@ -477,7 +477,7 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: HOST_LISTS,
+        fields: &[("ref", Ref, false), ("allow", Hosts, false), ("deny", Hosts, false), ("listDigest", H32, true)],
     },
     OpSpec {
         op: "app.api-key-create",
@@ -491,6 +491,8 @@ pub const OPS: &[OpSpec] = &[
             ("ref", Ref, false),
             ("keyId", Id16, false),
             ("scope", Field::Enum(&["read", "write"]), false),
+            ("label", Str(256), true),
+            ("expiresAt", Uint, true),
         ],
     },
     OpSpec {
@@ -511,7 +513,7 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: &[("ref", Ref, false), ("statementDigest", H32, false)],
+        fields: &[("ref", Ref, false), ("statementDigest", H32, false), ("store", Str(64), false)],
     },
     OpSpec {
         op: "app.chat-approval",

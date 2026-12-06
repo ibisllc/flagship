@@ -22,9 +22,7 @@ import { mkdir, open, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { constants as zlibConstants, createGzip } from "node:zlib";
-import { ed, parseAppCopyGrant, verifyAppCopyGrant, type AppCopyGrant, type Bytes, type LanEndpoint, parsePunchOffer, punchOfferSha256, type PunchOffer } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
-import type { SensitiveAuthority } from "../egress/approvals.js";
+import { ed, type AppCopyGrant, type Bytes, type LanEndpoint, parsePunchOffer, punchOfferSha256, type PunchOffer } from "@flagship/protocol";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { lineageOf, type InstalledService } from "../servicePlatform.js";
 import type { AppEnvStore } from "../serviceEnvStore.js";
@@ -48,8 +46,13 @@ export const EXPORT_GRANT_MAX_AGE_MS = 15 * 60_000;
 export const EXPORT_REQUEST_MAX_SKEW_MS = 5 * 60_000;
 export const EXPORT_IDLE_MS = 30 * 60_000;
 
-export interface AppCopySourceOptions extends SensitiveAuthority {
+/** What this box learned from judging the target's `app.copy` command on its own head (BoxCommandRouter.verifyCopyAsSource). */
+export type CopyVerdict = { ok: true; serviceId: string; targetDomain: string; issuedAt: number; nonce: string } | { ok: false; code: string };
+
+export interface AppCopySourceOptions {
   serverFqdn: string;
+  /** Judges the target's `app.copy` command on this box's own head: signer, permission, window; this box is its `source`. */
+  verifyCommand: (command: unknown) => Promise<CopyVerdict>;
   app: (serviceId: string) => InstalledService | undefined;
   /** The container an app runs as (paused while its files folder is read). */
   containerName: (serviceId: string) => string;
@@ -91,6 +94,9 @@ interface ExportSession {
   lastUsed: number;
   /** The target can open gzipped parts. */
   gzip: boolean;
+  /** SHA-256 of the owner's command this export runs under: later parts show the same command, which is not judged again (it would have left its 10 minute window). */
+  commandDigest: string;
+  verdict: Extract<CopyVerdict, { ok: true }>;
 }
 
 const J = { "content-type": "application/json" } as const;
@@ -99,12 +105,6 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
   const now = opts.now ?? (() => Date.now());
   const log = opts.log ?? (() => {});
   const sessions = new Map<string, ExportSession>();
-  const authority = {
-    ownerIrkPub: opts.ownerIrkPub,
-    ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}),
-    username: opts.username,
-    ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}),
-  };
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string) => json(status, { error });
 
@@ -226,10 +226,8 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     } catch {
       return err(400, "invalid json");
     }
-    const grant = parseAppCopyGrant(body?.grant);
-    const { from, part, offset, issuedAt, signature, auth, accept, punch } = body ?? {};
+    const { from, part, offset, issuedAt, auth, accept, punch } = body ?? {};
     if (
-      !grant ||
       typeof from !== "string" ||
       from.length === 0 ||
       typeof part !== "string" ||
@@ -239,14 +237,13 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
       offset < 0 ||
       typeof issuedAt !== "number" ||
       !Number.isSafeInteger(issuedAt) ||
-      typeof signature !== "string" ||
+      body?.command === undefined ||
       typeof auth !== "string"
     ) {
       return err(400, "malformed export request");
     }
-    const ownerSig = fromHex(signature);
     const authSig = fromHex(auth);
-    if (!ownerSig || ownerSig.length !== 64 || !authSig || authSig.length !== 64) return err(400, "invalid signature hex");
+    if (!authSig || authSig.length !== 64) return err(400, "invalid signature hex");
 
     // The offer is under the target's signature (its digest ends the envelope), so a changed candidate fails it.
     let offer: PunchOffer | null = null;
@@ -254,14 +251,25 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
       offer = parsePunchOffer(punch);
       if (!offer) return err(400, "that punch offer can't be read");
     }
+    const commandDigest = createHash("sha256").update(JSON.stringify(body.command)).digest("hex");
+    let open: ExportSession | undefined;
+    for (const x of sessions.values()) if (x.commandDigest === commandDigest) open = x;
+    let verdict: Extract<CopyVerdict, { ok: true }>;
+    if (open) verdict = open.verdict;
+    else {
+      if (part !== "meta") return err(404, "no export is open for this order");
+      const v = await opts.verifyCommand(body.command);
+      if (!v.ok) return err(403, `the owner's order wasn't accepted (${v.code})`);
+      verdict = v;
+    }
+    const grant: AppCopyGrant = { sourceServer: opts.serverFqdn, targetServer: verdict.targetDomain, serviceId: verdict.serviceId, issuedAt: verdict.issuedAt };
     const callerKey = await opts.resolveCallerKey(from);
     if (!callerKey) return err(403, "unknown caller");
     const envelope = fetchEnvelopeBytes({
       from,
       to: opts.serverFqdn,
       serviceId: grant.serviceId,
-      grantIssuedAt: grant.issuedAt,
-      grantSignature: signature,
+      commandNonce: verdict.nonce,
       part,
       offset,
       issuedAt,
@@ -275,21 +283,17 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     }
     if (!callerOk) return err(403, "invalid caller signature");
     if (Math.abs(now() - issuedAt) > EXPORT_REQUEST_MAX_SKEW_MS) return err(403, "stale request");
-    if (grant.sourceServer !== opts.serverFqdn) return err(403, "the order is for a different source server");
     if (grant.targetServer !== from) return err(403, "the caller isn't the server the order names as target");
     if (!sameAccount(from, opts.serverFqdn)) return err(403, "the caller isn't one of this account's servers");
-    if (!authorizeSensitiveOrder({ ...authority, order: grant, signature: ownerSig, verify: verifyAppCopyGrant })) {
-      return err(403, "invalid signature");
-    }
 
     await sweep();
-    const key = `${grant.serviceId}|${grant.targetServer}|${grant.issuedAt}|${signature.toLowerCase()}`;
+    const key = `${grant.serviceId}|${grant.targetServer}|${grant.issuedAt}|${verdict.nonce.toLowerCase()}`;
     let s = sessions.get(key);
     if (part === "meta" && !s) {
       if (Math.abs(now() - grant.issuedAt) > EXPORT_GRANT_MAX_AGE_MS) return err(403, "the order is stale: sign it again");
       const app = opts.app(grant.serviceId);
       if (!app) return err(404, "that app isn't on this server");
-      if (!(await opts.ledger.claim(key))) return err(409, "this signed order was already used: sign it again");
+      if (!(await opts.ledger.claim(key))) return err(409, "this order was already used: send a new one");
       s = {
         key,
         dir: join(opts.workDir, createHash("sha256").update(key).digest("hex").slice(0, 32)),
@@ -298,6 +302,8 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
         files: new Map(),
         lastUsed: now(),
         gzip: Array.isArray(accept) && accept.includes("gzip"),
+        commandDigest,
+        verdict,
       };
       sessions.set(key, s);
       const session = s;

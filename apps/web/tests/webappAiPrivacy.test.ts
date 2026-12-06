@@ -31,76 +31,30 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 const instant = { sleep: async () => {}, intervalMs: 1 };
 
-// The UMK seed; the grant is signed by the IRK derived from it (the webapp's
-// real signWithIrk), the same fixture the protocol test pins.
-const SEED = new Uint8Array(32).fill(0x2a);
-const PUB = "c49775473bf9dcf5ad1608c8e66823d55dc6889be27e42a029fd9de195c8d7e4";
 const GRANT = {
   serverDomain: "home.harry.flagship.services",
-  serviceId: "harry-weather",
+  serviceId: "harry--weather",
   hosts: ["api.open-meteo.com", "*.tile.openstreetmap.org", "api.github.com"],
-  issuedAt: 1700000000000,
 };
-const CANONICAL =
-  "flagship/app-egress/v1|home.harry.flagship.services|harry-weather|*.tile.openstreetmap.org,api.github.com,api.open-meteo.com|1700000000000";
-const SIG =
-  "a3788a82b718af70e81db6b319229d1d469944a999dd7fbe1b77fa1da58c22bcc0d58241d7cbdd9c8954234d03f8d8cdf1e42ef24510eb100a373fdb1ba8f703";
-const REVOKE_SIG =
-  "332195add8c4f75eb5c472500c8b4d253c5024b58fab3dc81b7e84261fabd9f278c5b348991d20e08b7c4799e950b6ece4af2018cd897797de35e8aa3e6e3901";
+const SESSION = { authState: { body: { servers: [{ domain: "home.harry.flagship.services", serverId: "ab".repeat(32) }] } }, receipt: { raw: { r: 1 } } };
 
-describe("app internet approval — canonical bytes + golden vector", () => {
-  it("sorts the hosts by code unit and joins them with commas", async () => {
-    const { canonicalAppEgressBytes, normalizeEgressHosts } = await loadEgress();
-    expect(utf8(canonicalAppEgressBytes(GRANT))).toBe(CANONICAL);
-    expect(normalizeEgressHosts(["B.example.com", "a.example.com", "b.example.com"])).toEqual([
-      "a.example.com",
-      "b.example.com",
-    ]);
+describe("app internet approval — the app.egress command", () => {
+  it("normalizes the hosts by code unit", async () => {
+    const { normalizeEgressHosts } = await loadEgress();
+    expect(normalizeEgressHosts(["B.example.com", "a.example.com", "b.example.com"])).toEqual(["a.example.com", "b.example.com"]);
   });
 
-  it("an empty host list revokes with an empty field", async () => {
-    const { canonicalAppEgressBytes } = await loadEgress();
-    expect(utf8(canonicalAppEgressBytes({ ...GRANT, hosts: [] }))).toBe(
-      "flagship/app-egress/v1|home.harry.flagship.services|harry-weather||1700000000000",
-    );
-  });
-
-  it("reproduces the golden signatures for allow and revoke", async () => {
-    const { canonicalAppEgressBytes } = await loadEgress();
-    const { signWithIrk } = await load("keystore.js");
-    const irk = deriveIRK({ seed: SEED });
-    expect(hex(irk.publicKey)).toBe(PUB);
-    const sig = await signWithIrk(SEED, canonicalAppEgressBytes(GRANT));
-    expect(hex(sig)).toBe(SIG);
-    expect(hex(await signWithIrk(SEED, canonicalAppEgressBytes({ ...GRANT, hosts: [] })))).toBe(REVOKE_SIG);
-  });
-
-  it("signs with the sensitive-order key and posts the grant the box verifies", async () => {
+  it("sends the sorted hosts as allow, an empty list to revoke, and reads the new view back", async () => {
     const { sendEgressGrant } = await loadEgress();
-    const fetchJson = vi.fn(async () => ({ ok: true, egress: { declared: GRANT.hosts, approved: GRANT.hosts } }));
-    const { signWithIrk } = await load("keystore.js");
-    const egress = await sendEgressGrant(
-      {
-        ...GRANT,
-        umk: SEED,
-        signWithIrk,
-        fetchJson,
-        bytesToHex: hex,
-      },
-      { now: () => GRANT.issuedAt, requireOwnerProfile: () => {} },
-    );
+    const fetchJson = vi.fn(async () => ({ declared: GRANT.hosts, approved: GRANT.hosts }));
+    const post = vi.fn(async () => ({ ok: true }));
+    const sign = vi.fn(async (p: Record<string, unknown>) => ({ op: "app.egress", payload: p }));
+    const egress = await sendEgressGrant({ ...GRANT, fetchJson }, { requireOwnerProfile: () => {}, session: SESSION, sign, post });
     expect(egress.approved).toEqual(GRANT.hosts);
-    const [path, init] = fetchJson.mock.calls[0] as unknown as [string, { method: string; body: string }];
-    expect(path).toBe("/api/screens/services/harry-weather/egress");
-    expect(init.method).toBe("POST");
-    const body = JSON.parse(init.body);
-    expect(body.grant).toEqual({
-      serverDomain: GRANT.serverDomain,
-      serviceId: GRANT.serviceId,
-      hosts: ["*.tile.openstreetmap.org", "api.github.com", "api.open-meteo.com"],
-      issuedAt: GRANT.issuedAt,
-    });
-    expect(body.signature).toBe(SIG);
+    expect(sign).toHaveBeenCalledWith({ ref: "harry--weather", allow: ["*.tile.openstreetmap.org", "api.github.com", "api.open-meteo.com"], deny: [] });
+    expect(fetchJson).toHaveBeenCalledWith("/api/screens/services/harry--weather/egress");
+    await sendEgressGrant({ ...GRANT, hosts: [], fetchJson }, { requireOwnerProfile: () => {}, session: SESSION, sign, post });
+    expect(sign).toHaveBeenLastCalledWith({ ref: "harry--weather", allow: [], deny: [] });
   });
 
   it("refuses on a companion profile before signing", async () => {
@@ -108,16 +62,11 @@ describe("app internet approval — canonical bytes + golden vector", () => {
     const sign = vi.fn();
     await expect(
       sendEgressGrant(
-        { ...GRANT, umk: new Uint8Array(32), signWithIrk: sign, fetchJson: vi.fn(), bytesToHex: hex },
+        { ...GRANT, fetchJson: vi.fn() },
         { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); } },
       ),
     ).rejects.toThrow(/can't sign/);
     expect(sign).not.toHaveBeenCalled();
-  });
-
-  it("routes the grant through the admin root when one is held", async () => {
-    const { SENSITIVE_TAGS } = await load("lib/adminRoot.js");
-    expect(SENSITIVE_TAGS.has("flagship/app-egress/v1")).toBe(true);
   });
 
   it("says the box's refusals plainly", async () => {
@@ -172,7 +121,6 @@ describe("app internet approval — what the app page and list show", () => {
     expect(detail).toContain("renderEgressSection(app, opts)");
     expect(detail).toContain("sd-egress-allow");
     expect(detail).toContain("sd-egress-stop");
-    expect(detail).toContain("sensitiveSigner()");
     const list = await asset("/webapp/views/services-list.js");
     expect(list).toContain("hasPendingInternetRequest(s, hasPendingEgress)");
     const { EGRESS_TITLE, EGRESS_NOTE, EGRESS_STOP } = await loadEgress();

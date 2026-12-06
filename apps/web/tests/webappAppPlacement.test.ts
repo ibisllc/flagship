@@ -86,41 +86,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("app copy — the shared vectors", () => {
-  it("builds the canonical bytes and signs with the IRK of the UMK seed", async () => {
-    const { canonicalAppCopyBytes, signAppCopy, TAG_APP_COPY } = await loadPlacement();
-    const { signWithIrk } = await load("keystore.js");
-    expect(TAG_APP_COPY).toBe("flagship/app-copy/v1");
-    const seed = fromHex(VECTORS.umkSeedHex);
-    expect(hex(deriveIRK({ seed }).publicKey)).toBe(VECTORS.pub);
-    for (const c of VECTORS.cases) {
-      const grant = { sourceServer: c.sourceServer, targetServer: c.targetServer, serviceId: c.serviceId, issuedAt: c.issuedAt };
-      expect(utf8(canonicalAppCopyBytes(grant))).toBe(c.canonical);
-      const body = await signAppCopy({ ...grant, umk: seed, signWithIrk });
-      expect(body).toEqual({ grant, signature: c.signature });
-      expect(ed25519.verify(fromHex(body.signature), canonicalAppCopyBytes(grant), fromHex(VECTORS.pub))).toBe(true);
-    }
-  });
-
-  it("refuses a field that would break the canonical form", async () => {
-    const { canonicalAppCopyBytes } = await loadPlacement();
-    const g = { sourceServer: HOME, targetServer: OFFICE, serviceId: "alice--notes", issuedAt: 1 };
-    expect(() => canonicalAppCopyBytes({ ...g, serviceId: "a|b" })).toThrow(/serviceId/);
-    expect(() => canonicalAppCopyBytes({ ...g, targetServer: "" })).toThrow(/targetServer/);
-    expect(() => canonicalAppCopyBytes({ ...g, issuedAt: 1.5 })).toThrow(/issuedAt/);
-  });
-
-  it("signs with the sensitive-order key (admin root when held)", async () => {
-    const { SENSITIVE_TAGS, canonicalTag, makeSensitiveSigner } = await load("lib/adminRoot.js");
-    const { canonicalAppCopyBytes } = await loadPlacement();
-    expect(SENSITIVE_TAGS.has("flagship/app-copy/v1")).toBe(true);
-    const bytes = canonicalAppCopyBytes({ sourceServer: HOME, targetServer: OFFICE, serviceId: "alice--notes", issuedAt: 1 });
-    expect(canonicalTag(bytes)).toBe("flagship/app-copy/v1");
-    const admin = vi.fn(async () => new Uint8Array(64).fill(1));
-    const legacy = vi.fn(async () => new Uint8Array(64));
-    await makeSensitiveSigner(new Uint8Array(32), legacy, { signWithAdminRoot: admin })(new Uint8Array(32), bytes);
-    expect(admin).toHaveBeenCalledTimes(1);
-    expect(legacy).not.toHaveBeenCalled();
+describe("app copy — the app.copy command", () => {
+  it("names the app and the source server's id, and goes to the target box", async () => {
+    const { requestAppCopy } = await loadPlacement();
+    const session = { authState: { body: { servers: [{ serverId: "aa".repeat(32), domain: HOME }, { serverId: "bb".repeat(32), domain: OFFICE }] } } };
+    const sign = vi.fn(async (p: unknown) => ({ op: "app.copy", payload: p }));
+    const post = vi.fn(async () => ({ ok: true, outcome: { copyId: "c1" } }));
+    expect(await requestAppCopy({ sourceServer: HOME, targetServer: OFFICE, serviceId: "alice--notes", deps: { session, sign, post } })).toEqual({ copyId: "c1" });
+    expect(sign).toHaveBeenCalledWith({ ref: "alice--notes", source: "aa".repeat(32) });
+    await expect(requestAppCopy({ sourceServer: "ghost.alice.flagship.services", targetServer: OFFICE, serviceId: "alice--notes", deps: { session, sign, post } })).rejects.toThrow(/isn't in the account/);
   });
 });
 
@@ -308,24 +282,20 @@ describe("§4 Runs on, from every server's own apps list", () => {
     expect(p.runsOnModel(rows, { companion: true }).every((r: { disabled: boolean }) => r.disabled)).toBe(true);
   });
 
-  it("tick signs the copy and posts it to the target box", async () => {
+  it("tick sends an app.copy command to the target box", async () => {
     const p = await loadPlacement();
-    const { signWithIrk } = await load("keystore.js");
-    const seed = fromHex(VECTORS.umkSeedHex);
-    const { calls, clientFor } = fakeBoxes({ [OFFICE]: () => ({ copyId: "c1" }) });
     const rows = [
       { fqdn: HOME, name: "home", state: "has", copying: null },
       { fqdn: OFFICE, name: "office", state: "missing", copying: null },
     ];
-    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: true, app: NOTES, current: HOME, umk: seed, signWithIrk, clientFor, now: () => NOW });
+    const session = { authState: { body: { servers: [{ serverId: "aa".repeat(32), domain: HOME }, { serverId: "bb".repeat(32), domain: OFFICE }] } } };
+    const posted: unknown[] = [];
+    const commandDeps = { session, sign: async (payload: unknown) => ({ op: "app.copy", payload }), post: async (c: unknown) => (posted.push(c), { ok: true, outcome: { copyId: "c1" } }) };
+    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: true, app: NOTES, current: HOME, commandDeps });
     expect(out.error).toBeUndefined();
     expect(out.message).toBe(p.COPY_STARTED);
     expect(out.rows.find((r: { fqdn: string }) => r.fqdn === OFFICE).state).toBe("copying");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ fqdn: OFFICE, path: "/api/screens/services/copy", init: { method: "POST" } });
-    const body = JSON.parse(calls[0]!.init.body!);
-    expect(body.grant).toEqual({ sourceServer: HOME, targetServer: OFFICE, serviceId: NOTES.serviceId, issuedAt: NOW });
-    expect(ed25519.verify(fromHex(body.signature), p.canonicalAppCopyBytes(body.grant), fromHex(VECTORS.pub))).toBe(true);
+    expect(posted).toEqual([{ op: "app.copy", payload: { ref: NOTES.serviceId, source: "aa".repeat(32) } }]);
   });
 
   it("untick sends the signed uninstall to that server", async () => {
@@ -341,7 +311,7 @@ describe("§4 Runs on, from every server's own apps list", () => {
     const posted: unknown[] = [];
     const session = { authState: { body: { servers: [{ serverId: "ab".repeat(32), domain: OFFICE }] } } };
     const commandDeps = { session, sign: async (payload: unknown) => ({ op: "app.uninstall", payload }), post: async (c: unknown) => (posted.push(c), { ok: true }) };
-    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: false, app: NOTES, umk: seed, signWithIrk, clientFor, confirmRemove, now: () => NOW, commandDeps });
+    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: false, app: NOTES, confirmRemove, commandDeps });
     expect(confirmRemove).toHaveBeenCalledTimes(1);
     expect(out.error).toBeUndefined();
     expect(out.rows.find((r: { fqdn: string }) => r.fqdn === OFFICE).state).toBe("missing");
@@ -374,12 +344,13 @@ describe("§4 Runs on, from every server's own apps list", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("an older box that 404s the copy says it needs an update; 409 and 403 read plainly", async () => {
+  it("an older box that doesn't know the op says it needs an update; already-here and refusals read plainly", async () => {
     const p = await loadPlacement();
     const rows = [
       { fqdn: HOME, name: "home", state: "has", copying: null },
       { fqdn: OFFICE, name: "office", state: "missing", copying: null },
     ];
+    const session = { authState: { body: { servers: [{ serverId: "aa".repeat(32), domain: HOME }, { serverId: "bb".repeat(32), domain: OFFICE }] } } };
     const run = (e: unknown) =>
       p.changeRunsOn({
         rows,
@@ -387,20 +358,13 @@ describe("§4 Runs on, from every server's own apps list", () => {
         checked: true,
         app: NOTES,
         current: HOME,
-        umk: new Uint8Array(32),
-        signWithIrk: async () => new Uint8Array(64),
-        clientFor: fakeBoxes({
-          [OFFICE]: () => {
-            throw e;
-          },
-        }).clientFor,
+        commandDeps: { session, sign: async (payload: unknown) => ({ payload }), post: async () => { throw e; } },
       });
-    const old = await run(err(404));
+    const old = await run(Object.assign(new Error("x"), { status: 422, code: "unsupported-version" }));
     expect(old.error).toBe("This server needs an update to receive copies.");
     expect(old.rows).toBe(rows);
-    expect((await run(err(409, { error: "already copying" }))).error).toBe(p.COPY_ALREADY);
+    expect((await run(Object.assign(new Error("x"), { status: 409, code: "already-copying" }))).error).toBe(p.COPY_ALREADY);
     expect((await run(err(403, { error: "stale grant" }))).error).toBe(`${p.COPY_REFUSED} stale grant`);
-    expect((await run(err(403))).error).toContain(p.COPY_REFUSED);
   });
 
   it("with no server that has it reachable there is nothing to copy from", async () => {
@@ -410,17 +374,16 @@ describe("§4 Runs on, from every server's own apps list", () => {
       { fqdn: OFFICE, name: "office", state: "missing", copying: null },
     ];
     const { calls, clientFor } = fakeBoxes({});
-    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: true, app: NOTES, umk: new Uint8Array(32), signWithIrk: async () => new Uint8Array(64), clientFor });
+    const out = await p.changeRunsOn({ rows, fqdn: OFFICE, checked: true, app: NOTES });
     expect(out.error).toBe(p.NO_COPY_SOURCE);
     expect(calls).toHaveLength(0);
   });
 
-  it("the app page loads Runs on, signs with sensitiveSigner and sends no service-policy order", async () => {
+  it("the app page loads Runs on and sends no service-policy order", async () => {
     const detail = await asset("/webapp/views/service-detail.js");
     expect(detail).toContain('<div id="sd-runs-on">');
     expect(detail).toContain("void loadRunsOn(s);");
     expect(detail).toContain("changeRunsOn({");
-    expect(detail).toContain("signWithIrk: sensitiveSigner(),");
     for (const f of ["views/service-detail.js", "views/edit-service.js", "lib/editService.js", "lib/appPlacement.js"]) {
       expect(await asset(`/webapp/${f}`)).not.toContain("service-policy");
     }
@@ -534,7 +497,7 @@ describe("§3 a server's apps", () => {
     expect(page).toContain('enterServiceDetail(btn.getAttribute("data-open-app"), { server: fqdn, from: "server" })');
     const sw = await asset("/webapp/service-worker.js");
     expect(sw).toContain('"/lib/appPlacement.js"');
-    expect(sw).toContain('SHELL_VERSION = "v330"');
+    expect(sw).toContain('SHELL_VERSION = "v331"');
   });
 });
 

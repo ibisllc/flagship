@@ -1,20 +1,17 @@
 // The owner's Database section (docs/app-apis.md §6): an app's LIVE data over
-// the paired owner session. Browsing and SQL run read-only and unsigned; a
-// statement that changes data comes back 400 `needsGrant`, and running it
-// takes a signed order the box accepts once:
-//
-//   flagship/app-db-write/v1|<serverDomain>|<serviceId>|<store>|<sha256 hex of the UTF-8 sql>|<issuedAt ms>
-//
-// signed with the sensitive-order key. `serverDomain` is the box the request
-// goes to (the paired pod), never the account's leader. Companion sessions get
-// 403 on every call, so the entry is hidden for them.
-//
-// Must pass packages/protocol/test-vectors/app-db-write/vectors.json.
+// the paired owner session. Browsing and SQL run read-only; a statement that
+// changes data comes back 400 `needsGrant`, and running it takes an `app.db-write`
+// command (pq-suites §29.5; Q01 P30b) whose payload carries the statement's SHA-256
+// and the store; the statement itself rides in the request, which the box checks
+// against the digest. The command runs once; the rows come back in the same reply.
+// `serverDomain` is the box the request goes to (the paired pod), never the
+// account's leader. Companion sessions get 403 on every call, so the entry is hidden.
 
 import { requireOwnerProfile } from "./companionGuard.js";
+import { serverIdOf, signBoxCommand } from "./boxCommand.js";
+import { getSession } from "./state.js";
 
 import { tr, trn, fmtNum } from "./i18n.js";
-export const TAG_APP_DB_WRITE = "flagship/app-db-write/v1";
 export const DB_PAGE_SIZE = 100;
 
 export const DB_TITLE = tr("Database");
@@ -48,24 +45,6 @@ function fieldGuard(name, v) {
 export async function appDbSqlSha256(sql) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(sql)));
   return toHex(new Uint8Array(digest));
-}
-
-export function canonicalAppDbWriteBytes({ serverDomain, serviceId, store, sqlSha256, issuedAt }) {
-  fieldGuard("serverDomain", serverDomain);
-  fieldGuard("serviceId", serviceId);
-  fieldGuard("store", store);
-  if (!SHA256_HEX_RE.test(String(sqlSha256 ?? ""))) throw new Error("app-db-write: bad sqlSha256");
-  if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("app-db-write: bad issuedAt");
-  return new TextEncoder().encode(
-    [TAG_APP_DB_WRITE, serverDomain, serviceId, store, sqlSha256, String(issuedAt)].join("|"),
-  );
-}
-
-/** Resolves to the POST body `{sql, grant, signature}`. */
-export async function signAppDbWrite({ serverDomain, serviceId, store, sql, issuedAt, umk, signWithIrk, bytesToHex = toHex }) {
-  const grant = { serverDomain, serviceId, store, sqlSha256: await appDbSqlSha256(sql), issuedAt };
-  const sig = await signWithIrk(umk, canonicalAppDbWriteBytes(grant));
-  return { sql, grant, signature: bytesToHex(sig) };
 }
 
 const dbPath = (serviceId) => `/api/screens/services/${encodeURIComponent(serviceId)}/db`;
@@ -150,46 +129,29 @@ export async function runQuery({ serviceId, store, sql, fetchJson }) {
   );
 }
 
-let lastIssuedAt = 0;
-
-/** A fresh issuedAt for each signed order, so signing the same statement
- *  again (after a 409) is always a new order. */
-export function nextIssuedAt(now = Date.now) {
-  lastIssuedAt = Math.max(now(), lastIssuedAt + 1);
-  return lastIssuedAt;
-}
-
 /**
- * Sign `sql` as a write order for this box and send it. Every call signs a new
- * order; a 409 (that order was already used) is thrown so the owner confirms
- * again rather than the statement silently running twice.
+ * Sign `sql` as an `app.db-write` command for this box and send it with the statement. Every call is a new command; a
+ * refusal that says it already ran is thrown (409) so the owner confirms again rather than the statement running twice.
  *
  * @param {object} args
  * @param {string} args.serverDomain  the paired box's FQDN
  * @param {string} args.serviceId
  * @param {string} args.store
  * @param {string} args.sql
- * @param {Uint8Array} args.umk
- * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk  the sensitive-order signer
  * @param {(path: string, init?: object) => Promise<any>} args.fetchJson  screensFetch
- * @param {{ now?: () => number, requireOwnerProfile?: () => void }} [deps]
+ * @param {{ requireOwnerProfile?: () => void, session?: object, sign?: (payload: object) => Promise<object> }} [deps]
  */
 export async function runSignedQuery(args, deps = {}) {
-  const { serverDomain, serviceId, store, sql, umk, signWithIrk, fetchJson, bytesToHex } = args;
+  const { serverDomain, serviceId, store, sql, fetchJson } = args;
   (deps.requireOwnerProfile ?? requireOwnerProfile)();
-  if (!umk || typeof signWithIrk !== "function") throw new Error(tr("Unlock the webapp first"));
   if (!serverDomain) throw new Error(tr("Pair with this server first"));
-  const body = await signAppDbWrite({
-    serverDomain,
-    serviceId,
-    store,
-    sql,
-    issuedAt: nextIssuedAt(deps.now ?? Date.now),
-    umk,
-    signWithIrk,
-    ...(bytesToHex ? { bytesToHex } : {}),
-  });
-  return readQueryResult(await fetchJson(queryPath(serviceId, store), { method: "POST", body: JSON.stringify(body) }));
+  const session = deps.session ?? getSession();
+  const serverId = serverIdOf(session, serverDomain);
+  if (!serverId) throw new Error(tr("This server isn't in the account yet. Try again in a minute."));
+  const payload = { ref: serviceId, store, statementDigest: await appDbSqlSha256(sql) };
+  const command = await (deps.sign ?? ((p) => signBoxCommand(session, { op: "app.db-write", serverId, payload: p })))(payload);
+  const receipt = session?.receipt?.raw;
+  return readQueryResult(await fetchJson(queryPath(serviceId, store), { method: "POST", body: JSON.stringify({ sql, command, ...(receipt ? { receipt } : {}) }) }));
 }
 
 /**
@@ -205,7 +167,7 @@ export async function runSignedQuery(args, deps = {}) {
  * @param {string} args.sql
  * @param {(path: string, init?: object) => Promise<any>} args.fetchJson
  * @param {(note: string) => Promise<boolean>} args.confirm
- * @param {() => {serverDomain: string, umk: Uint8Array, signWithIrk: Function, bytesToHex?: Function}} args.signer
+ * @param {() => {serverDomain: string}} args.signer
  *        read after the owner confirms
  * @param {{ now?: () => number, requireOwnerProfile?: () => void }} [deps]
  */

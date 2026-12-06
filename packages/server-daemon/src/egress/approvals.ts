@@ -1,50 +1,35 @@
 /**
- * The screens API for live apps' internet access (docs/ai-privacy-and-staging.md §3a).
+ * The screens API for live apps' internet access (docs/ai-privacy-and-staging.md §3a), and the executors of the
+ * owner's two commands that change it (Q01 P30b, pq-suites §29.5).
  *
  *   GET  /api/screens/services/:id/access          → { list, listSha256, pending, draft }
- *   POST /api/screens/services/:id/access            { list, grant, signature }
- *        grant = { serverDomain, serviceId, listSha256, issuedAt } (`flagship/app-access/v1`)
- *        → 200 { ok, access } | 400 { error, errors:[{line, message}] } | 403 | 404 | 409
- *   POST /api/screens/services/:id/access/dismiss    { host }  (no signature: changes nothing the app reaches)
- *   POST /api/screens/services/:id/access/draft/dismiss   (no signature: a draft opens nothing)
+ *   POST /api/screens/services/:id/access/dismiss    { host }  (no command: changes nothing the app reaches)
+ *   POST /api/screens/services/:id/access/draft/dismiss   (no command: a draft opens nothing)
  *   GET  /api/screens/access-requests              → { requests:[{serviceId, appName, host, ...} | {serviceId, appName, kind:"draft", hosts}] }
- *
- * v1, for older apps (`flagship/app-egress/v1`; the hosts become `allow` lines):
  *   GET  /api/screens/services/:id/egress          → { declared, approved }
- *   POST /api/screens/services/:id/egress            { grant, signature }; hosts [] revokes
  *
- * Every change to what an app may reach is authorized by an owner signature
- * under the box's sensitive-order authority; the paired session only carries it.
+ * What an app may reach changes only by `app.access-list` (the whole list; the signed payload names every allowed and
+ * denied host and the list's digest, the list text rides beside it) or `app.egress` (the declared hosts to open); the
+ * box command gate has already verified the credential, its `order:apps` permission, a head receipt and the window.
  */
+import { createHash } from "node:crypto";
 import {
   accessListFromEgressHosts,
   accessListSha256,
   normalizeAccessList,
   parseAccessList,
-  parseAppAccessGrant,
-  parseAppEgressGrant,
-  parseServerShareGrant,
   sortEgressHosts,
-  verifyAppAccessGrant,
-  verifyAppEgressGrant,
-  verifyServerShareGrant,
   type AccessListError,
   type AdminGrantView,
-  type AppAccessGrant,
-  type AppEgressGrant,
+  type Command,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
+import { CommandEffectError, type CommandBeside, type CommandExecution } from "../commandRoute.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
-import { shareCallerOf } from "../shares/sharesHttp.js";
-import { currentShareKey, rolloversAfter } from "../shares/shareStore.js";
 import {
   coveringRule,
-  hexToBytes,
-  type AccessAuthorizer,
   type AccessDraft,
   type AccessRequest,
   type AppAccessStore,
-  type ShareSignerChain,
 } from "./accessStore.js";
 
 export interface EgressView {
@@ -81,6 +66,7 @@ export interface AccessDraftEntry {
   createdAt: number;
 }
 
+/** The box's sensitive-order authority, still read by the signed orders P30b has not yet moved to commands. */
 export interface SensitiveAuthority {
   username: string;
   ownerIrkPub: Uint8Array;
@@ -88,17 +74,12 @@ export interface SensitiveAuthority {
   activeGrants?: readonly AdminGrantView[];
 }
 
-export interface AppAccessHttpOptions extends SensitiveAuthority {
-  /** The box FQDN every grant must name. */
-  serverDomain: string;
+export interface AppAccessHttpOptions {
   store: AppAccessStore;
   /** An installed service's name and declared `network.egress` hosts; null when not installed. */
   app: (serviceId: string) => { name: string; declared: string[] } | null;
   /** Called after a list is applied, so the gateway closes what it no longer allows. */
   onChange?: (serviceId: string) => void;
-  now?: () => number;
-  /** How far `issuedAt` may be from the box clock. Default 10 min. */
-  maxSkewMs?: number;
 }
 
 const J = { "content-type": "application/json" } as const;
@@ -116,33 +97,6 @@ export function isAppAccessPath(path: string): boolean {
     DRAFT_DISMISS_RE.test(path) ||
     EGRESS_RE.test(path)
   );
-}
-
-/** Both kinds of owner signature, checked under the box's sensitive-order authority. */
-export function accessAuthorizer(a: SensitiveAuthority): AccessAuthorizer {
-  const base = {
-    ownerIrkPub: a.ownerIrkPub,
-    ...(a.adminRootPub ? { adminRootPub: a.adminRootPub } : {}),
-    username: a.username,
-    ...(a.activeGrants ? { activeGrants: a.activeGrants } : {}),
-  };
-  return {
-    v2: (grant: AppAccessGrant, signature: Uint8Array) =>
-      authorizeSensitiveOrder({ ...base, order: grant, signature, verify: verifyAppAccessGrant }),
-    // A list another account signed at manage level: its per-share key signed
-    // the list, and the owner's sensitive key signed the share that lets it.
-    v2ByShare: (grant: AppAccessGrant, signature: Uint8Array, by: ShareSignerChain) => {
-      const share = parseServerShareGrant(by.grant);
-      const shareSig = hexToBytes(by.signature);
-      if (!share || !shareSig || shareSig.length !== 64) return false;
-      if (share.level !== "manage" || share.serverDomain !== grant.serverDomain) return false;
-      if (!authorizeSensitiveOrder({ ...base, order: share, signature: shareSig, verify: verifyServerShareGrant })) return false;
-      const key = currentShareKey(share, by.rollovers);
-      return key !== null && verifyAppAccessGrant(grant, signature, hexToBytes(key)!);
-    },
-    v1: (grant: AppEgressGrant, signature: Uint8Array) =>
-      authorizeSensitiveOrder({ ...base, order: grant, signature, verify: verifyAppEgressGrant }),
-  };
 }
 
 export function accessView(store: AppAccessStore, serviceId: string): AccessView {
@@ -209,90 +163,9 @@ export function accessRequests(
  * companion write guard (screensHttp).
  */
 export function buildAppAccessHttp(opts: AppAccessHttpOptions) {
-  const now = opts.now ?? (() => Date.now());
-  const maxSkew = opts.maxSkewMs ?? 10 * 60_000;
-  const auth = accessAuthorizer(opts);
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string): HttpResponse => json(status, { error });
   const bad = (error: string, errors: AccessListError[] = []): HttpResponse => json(400, { error, errors });
-
-  async function postAccess(serviceId: string, req: HttpRequest): Promise<HttpResponse> {
-    let body: { list?: unknown; grant?: unknown; signature?: unknown };
-    try {
-      body = JSON.parse(req.body.toString("utf8")) as typeof body;
-    } catch {
-      return bad("invalid json");
-    }
-    if (typeof body?.list !== "string") return bad("list required");
-    const grant = parseAppAccessGrant(body.grant);
-    if (!grant) return bad("malformed grant");
-    if (typeof body.signature !== "string") return bad("signature required");
-    const sig = hexToBytes(body.signature);
-    if (!sig || sig.length !== 64) return bad("invalid signature hex");
-    if (grant.serviceId !== serviceId) return bad("grant is for a different service");
-    const list = body.list;
-    if (normalizeAccessList(list) !== list) {
-      return bad("send the list normalized (\\n line ends, no trailing spaces or blank lines, one final \\n)");
-    }
-    const parsed = parseAccessList(list);
-    if (parsed.errors.length > 0) {
-      return bad(`the access list has ${parsed.errors.length} error${parsed.errors.length === 1 ? "" : "s"}`, parsed.errors);
-    }
-    if (accessListSha256(list) !== grant.listSha256) return err(403, "the list is not the one that was signed");
-    if (grant.serverDomain !== opts.serverDomain) return err(403, "grant is for a different server");
-    if (Math.abs(now() - grant.issuedAt) > maxSkew) return err(403, "stale grant");
-    const share = shareCallerOf(req);
-    const by: ShareSignerChain | undefined = share
-      ? {
-          grant: share.grant,
-          signature: share.grantSignature,
-          ...(share.rollovers?.length ? { rollovers: rolloversAfter(share.rollovers, share.grant.memberPubHex) } : {}),
-        }
-      : undefined;
-    if (share) {
-      if (share.level !== "manage") return err(403, "manage-only");
-      if (!auth.v2ByShare(grant, sig, by!)) return err(403, "invalid signature");
-    } else if (!auth.v2(grant, sig)) {
-      return err(403, "invalid signature");
-    }
-    const held = opts.store.heldIssuedAt(serviceId);
-    if (held !== null && grant.issuedAt <= held) return err(409, "a newer access list is already applied");
-    await opts.store.putSigned(serviceId, list, { v: 2, grant, signature: body.signature.toLowerCase(), ...(by ? { by } : {}) });
-    opts.onChange?.(serviceId);
-    return json(200, { ok: true, access: accessView(opts.store, serviceId) });
-  }
-
-  async function postEgress(serviceId: string, declared: readonly string[], req: HttpRequest): Promise<HttpResponse> {
-    let body: { grant?: unknown; signature?: unknown };
-    try {
-      body = JSON.parse(req.body.toString("utf8")) as typeof body;
-    } catch {
-      return err(400, "invalid json");
-    }
-    const grant = parseAppEgressGrant(body?.grant);
-    if (!grant) return err(400, "malformed grant");
-    if (typeof body.signature !== "string") return err(400, "signature required");
-    const sig = hexToBytes(body.signature);
-    if (!sig || sig.length !== 64) return err(400, "invalid signature hex");
-    if (grant.serviceId !== serviceId) return err(400, "grant is for a different service");
-    if (grant.serverDomain !== opts.serverDomain) return err(403, "grant is for a different server");
-    if (Math.abs(now() - grant.issuedAt) > maxSkew) return err(403, "stale grant");
-    if (!auth.v1(grant, sig)) return err(403, "invalid signature");
-    const held = opts.store.heldIssuedAt(serviceId);
-    if (held !== null && grant.issuedAt <= held) return err(409, "a newer grant is already applied");
-    const undeclared = grant.hosts.filter((h) => !declared.includes(h));
-    if (undeclared.length > 0) {
-      return err(422, `not declared in the app's network.egress: ${undeclared.join(", ")}`);
-    }
-    const g = { ...grant, hosts: sortEgressHosts(grant.hosts) };
-    await opts.store.putSigned(serviceId, accessListFromEgressHosts(g.hosts), {
-      v: 1,
-      grant: g,
-      signature: body.signature.toLowerCase(),
-    });
-    opts.onChange?.(serviceId);
-    return json(200, { ok: true, egress: egressView(opts.store, serviceId, declared) });
-  }
 
   return async function handle(path: string, method: string, req: HttpRequest): Promise<HttpResponse | null> {
     if (path === ACCESS_REQUESTS_PATH) {
@@ -312,7 +185,6 @@ export function buildAppAccessHttp(opts: AppAccessHttpOptions) {
 
     if (ACCESS_RE.test(path)) {
       if (method === "GET") return json(200, accessView(opts.store, serviceId));
-      if (method === "POST") return postAccess(serviceId, req);
       return err(405, "method not allowed");
     }
     if (DRAFT_DISMISS_RE.test(path)) {
@@ -332,7 +204,77 @@ export function buildAppAccessHttp(opts: AppAccessHttpOptions) {
       return json(200, { ok: true, access: accessView(opts.store, serviceId) });
     }
     if (method === "GET") return json(200, egressView(opts.store, serviceId, app.declared));
-    if (method === "POST") return postEgress(serviceId, app.declared, req);
     return err(405, "method not allowed");
+  };
+}
+
+
+const sha256Hex = (b: string) => createHash("sha256").update(b, "utf8").digest("hex");
+
+export interface AccessCommandOptions {
+  store: AppAccessStore;
+  /** An installed service's declared `network.egress` hosts; null when it isn't installed. */
+  app: (serviceId: string) => { name: string; declared: string[] } | null;
+  /** Called after a list is applied, so the gateway closes what it no longer allows. */
+  onChange?: (serviceId: string) => void;
+}
+
+function attachedText(beside: CommandBeside): string | null {
+  const a = beside.attachment;
+  if (a === undefined) return null;
+  if (typeof a !== "string" || a.length % 2 !== 0 || !/^[0-9a-f]*$/.test(a)) throw new CommandEffectError("attachment-missing", "the list is missing");
+  return Buffer.from(a, "hex").toString("utf8");
+}
+
+/** The deny hosts first, then the allow hosts, then the default list: what a command with host lists alone means. */
+export function accessListFromHostLists(allow: readonly string[], deny: readonly string[]): string {
+  return normalizeAccessList([...deny.map((h) => `deny ${h}`), ...allow.map((h) => `allow ${h}`), "# Uncomment the following line to allow all hosts", "#allow all"].join("\n"));
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * `app.access-list`: `allow` and `deny` are every host the list names; `listDigest` and the attachment carry the whole
+ * list (first match wins, so order matters and cannot ride in two sets). Without them the list is the denies, then the
+ * allows, then the default list.
+ */
+export function appAccessListExecutor(o: AccessCommandOptions) {
+  return async (cmd: Command, beside: CommandBeside): Promise<CommandExecution> => {
+    const p = cmd.payload as { ref: string; allow: string[]; deny: string[]; listDigest?: string };
+    if (!o.app(p.ref)) throw new CommandEffectError("no-such-app", "no such service");
+    const text = attachedText(beside);
+    let list: string;
+    if (text === null) {
+      if (p.listDigest !== undefined) throw new CommandEffectError("attachment-missing", "the list is missing");
+      list = accessListFromHostLists(p.allow, p.deny);
+    } else {
+      if (p.listDigest === undefined) throw new CommandEffectError("attachment-unbound", "the list was not signed");
+      list = text;
+      if (normalizeAccessList(list) !== list) throw new CommandEffectError("list-not-normalized", "send the list normalized (\\n line ends, no trailing spaces or blank lines, one final \\n)");
+      if (sha256Hex(list) !== p.listDigest) throw new CommandEffectError("attachment-mismatch", "the list is not the one that was signed");
+    }
+    const parsed = parseAccessList(list);
+    if (parsed.errors.length > 0) throw new CommandEffectError("bad-list", `the access list has ${parsed.errors.length} error${parsed.errors.length === 1 ? "" : "s"}`);
+    const names = (action: "allow" | "deny") => [...new Set(parsed.rules.filter((r) => r.action === action).map((r) => r.target))].sort();
+    if (!sameSet(names("allow"), p.allow) || !sameSet(names("deny"), p.deny)) throw new CommandEffectError("list-mismatch", "the list does not match the hosts that were signed");
+    await o.store.putList(p.ref, list, { issuedAt: cmd.issuedAt });
+    o.onChange?.(p.ref);
+    return { outcome: { ref: p.ref, listSha256: accessListSha256(list), rules: parsed.rules.length } };
+  };
+}
+
+/** `app.egress`: open exactly these declared hosts (`allow`); an empty list closes them all. `deny` stays empty. */
+export function appEgressExecutor(o: AccessCommandOptions) {
+  return async (cmd: Command): Promise<CommandExecution> => {
+    const p = cmd.payload as { ref: string; allow: string[]; deny: string[] };
+    const app = o.app(p.ref);
+    if (!app) throw new CommandEffectError("no-such-app", "no such service");
+    if (p.deny.length > 0) throw new CommandEffectError("bad-list", "an egress approval only opens hosts");
+    const undeclared = p.allow.filter((h) => !app.declared.includes(h));
+    if (undeclared.length > 0) throw new CommandEffectError("undeclared-host", `not declared in the app's network.egress: ${undeclared.join(", ")}`);
+    const list = accessListFromEgressHosts(sortEgressHosts(p.allow));
+    await o.store.putList(p.ref, list, { issuedAt: cmd.issuedAt });
+    o.onChange?.(p.ref);
+    return { outcome: { ref: p.ref, hosts: p.allow.length } };
   };
 }

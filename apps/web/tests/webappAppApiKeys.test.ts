@@ -6,14 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { deriveIRK } from "@flagship/protocol";
 import { buildServer } from "../src/server.js";
 // @ts-expect-error — plain-JS webapp module, no types
 import { ScreensError } from "../public/webapp/lib/api.js";
-
-const VECTORS = JSON.parse(
-  readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/app-api-key/vectors.json"), "utf8"),
-);
 
 async function load(rel: string) {
   return import(pathToFileURL(resolve(__dirname, "..", "public", "webapp", rel)).href);
@@ -29,67 +24,11 @@ async function asset(path: string): Promise<string> {
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
-const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 const owner = { requireOwnerProfile: () => {} };
 const err = (status: number, error: string) => new ScreensError(error, status, { error });
 
-type Case = {
-  serverDomain: string;
-  serviceId: string;
-  keyId: string;
-  scope: string;
-  expiresAt: number;
-  issuedAt: number;
-  canonical: string;
-  signature: string;
-};
-const grantOf = (c: Case) => ({
-  serverDomain: c.serverDomain,
-  serviceId: c.serviceId,
-  keyId: c.keyId,
-  scope: c.scope,
-  expiresAt: c.expiresAt,
-  issuedAt: c.issuedAt,
-});
 /** getRandomValues that yields the case's keyId. */
 const randomFor = (keyId: string) => (b: Uint8Array) => b.set(fromHex(keyId));
-
-describe("API keys — the shared vectors", () => {
-  it("builds the canonical bytes and signs with the IRK of the UMK seed", async () => {
-    const { canonicalAppApiKeyBytes, signApiKeyGrant } = await loadKeys();
-    const { signWithIrk } = await load("keystore.js");
-    const seed = fromHex(VECTORS.umkSeedHex);
-    expect(hex(deriveIRK({ seed }).publicKey)).toBe(VECTORS.pub);
-    for (const c of VECTORS.cases as Case[]) {
-      const grant = grantOf(c);
-      expect(utf8(canonicalAppApiKeyBytes(grant))).toBe(c.canonical);
-      expect(hex(await signWithIrk(seed, canonicalAppApiKeyBytes(grant)))).toBe(c.signature);
-      expect(await signApiKeyGrant({ grant, label: "Kitchen", umk: seed, signWithIrk })).toEqual({
-        grant,
-        signature: c.signature,
-        label: "Kitchen",
-      });
-    }
-  });
-
-  it("signs with the sensitive-order key (admin root when held)", async () => {
-    const { SENSITIVE_TAGS, canonicalTag } = await load("lib/adminRoot.js");
-    const { canonicalAppApiKeyBytes, TAG_APP_API_KEY } = await loadKeys();
-    expect(TAG_APP_API_KEY).toBe("flagship/app-api-key/v1");
-    expect(SENSITIVE_TAGS.has(TAG_APP_API_KEY)).toBe(true);
-    expect(canonicalTag(canonicalAppApiKeyBytes(grantOf(VECTORS.cases[0])))).toBe(TAG_APP_API_KEY);
-  });
-
-  it("refuses a malformed grant before signing", async () => {
-    const { canonicalAppApiKeyBytes } = await loadKeys();
-    const g = grantOf(VECTORS.cases[0]);
-    expect(() => canonicalAppApiKeyBytes({ ...g, keyId: "0123456789ABCDEF" })).toThrow(/keyId/);
-    expect(() => canonicalAppApiKeyBytes({ ...g, keyId: "0123" })).toThrow(/keyId/);
-    expect(() => canonicalAppApiKeyBytes({ ...g, scope: "admin" })).toThrow(/scope/);
-    expect(() => canonicalAppApiKeyBytes({ ...g, expiresAt: -1 })).toThrow(/expiresAt/);
-    expect(() => canonicalAppApiKeyBytes({ ...g, serverDomain: "" })).toThrow(/serverDomain/);
-  });
-});
 
 describe("API keys — choices", () => {
   it("keyId is 16 random lowercase hex", async () => {
@@ -123,82 +62,57 @@ describe("API keys — choices", () => {
 });
 
 describe("API keys — the box calls", () => {
-  const c = VECTORS.cases[1] as Case;
-  const now = () => c.issuedAt;
+  const KEY_ID = "0123456789abcdef";
+  const session = { authState: { body: { servers: [{ domain: "home.harry.flagship.services", serverId: "ab".repeat(32) }] } }, receipt: { raw: { r: 1 } } };
+  const signed = async (p: Record<string, unknown>) => ({ op: "app.api-key-create", payload: { ...p, opId: "0".repeat(16) } });
 
-  it("Create picks the keyId, signs expiresAt 0, posts what the box verifies, and returns the key once", async () => {
+  it("Create picks the keyId, sends an app.api-key-create command with the receipt, and returns the key once", async () => {
     const { createApiKey } = await loadKeys();
-    const { signWithIrk } = await load("keystore.js");
-    const fetchJson = vi.fn(async () => ({ ok: true, key: `fsk_${c.keyId}_s3cret` }));
+    const fetchJson = vi.fn(async () => ({ ok: true, key: `fsk_${KEY_ID}_s3cret` }));
     const out = await createApiKey(
-      {
-        serverDomain: c.serverDomain,
-        serviceId: c.serviceId,
-        label: " Kitchen display ",
-        scope: c.scope,
-        umk: fromHex(VECTORS.umkSeedHex),
-        signWithIrk,
-        fetchJson,
-      },
-      { ...owner, now, getRandomValues: randomFor(c.keyId) },
+      { serverDomain: "home.harry.flagship.services", serviceId: "harry--weather", label: " Kitchen display ", scope: "read", fetchJson },
+      { ...owner, session, sign: signed, now: () => 7, getRandomValues: randomFor(KEY_ID) },
     );
-    expect(out).toEqual({
-      key: `fsk_${c.keyId}_s3cret`,
-      keyId: c.keyId,
-      scope: c.scope,
-      issuedAt: c.issuedAt,
-      label: "Kitchen display",
-    });
+    expect(out).toEqual({ key: `fsk_${KEY_ID}_s3cret`, keyId: KEY_ID, scope: "read", issuedAt: 7, label: "Kitchen display" });
     const [path, init] = fetchJson.mock.calls[0] as unknown as [string, { method: string; body: string }];
-    expect(path).toBe("/api/screens/services/harry-weather/api-keys");
+    expect(path).toBe("/api/screens/services/harry--weather/api-keys");
     expect(init.method).toBe("POST");
     const body = JSON.parse(init.body);
-    expect(body.label).toBe("Kitchen display");
-    expect(body.grant).toEqual({ ...grantOf(c), expiresAt: 0 });
-    expect(body.signature).toMatch(/^[0-9a-f]{128}$/);
+    expect(body.receipt).toEqual({ r: 1 });
+    expect(body.command).toMatchObject({ op: "app.api-key-create", payload: { ref: "harry--weather", keyId: KEY_ID, scope: "read", label: "Kitchen display" } });
+    expect(body.command.payload.signature).toBeUndefined();
   });
 
-  it("posts the vectors' exact signature (the expiresAt 0 case)", async () => {
-    const { createApiKey } = await loadKeys();
-    const { signWithIrk } = await load("keystore.js");
-    const v = VECTORS.cases[0] as Case;
-    const fetchJson = vi.fn(async () => ({ ok: true, key: `fsk_${v.keyId}_x` }));
-    await createApiKey(
-      { serverDomain: v.serverDomain, serviceId: v.serviceId, label: "k", scope: v.scope, umk: fromHex(VECTORS.umkSeedHex), signWithIrk, fetchJson },
-      { ...owner, now: () => v.issuedAt, getRandomValues: randomFor(v.keyId) },
-    );
-    const body = JSON.parse((fetchJson.mock.calls[0] as unknown as [string, { body: string }])[1].body);
-    expect(body).toEqual({ grant: grantOf(v), signature: v.signature, label: "k" });
-  });
-
-  it("retries once with a new keyId on 409, then gives up", async () => {
+  it("retries once with a new keyId when the box says it exists, then gives up", async () => {
     const { createApiKey } = await loadKeys();
     const ids: string[] = [];
     let calls = 0;
     const fetchJson = vi.fn(async (_p: string, init: { body: string }) => {
-      ids.push(JSON.parse(init.body).grant.keyId);
+      ids.push(JSON.parse(init.body).command.payload.keyId);
       if (calls++ === 0) throw err(409, "keyId exists");
       return { ok: true, key: "fsk_x_y" };
     });
-    const args = { serverDomain: "s", serviceId: "x", label: "k", scope: "read", umk: new Uint8Array(32), signWithIrk: async () => new Uint8Array(64), fetchJson };
-    expect((await createApiKey(args, owner)).key).toBe("fsk_x_y");
+    const args = { serverDomain: "home.harry.flagship.services", serviceId: "x--y", label: "k", scope: "read", fetchJson };
+    const deps = { ...owner, session, sign: signed };
+    expect((await createApiKey(args, deps)).key).toBe("fsk_x_y");
     expect(ids).toHaveLength(2);
     expect(ids[0]).not.toBe(ids[1]);
     const always409 = vi.fn(async () => { throw err(409, "keyId exists"); });
-    await expect(createApiKey({ ...args, fetchJson: always409 }, owner)).rejects.toMatchObject({ status: 409 });
+    await expect(createApiKey({ ...args, fetchJson: always409 }, deps)).rejects.toMatchObject({ status: 409 });
     expect(always409).toHaveBeenCalledTimes(2);
   });
 
-  it("won't sign on a companion, without a label, or without a key back", async () => {
+  it("won't sign on a companion, without a label, for an unknown server, or without a key back", async () => {
     const { createApiKey } = await loadKeys();
-    const sign = vi.fn(async () => new Uint8Array(64));
-    const args = { serverDomain: "s", serviceId: "x", label: "k", scope: "read", umk: new Uint8Array(32), signWithIrk: sign, fetchJson: vi.fn(async () => ({ ok: true })) };
+    const sign = vi.fn(signed);
+    const args = { serverDomain: "home.harry.flagship.services", serviceId: "x--y", label: "k", scope: "read", fetchJson: vi.fn(async () => ({ ok: true })) };
     await expect(
-      createApiKey(args, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); } }),
+      createApiKey(args, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); }, session, sign }),
     ).rejects.toThrow(/can't sign/);
-    await expect(createApiKey({ ...args, label: "  " }, owner)).rejects.toThrow(/name/);
+    await expect(createApiKey({ ...args, label: "  " }, { ...owner, session, sign })).rejects.toThrow(/name/);
+    await expect(createApiKey({ ...args, serverDomain: "other.example" }, { ...owner, session, sign })).rejects.toThrow(/isn't in the account/);
     expect(sign).not.toHaveBeenCalled();
-    await expect(createApiKey(args, owner)).rejects.toThrow(/didn't return/);
+    await expect(createApiKey(args, { ...owner, session, sign })).rejects.toThrow(/didn't return/);
   });
 
   it("lists defensively, newest first, and returns null when the box 404s (older box)", async () => {
@@ -222,24 +136,19 @@ describe("API keys — the box calls", () => {
     await expect(fetchApiKeys("x", async () => { throw err(500, "boom"); })).rejects.toMatchObject({ status: 500 });
   });
 
-  it("Revoke sends DELETE with no signature; a key already gone counts as revoked", async () => {
+  it("Revoke sends an app.api-key-revoke command straight to the box", async () => {
     const { revokeApiKey } = await loadKeys();
-    const fetchJson = vi.fn(async () => null);
-    await revokeApiKey({ serviceId: "harry-weather", keyId: "0123456789abcdef", fetchJson }, owner);
-    expect(fetchJson).toHaveBeenCalledWith("/api/screens/services/harry-weather/api-keys/0123456789abcdef", { method: "DELETE" });
-    await revokeApiKey({ serviceId: "x", keyId: "k", fetchJson: async () => { throw err(404, "no such key"); } }, owner);
+    const post = vi.fn(async () => ({ ok: true }));
+    await revokeApiKey({ serverDomain: "home.harry.flagship.services", serviceId: "harry--weather", keyId: "0123456789abcdef" }, { ...owner, session, sign: async (p: object) => ({ op: "app.api-key-revoke", payload: p }), post });
+    expect(post).toHaveBeenCalledWith({ op: "app.api-key-revoke", payload: { ref: "harry--weather", keyId: "0123456789abcdef" } });
     await expect(
-      revokeApiKey({ serviceId: "x", keyId: "k", fetchJson: async () => { throw err(403, "read-only companion"); } }, owner),
-    ).rejects.toMatchObject({ status: 403 });
-    await expect(
-      revokeApiKey({ serviceId: "x", keyId: "k", fetchJson }, { requireOwnerProfile: () => { throw new Error("remote"); } }),
+      revokeApiKey({ serverDomain: "home.harry.flagship.services", serviceId: "x", keyId: "k" }, { requireOwnerProfile: () => { throw new Error("remote"); } }),
     ).rejects.toThrow(/remote/);
   });
 
   it("says the box's refusals plainly", async () => {
     const { apiKeyErrorMessage } = await loadKeys();
-    expect(apiKeyErrorMessage(err(403, "stale issuedAt"))).toMatch(/clock/);
-    expect(apiKeyErrorMessage(err(403, "grant for a different server"))).toMatch(/different server/);
+      expect(apiKeyErrorMessage(err(403, "grant for a different server"))).toMatch(/different server/);
     expect(apiKeyErrorMessage(err(403, "invalid signature"))).toMatch(/signature/);
     expect(apiKeyErrorMessage(err(404, "no such service"))).toMatch(/isn't installed/);
     expect(apiKeyErrorMessage(err(409, "keyId exists"))).toMatch(/Try again/);
@@ -312,11 +221,10 @@ describe("API keys — the app's page", () => {
     expect(detail).toContain('<div id="sd-api-keys"></div>');
     expect(detail).toContain("void loadApiKeysSection(s);");
     expect(detail).toContain("createApiKey({");
-    expect(detail).toContain("signWithIrk: sensitiveSigner(),");
     expect(detail).toContain("inlineConfirm({");
     expect(detail).toContain("revokeApiKey({");
     const sw = await asset("/webapp/service-worker.js");
     expect(sw).toContain('"/lib/appApiKeys.js"');
-    expect(sw).toContain('SHELL_VERSION = "v330"');
+    expect(sw).toContain('SHELL_VERSION = "v331"');
   });
 });

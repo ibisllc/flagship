@@ -1,20 +1,13 @@
 // The owner's Database section on the webapp (docs/app-apis.md §6): the
-// app-db-write canonical bytes and signature against the shared vectors, the
-// box calls (stores, paged rows, read-only query, CSV), the needsGrant → signed
-// resend flow and 409 re-sign, who sees the entry, and the page wiring.
+// box calls (stores, paged rows, read-only query, CSV), the needsGrant → app.db-write
+// command resend flow and 409 re-sign, who sees the entry, and the page wiring.
 
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { deriveIRK, verifyAppDbWriteGrant } from "@flagship/protocol";
 import { buildServer } from "../src/server.js";
 // @ts-expect-error — plain-JS webapp module, no types
 import { ScreensError } from "../public/webapp/lib/api.js";
-
-const VECTORS = JSON.parse(
-  readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/app-db-write/vectors.json"), "utf8"),
-);
 
 async function load(rel: string) {
   return import(pathToFileURL(resolve(__dirname, "..", "public", "webapp", rel)).href);
@@ -28,69 +21,11 @@ async function asset(path: string): Promise<string> {
   return r.body;
 }
 
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
-const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 const owner = { requireOwnerProfile: () => {} };
 const err = (status: number, body: Record<string, unknown>) => new ScreensError(String(body.error ?? ""), status, body);
 
-type Case = {
-  serverDomain: string;
-  serviceId: string;
-  store: string;
-  sql: string;
-  sqlSha256: string;
-  issuedAt: number;
-  canonical: string;
-  signature: string;
-};
-const grantOf = (c: Case) => ({
-  serverDomain: c.serverDomain,
-  serviceId: c.serviceId,
-  store: c.store,
-  sqlSha256: c.sqlSha256,
-  issuedAt: c.issuedAt,
-});
-
-describe("database writes — the shared vectors", () => {
-  it("hashes the SQL, builds the canonical bytes and signs with the IRK of the UMK seed", async () => {
-    const { appDbSqlSha256, canonicalAppDbWriteBytes, signAppDbWrite } = await loadDb();
-    const { signWithIrk } = await load("keystore.js");
-    const seed = fromHex(VECTORS.umkSeedHex);
-    expect(hex(deriveIRK({ seed }).publicKey)).toBe(VECTORS.pub);
-    for (const c of VECTORS.cases as Case[]) {
-      expect(await appDbSqlSha256(c.sql)).toBe(c.sqlSha256);
-      expect(utf8(canonicalAppDbWriteBytes(grantOf(c)))).toBe(c.canonical);
-      const body = await signAppDbWrite({ ...grantOf(c), sql: c.sql, umk: seed, signWithIrk });
-      expect(body).toEqual({ sql: c.sql, grant: grantOf(c), signature: c.signature });
-      expect(verifyAppDbWriteGrant(grantOf(c), fromHex(body.signature), fromHex(VECTORS.pub))).toBe(true);
-    }
-  });
-
-  it("signs with the sensitive-order key (admin root when held)", async () => {
-    const { SENSITIVE_TAGS, canonicalTag, makeSensitiveSigner } = await load("lib/adminRoot.js");
-    const { canonicalAppDbWriteBytes, TAG_APP_DB_WRITE } = await loadDb();
-    expect(TAG_APP_DB_WRITE).toBe("flagship/app-db-write/v1");
-    expect(SENSITIVE_TAGS.has(TAG_APP_DB_WRITE)).toBe(true);
-    const bytes = canonicalAppDbWriteBytes(grantOf(VECTORS.cases[0]));
-    expect(canonicalTag(bytes)).toBe(TAG_APP_DB_WRITE);
-    const admin = vi.fn(async () => new Uint8Array(64).fill(1));
-    const legacy = vi.fn(async () => new Uint8Array(64));
-    await makeSensitiveSigner(new Uint8Array(32), legacy, { signWithAdminRoot: admin })(new Uint8Array(32), bytes);
-    expect(admin).toHaveBeenCalledTimes(1);
-    expect(legacy).not.toHaveBeenCalled();
-  });
-
-  it("refuses a malformed grant before signing", async () => {
-    const { canonicalAppDbWriteBytes } = await loadDb();
-    const g = grantOf(VECTORS.cases[0]);
-    expect(() => canonicalAppDbWriteBytes({ ...g, store: "" })).toThrow();
-    expect(() => canonicalAppDbWriteBytes({ ...g, store: "a|b" })).toThrow();
-    expect(() => canonicalAppDbWriteBytes({ ...g, serviceId: "a\nb" })).toThrow();
-    expect(() => canonicalAppDbWriteBytes({ ...g, sqlSha256: "AB".repeat(32) })).toThrow();
-    expect(() => canonicalAppDbWriteBytes({ ...g, issuedAt: 1.5 })).toThrow();
-  });
-});
+const session = { authState: { body: { servers: [{ domain: "home.harry.flagship.services", serverId: "ab".repeat(32) }] } }, receipt: { raw: { r: 1 } } };
+const signed = async (p: Record<string, unknown>) => ({ op: "app.db-write", payload: { ...p, opId: "0".repeat(16) } });
 
 describe("database — the box calls", () => {
   it("lists the stores defensively, and returns null when the box 404s (older box)", async () => {
@@ -168,33 +103,25 @@ describe("database — the box calls", () => {
     expect(signer).not.toHaveBeenCalled();
   });
 
-  it("a write (400 needsGrant) asks to confirm, then signs for the paired box and sends it again", async () => {
-    const { executeSql } = await loadDb();
-    const { signWithIrk } = await load("keystore.js");
-    const c = VECTORS.cases[0] as Case;
-    const bodies: Record<string, unknown>[] = [];
+  it("a write (400 needsGrant) asks to confirm, then sends an app.db-write command with the statement", async () => {
+    const { executeSql, appDbSqlSha256 } = await loadDb();
+    const bodies: Record<string, any>[] = [];
     const fetchJson = vi.fn(async (_path: string, init: { body: string }) => {
       const b = JSON.parse(init.body);
       bodies.push(b);
-      if (!b.grant) throw err(400, { error: "cannot execute UPDATE in a read-only transaction", sqlState: "25006", needsGrant: true });
+      if (!b.command) throw err(400, { error: "cannot execute UPDATE in a read-only transaction", sqlState: "25006", needsGrant: true });
       return { command: "UPDATE", columns: [], rows: [], rowCount: 1, truncated: false };
     });
     const confirm = vi.fn(async () => true);
+    const sql = "UPDATE items SET done = true";
     const out = await executeSql(
-      {
-        serviceId: c.serviceId,
-        store: c.store,
-        sql: c.sql,
-        fetchJson,
-        confirm,
-        signer: () => ({ serverDomain: c.serverDomain, umk: fromHex(VECTORS.umkSeedHex), signWithIrk }),
-      },
-      { ...owner, now: () => c.issuedAt },
+      { serviceId: "harry--weather", store: "default", sql, fetchJson, confirm, signer: () => ({ serverDomain: "home.harry.flagship.services" }) },
+      { ...owner, session, sign: signed },
     );
     expect(confirm).toHaveBeenCalledWith("");
     expect(out).toMatchObject({ signed: true, result: { command: "UPDATE", rowCount: 1 } });
     expect(bodies).toHaveLength(2);
-    expect(bodies[1]).toEqual({ sql: c.sql, grant: grantOf(c), signature: c.signature });
+    expect(bodies[1]).toMatchObject({ sql, receipt: { r: 1 }, command: { op: "app.db-write", payload: { ref: "harry--weather", store: "default", statementDigest: await appDbSqlSha256(sql) } } });
   });
 
   it("declining the confirmation sends nothing signed; other refusals throw", async () => {
@@ -211,45 +138,34 @@ describe("database — the box calls", () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  it("409 (that order was already used) asks again and signs a new order", async () => {
+  it("409 (the statement already ran) asks again and signs a new command", async () => {
     const { executeSql } = await loadDb();
-    const grants: { issuedAt: number }[] = [];
-    let signed = 0;
+    let sent = 0;
     const fetchJson = vi.fn(async (_p: string, init: { body: string }) => {
       const b = JSON.parse(init.body);
-      if (!b.grant) throw err(400, { error: "read-only", needsGrant: true });
-      grants.push(b.grant);
-      if (signed++ === 0) throw err(409, { error: "this signed order was already used: sign it again" });
+      if (!b.command) throw err(400, { error: "read-only", needsGrant: true });
+      if (sent++ === 0) throw err(409, { error: "this signed order was already used: sign it again" });
       return { command: "DELETE", columns: [], rows: [], rowCount: 2, truncated: false };
     });
     const notes: string[] = [];
-    const sign = vi.fn(async () => new Uint8Array(64));
+    const sign = vi.fn(signed);
     const out = await executeSql(
-      {
-        serviceId: "harry-weather",
-        store: "default",
-        sql: "DELETE FROM t",
-        fetchJson,
-        confirm: async (note: string) => { notes.push(note); return true; },
-        signer: () => ({ serverDomain: "home.harry.flagship.services", umk: new Uint8Array(32), signWithIrk: sign }),
-      },
-      { ...owner, now: () => 1_700_000_000_000 },
+      { serviceId: "harry--weather", store: "default", sql: "DELETE FROM t", fetchJson, confirm: async (note: string) => { notes.push(note); return true; }, signer: () => ({ serverDomain: "home.harry.flagship.services" }) },
+      { ...owner, session, sign },
     );
     expect(out).toMatchObject({ signed: true, result: { rowCount: 2 } });
     expect(notes).toEqual(["", "That confirmation was already used. Confirm again to run it."]);
     expect(sign).toHaveBeenCalledTimes(2);
-    expect(grants).toHaveLength(2);
-    expect(grants[1]!.issuedAt).toBeGreaterThan(grants[0]!.issuedAt);
   });
 
-  it("won't sign on a companion, locked, or without the paired box", async () => {
+  it("won't sign on a companion, or without the paired box", async () => {
     const { runSignedQuery } = await loadDb();
     const sign = vi.fn();
     const fetchJson = vi.fn();
-    const args = { serverDomain: "home.harry.flagship.services", serviceId: "s", store: "default", sql: "DELETE FROM t", umk: new Uint8Array(32), signWithIrk: sign, fetchJson };
-    await expect(runSignedQuery(args, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); } })).rejects.toThrow(/can't sign/);
-    await expect(runSignedQuery({ ...args, umk: null }, owner)).rejects.toThrow(/Unlock/);
-    await expect(runSignedQuery({ ...args, serverDomain: "" }, owner)).rejects.toThrow(/Pair/);
+    const args = { serverDomain: "home.harry.flagship.services", serviceId: "s", store: "default", sql: "DELETE FROM t", fetchJson };
+    await expect(runSignedQuery(args, { requireOwnerProfile: () => { throw new Error("A remote browser can't sign"); }, session, sign })).rejects.toThrow(/can't sign/);
+    await expect(runSignedQuery({ ...args, serverDomain: "" }, { ...owner, session, sign })).rejects.toThrow(/Pair/);
+    await expect(runSignedQuery({ ...args, serverDomain: "other.example" }, { ...owner, session, sign })).rejects.toThrow(/isn't in the account/);
     expect(sign).not.toHaveBeenCalled();
     expect(fetchJson).not.toHaveBeenCalled();
   });
@@ -363,7 +279,6 @@ describe("database — the screens", () => {
     expect(detail).toContain("if (!databaseEntryVisible()) return;");
     const view = await asset("/webapp/views/app-db.js");
     expect(view).toContain('registerView("view-app-db")');
-    expect(view).toContain("signWithIrk: sensitiveSigner()");
     expect(view).toContain("serverDomain: podServerDomain()");
     expect(view).toContain("executeSql({");
     const html = await asset("/webapp/index.html");
@@ -372,6 +287,6 @@ describe("database — the screens", () => {
     expect(app).toContain("initAppDbView()");
     const sw = await asset("/webapp/service-worker.js");
     for (const p of ['"/lib/appDb.js"', '"/views/app-db.js"']) expect(sw).toContain(p);
-    expect(sw).toContain('SHELL_VERSION = "v330"');
+    expect(sw).toContain('SHELL_VERSION = "v331"');
   });
 });

@@ -72,7 +72,7 @@ describe("recording default-deny attempts", () => {
 
   it("manifest hosts become one draft (not per-host requests), unless the list already decides them", async () => {
     const { store, rec, events, pushes } = rig();
-    await store.putSigned("harry-weather", "deny api.open-meteo.com\n", { v: 2, grant: { serverDomain: "b", serviceId: "harry-weather", listSha256: "0".repeat(64), issuedAt: 1 }, signature: "" });
+    await store.putList("harry-weather", "deny api.open-meteo.com\n", { issuedAt: 1 });
     const draft = await rec.onDeclared("harry-weather", [
       { host: "api.open-meteo.com" },
       { host: "*.tile.openstreetmap.org", why: "map tiles" },
