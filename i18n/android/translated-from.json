@@ -4797,5 +4797,8 @@
   "box_command_unsupported": "3bc68d81047f",
   "box_command_not_in_account": "8e1e3410f600",
   "box_command_refused": "ce56b4d4aa4f",
-  "update_release_not_listed": "96a51ad5976b"
+  "update_release_not_listed": "96a51ad5976b",
+  "unlock_v3_share_stale": "524649f5b786",
+  "unlock_v3_no_start_key": "c63429784541",
+  "unlock_v3_wrong_server": "0c3dc211fad6"
 }

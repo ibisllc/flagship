@@ -44,6 +44,23 @@ interface SecretMailboxClient {
      *  ([com.flagshipserver.app.core.pq.BoxKem.fetchVerified]) before anything is sealed to it. */
     suspend fun fetchBoxKem(serverDomain: String): kotlinx.serialization.json.JsonElement? = null
 
+    /** GET /api/users/:u/boot-requests (account read token): the account's pending unlock v3 requests, each
+     *  `{ serverDomain, serverId, request }`; the caller verifies every one (pq-suites.md §30.4; Q01 P20). */
+    suspend fun fetchBootRequestsV3(username: String, readToken: String): List<kotlinx.serialization.json.JsonObject> =
+        throw ScreensError.NotImplemented("unlock v3")
+
+    /** POST /api/accounts/:id/unlock-wrap with a signed `com.unlock-wraps-read` command: this credential's own wrap (§30.2). */
+    suspend fun readUnlockWrap(accountId: String, command: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? =
+        throw ScreensError.NotImplemented("unlock v3")
+
+    /** POST boot.<apex>/api/boot/unlock/reply: a reply to a parked request, self-authenticating (§30.5). */
+    suspend fun postBootReplyV3(serverId: String, nonce: String, reply: kotlinx.serialization.json.JsonObject): Unit =
+        throw ScreensError.NotImplemented("unlock v3")
+
+    /** PUT boot.<apex>/api/boot/unlock/lease/:domain: an unattended-start lease for the box, self-authenticating (§30.7, O-11). */
+    suspend fun putBootLeaseV4(serverDomain: String, lease: kotlinx.serialization.json.JsonObject): Unit =
+        throw ScreensError.NotImplemented("unlock v3")
+
     /** GET /api/users/:u/pods — the directory. The phone resolves the
      *  box's STK INDEPENDENTLY of the mailbox echo from here. Identity plane. */
     suspend fun fetchPods(username: String): PodsDirectoryResponse
@@ -858,6 +875,35 @@ class LiveSecretMailboxClient(
         val r = transport.execute("GET", "$base/api/server/$encoded/pq-key-binding", accept = setOf(200, 404))
         if (r.status != 200) return null
         return runCatching { kotlinx.serialization.json.Json.parseToJsonElement(String(r.body, Charsets.UTF_8)) }.getOrNull()
+    }
+
+    override suspend fun fetchBootRequestsV3(username: String, readToken: String): List<kotlinx.serialization.json.JsonObject> {
+        val encoded = java.net.URLEncoder.encode(username, "UTF-8")
+        val r = transport.execute("GET", "$base/api/users/$encoded/boot-requests", extraHeaders = mapOf("Authorization" to "Bearer $readToken"), accept = setOf(200))
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(String(r.body, Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject
+        return (o?.get("requests") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? kotlinx.serialization.json.JsonObject } ?: emptyList()
+    }
+
+    override suspend fun readUnlockWrap(accountId: String, command: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? {
+        val encoded = java.net.URLEncoder.encode(accountId, "UTF-8")
+        val r = transport.execute(
+            "POST", "$base/api/accounts/$encoded/unlock-wrap", body = com.flagshipserver.app.core.pq.AuthState.canonicalJson(command).toByteArray(Charsets.UTF_8),
+            contentType = "application/json", accept = setOf(200),
+        )
+        return (kotlinx.serialization.json.Json.parseToJsonElement(String(r.body, Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject)?.get("wrap")
+    }
+
+    override suspend fun postBootReplyV3(serverId: String, nonce: String, reply: kotlinx.serialization.json.JsonObject) {
+        val body = kotlinx.serialization.json.JsonObject(mapOf(
+            "serverId" to kotlinx.serialization.json.JsonPrimitive(serverId), "nonce" to kotlinx.serialization.json.JsonPrimitive(nonce), "reply" to reply,
+        ))
+        transport.execute("POST", "$bootBase/api/boot/unlock/reply", body = com.flagshipserver.app.core.pq.AuthState.canonicalJson(body).toByteArray(Charsets.UTF_8), contentType = "application/json", accept = setOf(200, 201, 204))
+    }
+
+    override suspend fun putBootLeaseV4(serverDomain: String, lease: kotlinx.serialization.json.JsonObject) {
+        val encoded = java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")
+        val body = kotlinx.serialization.json.JsonObject(mapOf("lease" to lease))
+        transport.execute("PUT", "$bootBase/api/boot/unlock/lease/$encoded", body = com.flagshipserver.app.core.pq.AuthState.canonicalJson(body).toByteArray(Charsets.UTF_8), contentType = "application/json", accept = setOf(200, 201, 204))
     }
 
     override suspend fun fetchPods(username: String): PodsDirectoryResponse {

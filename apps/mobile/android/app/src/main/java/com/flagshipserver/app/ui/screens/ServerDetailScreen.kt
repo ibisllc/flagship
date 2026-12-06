@@ -689,13 +689,20 @@ private fun BootUnlockApprovalCard(
                             strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
                         ),
                     )
-                    // Keep the lease id the approval returned: it is the kill switch's handle.
-                    object : ApprovalSource {
-                        override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?) =
-                            inner.approvePendingUnlock(serverDomain, depositAutoLease, acceptFirstSightKey)
-                                .also { id -> if (id != null) store.setLeaseId(serverDomain, id) }
-                        override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?) =
-                            inner.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+                    // A start-up unlock is answered on unlock v3 with this phone's own credential (Q01 P20); the
+                    // serve authorization (entitlement) stays with the coordinator.
+                    if (com.flagshipserver.app.core.Variant.usesMockClients) {
+                        // The mock gym has no credential: its unlock stays on the scripted mailbox, and keeps the
+                        // lease id the approval returned (the kill switch's handle).
+                        object : ApprovalSource {
+                            override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?) =
+                                inner.approvePendingUnlock(serverDomain, depositAutoLease, acceptFirstSightKey)
+                                    .also { id -> if (id != null) store.setLeaseId(serverDomain, id) }
+                            override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?) =
+                                inner.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+                        }
+                    } else {
+                        com.flagshipserver.app.viewmodels.UnlockV3ApprovalSource(com.flagshipserver.app.keystore.PhoneBootUnlock.live(mailbox, context), inner)
                     }
                 }
             },

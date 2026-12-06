@@ -4887,4 +4887,7 @@
     <string name="box_command_not_in_account">Este servidor ainda não está na conta. Tente de novo em um minuto.</string>
     <string name="box_command_refused">O servidor recusou isso (%1$s).</string>
     <string name="update_release_not_listed">Este servidor não listou essa versão. Atualize a lista de versões e tente de novo.</string>
+    <string name="unlock_v3_share_stale">A chave de inicialização deste servidor mudou. Aguarde um momento e tente novamente.</string>
+    <string name="unlock_v3_no_start_key">Este servidor ainda não publicou sua chave de inicialização.</string>
+    <string name="unlock_v3_wrong_server">Este não é um dos seus servidores.</string>
 </resources>

@@ -164,6 +164,19 @@ class PhoneCredentialStore(
     /** The credential's signer for one operation (the caller drops it afterwards). */
     suspend fun signer(reason: String): CredentialSigner = open(reason)
 
+    /** Whether the credential's keys open now without a prompt (the wrap key's window is open). */
+    fun isOpen(): Boolean = openQuietly()?.also { it.wipe() } != null
+
+    /** The unlock KEM seed, to open this credential's own start-up wrap (pq-suites.md §30.2; Q01 P20). */
+    suspend fun kemUnlockSeed(reason: String): ByteArray {
+        val s = open(reason)
+        try {
+            return s.kemUnlockSeed.copyOf()
+        } finally {
+            s.wipe()
+        }
+    }
+
     /** The kemBackup seed, to open this credential's stored enrolment secrets. */
     suspend fun kemBackupSeed(reason: String): ByteArray = backupOf(open(reason))
 

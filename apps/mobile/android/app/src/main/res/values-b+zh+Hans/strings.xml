@@ -4886,4 +4886,7 @@
     <string name="box_command_not_in_account">此服务器尚未加入账户。请一分钟后重试。</string>
     <string name="box_command_refused">服务器拒绝了此操作（%1$s）。</string>
     <string name="update_release_not_listed">此服务器未列出该版本。请更新版本列表后重试。</string>
+    <string name="unlock_v3_share_stale">该服务器的启动密钥已更改。请稍候再试。</string>
+    <string name="unlock_v3_no_start_key">该服务器尚未发布其启动密钥。</string>
+    <string name="unlock_v3_wrong_server">这不是你的服务器。</string>
 </resources>

@@ -71,6 +71,8 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
     val username by app.currentUser.collectAsState()
     val toasts = LocalToastCenter.current
     val store = remember { ServerSettingsStore.from(context) }
+    // The mock gym has no credential: its unlock requests stay on the scripted mailbox.
+    val unlockV3 = remember(mailbox) { if (com.flagshipserver.app.core.Variant.usesMockClients) null else com.flagshipserver.app.keystore.PhoneBootUnlock.live(mailbox, context) }
     return remember(username, mailbox) {
         // Slice D — the entitlement/lease orders minted in the ceremony sign
         // with the admin master root when this device holds one (transport
@@ -96,18 +98,25 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
                 // Opening the list is the next foreground: send again any lease the
                 // worker could not take earlier, so a restart self-unlocks.
                 runCatching { coord.retryPendingLeases().forEach { (server, id) -> store.setLeaseId(server, id) } }
-                coord.fetchRequests()
+                // Start-up unlocks come from the credential's own list (unlock v3, Q01 P20); the old mailbox
+                // keeps the serve authorizations.
+                if (unlockV3 == null) {
+                    coord.fetchRequests()
+                } else {
+                    // Opening the list also keeps the unattended-start leases of `lease` servers deposited (O-11), quietly.
+                    runCatching { unlockV3.tickLeaseDeposits() }
+                    val v3 = runCatching { unlockV3.pendingRequests() }.getOrDefault(emptyList()).map { it.asVerifiedRequest() }
+                    v3 + coord.fetchRequests().filter { it.purpose != SecretPurpose.UNLOCK_KEY }
+                }
             },
             respond = { req ->
-                // "auto" servers (default; absent ⇒ auto) also get a box-sealed
-                // self-unlock lease. The returned id is the kill-switch handle.
-                val deposit = store.effectiveMode(req.serverDomain) == ServerSettingsStore.Mode.AUTO
-                val leaseId = (coordinator ?: error(FSStrings.get(R.string.sign_in_to_approve_a_server)))
-                    .confirmAndRespond(req, depositAutoLease = deposit)
-                if (leaseId != null) store.setLeaseId(req.serverDomain, leaseId)
-                // Approved, but the worker did not take the lease: it will be sent again.
-                else if (deposit && req.purpose == SecretPurpose.UNLOCK_KEY) {
-                    toasts.warning(FSStrings.get(R.string.approved_automatic_unlock_couldnt_be_set))
+                val pending = req.unlockV3
+                if (pending != null && unlockV3 != null) {
+                    unlockV3.respond(pending)
+                } else {
+                    // The serve authorization (entitlement) stays on the coordinator.
+                    (coordinator ?: error(FSStrings.get(R.string.sign_in_to_approve_a_server)))
+                        .confirmAndRespond(req, depositAutoLease = false)
                 }
             },
             loadFailure = { UserErrorText.of(it, FSStrings.get(R.string.couldnt_load_requests)) },

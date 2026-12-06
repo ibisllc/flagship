@@ -4894,4 +4894,7 @@
     <string name="box_command_not_in_account">This server isn\'t in the account yet. Try again in a minute.</string>
     <string name="box_command_refused">The server refused this (%1$s).</string>
     <string name="update_release_not_listed">This server didn\'t list that release. Update the release list and try again.</string>
+    <string name="unlock_v3_share_stale">This server\'s start-up key changed. Wait a moment and try again.</string>
+    <string name="unlock_v3_no_start_key">This server hasn\'t published its start-up key yet.</string>
+    <string name="unlock_v3_wrong_server">This isn\'t one of your servers.</string>
 </resources>

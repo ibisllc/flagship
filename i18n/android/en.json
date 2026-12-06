@@ -20028,5 +20028,17 @@
   "update_release_not_listed": {
     "en": "This server didn't list that release. Update the release list and try again.",
     "ctx": "Q01 P32 box commands (from the iOS wording)"
+  },
+  "unlock_v3_share_stale": {
+    "en": "This server's start-up key changed. Wait a moment and try again.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
+  },
+  "unlock_v3_no_start_key": {
+    "en": "This server hasn't published its start-up key yet.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
+  },
+  "unlock_v3_wrong_server": {
+    "en": "This isn't one of your servers.",
+    "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
   }
 }

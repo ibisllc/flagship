@@ -4887,4 +4887,7 @@
     <string name="box_command_not_in_account">Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut.</string>
     <string name="box_command_refused">Der Server hat das abgelehnt (%1$s).</string>
     <string name="update_release_not_listed">Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut.</string>
+    <string name="unlock_v3_share_stale">Der Startschlüssel dieses Servers hat sich geändert. Warte einen Moment und versuche es erneut.</string>
+    <string name="unlock_v3_no_start_key">Dieser Server hat seinen Startschlüssel noch nicht veröffentlicht.</string>
+    <string name="unlock_v3_wrong_server">Das ist keiner deiner Server.</string>
 </resources>

@@ -231,6 +231,35 @@ class MockSecretMailboxClient : SecretMailboxClient {
         }
     }
 
+    // ---- unlock v3 (Q01 P20) ----
+    /** The rows [fetchBootRequestsV3] returns: `{ serverDomain, serverId, request }`. */
+    var bootRequestsV3: List<kotlinx.serialization.json.JsonObject> = emptyList()
+    /** What [readUnlockWrap] answers (null: no wrap for this credential). */
+    var unlockWrap: kotlinx.serialization.json.JsonElement? = null
+    val unlockWrapReads: MutableList<kotlinx.serialization.json.JsonObject> = mutableListOf()
+    val bootRepliesV3: MutableList<Triple<String, String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
+    val bootLeasesV4: MutableList<Pair<String, kotlinx.serialization.json.JsonObject>> = mutableListOf()
+    var nextBootReplyError: Throwable? = null
+    /** What [fetchBootKeyBinding] answers (null: the box has published none). */
+    var bootKeyBinding: com.flagshipserver.app.core.BootKeyBindingWire? = null
+    override suspend fun fetchBootKeyBinding(serverDomain: String): com.flagshipserver.app.core.BootKeyBindingWire? = bootKeyBinding
+
+    override suspend fun fetchBootRequestsV3(username: String, readToken: String): List<kotlinx.serialization.json.JsonObject> = bootRequestsV3
+
+    override suspend fun readUnlockWrap(accountId: String, command: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? {
+        unlockWrapReads += command
+        return unlockWrap
+    }
+
+    override suspend fun postBootReplyV3(serverId: String, nonce: String, reply: kotlinx.serialization.json.JsonObject) {
+        nextBootReplyError?.let { nextBootReplyError = null; throw it }
+        bootRepliesV3 += Triple(serverId, nonce, reply)
+    }
+
+    override suspend fun putBootLeaseV4(serverDomain: String, lease: kotlinx.serialization.json.JsonObject) {
+        bootLeasesV4 += serverDomain to lease
+    }
+
     /** Scripted GET result for [fetchMigration] (null ⇒ 404 / no session). */
     var migrationSession: MigrationSession? = null
     /** When set, the next call of that kind throws it once. */
