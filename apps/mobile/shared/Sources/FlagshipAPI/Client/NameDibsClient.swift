@@ -12,6 +12,18 @@ public protocol NameDibsClient: Sendable {
     func window() async throws -> DibsWindow
     func initiate(_ body: DibsInitiateBody) async throws -> DibsClaim
     func verify(_ body: DibsVerifyBody) async throws -> DibsVerifyResult
+    func initiateLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsClaim
+    func verifyLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsVerifyResult
+}
+
+public extension NameDibsClient {
+    func initiateLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsClaim {
+        throw DibsClientError(status: 501, message: String(localized: "Couldn't save. Try again."))
+    }
+
+    func verifyLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsVerifyResult {
+        throw DibsClientError(status: 501, message: String(localized: "Couldn't save. Try again."))
+    }
 }
 
 public struct DibsWindow: Decodable, Equatable, Sendable {
@@ -122,6 +134,21 @@ public final class LiveNameDibsClient: NameDibsClient, @unchecked Sendable {
     }
     public func verify(_ body: DibsVerifyBody) async throws -> DibsVerifyResult {
         try await send(path: "/api/name-dibs/verify", body: try JSONEncoder().encode(body))
+    }
+
+    public func initiateLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsClaim {
+        try await send(path: linkPath(username, serviceId), body: try JSONEncoder().encode(body))
+    }
+
+    public func verifyLink(username: String, serviceId: String, body: VoiciNameSaveBody) async throws -> DibsVerifyResult {
+        try await send(path: linkPath(username, serviceId), body: try JSONEncoder().encode(body))
+    }
+
+    private func linkPath(_ username: String, _ serviceId: String) -> String {
+        func segment(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
+        }
+        return "/api/users/\(segment(username))/apps/\(segment(serviceId))/voici-name"
     }
 
     private func send<Resp: Decodable>(path: String, body: Data?) async throws -> Resp {

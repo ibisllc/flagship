@@ -312,7 +312,18 @@ export async function handleNameDibsInitiate(
   if (!auth.ok) return auth.response;
   if (!equalHex(r.irkPubHex, auth.irkPubHex)) return forbidden("irkPubHex is not the account's registered IRK");
 
-  if (body.kind !== "link") {
+  return startClaim(deps, username, name, auth.irkPubHex, now, body.kind === "link");
+}
+
+async function startClaim(
+  deps: NameDibsDeps,
+  username: string,
+  name: string,
+  irkPubHex: string,
+  now: number,
+  link: boolean,
+): Promise<HandlerResponseWithHeaders> {
+  if (!link) {
     if (username === name) return refused("that is already your name", "same-name");
     if (await deps.usernames.get(name)) return refused("that name is already taken", "taken");
   }
@@ -338,16 +349,16 @@ export async function handleNameDibsInitiate(
   const reusable =
     pending !== undefined &&
     (pending.verifiedAt !== undefined ||
-      (now - pending.createdAt <= DIBS_NONCE_TTL_MS && equalHex(pending.irkPubHex, auth.irkPubHex)));
+      (now - pending.createdAt <= DIBS_NONCE_TTL_MS && equalHex(pending.irkPubHex, irkPubHex)));
   if (!reusable) {
     if ((await deps.claims.countStartsSince(username, now - 60 * 60_000)) >= DIBS_STARTS_PER_HOUR) {
       return { status: 429, body: { error: "too many claim attempts — try again in an hour", code: "rate-limited" } };
     }
     const nonce = (deps.newNonce ?? defaultNonce)();
-    row = await deps.claims.start({ name, username, irkPubHex: auth.irkPubHex, nonce, createdAt: now });
+    row = await deps.claims.start({ name, username, irkPubHex: irkPubHex, nonce, createdAt: now });
   }
   if (!row) return { status: 500, body: { error: "claim not recorded" } };
-  const challenge = nameDibsChallenge(name, auth.irkPubHex, row.nonce);
+  const challenge = nameDibsChallenge(name, irkPubHex, row.nonce);
   return ok({
     name,
     nonce: row.nonce,
@@ -394,13 +405,24 @@ export async function handleNameDibsVerify(
   const auth = await authClaimant(deps, username, (pub) => verifyNameDibsVerify(req, sig, pub));
   if (!auth.ok) return auth.response;
 
+  return verifyClaim(deps, username, name, auth.irkPubHex, r.nonce, now);
+}
+
+async function verifyClaim(
+  deps: NameDibsDeps,
+  username: string,
+  name: string,
+  irkPubHex: string,
+  nonce: string,
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
   const row = await deps.claims.get(name, username);
-  if (!row || row.nonce !== r.nonce.toLowerCase()) return notFound("no matching claim — start one first");
+  if (!row || row.nonce !== nonce.toLowerCase()) return notFound("no matching claim — start one first");
   if (row.verifiedAt !== undefined) return ok({ name, verified: true, method: row.method ?? null });
   if (now - row.createdAt > DIBS_NONCE_TTL_MS) return refused("this claim expired — start a new one", "expired");
   // The claim was started under the account's key at that time; a key rotation
   // since then would make the published challenge name the wrong key.
-  if (!equalHex(row.irkPubHex, auth.irkPubHex)) return refused("your account key changed — start a new claim", "key-changed");
+  if (!equalHex(row.irkPubHex, irkPubHex)) return refused("your account key changed — start a new claim", "key-changed");
 
   const expected = `${NAME_DIBS_RECORD_PREFIX}${nameDibsChallenge(name, row.irkPubHex, row.nonce)}`;
   let method: "dns" | "http" | null = null;
@@ -417,6 +439,27 @@ export async function handleNameDibsVerify(
       : notFound("no matching claim — start one first");
   }
   return ok({ name, verified: true, method, priceUsd: DIBS_CLAIM_PRICE_USD });
+}
+
+/** A domain proof for a link, after the current account's command gate has authorized the operation. */
+export async function handleAuthorizedLinkDibs(
+  deps: NameDibsDeps,
+  username: string,
+  rawName: string,
+  now: number,
+  nonce?: string,
+): Promise<HandlerResponseWithHeaders> {
+  if (!dibsWindowState(deps.window, now).open) {
+    return refused("the dibs window is not open — every free name is open to everyone", "window-closed");
+  }
+  const label = labelFor("link", rawName);
+  if (!label.ok) return malformed(label.reason);
+  const account = await deps.usernames.get(username);
+  if (!account) return notFound("unknown account");
+  const irk = account.irkPubHex.toLowerCase();
+  return nonce === undefined
+    ? startClaim(deps, username, label.label, irk, now, true)
+    : verifyClaim(deps, username, label.label, irk, nonce, now);
 }
 
 // ── allocation ─────────────────────────────────────────────────────────────

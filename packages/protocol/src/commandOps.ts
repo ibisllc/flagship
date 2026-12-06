@@ -155,7 +155,7 @@ const TABLE: Record<string, CommandOpSpec> = {
   "com.server-create": op("com", "admin", R, "com", { name: { t: "dns-label" }, authCodeDigest: h32 }, { sensitive: true }),
   "com.rck-register": op("com", "admin", R, "com", { server: sid, rckPub: { t: "hex32b" } }, { sensitive: true }),
   "com.lock-clear": op("com", "admin", R, "com", { reason: { t: "str", max: 64 } }, { sensitive: true }),
-  "com.voici-name": op("com", "order:apps", R, "com", { name: { t: "str", max: 63 }, change: { t: "enum", v: ["claim", "release"] }, ref }),
+  "com.voici-name": op("com", "order:apps", R, "com", { name: { t: "str", max: 63 }, change: { t: "enum", v: ["claim", "release", "dibs-start", "dibs-verify"] }, ref, "claimNonce?": h32 }),
   "com.recovery-totp": op("com", "admin", R, "com", { enabled: { t: "bool" }, "secretDigest?": h32 }, { sensitive: true }),
   "com.assurance-connector": op("com", "admin", R, "com", { scope: { t: "object" } }, { sensitive: true }),
   "com.lease-deposit": op("com", "lease:<server>", R, "com", { server: sid, leaseId: id16, sealedDigest: h32, expiresAt: uint, maxUses: uint }),

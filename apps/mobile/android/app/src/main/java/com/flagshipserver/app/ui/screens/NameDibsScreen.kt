@@ -54,11 +54,11 @@ import java.util.Date
  * filled in from the link field, and [onDone] returns to it once the domain is proven.
  */
 @Composable
-fun NameDibsScreen(kind: String? = null, presetName: String = "", onDone: (() -> Unit)? = null) {
+fun NameDibsScreen(kind: String? = null, presetName: String = "", linkServiceId: String? = null, onDone: (() -> Unit)? = null) {
     val client = LocalNameDibsClient.current
     val app = LocalAppState.current
     val user = app.currentUser.collectAsState().value ?: ""
-    val vm = remember(user, kind) { NameDibsViewModel(client, user, kind) }
+    val vm = remember(user, kind, linkServiceId) { NameDibsViewModel(client, user, kind, linkServiceId = linkServiceId) }
     val phase by vm.phase.collectAsState()
     val inlineError by vm.inlineError.collectAsState()
     val scope = rememberCoroutineScope()

@@ -1354,7 +1354,7 @@ function bindWebDomainsHandlers(service) {
       onChanged: (link) => { currentServiceLinks = { ...currentServiceLinks, link }; },
       onDibs: async (name) => {
         const { enterNameDibs } = await import("./name-dibs.js");
-        await enterNameDibs({ name, kind: "link", onDone: () => renderServiceDetail(service.serviceId) });
+        await enterNameDibs({ name, serviceId: service.serviceId, onDone: () => renderServiceDetail(service.serviceId) });
       },
     });
   }

@@ -310,6 +310,6 @@ describe("the app page and the shell", () => {
   it("the shell precaches the lib at v314", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/appSync.js"');
-    expect(sw).toContain('SHELL_VERSION = "v334"');
+    expect(sw).toContain('SHELL_VERSION = "v335"');
   });
 });

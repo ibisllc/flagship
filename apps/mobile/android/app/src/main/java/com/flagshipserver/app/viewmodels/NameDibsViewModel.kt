@@ -23,10 +23,14 @@ import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.NameDibsInitiate
 import com.flagshipserver.app.core.NameDibsVerify
 import com.flagshipserver.app.keystore.Keystore
+import com.flagshipserver.app.keystore.PhoneCredentialStore
 import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 sealed interface NameDibsPhase {
     data object Loading : NameDibsPhase
@@ -47,6 +51,7 @@ class NameDibsViewModel(
     private val signer: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.deriveIRK(r) },
     private val irkPubHex: suspend () -> String = { Keystore.irkPubHex() },
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val linkServiceId: String? = null,
 ) {
     private val username = username.lowercase()
     private val kind = kind.takeIf { it == KIND_LINK }
@@ -56,6 +61,19 @@ class NameDibsViewModel(
     val inlineError: StateFlow<String?> = _inlineError.asStateFlow()
     private var claim: DibsClaim? = null
     private var lastWindow: DibsWindow? = null
+
+    private suspend fun linkOrder(serviceId: String, name: String, claimNonce: String?): JsonObject {
+        val store = PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw IllegalStateException(FSStrings.get(R.string.couldnt_start_the_claim))
+        val payload = buildJsonObject {
+            put("ref", serviceId)
+            put("name", name)
+            put("change", if (claimNonce == null) "dibs-start" else "dibs-verify")
+            if (claimNonce != null) put("claimNonce", claimNonce)
+        }
+        return session.signCommand("com.voici-name", payload = payload, now = now,
+            signer = { store.signer(FSStrings.get(R.string.change_your_link)) }).wire()
+    }
 
     suspend fun load() {
         _phase.value = NameDibsPhase.Loading
@@ -82,10 +100,14 @@ class NameDibsViewModel(
         val previous = _phase.value
         _phase.value = NameDibsPhase.Working
         try {
-            val key = signer(FSStrings.get(R.string.claim_com, name))
-            val request = DibsInitiateRequest(username, name, irkPubHex().lowercase(), now())
-            val sig = key.sign(NameDibsInitiate.canonicalBytes(request.username, request.name, request.irkPubHex, request.issuedAt))
-            val c = client.initiate(DibsInitiateBody(request, HexUtil.encode(sig), kind))
+            val c = if (linkServiceId != null) {
+                client.initiateLink(username, linkServiceId, linkOrder(linkServiceId, name, null))
+            } else {
+                val key = signer(FSStrings.get(R.string.claim_com, name))
+                val request = DibsInitiateRequest(username, name, irkPubHex().lowercase(), now())
+                val sig = key.sign(NameDibsInitiate.canonicalBytes(request.username, request.name, request.irkPubHex, request.issuedAt))
+                client.initiate(DibsInitiateBody(request, HexUtil.encode(sig), kind))
+            }
             claim = c
             _phase.value = if (c.verified) NameDibsPhase.Proven(c.name) else NameDibsPhase.Publish(c)
         } catch (e: Exception) {
@@ -99,10 +121,14 @@ class NameDibsViewModel(
         _inlineError.value = null
         _phase.value = NameDibsPhase.Working
         try {
-            val key = signer(FSStrings.get(R.string.check_com, c.name))
-            val request = DibsVerifyRequest(username, c.name, c.nonce, now())
-            val sig = key.sign(NameDibsVerify.canonicalBytes(request.username, request.name, request.nonce, request.issuedAt))
-            val r = client.verify(DibsVerifyBody(request, HexUtil.encode(sig), kind))
+            val r = if (linkServiceId != null) {
+                client.verifyLink(username, linkServiceId, linkOrder(linkServiceId, c.name, c.nonce))
+            } else {
+                val key = signer(FSStrings.get(R.string.check_com, c.name))
+                val request = DibsVerifyRequest(username, c.name, c.nonce, now())
+                val sig = key.sign(NameDibsVerify.canonicalBytes(request.username, request.name, request.nonce, request.issuedAt))
+                client.verify(DibsVerifyBody(request, HexUtil.encode(sig), kind))
+            }
             _phase.value = if (r.verified) NameDibsPhase.Proven(r.name) else NameDibsPhase.Publish(c)
         } catch (e: Exception) {
             _inlineError.value = e.message ?: FSStrings.get(R.string.couldnt_check_the_claim)

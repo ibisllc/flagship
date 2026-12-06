@@ -217,10 +217,12 @@ fun ServicesTab() {
             }
         }
         // The link field's "I own it": the domain proof for a voi.ci name, then back.
-        composable("name-dibs-link/{name}") { entry ->
+        composable("name-dibs-link/{serviceId}/{name}") { entry ->
+            val serviceId = entry.arguments?.getString("serviceId") ?: return@composable
             com.flagshipserver.app.ui.screens.NameDibsScreen(
                 kind = com.flagshipserver.app.viewmodels.NameDibsViewModel.KIND_LINK,
                 presetName = entry.arguments?.getString("name").orEmpty(),
+                linkServiceId = serviceId,
                 onDone = { nav.popBackStack() },
             )
         }

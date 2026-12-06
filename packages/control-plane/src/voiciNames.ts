@@ -43,7 +43,7 @@ import { isReservedName } from "./labels.js";
 import { effectiveTierOf } from "./meter.js";
 import { activeRightsPolicy } from "./rightsPolicy.js";
 import { limitNumber, rightsPlanOfTier } from "@flagship/protocol";
-import { dibsWindowState, dotComRegistered, type DibsFetch, type NameDibsDeps } from "./nameDibs.js";
+import { dibsWindowState, dotComRegistered, handleAuthorizedLinkDibs, type DibsFetch, type NameDibsDeps } from "./nameDibs.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 const DAY = 86_400_000;
@@ -309,9 +309,13 @@ export async function handleVoiciNameSet(
   const now = nowOf(deps);
   const accountId = await authState.store.accountIdFor(u);
   const state = accountId ? await comAccountCommandState(authState, accountId) : null;
-  const result = await submitComCommand({ store: authState.replay, now: () => now }, state, input, (cmd) => {
-    const { name, change } = cmd.payload as { name: string; change: "claim" | "release" };
-    return applyVoiciNameChange(deps, u, serviceId, name, change, cmd.nonce, now);
+  const result = await submitComCommand({ store: authState.replay, now: () => now }, state, input, async (cmd) => {
+    const { name, change, claimNonce } = cmd.payload as { name: string; change: string; claimNonce?: string };
+    if (change === "dibs-verify" ? claimNonce === undefined : claimNonce !== undefined) return malformed("malformed domain proof action");
+    if (change === "dibs-start" || change === "dibs-verify") {
+      return handleAuthorizedLinkDibs({ ...deps.dibs, usernames: deps.usernames }, u, name, now, claimNonce);
+    }
+    return applyVoiciNameChange(deps, u, serviceId, name, change === "release" ? "release" : "claim", cmd.nonce, now);
   });
   if (!result.ok) {
     const status = result.code === "auth-state-unknown" ? 404

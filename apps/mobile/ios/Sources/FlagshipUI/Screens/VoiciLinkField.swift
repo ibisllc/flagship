@@ -106,7 +106,7 @@ public struct VoiciLinkField: View {
         .sheet(isPresented: Binding(get: { vm.dibsName != nil }, set: { if !$0 { vm.dibsName = nil } })) {
             NavigationStack {
                 NameDibsScreen(
-                    vm: NameDibsViewModel(client: nameDibs, username: username, kind: .link, presetName: vm.dibsName ?? ""),
+                    vm: NameDibsViewModel(client: nameDibs, username: username, kind: .link, presetName: vm.dibsName ?? "", linkServiceId: vm.serviceId),
                     onDone: { Task { await vm.dibsFinished() } }
                 )
             }

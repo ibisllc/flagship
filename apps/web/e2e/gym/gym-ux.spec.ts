@@ -410,7 +410,16 @@ test.describe("gym ux named links", () => {
   });
 
   test("gym ux named links a .com holder's name offers I own it, and the claim screen opens with it", async ({ page }, testInfo) => {
-    const { m } = await servicePage(page, freshLink());
+    const { m, keys } = await servicePage(page, freshLink());
+    const nonce = "de".repeat(32);
+    m.post(`/api/users/smoketest/apps/${SERVICE_ID}/voici-name`, signedOrder(page, keys, (call) => {
+      if (call.body.command.payload.change === "dibs-start") {
+        return { json: { name: "halloweenparty", nonce, record: "flagship-claim=proof", publishAt: {
+          dns: { name: "_flagship-claim.halloweenparty.com" }, https: { url: "https://halloweenparty.com/.well-known/flagship-claim" },
+        } } };
+      }
+      return { json: { name: "halloweenparty", verified: true } };
+    }));
     answerChecks(m, { halloweenparty: { status: "dibs", domain: "halloweenparty.com", until: Date.now() + 180 * DAY } });
     await field(page).fill("halloweenparty");
     await expect(fieldMsg(page)).toHaveText("Reserved for the owner of halloweenparty.com", { timeout: 10_000 });
@@ -420,6 +429,15 @@ test.describe("gym ux named links", () => {
     await expect(dlg).toBeVisible({ timeout: 10_000 });
     await expect(dlg.locator("[data-dibs-name]")).toHaveValue("halloweenparty");
     await shot(page, testInfo, "named-link-dibs");
+    await dlg.locator("[data-dibs-start]").click();
+    await expect(dlg.locator("[data-dibs-dns]")).toContainText("flagship-claim=proof");
+    await dlg.locator("[data-dibs-check]").click();
+    await expect(dlg.locator("[data-dibs-done]")).toContainText("halloweenparty.com");
+    const sent = m.sent("/voici-name");
+    expect(sent.map((c) => c.body.command.payload)).toMatchObject([
+      { ref: SERVICE_ID, name: "halloweenparty", change: "dibs-start" },
+      { ref: SERVICE_ID, name: "halloweenparty", change: "dibs-verify", claimNonce: nonce },
+    ]);
   });
 
   test("gym ux named links at the change limit the field says when the next change is", async ({ page }, testInfo) => {

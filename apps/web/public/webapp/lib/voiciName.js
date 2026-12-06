@@ -55,11 +55,20 @@ export async function listVoiciNames(username, deps = {}) {
 
 /** Set (`name` given) or clear (`name` ""): resolves to the service's new link state, or throws a {@link VoiciNameError}. */
 export async function saveVoiciName({ username, serviceId, name }, deps = {}) {
+  const body = await linkNameOrder({ username, serviceId, name, change: name ? "claim" : "release" }, deps);
+  return body.link;
+}
+
+export function linkNameDibs({ username, serviceId, name, claimNonce }, deps = {}) {
+  return linkNameOrder({ username, serviceId, name, claimNonce, change: claimNonce ? "dibs-verify" : "dibs-start" }, deps);
+}
+
+async function linkNameOrder({ username, serviceId, name, change, claimNonce }, deps) {
   const origin = deps.origin ?? controlApex();
   const sign = deps.signSessionCommand ?? signSessionCommand;
   const command = await sign(deps.session ?? getSession(), {
     op: "com.voici-name",
-    payload: { ref: serviceId, name: String(name ?? "").toLowerCase(), change: name ? "claim" : "release" },
+    payload: { ref: serviceId, name: String(name ?? "").toLowerCase(), change, ...(claimNonce ? { claimNonce } : {}) },
   });
   const f = deps.fetch ?? fetch;
   const r = await f(`${origin}/api/users/${encodeURIComponent(username)}/apps/${encodeURIComponent(serviceId)}/voici-name`, {
@@ -69,5 +78,5 @@ export async function saveVoiciName({ username, serviceId, name }, deps = {}) {
   });
   const body = await asBody(r);
   if (!r.ok) throw new VoiciNameError(r.status, body);
-  return body.link;
+  return body;
 }

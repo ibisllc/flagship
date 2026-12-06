@@ -721,7 +721,8 @@
 //  v332: Q01 P33: custom link changes use com.voici-name and credential sessions mint account read tokens.
 //  v333: Q01 P39: push registration supplies an X-Wing key.
 //  v334: Bound encrypted share acceptances before decoding.
-const SHELL_VERSION = "v334";
+//  v335: Sign both custom link domain-proof steps with the account credential.
+const SHELL_VERSION = "v335";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

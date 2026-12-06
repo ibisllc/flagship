@@ -383,7 +383,7 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
                     links = appLinks,
                     linkVm = linkVm,
                     adminDevice = adminDevice,
-                    onOwnIt = { name -> nav.navigate("name-dibs-link/${android.net.Uri.encode(name)}") },
+                    onOwnIt = { name -> nav.navigate("name-dibs-link/${android.net.Uri.encode(serviceId)}/${android.net.Uri.encode(name)}") },
                     selectedPods = selectedPods,
                     onReplaceTap = {
                         replaceDraft = appLinks?.displayLabel ?: resp.app.urlLabel

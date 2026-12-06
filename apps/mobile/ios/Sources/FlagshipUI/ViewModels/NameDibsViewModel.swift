@@ -45,6 +45,7 @@ public final class NameDibsViewModel {
 
     private let client: any NameDibsClient
     private let username: String
+    private let linkServiceId: String?
     public let kind: Kind
     /// The name the field starts with, hyphens dropped (a `.com` has none).
     public let presetName: String
@@ -58,18 +59,35 @@ public final class NameDibsViewModel {
         username: String,
         kind: Kind = .account,
         presetName: String = "",
+        linkServiceId: String? = nil,
         signer: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.client = client
         self.username = username.lowercased()
         self.kind = kind
+        self.linkServiceId = kind == .link ? linkServiceId : nil
         self.presetName = presetName.replacingOccurrences(of: "-", with: "")
         self.signer = signer ?? { reason in try await Keystore.deriveIRK(reason: reason) }
         self.now = now
     }
 
     private var kindField: String? { kind == .link ? "link" : nil }
+
+    private func linkOrder(serviceId: String, name: String, claimNonce: String?) async throws -> VoiciNameSaveBody {
+        let store = PhoneCredentialStore.shared
+        guard let session = try store.session() else {
+            throw DibsClientError(status: 403, message: String(localized: "Couldn't save. Try again."), code: "no-credential")
+        }
+        var payload: [String: JSONValue] = [
+            "ref": .string(serviceId), "name": .string(name),
+            "change": .string(claimNonce == nil ? "dibs-start" : "dibs-verify")
+        ]
+        if let claimNonce { payload["claimNonce"] = .string(claimNonce) }
+        let command = try await session.signCommand(op: "com.voici-name", payload: payload, now: now,
+            signer: { try await store.signer(reason: String(localized: "Change your link")) })
+        return VoiciNameSaveBody(command: JSONObjectData(Data(try CanonicalJson.canonicalJsonBytes(command.wire))))
+    }
 
     public func load() async {
         phase = .loading
@@ -101,17 +119,23 @@ public final class NameDibsViewModel {
         let previous = phase
         phase = .working
         do {
-            let key = try await signer(String(localized: "Claim \(name).com"))
-            let request = DibsInitiateRequest(
-                username: username,
-                name: name,
-                irkPubHex: HexUtil.encode(key.publicKey.rawRepresentation),
-                issuedAt: now()
-            )
-            let sig = try key.signature(for: NameDibsInitiate.canonicalBytes(
-                username: request.username, name: request.name, irkPubHex: request.irkPubHex, issuedAt: request.issuedAt
-            ))
-            let c = try await client.initiate(DibsInitiateBody(request: request, signature: HexUtil.encode(sig), kind: kindField))
+            let c: DibsClaim
+            if let linkServiceId {
+                let order = try await linkOrder(serviceId: linkServiceId, name: name, claimNonce: nil)
+                c = try await client.initiateLink(username: username, serviceId: linkServiceId, body: order)
+            } else {
+                let key = try await signer(String(localized: "Claim \(name).com"))
+                let request = DibsInitiateRequest(
+                    username: username,
+                    name: name,
+                    irkPubHex: HexUtil.encode(key.publicKey.rawRepresentation),
+                    issuedAt: now()
+                )
+                let sig = try key.signature(for: NameDibsInitiate.canonicalBytes(
+                    username: request.username, name: request.name, irkPubHex: request.irkPubHex, issuedAt: request.issuedAt
+                ))
+                c = try await client.initiate(DibsInitiateBody(request: request, signature: HexUtil.encode(sig), kind: kindField))
+            }
             claim = c
             phase = c.verified ? .proven(name: c.name) : .publish(c)
         } catch {
@@ -125,12 +149,18 @@ public final class NameDibsViewModel {
         inlineError = nil
         phase = .working
         do {
-            let key = try await signer(String(localized: "Check \(c.name).com"))
-            let request = DibsVerifyRequest(username: username, name: c.name, nonce: c.nonce, issuedAt: now())
-            let sig = try key.signature(for: NameDibsVerify.canonicalBytes(
-                username: request.username, name: request.name, nonce: request.nonce, issuedAt: request.issuedAt
-            ))
-            let r = try await client.verify(DibsVerifyBody(request: request, signature: HexUtil.encode(sig), kind: kindField))
+            let r: DibsVerifyResult
+            if let linkServiceId {
+                let order = try await linkOrder(serviceId: linkServiceId, name: c.name, claimNonce: c.nonce)
+                r = try await client.verifyLink(username: username, serviceId: linkServiceId, body: order)
+            } else {
+                let key = try await signer(String(localized: "Check \(c.name).com"))
+                let request = DibsVerifyRequest(username: username, name: c.name, nonce: c.nonce, issuedAt: now())
+                let sig = try key.signature(for: NameDibsVerify.canonicalBytes(
+                    username: request.username, name: request.name, nonce: request.nonce, issuedAt: request.issuedAt
+                ))
+                r = try await client.verify(DibsVerifyBody(request: request, signature: HexUtil.encode(sig), kind: kindField))
+            }
             phase = r.verified ? .proven(name: r.name) : .publish(c)
         } catch {
             inlineError = error.localizedDescription

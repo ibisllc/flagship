@@ -74,6 +74,35 @@ const set = (d: WriteDeps, name: string, serviceId = SVC) =>
 const clear = (d: WriteDeps, serviceId = SVC) => set(d, "", serviceId);
 const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
+describe("credential domain proof for a custom link", () => {
+  it("binds both proof steps to the signed name and app before allowing the link claim", async () => {
+    const { deps } = await setup({ registered: ["nike.com"] });
+    const lookup = deps.dibs.fetch;
+    let published: string | undefined;
+    deps.dibs.fetch = (url, init) => {
+      if (published && new URL(url).searchParams.get("name") === "_flagship-claim.nike.com") {
+        return Promise.resolve({ ok: true, status: 200, text: async () => "", json: async () => ({ Status: 0, Answer: [{ type: 16, data: published }] }) });
+      }
+      return lookup(url, init);
+    };
+    const proofOrder = (change: string, claimNonce?: string) => ({ command: fixtureCommand("com.voici-name", {
+      ref: SVC, name: "nike", change, ...(claimNonce ? { claimNonce } : {}),
+    }, { now: NOW, cred: fixtureCredential("browser") }) });
+    expect((await handleVoiciNameSet(deps, "alice", SVC2, proofOrder("dibs-start"))).status).toBe(403);
+    expect((await handleVoiciNameSet(deps, "alice", SVC, proofOrder("dibs-verify"))).status).toBe(400);
+    const request = proofOrder("dibs-start");
+    const init = await handleVoiciNameSet(deps, "alice", SVC, request);
+    expect(init.status).toBe(200);
+    expect(await handleVoiciNameSet(deps, "alice", SVC, request)).toEqual(init);
+    const { nonce, record } = init.body as { nonce: string; record: string };
+    expect(await handleVoiciNameSet(deps, "alice", SVC, proofOrder("dibs-verify", "ff".repeat(32)))).toMatchObject({ status: 404 });
+    expect(code(await handleVoiciNameSet(deps, "alice", SVC, proofOrder("dibs-verify", nonce)))).toBe("no-proof");
+    published = record;
+    expect(await handleVoiciNameSet(deps, "alice", SVC, proofOrder("dibs-verify", nonce))).toMatchObject({ status: 200, body: { verified: true, method: "dns" } });
+    expect((await set(deps, "nike")).status).toBe(200);
+  });
+});
+
 describe("checkVoiciName", () => {
   it("answers invalid (with the problem), taken for a reserved word, available and current", async () => {
     const { deps } = await setup();

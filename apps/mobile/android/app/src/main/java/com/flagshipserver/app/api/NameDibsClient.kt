@@ -14,8 +14,12 @@ import com.flagshipserver.app.R
 import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.HttpException
 import com.flagshipserver.app.core.JsonHttpTransport
+import java.net.URLEncoder
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -23,6 +27,10 @@ interface NameDibsClient {
     suspend fun window(): DibsWindow
     suspend fun initiate(body: DibsInitiateBody): DibsClaim
     suspend fun verify(body: DibsVerifyBody): DibsVerifyResult
+    suspend fun initiateLink(username: String, serviceId: String, command: JsonObject): DibsClaim =
+        throw DibsClientException(501, FSStrings.get(R.string.couldnt_start_the_claim))
+    suspend fun verifyLink(username: String, serviceId: String, command: JsonObject): DibsVerifyResult =
+        throw DibsClientException(501, FSStrings.get(R.string.couldnt_check_the_claim))
 }
 
 @Serializable
@@ -112,6 +120,19 @@ class LiveNameDibsClient(
             responseSerializer = DibsVerifyResult.serializer(),
         )
     }
+
+    override suspend fun initiateLink(username: String, serviceId: String, command: JsonObject): DibsClaim = wrap {
+        transport.postJsonForResponse(linkPath(username, serviceId), envelope(command), JsonObject.serializer(), DibsClaim.serializer())
+    }
+
+    override suspend fun verifyLink(username: String, serviceId: String, command: JsonObject): DibsVerifyResult = wrap {
+        transport.postJsonForResponse(linkPath(username, serviceId), envelope(command), JsonObject.serializer(), DibsVerifyResult.serializer())
+    }
+
+    private fun linkPath(username: String, serviceId: String): String =
+        "$base/api/users/${URLEncoder.encode(username, "UTF-8")}/apps/${URLEncoder.encode(serviceId, "UTF-8")}/voici-name"
+
+    private fun envelope(command: JsonObject) = buildJsonObject { put("command", command) }
 
     private inline fun <T> wrap(block: () -> T): T = try {
         block()

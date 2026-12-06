@@ -323,7 +323,11 @@ pub const OPS: &[OpSpec] = &[
             ("archiveDigest", H32, false),
             ("bytes", Uint, false),
             ("keyEnvelopeDigest", H32, false),
-            ("into", Field::Enum(&["new-server", "running-server"]), false),
+            (
+                "into",
+                Field::Enum(&["new-server", "running-server"]),
+                false,
+            ),
         ],
     },
     // §29.5 R2 (P29c, owner 2026-12-05): rescue runs on the box's last confirmed head with no fresh receipt, from an
@@ -350,7 +354,13 @@ pub const OPS: &[OpSpec] = &[
             ("helloDigest", H32, false),
             (
                 "action",
-                Field::Enum(&["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"]),
+                Field::Enum(&[
+                    "app-start",
+                    "app-stop",
+                    "app-restart",
+                    "server-restart",
+                    "server-shutdown",
+                ]),
                 false,
             ),
             ("target", Str(253), false),
@@ -477,7 +487,12 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: &[("ref", Ref, false), ("allow", Hosts, false), ("deny", Hosts, false), ("listDigest", H32, true)],
+        fields: &[
+            ("ref", Ref, false),
+            ("allow", Hosts, false),
+            ("deny", Hosts, false),
+            ("listDigest", H32, true),
+        ],
     },
     OpSpec {
         op: "app.api-key-create",
@@ -513,7 +528,11 @@ pub const OPS: &[OpSpec] = &[
         fresh: Fresh::F,
         sensitive: true,
         routine_when: None,
-        fields: &[("ref", Ref, false), ("statementDigest", H32, false), ("store", Str(64), false)],
+        fields: &[
+            ("ref", Ref, false),
+            ("statementDigest", H32, false),
+            ("store", Str(64), false),
+        ],
     },
     OpSpec {
         op: "app.chat-approval",
@@ -729,7 +748,12 @@ pub const OPS: &[OpSpec] = &[
         routine_when: None,
         fields: &[
             ("name", Str(63), false),
-            ("change", Field::Enum(&["claim", "release"]), false),
+            (
+                "change",
+                Field::Enum(&["claim", "release", "dibs-start", "dibs-verify"]),
+                false,
+            ),
+            ("claimNonce", H32, true),
             ("ref", Ref, false),
         ],
     },

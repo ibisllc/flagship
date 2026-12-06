@@ -9,20 +9,20 @@
 // pending claim's nonce), so closing the dialog while DNS propagates is safe.
 
 import { getSession } from "../lib/state.js";
-import { bytesToHex, signWithIrk } from "../keystore.js";
 import { toast } from "../lib/toast.js";
 import { humanError } from "../lib/humanError.js";
 import { escapeHtml } from "../lib/util.js";
-import { fetchDibsWindow, formatDibsDate, startDibsClaim, verifyDibsClaim } from "../lib/nameDibs.js";
+import { fetchDibsWindow, formatDibsDate } from "../lib/nameDibs.js";
+import { linkNameDibs } from "../lib/voiciName.js";
 
 import { tr as tr_ } from "../lib/i18n.js";
 function copyButton(value, label) {
   return `<button class="secondary" data-copy="${escapeHtml(value)}">${escapeHtml(label)}</button>`;
 }
 
-export async function enterNameDibs({ name: presetName = "", kind = "account", onDone } = {}) {
+export async function enterNameDibs({ name: presetName = "", serviceId, onDone }) {
   const session = getSession();
-  if (!session?.umk || !session?.irk || !session?.username) {
+  if (!session?.credential || !session?.username) {
     toast(tr_("Unlock the webapp first"), "err");
     return;
   }
@@ -95,7 +95,6 @@ export async function enterNameDibs({ name: presetName = "", kind = "account", o
     el.classList.toggle("hidden", !message);
   };
 
-  const irkPubHex = bytesToHex(session.irk.publicKey);
   let claim = null;
 
   dlg.querySelector("[data-dibs-start]")?.addEventListener("click", async (ev) => {
@@ -104,7 +103,7 @@ export async function enterNameDibs({ name: presetName = "", kind = "account", o
     ev.target.disabled = true;
     showError("name", "");
     try {
-      claim = await startDibsClaim({ username: session.username, name, kind, umk: session.umk, irkPubHex, signWithIrk });
+      claim = await linkNameDibs({ username: session.username, name, serviceId });
       if (claim.verified) {
         finish(claim.name);
         return;
@@ -131,14 +130,7 @@ export async function enterNameDibs({ name: presetName = "", kind = "account", o
     ev.target.disabled = true;
     showError("publish", "");
     try {
-      const r = await verifyDibsClaim({
-        username: session.username,
-        name: claim.name,
-        kind,
-        nonce: claim.nonce,
-        umk: session.umk,
-        signWithIrk,
-      });
+      const r = await linkNameDibs({ username: session.username, serviceId, name: claim.name, claimNonce: claim.nonce });
       if (r.verified) finish(claim.name);
     } catch (e) {
       showError("publish", humanError(e));
@@ -149,7 +141,7 @@ export async function enterNameDibs({ name: presetName = "", kind = "account", o
 
   function finish(name) {
     dlg.querySelector("[data-dibs-done]").innerHTML =
-      tr("You've proven you control <strong>{0}.com</strong>, so the name <strong>{1}</strong> is held for you.", escapeHtml(name), escapeHtml(name));
+      tr_("You've proven you control <strong>{0}.com</strong>, so the name <strong>{1}</strong> is held for you.", escapeHtml(name), escapeHtml(name));
     doneCb = onDone;
     stage("done");
   }
