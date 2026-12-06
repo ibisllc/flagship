@@ -20,7 +20,6 @@ import {
   verifyRootEntitlement,
   verifyArchiveDownloadApproval,
   verifyRescueSession,
-  verifyArchiveKeysDeposit,
   verifyBackupPolicy,
   verifyOfflineSecrets,
   verifyServerShareGrant,
@@ -327,7 +326,9 @@ import {
   startShareEndsPoller,
 } from "./shares/sharesHttp.js";
 import { brokerFilesActive, ensureDocker, realAppCopyOps } from "./appCopy/ops.js";
-import { keydCallerFor, keydCustody, type KeydArchiveCustody } from "./serverArchive/archiveKeys.js";
+import { keydCallerFor, keydCustody, type ArchiveKeyCustody } from "./serverArchive/archiveKeys.js";
+import { backupRecipientsFromHead } from "./serverArchive/backupRecipients.js";
+import { RestoreAuthorizations } from "./serverArchive/restoreAuth.js";
 import { buildAppCopySource } from "./appCopy/source.js";
 import { AppCopyStore } from "./appCopy/store.js";
 import { buildAppCopyTarget } from "./appCopy/target.js";
@@ -500,6 +501,10 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
 const doorbellRef: { current: Doorbell | null } = { current: null };
 /** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
 const authStateRef: { current: RunningAuthState | null } = { current: null };
+/** Set once the box's keys are loaded; until then no entry in the state is recognised as this box. */
+const ownStkRef: { current: OwnServerKeys | null } = { current: null };
+/** The `server.restore` commands the box gate has verified, waiting for their key envelopes (Q01 P24). */
+const restoreAuthorizations = new RestoreAuthorizations();
 /** This server's UMK migration driver (umkMigration.ts), when keyd holds the disk passphrase. */
 const umkMigrationRef: { current: UmkMigrationDriver | null } = { current: null };
 /** The one box command gate of this process and its executors (commandRoute.ts, q01-plan-v2 P29). */
@@ -1099,7 +1104,6 @@ async function main(): Promise<void> {
   // process; shares, migration, updates, backups and app changes all write to it.
   const activityLog = new ActivityLog(defaultActivityLogPath(dataDir));
   // Set once the box's keys are loaded; until then no entry in the state is recognised as this box.
-  const ownStkRef: { current: OwnServerKeys | null } = { current: null };
   // Every owner order is a command v1 (pq-suites.md §29): one gate on the holder's effective head, executors
   // registered by each subsystem below as it comes up.
   if (env.serverFqdn) {
@@ -4025,18 +4029,41 @@ async function loadEntitlementsOrExit(deps: {
  * Archive keys in flagship-keyd when it runs and answers the archive operations (plan G6); null
  * keeps them in this process, as on a box without keyd.
  */
-async function archiveKeyCustody(): Promise<KeydArchiveCustody | null> {
+async function archiveKeyCustody(): Promise<ArchiveKeyCustody | null> {
   const socket = process.env.FLAGSHIP_KEYD_SOCKET;
   if (!socket || !existsSync(socket)) return null;
   const caller = keydCallerFor(socket);
   try {
-    await caller.call("archive.pool.list", {});
+    await caller.call("archive.close", { handle: "00000000000000000000000000000000" });
     console.log("[server-archive] backup keys are held by flagship-keyd");
     return keydCustody(caller);
   } catch (e) {
     console.warn(`[server-archive] flagship-keyd does not hold backup keys (${(e as Error).message}); they stay in this process`);
     return null;
   }
+}
+
+/** This box's account and server ids from its verified head (a restore envelope binds both). */
+function archiveOwnIds(fqdn: string, own: { current: OwnServerKeys | null }): { accountId: string; serverId: string } | null {
+  const head = authStateRef.current?.holder.head() ?? null;
+  const serverId = serverIdForDomain(head, fqdn, own.current);
+  return head && serverId ? { accountId: head.body.accountId, serverId } : null;
+}
+
+/** Who a new backup is for: the account recipient and the credentials holding backup-open for this server (§31.3). */
+async function archiveWrapSource(fqdn: string, own: { current: OwnServerKeys | null }) {
+  const holder = authStateRef.current?.holder;
+  if (!holder) return { refused: "this server has not verified its account state yet" };
+  let f = holder.freshness();
+  if (f === "needs-fetch") {
+    await holder.sync().catch(() => false);
+    f = holder.freshness();
+  }
+  if (f !== "fresh") return { refused: `this server's account state is not current (${f}): try again in a minute` };
+  const head = holder.head();
+  const ids = archiveOwnIds(fqdn, own);
+  if (!head || !ids) return { refused: "this server is not in its account's verified server list" };
+  return backupRecipientsFromHead(head, ids.serverId, Date.now());
 }
 
 /** Whether a build is being staged or going live (set once the build orchestrator exists; read by the Rust cut-over). */
@@ -5050,6 +5077,14 @@ async function wireRuntimeSurfaces(deps: {
     const archiveKeys = await archiveKeyCustody();
     const service = buildServerArchiveService({
       ...(archiveKeys ? { keys: archiveKeys } : {}),
+      wraps: () => archiveWrapSource(env.serverFqdn!, ownStkRef),
+      restoreIds: () => archiveOwnIds(env.serverFqdn!, ownStkRef),
+      restoreAuth: restoreAuthorizations,
+      // Q01 P27 (pq-suites.md §33.2 step 4): a rotation's per-archive rewrap, answered with the box's STK-signed statement.
+      exposure: {
+        signAsBox: (m) => custodian.signAsBox(m),
+        onRewrapped: (migrationId, archiveId) => umkMigrationRef.current?.archiveRewrapped(migrationId, archiveId),
+      },
       filesThroughBroker: brokerFilesActive,
       dir: join(dataDir, "archives"),
       uploadDir: join(dataDir, "restore-upload"),
@@ -5114,18 +5149,9 @@ async function wireRuntimeSurfaces(deps: {
           signature: sig,
           verify: verifyArchiveDownloadApproval,
         }),
-      // Saved and scheduled backups; their keys come signed from an admin device.
+      // Saved and scheduled backups: each one's content key is wrapped for the account and the granted devices.
       saved: {
         dir: join(dataDir, "server-backups"),
-        authorizeKeys: (deposit, sig) =>
-          authorizeSensitiveOrder({
-            ownerIrkPub: cfg.irkPublicKey,
-            ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-            username: cfg.userId,
-            order: deposit,
-            signature: sig,
-            verify: verifyArchiveKeysDeposit,
-          }),
         // The schedule runs unless the policy is "No backups": the phone fetches its backups,
         // and the peer engine builds its bricks from them.
         scheduleActive: () => {
@@ -5192,6 +5218,9 @@ async function wireRuntimeSurfaces(deps: {
     };
     const svc = buildRestoreMergeService({
       serverFqdn: env.serverFqdn,
+      ...(archiveKeys ? { keys: archiveKeys } : {}),
+      restoreIds: () => archiveOwnIds(env.serverFqdn!, ownStkRef),
+      restoreAuth: restoreAuthorizations,
       restore: restoreDeps,
       platform,
       runsDir: join(dataDir, "restore-merge"),
@@ -5279,6 +5308,7 @@ async function wireRuntimeSurfaces(deps: {
     return svc;
   })();
   if (serverArchiveService) {
+    commandRouterRef.current?.register("server.restore", (cmd) => restoreAuthorizations.note(cmd));
     commandRouterRef.current?.register("server.backup-now", async () => {
       const r = await serverArchiveService.backupNow();
       const body = JSON.parse(String(r.body)) as { error?: string; code?: string };
@@ -6070,7 +6100,6 @@ async function wireRuntimeSurfaces(deps: {
             await writeFileDurable(pairingReopenPath(dataDir), JSON.stringify({ until: Date.now() + PAIRING_REOPEN_MS }));
             return pairedSessions.removeAll();
           },
-          discardArchiveKeys: async () => (serverArchiveService ? await serverArchiveService.discardUnusedKeys() : 0),
           note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok }),
           restart: (reason) => restarts.request(reason),
           // An org box's gossip key comes from the org's key ring, and a box with no SWK gets one by deposit.
@@ -6191,6 +6220,8 @@ async function wireRuntimeSurfaces(deps: {
             }
           },
           keyslotGen: async () => custodian.bootShareStatus().keyslotGen ?? 1,
+          archiveIds: async () => (await serverArchiveService?.savedArchiveIds()) ?? [],
+          onCompromise: async (at) => void (await serverArchiveService?.markCompromise(at)),
           log: (m) => console.log(m),
         });
         umkMigrationRef.current = umkMigration;

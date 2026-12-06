@@ -10,11 +10,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  accountBackupRecipient,
+  backupRecipientPubHex,
   deriveIRK,
-  deriveServerArchiveKey,
   ed,
-  wrapAccountSlot,
-  wrapPasscodeSlot,
+  hybridSealKeygen,
+  openBackupWithCredential,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
+  sealRestoreEnvelope,
   restoreMergePlanSha256,
   signAppRestoreUndo,
   signInstallService,
@@ -26,6 +30,7 @@ import {
   type RestoreMergePlanLine,
 } from "@flagship/protocol";
 import { createHash } from "node:crypto";
+import { RestoreAuthorizations } from "../../src/serverArchive/restoreAuth.js";
 import type { AppCopyOps } from "../../src/appCopy/ops.js";
 import { DataProvisioner, InMemoryFilesAdmin, InMemoryPostgresAdmin } from "../../src/dataLayer/index.js";
 import { ServicePlatform } from "../../src/servicePlatform.js";
@@ -48,11 +53,35 @@ const stranger = deriveIRK({ seed: new Uint8Array(32).fill(43) });
 const box = testCustodian({ identityPriv: new Uint8Array(32).fill(3), swk: new Uint8Array(32).fill(4), cgk: new Uint8Array(32).fill(5) });
 const HOST = "home.harry.flagship.services";
 const ARCHIVE_ID = "00112233445566778899aabbccddeeff";
-const CONTENT_KEY = Buffer.alloc(32, 0x5a);
-const slots = () => [
-  wrapPasscodeSlot(ARCHIVE_ID, CONTENT_KEY, "k7qm-2xhd-9twp-4frn-6cyb", new Uint8Array(16).fill(1), new Uint8Array(12).fill(2), { m: 64, t: 1, p: 1 }),
-  wrapAccountSlot(ARCHIVE_ID, CONTENT_KEY, deriveServerArchiveKey({ seed: new Uint8Array(32).fill(9) }, ARCHIVE_ID), new Uint8Array(12).fill(3)),
+const ACCOUNT_ID = "ab".repeat(16);
+const SERVER_ID = "51".repeat(32);
+const MEMBER_CRED = "c1".repeat(32);
+const MEMBER_SEED = new Uint8Array(32).fill(0x33);
+const BOX_KEM_SEED = new Uint8Array(32).fill(0x71);
+const ACCOUNT_REC = accountBackupRecipient(new Uint8Array(32).fill(9));
+const recipients = () => [
+  { role: "account" as const, recipientId: ACCOUNT_REC.keyId, pub: ACCOUNT_REC.xwingPub },
+  { role: "credential" as const, recipientId: MEMBER_CRED, pub: backupRecipientPubHex(MEMBER_SEED) },
 ];
+let lastBackupText = "";
+
+/** A member device opens the backup with its own wrap and seals the key to this box; the box notes the verified command. */
+async function envelopeBody(w: { restoreAuth: RestoreAuthorizations }, file: Buffer, contentKey?: Uint8Array) {
+  const ck = contentKey ?? openBackupWithCredential(parseBackupFileV3(lastBackupText), { credId: MEMBER_CRED, kemBackupSeed: MEMBER_SEED }, { accountId: ACCOUNT_ID, serverId: SERVER_ID }).contentKey;
+  const sha = createHash("sha256").update(file).digest("hex");
+  const envelope = sealRestoreEnvelope({
+    accountId: ACCOUNT_ID,
+    destinationServerId: SERVER_ID,
+    archiveId: ARCHIVE_ID,
+    archiveDigest: sha,
+    boxKemPub: hybridSealKeygen(BOX_KEM_SEED).publicKey,
+    senderId: MEMBER_CRED,
+    contentKey: ck,
+    issuedAt: Date.now(),
+  });
+  await w.restoreAuth.note({ signer: MEMBER_CRED, expiresAt: Date.now() + 60_000, payload: { archiveId: ARCHIVE_ID, archiveDigest: sha, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) } } as never);
+  return { envelope };
+}
 
 const manifest = (name: string, version: string, image = `flagship-vibe-harry--${name}:1`) => ({
   schema_version: 1,
@@ -151,7 +180,12 @@ async function world() {
     const r = await platform.redeploy({ request, signature: signInstallService(request, owner), verify: verifyInstallService, codeDigest });
     if (!r.ok) throw new Error(r.reason);
   };
+  const restoreAuth = new RestoreAuthorizations();
   const archive = buildServerArchiveService({
+    wraps: async () => ({ accountId: ACCOUNT_ID, serverId: SERVER_ID, recipients: recipients() }),
+    restoreIds: () => ({ accountId: ACCOUNT_ID, serverId: SERVER_ID }),
+    restoreAuth,
+    boxKemSeed: () => BOX_KEM_SEED,
     dir: join(dir, "archives"),
     build: { serverFqdn: HOST, apps: () => platform.list(), containerName: (id) => `flagship-${id}`, ops: f.ops, envStore: env, access: null, accessList: null, sourceDir: clones },
     restore,
@@ -159,6 +193,9 @@ async function world() {
     freeBytes: async () => 1e12,
   });
   const merge = buildRestoreMergeService({
+    restoreIds: () => ({ accountId: ACCOUNT_ID, serverId: SERVER_ID }),
+    restoreAuth,
+    boxKemSeed: () => BOX_KEM_SEED,
     serverFqdn: HOST,
     restore,
     platform,
@@ -194,7 +231,7 @@ async function world() {
     note: (kind, detail, _ok, params) => void events.push({ kind, detail, ...(params ? { params } : {}) }),
   });
   mergeRef.current = merge;
-  return { seenWhileStarting, dir, platform, provisioner, files, pg, f, env, clones, archive, merge, install, redeploy, events, builds, setFailStart: (fn: (image: string) => boolean) => (failStart = fn) };
+  return { restoreAuth, seenWhileStarting, dir, platform, provisioner, files, pg, f, env, clones, archive, merge, install, redeploy, events, builds, setFailStart: (fn: (image: string) => boolean) => (failStart = fn) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -206,11 +243,12 @@ const callMerge = async (w: World, method: string, path: string, body?: unknown)
 };
 
 async function backUp(w: World): Promise<Buffer> {
-  const a = await w.archive.handle(ARCHIVE_PATH + "/start", "POST", req("POST", `${ARCHIVE_PATH}/start`, { archiveId: ARCHIVE_ID, key: CONTENT_KEY.toString("hex"), slots: slots() }), { companion: false });
+  const a = await w.archive.handle(ARCHIVE_PATH + "/start", "POST", req("POST", `${ARCHIVE_PATH}/start`, { archiveId: ARCHIVE_ID, passcode: "k7qm-2xhd-9twp-4frn-6cyb" }), { companion: false });
   expect(a!.status).toBe(202);
   await w.archive.settle();
   const status = asJson((await w.archive.handle(ARCHIVE_PATH, "GET", req("GET", ARCHIVE_PATH), { companion: false }))!).archive;
   expect(status.state, JSON.stringify(status)).toBe("ready");
+  lastBackupText = String((await w.archive.handle(`${ARCHIVE_PATH}/backup-file`, "GET", req("GET", `${ARCHIVE_PATH}/backup-file`), { companion: false }))!.body);
   const parts: Buffer[] = [];
   for (let o = 0; o < status.bytes; ) {
     const c = (await w.archive.handle(`${ARCHIVE_PATH}/chunk`, "GET", req("GET", `${ARCHIVE_PATH}/chunk?offset=${o}`), { companion: false }))!.body as Buffer;
@@ -228,7 +266,7 @@ async function stageAndPreview(w: World, file: Buffer, signer = owner): Promise<
     const c = (await w.merge.handle(req("POST", `${MERGE_PATH}/chunk?offset=${o}`, file.subarray(o, o + 700))))!;
     expect(c.status).toBe(200);
   }
-  expect((await callMerge(w, "POST", `${MERGE_PATH}/commit`, { key: CONTENT_KEY.toString("hex") })).status).toBe(202);
+  expect((await callMerge(w, "POST", `${MERGE_PATH}/commit`, await envelopeBody(w, file))).status).toBe(202);
   await w.merge.settle();
   const v = (await callMerge(w, "GET", MERGE_PATH)).json;
   expect(v.stage.state, JSON.stringify(v.stage)).toBe("previewed");
@@ -440,9 +478,12 @@ describe("restore into a running server", () => {
     expect((await callMerge(w, "POST", `${MERGE_PATH}/stage`, { order: again, signatureHex: Buffer.from(signServerRestoreStage(again, owner)).toString("hex") })).json.code).toBe("staged");
     // A file that isn't the one signed for is refused when it is checked; no app changes.
     for (let o = 0; o < file.length; o += 4096) await w.merge.handle(req("POST", `${MERGE_PATH}/chunk?offset=${o}`, file.subarray(o, o + 4096)));
-    await callMerge(w, "POST", `${MERGE_PATH}/commit`, { key: CONTENT_KEY.toString("hex") });
+    // The restore authorization names the digest of the file the owner signed for; this file is another, so the key is never opened.
+    const refused = await callMerge(w, "POST", `${MERGE_PATH}/commit`, await envelopeBody(w, file));
+    expect(refused.status).toBe(403);
+    expect(refused.json.code).toBe("restore-not-authorized");
     await w.merge.settle();
-    expect((await callMerge(w, "GET", MERGE_PATH)).json.stage.state).toBe("failed");
+    expect((await callMerge(w, "GET", MERGE_PATH)).json.stage.state).toBe("ready");
     expect((await callMerge(w, "POST", `${MERGE_PATH}/cancel`)).status).toBe(200);
   });
 

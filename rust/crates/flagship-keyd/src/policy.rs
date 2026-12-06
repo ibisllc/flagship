@@ -48,6 +48,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/boot-key-binding/v2",
     "flagship/boot-key-binding/v3",
     "flagship/box-kem-binding/v1",
+    "flagship/archive-rewrap/v1",
     "flagship/pq-session-accept/v1",
     "flagship/pq-session-finish/v1",
     "flagship/inject/v1",
@@ -936,13 +937,6 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
-        "archive.pool.add",
-        Limit {
-            per_second: 0.1,
-            burst: 5.0,
-        },
-    ),
-    (
         "archive.create",
         Limit {
             per_second: 0.1,
@@ -950,7 +944,21 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "archive.passcodeSlot",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
         "archive.import",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
+        "archive.restoreOpen",
         Limit {
             per_second: 0.1,
             burst: 10.0,

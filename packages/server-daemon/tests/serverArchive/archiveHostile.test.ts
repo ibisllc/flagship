@@ -5,11 +5,13 @@ import { Readable } from "node:stream";
 import tar from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sealDataFile } from "../../src/serverArchive/format.js";
+import { localCipher } from "../../src/serverArchive/archiveKeys.js";
 import { checkArchiveContents } from "../../src/serverArchive/restore.js";
 import { ArchiveLimits } from "../../src/serverArchive/limits.js";
 
-const KEY = Buffer.alloc(32, 9);
-const ID = "arch-1";
+const KEY_BYTES = Buffer.alloc(32, 9);
+const ID = "a1".repeat(16);
+const KEY = localCipher(KEY_BYTES, { archiveId: ID, serverId: "51".repeat(32), accountId: "ab".repeat(16) });
 
 let dir: string;
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "archive-hostile-"))));

@@ -7,7 +7,7 @@ import { KeydService, ensureRetailFirstIdentity, readKeyFile, resetKeydState } f
 function ownedState(): string {
   const dir = mkdtempSync(join(tmpdir(), "keyd-reset-"));
   for (const f of ["identity", "identity-mldsa", "swk", "cgk"]) writeFileSync(join(dir, `${f}.key`), "11".repeat(32) + "\n", { mode: 0o400 });
-  for (const f of ["policy.json", "owner.json", "archive-keks.json", "revocations.json", "ca-keys.json", "revocation-list.json", "audit.log", "acme-account.key", "provision-ceremony.token"]) writeFileSync(join(dir, f), "{\"previous\":\"owner\"}");
+  for (const f of ["policy.json", "owner.json", "revocations.json", "ca-keys.json", "revocation-list.json", "audit.log", "acme-account.key", "provision-ceremony.token"]) writeFileSync(join(dir, f), "{\"previous\":\"owner\"}");
   mkdirSync(join(dir, "tls"));
   writeFileSync(join(dir, "tls", "home.alice.flagship.services.key"), "old tls key");
   return dir;

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -7,11 +6,14 @@ import { fileURLToPath } from "node:url";
 // @ts-expect-error plain JS module
 import * as archive from "../public/webapp/lib/serverArchive.js";
 // @ts-expect-error plain JS module
+import * as v3 from "../public/webapp/lib/serverBackupV3.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
 import * as fmt from "../public/webapp/lib/serverBackupFormat.js";
 // @ts-expect-error plain JS module
 import { boxEntryRow, mergeFeed } from "../public/webapp/lib/activityFeed.js";
 // @ts-expect-error plain JS module
-import { deriveServerArchiveKeyFromSeed, signWithIrk } from "../public/webapp/keystore.js";
+import { signWithIrk } from "../public/webapp/keystore.js";
 // @ts-expect-error plain JS module
 import { restoreNameFor, restoreNameProblem, serverWaitingFor, takenServerNames, savedSettingsLine } from "../public/webapp/views/import-backup.js";
 // @ts-expect-error plain JS module
@@ -19,7 +21,6 @@ import { classifyServer, statusBucketForKind, renderServerCard } from "../public
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => JSON.parse(readFileSync(join(here, "../../..", path), "utf8"));
-const V = read("packages/protocol/test-vectors/server-archive/vectors.json") as { cases: Array<{ umkSeedHex: string; archiveIdHex: string; keyHex: string }>; invalidArchiveIds: string[] };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const B = read("packages/protocol/test-vectors/server-backup/vectors.json") as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,70 +29,14 @@ const R = read("packages/protocol/test-vectors/server-restore/vectors.json") as 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 
-describe("the webapp's account key for backups", () => {
-  it.each(V.cases.map((c) => [c.archiveIdHex, c] as const))("matches the shared vector %s", async (_id, c) => {
-    expect(hex(await deriveServerArchiveKeyFromSeed(seed(c.umkSeedHex), c.archiveIdHex))).toBe(c.keyHex);
-  });
-  it.each(V.invalidArchiveIds.map((r) => [JSON.stringify(r), r] as const))("refuses id %s", async (_l, r) => {
-    await expect(deriveServerArchiveKeyFromSeed(seed(V.cases[0]!.umkSeedHex), r)).rejects.toThrow();
-  });
-  it("is the same HKDF the box side uses", async () => {
-    const c = V.cases[0]!;
-    const direct = hkdf(sha256, seed(c.umkSeedHex), new Uint8Array(0), new TextEncoder().encode(`flagship/server-archive/v1|${c.archiveIdHex}`), 32);
-    expect(hex(direct)).toBe(c.keyHex);
-  });
-});
-
-describe("server-backup vectors (webapp port)", () => {
-  it("derives both slot keys, including Argon2id at the default cost", async () => {
-    expect(hex(await deriveServerArchiveKeyFromSeed(seed(B.umkSeedHex), B.archiveId))).toBe(B.accountKekHex);
-    expect(hex(await fmt.passcodeKek(B.passcode, B.slots.passcode.kdf))).toBe(B.passcodeKekHex);
+describe("server-backup passcode vectors (webapp port)", () => {
+  it("derives the passcode key, including Argon2id at the default cost", async () => {
+    expect(hex(await fmt.passcodeKek(B.passcode, B.passcodeKdf))).toBe(B.passcodeKekHex);
     expect(hex(await fmt.passcodeKek(B.defaultParamsKdf.passcode, B.defaultParamsKdf.kdf))).toBe(B.defaultParamsKdf.kekHex);
-  }, 60_000);
+  });
 
   it("normalizes passcodes", async () => {
-    for (const n of B.normalize) expect(hex(await fmt.passcodeKek(n.input, B.slots.passcode.kdf))).toBe(n.kekHex);
-  });
-
-  it("re-creates the slots and the file byte for byte", async () => {
-    const key = seed(B.contentKeyHex);
-    const n = B.slotNonces;
-    const p = await fmt.wrapPasscodeSlot(B.archiveId, key, B.passcode, seed(n.passcodeSaltHex), seed(n.passcodeNonceHex), B.slots.passcode.kdf);
-    const a = await fmt.wrapAccountSlot(B.archiveId, key, seed(B.accountKekHex), seed(n.accountNonceHex));
-    expect(p).toEqual(B.slots.passcode);
-    expect(a).toEqual(B.slots.account);
-    expect(fmt.serializeBackupFile(await fmt.sealBackupFile(B.archiveId, key, [p, a], B.body, seed(n.bodyNonceHex)))).toBe(B.file);
-  });
-
-  it("opens with the account key or the passcode, and refuses the wrong ones", async () => {
-    const f = fmt.parseBackupFile(B.file);
-    const viaAccount = await fmt.openWithAccountKey(f, seed(B.accountKekHex));
-    expect(hex(viaAccount.contentKey)).toBe(B.contentKeyHex);
-    expect(viaAccount.body).toEqual(B.body);
-    const viaPass = await fmt.openWithPasscode(f, B.passcode);
-    expect(viaPass.body).toEqual(B.body);
-    await expect(fmt.openWithPasscode(f, B.wrongPasscode)).rejects.toThrow(/doesn't open/);
-    const other = await deriveServerArchiveKeyFromSeed(seed(B.wrongUmkSeedHex), B.archiveId);
-    expect(await fmt.openWithAccountKey(f, other)).toBeNull();
-  });
-
-  it.each(B.tampered.map((t: { why: string }) => [t.why, t]))("refuses a tampered file: %s", async (why, t) => {
-    const f = fmt.parseBackupFile((t as { file: string }).file);
-    await expect(fmt.openWithPasscode(f, B.passcode)).rejects.toThrow();
-    const acct = await fmt.openWithAccountKey(f, seed(B.accountKekHex)).catch(() => null);
-    if (why === "passcode params changed") expect(acct?.via).toBe("account");
-    else expect(acct).toBeNull();
-  });
-
-  it.each(B.malformed.map((t: { why: string }) => [t.why, t]))("refuses a malformed file: %s", (_why, t) => {
-    const m = t as { file: string; code: string };
-    let err: { code?: string } | null = null;
-    try {
-      fmt.parseBackupFile(m.file);
-    } catch (e) {
-      err = e as { code?: string };
-    }
-    expect(err?.code).toBe(m.code);
+    for (const n of B.normalize) expect(hex(await fmt.passcodeKek(n.input, B.passcodeKdf))).toBe(n.kekHex);
   });
 
   it("generates passcodes and applies the rules", () => {
@@ -101,6 +46,10 @@ describe("server-backup vectors (webapp port)", () => {
     for (const p of B.passcodeRules.ok) expect(fmt.passcodeProblem(p)).toBeNull();
     for (const p of B.passcodeRules.weak) expect(fmt.passcodeProblem(p)).not.toBeNull();
     expect(fmt.BACKUP_PASSCODE_ALPHABET).toBe(B.alphabet);
+  });
+
+  it("refuses a v2 backup file with a sentence", () => {
+    expect(() => fmt.parseBackupFile(`${JSON.stringify({ magic: "flagship-backup", v: 2 })}\n`)).toThrow(/older version of Flagship/);
   });
 });
 
@@ -124,7 +73,7 @@ describe("server-restore vectors (webapp port)", () => {
 describe("picked files", () => {
   const dataBlob = (body: Buffer) => new Blob([Buffer.concat([Buffer.from(fmt.BACKUP_DATA_MAGIC), body])]);
   it("tells the backup file from the data file", async () => {
-    expect(await fmt.classifyPicked(new Blob([B.file]))).toBe("backup");
+    expect(await fmt.classifyPicked(new Blob([JSON.stringify({ magic: "flagship-backup", v: 3 })]))).toBe("backup");
     expect(await fmt.classifyPicked(dataBlob(Buffer.alloc(10)))).toBe("data");
     expect(await fmt.classifyPicked(new Blob(["hello"]))).toBeNull();
     expect(await fmt.classifyPicked(new Blob(['{"magic":"other"}']))).toBeNull();
@@ -145,7 +94,7 @@ describe("picked files", () => {
 });
 
 describe("backup and restore calls", () => {
-  it("starts a backup with the content key and both slots, never the UMK or the passcode", async () => {
+  it("starts a backup with its id and the passcode only: the box makes and keeps the content key", async () => {
     const calls: Array<{ path: string; body: any }> = [];
     const client = {
       fetch: async (path: string, init: any) => {
@@ -153,18 +102,11 @@ describe("backup and restore calls", () => {
         calls.push({ path, body: JSON.parse(init.body) });
       },
     };
-    const umk = seed(B.umkSeedHex);
-    const id = await archive.startServerBackup({ client, umk, passcode: B.passcode, argonParams: { m: 64, t: 1, p: 1 } });
+    const umk = seed("16".repeat(32));
+    const id = await archive.startServerBackup({ client, umk, passcode: B.passcode });
     expect(calls).toHaveLength(1);
-    const { archiveId, key, slots } = calls[0]!.body;
-    expect(archiveId).toBe(id);
-    expect(slots.map((s: any) => s.kind)).toEqual(["passcode", "account"]);
-    // The slots the box writes open with both the passcode and this account.
-    const file = fmt.parseBackupFile(fmt.serializeBackupFile(await fmt.sealBackupFile(archiveId, seed(key), slots, B.body, new Uint8Array(12))));
-    expect(hex((await fmt.openWithPasscode(file, B.passcode)).contentKey)).toBe(key);
-    expect(hex((await fmt.openWithAccountKey(file, await deriveServerArchiveKeyFromSeed(umk, archiveId))).contentKey)).toBe(key);
-    expect(JSON.stringify(calls)).not.toContain(B.umkSeedHex);
-    expect(JSON.stringify(calls)).not.toContain(B.passcode);
+    expect(calls[0]!.body).toEqual({ archiveId: id, passcode: B.passcode });
+    expect(JSON.stringify(calls)).not.toContain("16".repeat(32));
   });
 
   it("follows a backup already being made instead of starting another", async () => {
@@ -175,7 +117,7 @@ describe("backup and restore calls", () => {
         posts.push(path);
       },
     };
-    expect(await archive.startServerBackup({ client, umk: seed(B.umkSeedHex) })).toBe("aa".repeat(16));
+    expect(await archive.startServerBackup({ client, umk: seed("16".repeat(32)) })).toBe("aa".repeat(16));
     expect(posts).toEqual([]);
   });
 
@@ -187,9 +129,9 @@ describe("backup and restore calls", () => {
         posts.push(path);
       },
     };
-    expect(await archive.startServerBackup({ client, umk: seed(B.umkSeedHex) })).toBe("bb".repeat(16));
+    expect(await archive.startServerBackup({ client, umk: seed("16".repeat(32)) })).toBe("bb".repeat(16));
     expect(posts).toEqual([]);
-    const id = await archive.startServerBackup({ client, umk: seed(B.umkSeedHex), passcode: B.passcode, argonParams: { m: 64, t: 1, p: 1 } });
+    const id = await archive.startServerBackup({ client, umk: seed("16".repeat(32)), passcode: B.passcode });
     expect(id).not.toBe("bb".repeat(16));
     expect(posts).toHaveLength(1);
   });
@@ -223,10 +165,11 @@ describe("backup and restore calls", () => {
     expect(archive.archiveErrorText(e)).toBe("Bad chunk size.");
   });
 
-  it("hands over the content key, and shows the restore's own reason when it fails", async () => {
+  it("hands over the restore envelope, never the bare key, and shows the restore's own reason when it fails", async () => {
     const posts: any[] = [];
-    await archive.commitRestore({ client: { fetch: async (p: string, i: any) => void posts.push([p, JSON.parse(i.body)]) }, contentKey: seed(B.contentKeyHex) });
-    expect(posts).toEqual([["/api/screens/server-restore/commit", { key: B.contentKeyHex }]]);
+    await archive.commitRestore({ client: { fetch: async (p: string, i: any) => void posts.push([p, JSON.parse(i.body)]) }, envelope: "ab".repeat(40) });
+    expect(posts).toEqual([["/api/screens/server-restore/commit", { envelope: "ab".repeat(40) }]]);
+    await expect(archive.commitRestore({ client: { fetch: async () => {} }, contentKey: seed("11".repeat(32)) })).rejects.toThrow(/destination server's key/);
     const client = { fetch: async () => ({ waiting: { archiveId: "aa" }, restore: { state: "failed", reason: "wrong key" } }) };
     const e = await archive.waitForRestore({ client }).catch((x: unknown) => x);
     expect(archive.archiveErrorText(e)).toBe("The restore failed: wrong key.");
@@ -247,7 +190,7 @@ describe("backup and restore calls", () => {
       client,
       serverDomain: "home.alice.flagship.services",
       archiveId: "00112233445566778899aabbccddeeff",
-      umk: seed(B.umkSeedHex),
+      umk: seed("16".repeat(32)),
       signWithIrk: async () => new Uint8Array(64),
       rng: () => seed("0f1e2d3c4b5a69788796a5b4c3d2e1f0"),
       doc,
@@ -383,7 +326,7 @@ describe("backup and restore errors keep their reason", () => {
         throw screensError(409, need);
       },
     };
-    const e = await archive.startServerBackup({ client, umk: seed(B.umkSeedHex), passcode: B.passcode, argonParams: { m: 64, t: 1, p: 1 } }).catch((x: unknown) => x);
+    const e = await archive.startServerBackup({ client, umk: seed("16".repeat(32)), passcode: B.passcode }).catch((x: unknown) => x);
     expect(archive.archiveErrorText(e)).toBe(`T${need.slice(1)}.`);
   });
 
@@ -400,7 +343,13 @@ describe("backup and restore errors keep their reason", () => {
   });
 
   it("shows a wrong passcode as such", async () => {
-    const e = await fmt.openWithPasscode(fmt.parseBackupFile(B.file), B.wrongPasscode).catch((x: unknown) => x);
+    const ids = { accountId: "ab".repeat(16), serverId: "51".repeat(32), archiveId: "00112233445566778899aabbccddeeff" };
+    const ck = seed("5a".repeat(32));
+    const slot = await v3.wrapPasscodeSlotV3(ids.archiveId, ck, B.passcode, seed("10".repeat(16)), seed("20".repeat(12)), { m: 64, t: 1, p: 1 });
+    const body = { createdAt: 1792000000000, server: { name: "home", domain: "home.harry.flagship.services", bootUnlockMode: "approve", diskEncryption: "luks" }, apps: [], left: [], includes: [], excludes: [], data: { fileName: "x.flagship-data", bytes: 100, sha256: "ab".repeat(32), frameBytes: 1048576 } };
+    const file = v3.sealBackupFileV3({ ...ids, contentKey: ck, slots: [slot], body, nonce: seed("30".repeat(12)) });
+    expect(hex((await fmt.openWithPasscode(fmt.parseBackupFile(v3.serializeBackupFileV3(file)), B.passcode)).contentKey)).toBe(hex(ck));
+    const e = await fmt.openWithPasscode(fmt.parseBackupFile(v3.serializeBackupFileV3(file)), B.wrongPasscode).catch((x: unknown) => x);
     expect(archive.archiveErrorText(e)).toBe("That passcode doesn't open this backup.");
   });
 

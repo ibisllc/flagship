@@ -25,7 +25,7 @@ async function answerEntitlement(acct: Account, fqdn: string, stkHex: string, re
     serviceEntitlementSig: null,
   };
   const r = await postJson(`https://${CONTROL}/api/secret-response`, {
-    ...mailboxAuth(acct),
+    ...(await mailboxAuth(acct)),
     response: { serverDomain: fqdn, requestNonceHex, purpose: "entitlement", sealed: Buffer.from(JSON.stringify(carrier)).toString("hex"), issuedAt: Date.now() },
   });
   assert(r.status === 200, `secret-response ${r.status}: ${short(r.text)}`);
@@ -54,7 +54,7 @@ export const firstContact: Group = {
       req = await until("the entitlement request", 25 * 60_000, async () => {
         // The phone's own listing (owner mailbox auth) carries the box's device-info hint; the per-user read-token
         // listing leaves it out.
-        const r = await postJson(`https://${CONTROL}/api/secret-requests`, mailboxAuth(A));
+        const r = await postJson(`https://${CONTROL}/api/secret-requests`, (await mailboxAuth(A)));
         const hit = ((r.json?.requests ?? []) as Req[]).find((x) => x.serverDomain === b.fqdn && x.purpose === "entitlement");
         if (hit) return hit;
         const pod = (await pods(A.username)).find((p) => p.serverDomain === b.fqdn);

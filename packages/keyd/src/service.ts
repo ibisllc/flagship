@@ -142,8 +142,6 @@ export interface KeydServiceInit {
   ceremony?: { token: Uint8Array; notAfter: number } | null;
   /** Where the box's `policy.json` lives, so an owner-signed move to another name can be kept. */
   policyPath?: string;
-  /** Where the server-archive account keys an admin device deposited are kept (`archive-keks.json`); absent keeps them in memory. */
-  archivePoolPath?: string;
   /** Where keyd keeps the owner's revocations and rank orders it was handed (`revocations.json`); absent keeps them in memory. */
   revocationsPath?: string;
   /**
@@ -255,7 +253,7 @@ export class KeydService {
     this.#ceremony = init.ceremony && init.ceremony.token.length === 32 ? { token: init.ceremony.token.slice(), notAfter: init.ceremony.notAfter } : null;
     this.#policyPath = init.policyPath ?? null;
     this.#now = init.now ?? Date.now;
-    this.#archive = new ArchiveKeys(init.archivePoolPath ?? null, this.#now);
+    this.#archive = new ArchiveKeys(() => this.#kemSeedOrThrow(), this.#now);
     this.#revocationsPath = init.revocationsPath ?? null;
     this.#held = loadHeld(this.#revocationsPath);
     this.#caKeysPath = init.caKeysPath ?? null;
@@ -1071,10 +1069,10 @@ export class KeydService {
         });
         return { result: { version: adopted.version } };
       }
-      case "archive.pool.add":
-      case "archive.pool.list":
       case "archive.create":
+      case "archive.passcodeSlot":
       case "archive.import":
+      case "archive.restoreOpen":
       case "archive.sealFrame":
       case "archive.openFrame":
       case "archive.sealBody":

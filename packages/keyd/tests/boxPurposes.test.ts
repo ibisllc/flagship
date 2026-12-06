@@ -85,6 +85,13 @@ const JOIN_BOX_PURPOSES = new Set(["flagship/server-join/v1"]);
 const RECEIVE_KEY_BOX_PURPOSES = new Set(["flagship/box-kem-binding/v1"]);
 
 /**
+ * A saved backup's rewrapped account wrap (packages/server-daemon/src/serverArchive/service.ts): the box signs
+ * archiveRewrapStatement (packages/protocol/src/umkRotation.ts) through the service's `signAsBox` callback, which this
+ * scan cannot follow; packages/server-daemon/tests/serverArchive/service.test.ts signs one through keyd's policy.
+ */
+const ARCHIVE_REWRAP_BOX_PURPOSES = new Set(["flagship/archive-rewrap/v1"]);
+
+/**
  * Canonical bytes the box only hashes into a message it signs under another tag, never signs on their own: the
  * punch offer's SHA-256 is the last field of the app-copy fetch envelope (appCopy/wire.ts), so keyd sees
  * flagship/app-copy-fetch/v1. The scan follows the digest helper into the offer's builder and reads its tag.
@@ -124,7 +131,7 @@ describe("box signing purposes", () => {
   });
 
   it("lists nothing the box does not sign", () => {
-    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t) && !RECEIVE_KEY_BOX_PURPOSES.has(t) && !JOIN_BOX_PURPOSES.has(t));
+    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t) && !RECEIVE_KEY_BOX_PURPOSES.has(t) && !JOIN_BOX_PURPOSES.has(t) && !ARCHIVE_REWRAP_BOX_PURPOSES.has(t));
     expect(idle).toEqual([]);
     for (const t of NOT_BOX_PURPOSES) expect(BOX_SIGN_PURPOSES.has(t), t).toBe(false);
   });

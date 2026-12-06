@@ -12,20 +12,15 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signDeviceEndpointClaim, signUpdateOrder, type UpdateOrder } from "@flagship/protocol";
+import { signUpdateOrder, type UpdateOrder } from "@flagship/protocol";
+import { mailboxReadToken } from "../readToken.js";
 import { pair, type Account } from "../lib/fleet.js";
 import { CONTROL, SkipError, assert, http, postJson, short, sleep } from "../lib/harness.js";
 import type { Group } from "./types.js";
 import { journal } from "./release03/util.js";
 
-export function mailboxAuth(acct: Account): { auth: Record<string, unknown>; authSignature: string } {
-  const issuedAt = Date.now();
-  const nonce = new Uint8Array(randomBytes(32));
-  const claim = { username: acct.username, endpointLabel: "webapp", phoneIrkPub: acct.keys.irk.publicKey, issuedAt, expiresAt: issuedAt + 120_000, nonce };
-  return {
-    auth: { ...claim, phoneIrkPub: bytesToHex(claim.phoneIrkPub), nonce: bytesToHex(nonce) },
-    authSignature: bytesToHex(signDeviceEndpointClaim(claim, acct.keys.irk)),
-  };
+export async function mailboxAuth(acct: Account): Promise<{ readToken: string }> {
+  return { readToken: await mailboxReadToken(CONTROL, acct.username, acct.keys.irk) };
 }
 
 /**
@@ -134,9 +129,9 @@ export const update: Group = {
     });
     if (!found) return;
     const order: UpdateOrder = { serverDomain: b.fqdn, targetCommit: target, fromCommit: current, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-    const deposit = (signer = acct.keys.adminRoot) =>
+    const deposit = async (signer = acct.keys.adminRoot) =>
       postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/update`, {
-        ...mailboxAuth(acct),
+        ...(await mailboxAuth(acct)),
         deposit: { serverDomain: b.fqdn, requestNonceHex: randomBytes(32).toString("hex") },
         order,
         signature: bytesToHex(signUpdateOrder(order, signer)),

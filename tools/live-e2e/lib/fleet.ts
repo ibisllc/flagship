@@ -43,7 +43,7 @@ import {
   type PhoneOrder,
 } from "@flagship/protocol";
 import { accountReadHeaders } from "../readToken.js";
-import { reserveServer } from "./accountHistory.js";
+import { readWithCredential, reserveServer } from "./accountHistory.js";
 import { ADMIN, CONTROL, KEK, SERVICES, adminHeaders, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
 export interface Box {
@@ -82,6 +82,7 @@ export class Account {
   readonly boxes: Box[] = [];
   /** A demo account derives its keys from the KEK; a real one (`demo: false`) holds random keys and needs read tokens. */
   constructor(readonly username: string, keys?: DemoKeys, readonly demo = true) {
+    readWithCredential(this);
     if (keys) {
       this.keys = keys;
       return;

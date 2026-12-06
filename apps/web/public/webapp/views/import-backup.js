@@ -15,7 +15,8 @@ import { boxClient } from "../lib/api.js";
 import { serverFqdn } from "../lib/apex.js";
 import { loadAccountPods, podFqdn, accountPods, isPodOnline } from "../lib/appPlacement.js";
 import { podShortName } from "../lib/podSwitcher.js";
-import { deriveServerArchiveKeyFromSeed, retiredUmksFor } from "../keystore.js";
+import { retiredUmksFor } from "../keystore.js";
+import { getActiveProfile } from "../lib/profiles.js";
 import { depositSwkIfNeeded } from "../lib/swkDeposit.js";
 import { depositCgkIfNeeded } from "../lib/cgkDeposit.js";
 import { depositPairingIfNeeded } from "../lib/pairingDeposit.js";
@@ -435,7 +436,7 @@ export async function openImportBackup({ targetFqdn = null, file = null, padded 
 
   async function openBackup() {
     if (!state.parsed || state.opened) return;
-    state.opened = await openWithAccountKeys(state.parsed, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
+    state.opened = openWithAccountKeys(state.parsed, [session.umk, ...retiredUmksFor(session.umk)], getActiveProfile()?.accountId);
     if (!state.opened) {
       show(ui.passEl);
       ui.passInput.focus();
@@ -763,7 +764,7 @@ export async function openRestoreFromPeers() {
       state.lost = lost;
       state.root = await describePeerRoot({ client: helper ? boxClient(helper) : null, umkSeed: session.umk, retiredUmks: retiredUmksFor(session.umk), serverId: lost });
       const file = parseBackupFile(state.root.archive.backupFile);
-      state.opened = await openWithAccountKeys(file, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
+      state.opened = openWithAccountKeys(file, [session.umk, ...retiredUmksFor(session.umk)], getActiveProfile()?.accountId);
       if (!state.opened) throw userError(tr("This backup can't be opened with this account's key."));
       const a = state.root.archive;
       const d = state.opened.body.data;

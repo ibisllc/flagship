@@ -18,25 +18,23 @@ import {
   checkRescueHello,
   rescueHelloFromBody,
   deriveIRK,
+  accountBackupRecipient,
   ed,
+  openBackupWithPasscodeV3,
+  openBackupWithUmk,
+  parseBackupFileV3,
   unwrapAccountFromKeyfile,
   wrapAccountToKeyfile,
   wrapUmkToKeyfile,
-  deriveServerArchiveKey,
   deriveSTK,
   deriveSWK,
-  openBackupWithAccountKey,
-  openBackupWithPasscode,
   parseBackupBundleHeader,
-  parseBackupFile,
   signAdminRootRotation,
   signDeviceCapabilityGrant,
   signInstallService,
   signRescueSession,
   signRevokeDeviceCapabilityGrant,
   verifyInstallService,
-  wrapAccountSlot,
-  wrapPasscodeSlot,
   type DeviceCapabilityGrant,
   type Keypair,
   type RescueExchange,
@@ -67,6 +65,7 @@ import type { PhoneAlert } from "../src/phoneAlerts.js";
 import { FilePairedSessionStore } from "../src/pairedSessionStore.js";
 import { buildRescue, RESCUE_SESSION_TTL_MS } from "../src/rescue/rescue.js";
 import { buildServerArchiveService } from "../src/serverArchive/service.js";
+import { RestoreAuthorizations } from "../src/serverArchive/restoreAuth.js";
 import { AppCopyOps } from "../src/appCopy/ops.js";
 import { DataProvisioner, InMemoryFilesAdmin, InMemoryPostgresAdmin } from "../src/dataLayer/index.js";
 import { ServicePlatform } from "../src/servicePlatform.js";
@@ -89,11 +88,9 @@ const stk = deriveSTK(deriveSWK(UMK, FQDN));
 const box = testCustodian({ identityPriv: stk.privateKey, swk: new Uint8Array(32).fill(4), cgk: new Uint8Array(32).fill(5) });
 const PASSCODE = "k7qm-2xhd-9twp-4frn-6cyb";
 const ARCHIVE_ID = "00112233445566778899aabbccddeeff";
-const CONTENT_KEY = Buffer.alloc(32, 0x5a);
-const slots = () => [
-  wrapPasscodeSlot(ARCHIVE_ID, CONTENT_KEY, PASSCODE, new Uint8Array(16).fill(1), new Uint8Array(12).fill(2), { m: 64, t: 1, p: 1 }),
-  wrapAccountSlot(ARCHIVE_ID, CONTENT_KEY, deriveServerArchiveKey(UMK, ARCHIVE_ID), new Uint8Array(12).fill(3)),
-];
+const ACCOUNT_ID = "ab".repeat(16);
+const SERVER_ID = "51".repeat(32);
+const ACCOUNT_REC = accountBackupRecipient(UMK.seed);
 const MANIFEST = {
   schema_version: 1,
   name: "notes",
@@ -157,6 +154,10 @@ async function archiveService(dir: string, onExport?: (e: { stage: "downloaded" 
     },
     note: (kind, _d, ok = true) => void events.push({ kind, ok }),
     ...(onExport ? { onExport } : {}),
+    wraps: async () => ({ accountId: ACCOUNT_ID, serverId: SERVER_ID, recipients: [{ role: "account" as const, recipientId: ACCOUNT_REC.keyId, pub: ACCOUNT_REC.xwingPub }] }),
+    restoreIds: () => ({ serverId: SERVER_ID, accountId: ACCOUNT_ID }),
+    restoreAuth: new RestoreAuthorizations(),
+    boxKemSeed: () => new Uint8Array(32).fill(0x71),
     freeBytes: async () => 1e12,
   });
   return { svc, platform, events };
@@ -356,7 +357,7 @@ async function openSession(port: number, signer: Keypair, over: { mutate?: (o: R
 const auth = (token: string) => ({ "x-flagship-rescue": token });
 
 async function backUpAndDownload(port: number, token: string): Promise<Buffer> {
-  const start = await request(port, "POST", "/api/rescue/archive/start", { headers: auth(token), body: { archiveId: ARCHIVE_ID, key: CONTENT_KEY.toString("hex"), slots: slots() } });
+  const start = await request(port, "POST", "/api/rescue/archive/start", { headers: auth(token), body: { archiveId: ARCHIVE_ID, passcode: PASSCODE } });
   expect(start.status).toBe(202);
   let state = "building";
   for (let i = 0; i < 200 && state === "building"; i++) {
@@ -406,12 +407,12 @@ describe("rescue session with .com unreachable", () => {
 
     const file = await backUpAndDownload(rig.port, token);
     const head = parseBackupBundleHeader(file.subarray(0, 16), file.length);
-    const backup = parseBackupFile(file.subarray(head.metaOffset, head.dataOffset).toString("utf8"));
+    const backup = parseBackupFileV3(file.subarray(head.metaOffset, head.dataOffset).toString("utf8"));
     // A stranger's account opens it with the passcode alone.
-    const viaPass = openBackupWithPasscode(backup, PASSCODE);
+    const viaPass = openBackupWithPasscodeV3(backup, PASSCODE);
     expect(viaPass.body).toMatchObject({ server: { domain: FQDN }, apps: [{ serviceId: SERVICE, name: "notes" }] });
     expect(viaPass.body.data.bytes).toBe(head.dataLength);
-    expect(openBackupWithAccountKey(backup, deriveServerArchiveKey(UMK, ARCHIVE_ID))!.body).toEqual(viaPass.body);
+    expect(openBackupWithUmk(backup, UMK.seed, { accountId: ACCOUNT_ID, serverId: SERVER_ID }).body).toEqual(viaPass.body);
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(rig.notes.map((n) => n.kind)).toEqual(["server.rescue.opened"]);
@@ -533,7 +534,7 @@ describe("rescue session with .com unreachable", () => {
   it("a backup through the rescue route still needs a passcode", async () => {
     rig = await startBox({ adminPinned: true });
     const { token } = await openSession(rig.port, adminRoot);
-    const r = await request(rig.port, "POST", "/api/rescue/archive/start", { headers: auth(token), body: { archiveId: ARCHIVE_ID, key: CONTENT_KEY.toString("hex"), slots: [slots()[1]] } });
+    const r = await request(rig.port, "POST", "/api/rescue/archive/start", { headers: auth(token), body: { archiveId: ARCHIVE_ID } });
     expect(r.status).toBe(400);
     expect(r.json.code).toBe("passcode-required");
   });

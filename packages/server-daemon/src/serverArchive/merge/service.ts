@@ -38,6 +38,7 @@ import { t, languageFor, VARY_LANGUAGE } from "../../i18n/index.js";
 import type { HttpRequest, HttpResponse } from "../../runtime.js";
 import type { ArchiveKeyCustody } from "../archiveKeys.js";
 import { daemonCustody } from "../archiveKeys.js";
+import type { RestoreAuthorizations } from "../restoreAuth.js";
 import { ArchiveError } from "../format.js";
 import { checkArchiveContents, localServiceId, unpackArchive, type ArchiveContents } from "../restore.js";
 import { buildPreview, checkPlan, type BoxAppView, type PreviewApp } from "./preview.js";
@@ -92,6 +93,12 @@ export interface RestoreMergeServiceOptions extends Omit<MergeRunDeps, "note"> {
   /** Whether `bytes` more app data may come onto this server (the backup policy's limit): null, or why not. */
   admitIncoming?: (bytes: number) => string | null;
   keys?: ArchiveKeyCustody;
+  /** This box's own account and server ids (restore envelopes bind them). */
+  restoreIds?: () => { accountId: string; serverId: string } | null;
+  /** The `server.restore` commands the box gate has verified. */
+  restoreAuth?: RestoreAuthorizations;
+  /** The receive key seed for a classic box without keyd. */
+  boxKemSeed?: () => Uint8Array;
   note: (kind: string, detail: string, ok?: boolean, params?: ActivityParams) => void;
 }
 
@@ -111,7 +118,14 @@ interface StageState {
 export function buildRestoreMergeService(opts: RestoreMergeServiceOptions) {
   const now = opts.now ?? (() => Date.now());
   const log = opts.log ?? (() => {});
-  const custody = opts.keys ?? daemonCustody;
+  const custody =
+    opts.keys ??
+    daemonCustody(
+      opts.boxKemSeed ??
+        (() => {
+          throw new ArchiveError("this server holds no receive key");
+        }),
+    );
   let stage: StageState | null = null;
   let contents: ArchiveContents | null = null;
   let preview: PreviewApp[] | null = null;
@@ -252,15 +266,25 @@ export function buildRestoreMergeService(opts: RestoreMergeServiceOptions) {
 
   async function postCommit(req: HttpRequest): Promise<HttpResponse> {
     if (!stage || stage.state !== "ready") return refuse(req, 409, "not-ready", (lang) => t(lang, "Send the whole backup file first."));
-    const b = await parseBody<{ key?: unknown }>(req);
-    if (typeof b?.key !== "string" || !/^[0-9a-f]{64}$/.test(b.key)) return refuse(req, 400, "bad-key", (lang) => t(lang, "That backup key can't be read."));
+    const b = await parseBody<{ envelope?: unknown }>(req);
+    if (typeof b?.envelope !== "string" || !/^[0-9a-f]{2,16384}$/.test(b.envelope)) return refuse(req, 400, "bad-key", (lang) => t(lang, "That backup key can't be read."));
     if (checking) return refuse(req, 409, "checking", (lang) => t(lang, "The backup is already being checked."));
     const s = stage;
+    const me = opts.restoreIds?.();
+    if (!me) return json(503, { error: "this server does not know its own identity yet", code: "keys" });
+    const envDigest = createHash("sha256").update(Buffer.from(b.envelope, "hex")).digest("hex");
+    const auth = opts.restoreAuth?.take(s.order.archiveId, s.order.sha256, envDigest) ?? null;
+    if (!auth) return json(403, { error: "no restore was authorized for this backup and key", code: "restore-not-authorized" });
     let key;
     try {
-      key = await custody.importKey(s.order.archiveId, Buffer.from(b.key, "hex"));
+      const opened = await custody.restoreOpen({ archiveId: s.order.archiveId, ...me }, { archiveDigest: s.order.sha256, keyEnvelopeDigest: envDigest, envelope: b.envelope });
+      if (opened.senderId !== auth.signer) {
+        void opened.cipher.close();
+        return json(403, { error: "the restore key was not sealed by the device that authorized the restore", code: "restore-mismatch" });
+      }
+      key = opened.cipher;
     } catch (e) {
-      return json(503, { error: (e as Error).message, code: "keys" });
+      return json(403, { error: (e as Error).message, code: "restore-mismatch" });
     }
     checking = true;
     s.state = "checking";

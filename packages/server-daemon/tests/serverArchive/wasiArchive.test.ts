@@ -11,10 +11,12 @@ import { Readable } from "node:stream";
 import tar from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sealDataFile } from "../../src/serverArchive/format.js";
+import { localCipher } from "../../src/serverArchive/archiveKeys.js";
 import { checkArchiveContents } from "../../src/serverArchive/restore.js";
 
-const KEY = Buffer.alloc(32, 7);
-const ID = "arch-wasi";
+const KEY_BYTES = Buffer.alloc(32, 7);
+const ID = "a2".repeat(16);
+const KEY = localCipher(KEY_BYTES, { archiveId: ID, serverId: "51".repeat(32), accountId: "ab".repeat(16) });
 const MODULE = readFileSync(resolve(__dirname, "../../../../rust/crates/flagship-wasi/tests/fixtures/sdk-wasi-fixture.wasm"));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const DIGEST = `sha256:${sha(MODULE)}`;
