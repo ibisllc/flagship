@@ -63,3 +63,9 @@ export async function accountReadHeaders(
   cache.set(key, { token: body.token, expiresAt: body.expiresAt });
   return { authorization: `Bearer ${body.token}` };
 }
+
+/** The credential read token `.com`'s phone mailbox lanes take in a body's `readToken` (secretMailbox.ts authPhoneMailbox). */
+export async function mailboxReadToken(control: string, username: string, irk: Keypair): Promise<string> {
+  const h = await accountReadHeaders(control, username, irk);
+  return h.authorization!.slice("Bearer ".length);
+}

@@ -5,8 +5,8 @@
 // restarts once it has the key. The CGK is hybrid-sealed to the box's X-Wing
 // receive key (pq-suites.md §23), verified under the box's STK binding first.
 import { randomBytes } from "node:crypto";
-import { bytesToHex } from "@noble/hashes/utils";
-import { buildCgkDelivery, cgkDeliveryToCarrierHex, deriveCGK, signDeviceEndpointClaim, verifyBoxKemBinding, verifyPqKeyBinding } from "@flagship/protocol";
+import { buildCgkDelivery, cgkDeliveryToCarrierHex, deriveCGK, verifyBoxKemBinding, verifyPqKeyBinding } from "@flagship/protocol";
+import { mailboxReadToken } from "../readToken.js";
 import { pods, type Account, type Box } from "./fleet.js";
 import { CONTROL, SERVICES, assert, postJson, short, sleep, tryHttp } from "./harness.js";
 
@@ -39,11 +39,8 @@ export async function depositCgk(A: Account, boxes: Box[]): Promise<void> {
       irk: A.keys.irk,
       issuedAt: now,
     });
-    const nonce = randomBytes(32);
-    const auth = { username: A.username, endpointLabel: "device", phoneIrkPub: A.keys.irk.publicKey, issuedAt: now, expiresAt: now + 120_000, nonce };
     const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/cgk-deposit`, {
-      auth: { ...auth, phoneIrkPub: bytesToHex(auth.phoneIrkPub), nonce: bytesToHex(nonce) },
-      authSignature: bytesToHex(signDeviceEndpointClaim(auth, A.keys.irk)),
+      readToken: await mailboxReadToken(CONTROL, A.username, A.keys.irk),
       deposit: {
         serverDomain: b.fqdn,
         requestNonceHex: randomBytes(32).toString("hex"),

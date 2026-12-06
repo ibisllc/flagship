@@ -121,9 +121,9 @@ export const adversarial: Group = {
 
       await rec.check("AT-LIVE-03 update order deposit (.com /api/server/<box>/update): another account's admin root, another account's mailbox, a forged signature are refused — catches a cross-account or forged update reaching the lane", async () => {
         const order: UpdateOrder = { serverDomain: fqdn, targetCommit: randomBytes(20).toString("hex"), fromCommit: randomBytes(20).toString("hex"), nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-        const deposit = (who: Account, signature: string) =>
+        const deposit = async (who: Account, signature: string) =>
           postJson(`https://${CONTROL}/api/server/${encodeURIComponent(fqdn)}/update`, {
-            ...mailboxAuth(who),
+            ...(await mailboxAuth(who)),
             deposit: { serverDomain: fqdn, requestNonceHex: randomBytes(32).toString("hex") },
             order,
             signature,
@@ -472,8 +472,8 @@ export const adversarial: Group = {
         const signature = hex(signUpdateOrder(order, adminRoot));
         // Strict from genesis (B-1): the honest order carries the admin root's hybrid half, or the box never admits it.
         const pq = await depositPq(A, canonicalUpdateOrder(order));
-        const deposit = () =>
-          postJson(`https://${CONTROL}/api/server/${encodeURIComponent(fqdn)}/update`, { ...mailboxAuth(A), deposit: { serverDomain: fqdn, requestNonceHex: randomBytes(32).toString("hex") }, order, signature, ...pq });
+        const deposit = async () =>
+          postJson(`https://${CONTROL}/api/server/${encodeURIComponent(fqdn)}/update`, { ...(await mailboxAuth(A)), deposit: { serverDomain: fqdn, requestNonceHex: randomBytes(32).toString("hex") }, order, signature, ...pq });
         const d1 = await deposit();
         assert(d1.status === 200, `first deposit ${d1.status}: ${short(d1.text)}`);
         const t8 = order.targetCommit.slice(0, 8);

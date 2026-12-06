@@ -17,7 +17,6 @@ import {
   parseBackupFile,
   sealForEd25519Recipient,
   signArchiveDownloadApproval,
-  signDeviceEndpointClaim,
   signPhoneOrder,
   signServerRestoreOrder,
   wrapAccountSlot,
@@ -26,6 +25,7 @@ import {
   type PhoneOrder,
   type ServerRestoreOrder,
 } from "@flagship/protocol";
+import { mailboxReadToken } from "../readToken.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { BUNDLE_MAGIC, splitBundle } from "../lib/bundle.js";
@@ -153,11 +153,8 @@ export const archive: Group = {
       const restore: ServerRestoreOrder = { serverDomain: dst.fqdn, archiveId, bytes: m.bytes, sha256: m.sha256, issuedAt: Date.now() };
       pairing.restore = { order: restore, signatureHex: bytesToHex(signServerRestoreOrder(restore, A.keys.adminRoot)) };
       const issuedAt = Date.now();
-      const nonce = new Uint8Array(randomBytes(32));
-      const claim = { username: A.username, endpointLabel: "device", phoneIrkPub: A.keys.irk.publicKey, issuedAt, expiresAt: issuedAt + 120_000, nonce };
       const d = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(dst.fqdn)}/pairing-deposit`, {
-        auth: { ...claim, phoneIrkPub: bytesToHex(claim.phoneIrkPub), nonce: bytesToHex(nonce) },
-        authSignature: bytesToHex(signDeviceEndpointClaim(claim, A.keys.irk)),
+        readToken: await mailboxReadToken(CONTROL, A.username, A.keys.irk),
         deposit: {
           serverDomain: dst.fqdn,
           requestNonceHex: randomBytes(32).toString("hex"),

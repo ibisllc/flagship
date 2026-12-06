@@ -8,13 +8,13 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import {
   pairingOrderToJson,
   sealForEd25519Recipient,
-  signDeviceEndpointClaim,
   signPhoneOrder,
   signServerRestoreOrder,
   type PhoneOrder,
   type ServerRestoreOrder,
 } from "@flagship/protocol";
 import { pods, type Account, type Box } from "./fleet.js";
+import { mailboxReadToken } from "../readToken.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
 export const RESTORE_CHUNK = 4 * 1024 * 1024;
@@ -29,11 +29,8 @@ export async function armRestore(acct: Account, dst: Box, meta: { archiveId: str
   const restore: ServerRestoreOrder = { serverDomain: dst.fqdn, ...meta, issuedAt: Date.now() };
   pairing.restore = { order: restore, signatureHex: bytesToHex(signServerRestoreOrder(restore, acct.keys.adminRoot)) };
   const issuedAt = Date.now();
-  const nonce = new Uint8Array(randomBytes(32));
-  const claim = { username: acct.username, endpointLabel: "device", phoneIrkPub: acct.keys.irk.publicKey, issuedAt, expiresAt: issuedAt + 120_000, nonce };
   const d = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(dst.fqdn)}/pairing-deposit`, {
-    auth: { ...claim, phoneIrkPub: bytesToHex(claim.phoneIrkPub), nonce: bytesToHex(nonce) },
-    authSignature: bytesToHex(signDeviceEndpointClaim(claim, acct.keys.irk)),
+    readToken: await mailboxReadToken(CONTROL, acct.username, acct.keys.irk),
     deposit: {
       serverDomain: dst.fqdn,
       requestNonceHex: randomBytes(32).toString("hex"),

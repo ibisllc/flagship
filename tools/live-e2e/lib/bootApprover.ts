@@ -33,14 +33,13 @@ import {
   signAutoUnlockLeaseV2,
   signBootAuth,
   signBootSuspension,
-  signDeviceEndpointClaim,
   signRootEntitlement,
   verifySecretRequest,
   hybridSign,
   type RootEntitlement,
   type SecretPurpose,
 } from "@flagship/protocol";
-import { accountReadHeaders } from "../readToken.js";
+import { accountReadHeaders, mailboxReadToken } from "../readToken.js";
 import { bindingWire, boxBinding, hybridKeyFor, type HybridKey } from "./pqPhone.js";
 import type { Account } from "./fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
@@ -58,14 +57,9 @@ export interface PendingBootRequest {
   pq?: unknown;
 }
 
-/** The IRK-signed DeviceEndpointClaim `.com`'s mailbox lanes take (`auth` + `authSignature`). */
-export function mailboxClaim(acct: Account, now = Date.now()): { auth: Record<string, unknown>; authSignature: string } {
-  const nonce = new Uint8Array(randomBytes(32));
-  const claim = { username: acct.username, endpointLabel: "device", phoneIrkPub: acct.keys.irk.publicKey, issuedAt: now, expiresAt: now + 120_000, nonce };
-  return {
-    auth: { ...claim, phoneIrkPub: bytesToHex(claim.phoneIrkPub), nonce: bytesToHex(nonce) },
-    authSignature: bytesToHex(signDeviceEndpointClaim(claim, acct.keys.irk)),
-  };
+/** The credential read token `.com`'s mailbox lanes take (`readToken`). */
+export async function mailboxClaim(acct: Account): Promise<{ readToken: string }> {
+  return { readToken: await mailboxReadToken(CONTROL, acct.username, acct.keys.irk) };
 }
 
 /** Whether a pending request is signed by the key it names (the webapp's step 2). */
@@ -268,7 +262,7 @@ export class BootApprover {
   }
 
   async tick(): Promise<void> {
-    const r = await postJson(`https://${CONTROL}/api/secret-requests`, mailboxClaim(this.acct), {}, 20_000);
+    const r = await postJson(`https://${CONTROL}/api/secret-requests`, (await mailboxClaim(this.acct)), {}, 20_000);
     if (r.status !== 200) throw new Error(`secret-requests ${r.status}: ${short(r.text)}`);
     for (const req of (r.json?.requests ?? []) as PendingBootRequest[]) {
       if (String(req.serverDomain).toLowerCase() !== this.serverDomain) continue;
@@ -367,7 +361,7 @@ export class BootApprover {
     const row = ((pods.json?.pods ?? []) as Array<{ serverDomain?: string; identityPubKey?: string }>).find((p) => p.serverDomain === this.serverDomain);
     if (!row?.identityPubKey) return; // not registered yet; the box asks for its entitlement itself
     const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(this.serverDomain)}/entitlement-deposit`, {
-      ...mailboxClaim(this.acct),
+      ...(await mailboxClaim(this.acct)),
       deposit: {
         serverDomain: this.serverDomain,
         requestNonceHex: randomBytes(32).toString("hex"),

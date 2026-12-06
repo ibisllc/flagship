@@ -95,7 +95,7 @@ export const updateRollback: Group = {
       const order: UpdateOrder = { serverDomain: b.fqdn, targetCommit: drill, fromCommit: before, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
       const ordered = await rec.check(".com accepts the admin-root-signed order to the drill release", async () => {
         const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/update`, {
-          ...mailboxAuth(acct),
+          ...(await mailboxAuth(acct)),
           deposit: { serverDomain: b.fqdn, requestNonceHex: randomBytes(32).toString("hex") },
           order,
           signature: bytesToHex(signUpdateOrder(order, acct.keys.adminRoot)),
