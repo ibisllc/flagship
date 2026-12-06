@@ -87,6 +87,7 @@ export function optionsFromRecipeJson(recipeJson: string, burn: EngineBurnOption
     ...(siblings.offlineSecrets ? { offlineSecrets: siblings.offlineSecrets } : {}),
     ...(siblings.debugGrant ? { debugGrant: siblings.debugGrant } : {}),
     ...(siblings.enrollmentKeyHex ? { enrollmentKeyHex: siblings.enrollmentKeyHex } : {}),
+    ...(siblings.authPin ? { authPin: siblings.authPin } : {}),
     ...readProxySiblings(parsed),
     ...(burn.encryptRoot !== undefined ? { encryptRoot: burn.encryptRoot } : {}),
     ...(burn.wifiSSID ? { wifiSSID: burn.wifiSSID } : {}),
@@ -98,7 +99,7 @@ export function optionsFromRecipeJson(recipeJson: string, burn: EngineBurnOption
   };
 }
 
-function readSiblings(parsed: Record<string, unknown>): Pick<LoadedBlob, "pairingOrder" | "swkHex" | "offlineSecrets" | "debugGrant" | "enrollmentKeyHex"> {
+function readSiblings(parsed: Record<string, unknown>): Pick<LoadedBlob, "pairingOrder" | "swkHex" | "offlineSecrets" | "debugGrant" | "enrollmentKeyHex" | "authPin"> {
   const asStr = (v: unknown): string | undefined =>
     typeof v === "string" && v.length > 0 ? v : v && typeof v === "object" ? JSON.stringify(v) : undefined;
   const rawSwk = parsed.swkHex;
@@ -107,6 +108,7 @@ function readSiblings(parsed: Record<string, unknown>): Pick<LoadedBlob, "pairin
     swkHex: typeof rawSwk === "string" && /^[0-9a-f]{64}$/i.test(rawSwk) ? rawSwk.toLowerCase() : undefined,
     offlineSecrets: asStr(parsed.offlineSecrets),
     debugGrant: asStr(parsed.debugGrant),
+    authPin: asStr(parsed.authPin),
     enrollmentKeyHex: typeof parsed.enrollmentKeyHex === "string" && /^[0-9a-f]{64}$/i.test(parsed.enrollmentKeyHex) ? parsed.enrollmentKeyHex.toLowerCase() : undefined,
   };
 }
@@ -149,7 +151,7 @@ export function buildInstallBlobJsonFromRecipe(recipeJson: string): string {
     installBlobToJson(opts.blob, opts.blobSignatureHex, opts.pairingOrder, opts.swkHex, opts.debugGrant, opts.offlineSecrets, opts.enrollmentKeyHex, {
       outboundProxy: opts.outboundProxy,
       outboundProxyCredentials: opts.outboundProxyCredentials,
-    }),
+    }, opts.authPin),
   );
 }
 

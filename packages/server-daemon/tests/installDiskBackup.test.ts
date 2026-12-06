@@ -13,6 +13,7 @@ import {
   parseDiskBackup,
   pqKeyId,
   signDiskBackupManifest,
+  signRecipeAuthPin,
   stateHash,
   verifyBoxReadTokenRequest,
   type AuthHop,
@@ -24,6 +25,7 @@ import { Chain } from "./authState/fixture.js";
 const T0 = Date.UTC(2026, 11, 1);
 const now = T0 + 60 * 60_000;
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+const seeds = (c: { secret: Uint8Array }) => ({ edSeed: c.secret.slice(0, 32), mldsaSeed: c.secret.slice(32) });
 
 function fakeCom(served: AuthHop[]): { fetchImpl: typeof fetch; tokenAsked: () => number } {
   let asked = 0;
@@ -66,6 +68,12 @@ function opts(chain: Chain, served: AuthHop[], pin: { headVersion?: number; head
       username: "alice",
       serverDomain: "new.alice.flagship.services",
       pin: { accountId: chain.accountId, genesisHash: chain.genesisHash, ...pin },
+      serial: "fs-order",
+      authPin: signRecipeAuthPin(
+        { v: 1, accountId: chain.accountId, genesisHash: chain.genesisHash, headVersion: 1, headHash: chain.genesisHash,
+          serverDomain: "new.alice.flagship.services", serial: "fs-order", issuedAt: T0 },
+        seeds(chain.admin),
+      ) as unknown,
       stkPub: ed25519.getPublicKey(stkSeed),
       serverId: hex(pqKeyId(0x0002, stkHybrid)),
       signAsBox: (m: Uint8Array) => ed25519.sign(m, stkSeed),
@@ -121,6 +129,20 @@ describe("install-time disk-key backup v3", () => {
     luks.opens = false;
     await expect(sealInstallDiskBackup(o)).rejects.toMatchObject({ code: "luks" });
     expect(com.tokenAsked()).toBe(0);
+  });
+
+  it("refuses a recipe whose account pin no admin device signed for this order (P48)", async () => {
+    const chain = new Chain(T0);
+    const { o } = opts(chain, chain.hops);
+    for (const authPin of [undefined, { ...(o.authPin as object), serial: "another" }]) {
+      await expect(sealInstallDiskBackup({ ...o, authPin })).rejects.toMatchObject({ code: "bad-pin" });
+    }
+    const byMember = signRecipeAuthPin(
+      { v: 1, accountId: chain.accountId, genesisHash: chain.genesisHash, headVersion: 1, headHash: chain.genesisHash,
+        serverDomain: o.serverDomain, serial: o.serial, issuedAt: T0 },
+      seeds(chain.member),
+    );
+    await expect(sealInstallDiskBackup({ ...o, authPin: byMember })).rejects.toMatchObject({ code: "bad-pin" });
   });
 
   it("refuses when .com serves no chain", async () => {

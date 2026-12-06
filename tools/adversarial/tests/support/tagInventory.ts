@@ -120,6 +120,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/boot-reply/v2": "aad hybrid-seal purpose of the boot reply; bootUnlockV2.test.ts",
   "flagship/disk-backup/x-wing/v1": "HKDF info for the account backup recipient's X-Wing seed (not a signature); accountBackupV3Vectors.test.ts pins the derivation (pq-suites.md §31.1)",
   "flagship/disk-backup/v3": "hybrid-seal purpose of the account's disk-key backup; accountBackupV3Vectors.test.ts (another server, another account, an old UMK, a swapped recipient, a tampered copy refused)",
+  "flagship/recipe-auth-pin/v1": "credential signature over the account pin a recipe carries; recipeAuthPin.test.ts (another order, another account, a changed or extended body, an unknown signer refused)",
   "flagship/disk-backup-manifest/v1": "vectors: test-vectors/disk-backup-manifest (signed by another server, another server's copy, a server not in the head, another account, another ciphertext, a stale epoch, a tampered generation or signature, an older generation; .com luksKeys.test.ts refuses a manifest under another STK); keyd box purpose",
   "flagship/disk-backup-pcommit/v1": "hash: the passphrase commitment a disk-backup manifest names (test-vectors/disk-backup-manifest pcommit cases; open-pcommit-mismatch refuses a copy whose plaintext is not the committed P)",
   "flagship/disk-keyslot/v1": "vectors: keyd's STK-signed keyslot report on the heartbeat; .com luksKeys.test.ts refuses another server's STK, another serverId, a tampered generation and another account (keyd box purpose)",

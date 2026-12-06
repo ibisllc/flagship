@@ -25,8 +25,7 @@ import {
   signBoxReadTokenRequest,
   type Bytes,
   type DiskBackupManifestWire,
-  type DiskBackupWire,
-} from "@flagship/protocol";
+  type DiskBackupWire, verifyRecipeAuthPin } from "@flagship/protocol";
 import { BoxAuthStateHolder, type AuthStatePin } from "./authState/holder.js";
 import { HttpAuthStateSource } from "./authState/source.js";
 
@@ -35,6 +34,9 @@ export interface InstallDiskBackupOptions {
   username: string;
   serverDomain: string;
   pin: AuthStatePin;
+  /** The recipe's signed `authPin` and the order it must name (§31.6 [P48]). */
+  authPin: unknown;
+  serial: string;
   stkPub: Bytes;
   /** keyId(0x0002, stkEd ‖ stkMldsa), hex. */
   serverId: string;
@@ -49,7 +51,7 @@ export interface InstallDiskBackupOptions {
 }
 
 export class InstallDiskBackupError extends Error {
-  constructor(readonly code: "luks" | "read-token" | "auth-state" | "behind-recipe" | "bad-recipient", message: string) {
+  constructor(readonly code: "luks" | "read-token" | "auth-state" | "behind-recipe" | "bad-pin" | "bad-recipient", message: string) {
     super(message);
     this.name = "InstallDiskBackupError";
   }
@@ -122,6 +124,10 @@ export async function sealInstallDiskBackup(o: InstallDiskBackupOptions): Promis
     }
     if (!holder.reachedRecipeHead()) {
       throw new InstallDiskBackupError("behind-recipe", "the account's authorization state is older than the recipe's");
+    }
+    const signed = verifyRecipeAuthPin(o.authPin, { serverDomain: o.serverDomain, serial: o.serial }, head, now());
+    if (signed !== "ok") {
+      throw new InstallDiskBackupError("bad-pin", `the recipe's account pin is not signed for this order by an admin device (${signed})`);
     }
     const recipient = { keyId: head.body.accountBackupRecipient.keyId, xwingPub: head.body.accountBackupRecipient.xwingPub };
     try {

@@ -387,6 +387,8 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
         username,
         serverDomain,
         pin,
+        authPin: blob.authPin,
+        serial: String((blob.authCode as { serial?: unknown } | undefined)?.serial ?? ""),
         stkPub,
         serverId,
         signAsBox,
@@ -404,7 +406,7 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
   }
 }
 
-/** The recipe's account pin (§28.5), or null when it carries none. */
+/** The recipe's account pin (§28.5), or null when it carries none. Its signature (`authPin`) is checked on the chain. */
 export function recipeAuthPin(blob: Record<string, unknown>): { accountId: string; genesisHash: string; headVersion?: number; headHash?: string } | null {
   const { accountId, genesisHash, headVersion, headHash } = blob;
   if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return null;

@@ -1723,6 +1723,7 @@ version (`PROFILE_KEY_VERSION`, 1 until then).
 | `flagship/auto-unlock-lease/v4` | hybrid-seal purpose, hybrid-sig purpose | §30.7 |
 | `flagship/disk-backup/x-wing/v1` | HKDF info | §31.1 |
 | `flagship/disk-backup/v3` | hybrid-seal purpose | §31.2 |
+| `flagship/recipe-auth-pin/v1` | credential signature purpose | §31.6 [P48] |
 | `flagship/server-backup-wrap/v3` | hybrid-seal purpose | §31.3 |
 | `flagship/server-backup-data/v3` | HKDF salt | §31.3 |
 | `flagship/recovery-wrap/v4`, `flagship/recovery-record/v4`, `flagship/recovery-argon2/v4`, `flagship/recovery-salt/v4` | recovery escrow | §32.1 |
@@ -3211,6 +3212,14 @@ anything). The chain of trust, end to end:
    admin signature under the head, and the receipt.
 4. The installer pins `genesisHash` and the head; the box registers only if `.com`'s chain reaches that head; the
    first `/boot` projection and the account backup recipient come from that verified head.
+
+**[P48, as built]** The pin travels as the recipe's `authPin` object `{ v: 1, accountId, genesisHash, headVersion,
+headHash, serverDomain, serial, issuedAt, sig }`, signed by the creating phone's admin credential (purpose
+`flagship/recipe-auth-pin/v1` over `canonicalJson` of every member but `sig`, so the reserved join slot can be added as a
+signed member). The engine copies `accountId`, `genesisHash`, `headVersion`, `headHash` and `authPin` into the install
+blob; the bootstrap writes the pin into the box's config; `seal-disk-backup` refuses an install whose `authPin` is not
+this order's, signed by a credential that holds `admin` in the head the box verified from `genesisHash` (a revoked
+creator's recipe fails). The trust anchor is still the channel (steps 2-4); the head receipt is not in the recipe.
 
 The owner's independently authenticated pin is step 1: the device's own chain plus the SAS-compared channel. Peer backups keep PBK; restoring
 from peers needs the UMK (admin phone or recovery surface).

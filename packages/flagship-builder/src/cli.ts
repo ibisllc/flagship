@@ -161,6 +161,7 @@ async function cmdUserData(rest: string[]): Promise<void> {
     offlineSecrets: loaded.offlineSecrets,
     debugGrant: loaded.debugGrant,
     ...(loaded.enrollmentKeyHex ? { enrollmentKeyHex: loaded.enrollmentKeyHex } : {}),
+    ...(loaded.authPin ? { authPin: loaded.authPin } : {}),
     outboundProxy: loaded.outboundProxy,
     outboundProxyCredentials: loaded.outboundProxyCredentials,
     // Dev / e2e diagnosis only (--debug-ssh-key[-file]). The owner's debug
@@ -222,6 +223,7 @@ async function cmdPrepare(rest: string[]): Promise<void> {
     offlineSecrets: loaded.offlineSecrets,
     debugGrant: loaded.debugGrant,
     ...(loaded.enrollmentKeyHex ? { enrollmentKeyHex: loaded.enrollmentKeyHex } : {}),
+    ...(loaded.authPin ? { authPin: loaded.authPin } : {}),
     outboundProxy: loaded.outboundProxy,
     outboundProxyCredentials: loaded.outboundProxyCredentials,
     // Dev / e2e diagnosis only (--debug-ssh-key[-file]). The owner's debug

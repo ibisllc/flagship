@@ -1348,7 +1348,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // the org registration route and writes an org config (orgId + genesis, no IRK).
       // Re-pinned 2026-12-05 (Q01 P17, P23, then P18): step C2 hands keyd the disk passphrase and puts the first boot
       // share on /boot; step B seals the disk-key backup; the initramfs carries the unlock v3 files.
-      "88af5110156df1b4c796e9b9aa5ebc537d59f40c55279efd6b1637ce910a2f73",
+      "977f2e03ec2cbc69fdc8a6115595fcd4575d1938925099007c16d439474c3d03",
     );
   });
 

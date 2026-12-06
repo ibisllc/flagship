@@ -152,6 +152,8 @@ export interface UserDataOptions {
    * sibling like {@link swkHex}; the box removes it after the phone's blessing.
    */
   enrollmentKeyHex?: string;
+  /** The recipe's signed account pin (`authPin`, protocol recipeAuthPin.ts) as its JSON string. */
+  authPin?: string;
   /**
    * Owner debug access (`flagship/debug-access/v2`) as the JSON string
    * `{grant,signatureHex}`: an SSH key and an end time, signed behind Face ID
@@ -245,6 +247,7 @@ export function resolveBootstrapInputs(opts: UserDataOptions): ResolvedBootstrap
           opts.offlineSecrets,
           opts.enrollmentKeyHex,
           { outboundProxy: opts.outboundProxy, outboundProxyCredentials: opts.outboundProxyCredentials },
+          opts.authPin,
         ),
       ),
     ),
@@ -1504,6 +1507,12 @@ ${buildLuksBurnSlotRemovalBlock()}
 `;
 }
 
+/** The pin's account fields, flattened where the bootstrap reads them (`jq .accountId` …), beside the signed pin. */
+function accountPinFields(json: string): Record<string, unknown> {
+  const p = JSON.parse(json) as Record<string, unknown>;
+  return { accountId: p.accountId, genesisHash: p.genesisHash, headVersion: p.headVersion, headHash: p.headHash, authPin: p };
+}
+
 export function installBlobToJson(
   b: InstallBlob,
   blobSignatureHex: string,
@@ -1513,8 +1522,10 @@ export function installBlobToJson(
   offlineSecrets?: string,
   enrollmentKeyHex?: string,
   proxy?: { outboundProxy?: string; outboundProxyCredentials?: string },
+  authPin?: string,
 ): Record<string, unknown> {
   return {
+    ...(authPin ? accountPinFields(authPin) : {}),
     version: b.version,
     serverDomain: b.serverDomain,
     username: b.username,
