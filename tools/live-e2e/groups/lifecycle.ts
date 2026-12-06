@@ -64,8 +64,8 @@ export const lifecycle: Group = {
       const order: ServerDecommission = { podCanonical: b.fqdn, retiredStkPubHex: stk, finalBackup: false, diskDisposition: "wipe-now", backupEpoch: 0, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
       // Strict from genesis (B-1): the admin root's order carries its hybrid half, or the box refuses to wipe.
       const pq = await depositPq(A, canonicalServerDecommission(order));
-      const send = (signer = A.keys.adminRoot) =>
-        postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/decommission`, { ...mailboxAuth(A), order, signature: bytesToHex(signServerDecommission(order, signer)), ...(signer === A.keys.adminRoot ? pq : {}) });
+      const send = async (signer = A.keys.adminRoot) =>
+        postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/decommission`, { ...(await mailboxAuth(A)), order, signature: bytesToHex(signServerDecommission(order, signer)), ...(signer === A.keys.adminRoot ? pq : {}) });
       const byIrk = await send(A.keys.irk);
       assert(byIrk.status === 403, `IRK-signed order ${byIrk.status}: ${short(byIrk.text)}`);
       const r = await send();

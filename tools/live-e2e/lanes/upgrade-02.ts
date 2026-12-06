@@ -270,7 +270,7 @@ async function boxLane(rec: Recorder, dir: string, cleanup: Cleanup): Promise<vo
   await rec.check("an admin-root-signed update order to main's head is accepted by .com (the box may also move by itself at first boot)", async () => {
     const order: UpdateOrder = { serverDomain: b.fqdn, targetCommit: target, fromCommit: from, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
     const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/update`, {
-      ...mailboxAuth(acct),
+      ...(await mailboxAuth(acct)),
       deposit: { serverDomain: b.fqdn, requestNonceHex: randomBytes(32).toString("hex") },
       order,
       signature: bytesToHex(signUpdateOrder(order, acct.keys.adminRoot)),

@@ -225,7 +225,7 @@ async function lane(rec: Recorder): Promise<void> {
       assert(/^[0-9a-f]{40}$/.test(target) && target !== current, `nothing newer than ${current.slice(0, 8)}: ${short(u.json?.releases, 200)}`);
       const order: UpdateOrder = { serverDomain: b.fqdn, targetCommit: target, fromCommit: current, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
       const dep = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/update`, {
-        ...mailboxAuth(a),
+        ...(await mailboxAuth(a)),
         deposit: { serverDomain: b.fqdn, requestNonceHex: randomBytes(32).toString("hex") },
         order,
         signature: bytesToHex(signUpdateOrder(order, a.keys.adminRoot)),

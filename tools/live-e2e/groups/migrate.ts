@@ -65,7 +65,7 @@ async function waitPhase(fqdn: string, want: RegExp, minutes: number, log: (s: s
 export async function answerEntitlement(acct: Account, fqdn: string, stkHex: string, minutes: number): Promise<string> {
   const deadline = Date.now() + minutes * 60_000;
   while (Date.now() < deadline) {
-    const list = await postJson(`https://${CONTROL}/api/secret-requests`, mailboxAuth(acct));
+    const list = await postJson(`https://${CONTROL}/api/secret-requests`, (await mailboxAuth(acct)));
     const req = (list.json?.requests ?? []).find((r: { serverDomain: string; purpose: string }) => r.serverDomain === fqdn && r.purpose === "entitlement");
     if (req) {
       assert(String(req.stkPub).toLowerCase() === stkHex, `the request's STK ${req.stkPub} is not the new box's ${stkHex}`);
@@ -77,7 +77,7 @@ export async function answerEntitlement(acct: Account, fqdn: string, stkHex: str
         serviceEntitlementSig: null,
       };
       const r = await postJson(`https://${CONTROL}/api/secret-response`, {
-        ...mailboxAuth(acct),
+        ...(await mailboxAuth(acct)),
         response: { serverDomain: fqdn, requestNonceHex: req.requestNonceHex, purpose: "entitlement", sealed: Buffer.from(JSON.stringify(carrier)).toString("hex"), issuedAt: Date.now() },
       });
       assert(r.status === 200, `secret-response ${r.status}: ${short(r.text)}`);
@@ -126,7 +126,7 @@ export const migrate: Group = {
       const o: ServerMigrationOrder = { serverDomain: x.fqdn, oldStkPubHex: oldStk, diskDisposition: "wipe-after-handoff", nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
       // Strict from genesis (B-1): the admin root's order carries its hybrid half.
       const pq = signer === acct.keys.adminRoot ? await depositPq(acct, canonicalServerMigrationOrder(o)) : {};
-      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { ...mailboxAuth(acct), order: o, signature: bytesToHex(signServerMigrationOrder(o, signer)), ...pq });
+      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { ...(await mailboxAuth(acct)), order: o, signature: bytesToHex(signServerMigrationOrder(o, signer)), ...pq });
     };
     const started = await rec.check("the owner starts the migration (admin-root signed; the IRK is refused) and home2 attaches", async () => {
       const byIrk = await order(acct.keys.irk);
@@ -192,15 +192,15 @@ export const migrate: Group = {
     });
     if (!seeded) return;
 
-    const control = (action: "confirm-ready" | "abort") => {
+    const control = async (action: "confirm-ready" | "abort") => {
       const c: ServerMigrationControl = { serverDomain: x.fqdn, action, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/${action}`, { ...mailboxAuth(acct), control: c, signature: bytesToHex(signServerMigrationControl(c, acct.keys.adminRoot)) });
+      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/${action}`, { ...(await mailboxAuth(acct)), control: c, signature: bytesToHex(signServerMigrationControl(c, acct.keys.adminRoot)) });
     };
     const frozen = await rec.check("the owner confirms and freezes home (final backup, wipe after hand-off)", async () => {
       const ok = await control("confirm-ready");
       assert(ok.status === 200, `confirm-ready ${ok.status}: ${short(ok.text)}`);
       const d: ServerDecommission = { podCanonical: x.fqdn, retiredStkPubHex: oldStk, finalBackup: true, diskDisposition: "wipe-after-handoff", backupEpoch: Date.now(), nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { ...mailboxAuth(acct), order: d, signature: bytesToHex(signServerDecommission(d, acct.keys.adminRoot)), ...(await depositPq(acct, canonicalServerDecommission(d))) });
+      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { ...(await mailboxAuth(acct)), order: d, signature: bytesToHex(signServerDecommission(d, acct.keys.adminRoot)), ...(await depositPq(acct, canonicalServerDecommission(d))) });
       assert(f.status === 200, `freeze ${f.status}: ${short(f.text)}`);
       return "freezing";
     });
