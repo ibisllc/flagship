@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "predeploy": "bash ../../scripts/clean-build-com.sh && FLAGSHIP_CHECK_PROD_MIGRATIONS=1 bash ../../scripts/predeploy-com.sh",
+    "predeploy": "node ../../scripts/check-route-registry.mjs && bash ../../scripts/clean-build-com.sh && FLAGSHIP_CHECK_PROD_MIGRATIONS=1 bash ../../scripts/predeploy-com.sh",
     "deploy": "bash ../../scripts/deploy-webapp-static.sh && wrangler deploy",
     "test": "vitest run --dir test"
   },
