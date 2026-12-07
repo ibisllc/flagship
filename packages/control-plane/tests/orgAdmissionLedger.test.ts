@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { verifyOrgAuthorityChain, buildOrgSeatBook, orgAdmissionRosterDigest, canonicalOrgAdmissionCheckpoint, signOrgApproval } from "@flagship/protocol";
+import { commitOrgAdmission, type OrgAdmissionLedgerRow, type OrgAdmissionLedgerStorage } from "../src/orgAdmissionLedger.js";
+const load = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const V = load("../../protocol/test-vectors/org-authority/vectors.json");
+const K = load("../../protocol/test-vectors/ca-key-pq/vectors.json");
+const expand = (v: any): any => Array.isArray(v) ? v.map(expand) : v && typeof v === "object" ? v.$key ? V.keys[v.$key].binding : typeof v.$approval === "number" ? V.approvals[v.$approval] : Object.fromEntries(Object.entries(v).map(([k,x]) => [k,expand(x)])) : v;
+const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
+function setup() {
+  const chain = expand(V.chains[0]);
+  const now = chain.now;
+  const state = verifyOrgAuthorityChain(chain.entries.slice(0, 2), { genesisHash: V.genesisHash, now });
+  const grants = expand(V.seatBooks[0]).grants;
+  const book = buildOrgSeatBook(state, { grants, revokes: [], freezes: [], overturns: [], now });
+  const c = { orgId: V.orgId, genesisHash: V.genesisHash, authorityHead: state.currentHash, sequence: 0, previousDigest: "00".repeat(32), admissionEpoch: 0, rightsDigest: "77".repeat(32), rightsRevision: 1, rosterDigest: orgAdmissionRosterDigest(V.orgId, [...book.seats.values()].map(s => s.grant)), activeCount: book.seats.size, revocationHead: "88".repeat(32) };
+  let row: OrgAdmissionLedgerRow = { revision: 0, orgId: c.orgId, genesisHash: c.genesisHash, authorityHead: c.authorityHead, revocationHead: c.revocationHead, rightsDigest: c.rightsDigest, rightsRevision: 1, admissionEpoch: 0, seatLimit: 10, activeUntil: now + 60_000, frozen: false, head: null, approval: null };
+  const storage: OrgAdmissionLedgerStorage = { get: async () => structuredClone(row), replace: async (_org, revision, next) => { if (row.revision !== revision) return false; row = structuredClone(next); return true; } };
+  const a = V.keys["A founder"];
+  const approval = signOrgApproval({ orgId: c.orgId, oarVersion: state.current.version, order: canonicalOrgAdmissionCheckpoint(c), seatId: a.seatId, adminKeyId: a.keyId, issuedAt: now, notAfter: now + 3_600_000 }, bytes(a.edSeedHex + a.mldsaSeedHex));
+  const input = { checkpoint: c, storage, state, book, approvals: [approval], now: () => now, signer: { edSeed: bytes(K.caEd25519SeedHex), mldsaSeed: bytes(K.caMldsaSeedHex), caPq: K.caPq } };
+  return { input, held: () => row, change: (patch: Partial<OrgAdmissionLedgerRow>) => { row = { ...row, ...patch }; } };
+}
+describe("protected organization admission commit", () => {
+  it("returns an approval only for the winner of concurrent commits", async () => {
+    const x = setup();
+    const results = await Promise.all([commitOrgAdmission(x.input), commitOrgAdmission(x.input)]);
+    expect(results.filter(r => r.ok)).toHaveLength(1);
+    expect(x.held().revision).toBe(1);
+    expect(x.held().approval).not.toBeNull();
+  });
+  it("refuses inactive rights, excessive seats and substituted rights", async () => {
+    for (const patch of [{ frozen: true }, { activeUntil: 0 }, { seatLimit: 0 }, { rightsDigest: "99".repeat(32) }, { authorityHead: "99".repeat(32) }, { revocationHead: "99".repeat(32) }]) {
+      const x = setup(); x.change(patch);
+      expect((await commitOrgAdmission(x.input)).ok).toBe(false);
+      expect(x.held().head).toBeNull();
+    }
+  });
+  it("does not return an approval if lapse wins the commit race", async () => {
+    const x = setup();
+    x.input.storage.replace = async () => { x.change({ revision: 1, frozen: true }); return false; };
+    expect(await commitOrgAdmission(x.input)).toEqual({ ok: false, reason: "head-conflict" });
+    expect(x.held().approval).toBeNull();
+  });
+});
