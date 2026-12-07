@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.0.1",
-  "description": "Flagship — personal-cloud ecosystem (phone app + flagshipserver.com + bootable server image)",
+  "description": "Flagship \u2014 personal-cloud ecosystem (phone app + flagshipserver.com + bootable server image)",
   "license": "BUSL-1.1",
   "workspaces": [
     "packages/*",
@@ -68,7 +68,6 @@
   "devDependencies": {
     "@types/node": "^20.14.0",
     "@types/tar-stream": "^3.1.4",
-    "miniflare": "4.20260730.0",
     "parse5": "^7.2.1",
     "tsx": "^4.19.0",
     "typescript": "5.9.3",
