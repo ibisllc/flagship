@@ -10,8 +10,6 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  signJournalRequest,
-  type JournalRequest,
   deriveAppAccountId,
   deriveHouseholdKey,
   randomServiceInviteId,
@@ -19,17 +17,15 @@ import {
   serviceInviteSecretHash,
   signCreateServiceInvite,
   signKnockAuthorization,
-  signPhoneOrder,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
   type CreateServiceInvite,
   type Keypair,
   type KnockAuthorization,
-  type PhoneOrder,
   type ServerOrder,
 } from "@flagship/protocol";
 import { depositCgk } from "../lib/cgk.js";
-import { setServerOrder, waitJoined } from "../lib/accountHistory.js";
+import { sendCommand, setServerOrder, signOwnerCommand, waitJoined } from "../lib/accountHistory.js";
 import { startIfStopped } from "../lib/upcloudVm.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, assert, cookieVal, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
@@ -75,8 +71,9 @@ export const oneList: Group = {
       const out: Record<string, unknown> = {};
       for (const b of [b1, b2]) {
         const leads = await tryHttp(`https://${b.fqdn}/api/leads`, {}, 15_000).catch(() => null);
-        const req: JournalRequest = { serverId: b.fqdn, unit: "flagship-daemon", lines: 2000, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-        const j = await postJson(`https://${b.fqdn}/api/journal`, { request: req, signature: bytesToHex(signJournalRequest(req, A.keys.adminRoot)) }).catch(() => null);
+        const j = await signOwnerCommand(A, b, "server.journal-read", { unit: "flagship-daemon", lines: 500 })
+          .then((command) => postJson(`https://${b.fqdn}/api/journal`, { command }))
+          .catch(() => null);
         const lines = ((j?.json?.lines ?? []) as string[]).filter((l) => /gossip|access-sync|cgk|device-book/i.test(String(l)));
         out[b.serverName] = { leads: leads?.json ?? leads?.status, log: lines.slice(-80) };
       }
@@ -161,8 +158,7 @@ export const oneList: Group = {
     await rec.check("a withdraw made while home2 is down holds on home2 once it is back", async () => {
       // Shut down, not restart: a real restart is back in well under a minute (the bootlock fix, 508d9feb9), so the
       // withdraw below could land after home2 returned and prove nothing about catching up. Powered on after it.
-      const power: PhoneOrder = { type: "power-off", serverId: b2.fqdn, mode: "off", issuedAt: Date.now() };
-      const p = await postJson(`https://${b2.fqdn}/api/power`, { request: power, signature: bytesToHex(signPhoneOrder(power, A.keys.adminRoot)) });
+      const p = await sendCommand(A, b2, "server.power", { action: "power-off" });
       assert(p.status === 200, `power off home2 ${p.status}: ${short(p.text)}`);
       await until("home2 is down", async () => (await tryHttp(`https://${b2.fqdn}/api/front-page`, {}, 8_000)).status !== 200, 3 * 60_000, 3_000);
       const revoke = { inviteId, issuedAt: Date.now() };
@@ -191,8 +187,7 @@ export const oneList: Group = {
     });
 
     await rec.check("the leader going down hands the role to home2: it takes orders and new people on its own", async () => {
-      const off: PhoneOrder = { type: "power-off", serverId: b1.fqdn, mode: "off", issuedAt: Date.now() };
-      const p = await postJson(`https://${b1.fqdn}/api/power`, { request: off, signature: bytesToHex(signPhoneOrder(off, A.keys.adminRoot)) });
+      const p = await sendCommand(A, b1, "server.power", { action: "power-off" });
       assert(p.status === 200, `power off home ${p.status}: ${short(p.text)}`);
       b1.online = false;
       await until("home is down", async () => (await tryHttp(`https://${b1.fqdn}/api/front-page`, {}, 8_000)).status !== 200, 3 * 60_000, 5_000);

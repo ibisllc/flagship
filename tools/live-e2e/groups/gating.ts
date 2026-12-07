@@ -6,7 +6,7 @@
 // grant; the owner's admin-root-signed rank order moves member → manager →
 // master; removing the person locks them out. traefik/whoami echoes the
 // request headers the proxy sent, so the app's view is asserted directly.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
   appMemberRoleTargetAid,
@@ -17,24 +17,21 @@ import {
   serviceInviteSecretHash,
   signAppRank,
   signCreateServiceInvite,
-  signInstallService,
   signKnockAuthorization,
   signRedeemServiceInvite,
   signRemoveServiceAllow,
   signRevokeServiceInvite,
   signSetServiceAccessMode,
-  signServiceAccessModeV2,
   signServiceAllowRemoveV2,
-  type ServiceAccessModeOrder,
   type ServiceAllowRemoveOrder,
   type AppRankOrder,
   type CreateServiceInvite,
-  type InstallServiceRequest,
   type KnockAuthorization,
   type RemoveServiceAllow,
   type RevokeServiceInvite,
   type SetServiceAccessMode,
 } from "@flagship/protocol";
+import { sendCommand, waitJoined } from "../lib/accountHistory.js";
 import { pair, type Account, type Box } from "../lib/fleet.js";
 import { CONTROL, assert, cookieVal, http, postJson, short, sleep, tryHttp, type Resp } from "../lib/harness.js";
 import { uninstall } from "./release03/util.js";
@@ -62,8 +59,10 @@ export async function installWhoami(acct: Account, box: Box, slug: string, acces
     access,
     migration: { verification: "standard" },
   });
-  const req: InstallServiceRequest = { serverId: box.fqdn, creator: acct.username, slug, manifestJson, addOwnerToMembership: true, issuedAt: Date.now() };
-  const r = await postJson(`https://${box.fqdn}/api/services`, { request: req, signature: bytesToHex(signInstallService(req, acct.keys.irk)) }, {}, 120_000);
+  await waitJoined(acct, box.fqdn);
+  const ref = `${acct.username}--${slug}`;
+  const manifestDigest = createHash("sha256").update(manifestJson).digest("hex");
+  const r = await sendCommand(acct, box, "app.install", { ref, manifestDigest }, Buffer.from(manifestJson).toString("hex"));
   assert(r.status === 200, `install ${r.status}: ${short(r.text, 240)}`);
 }
 
@@ -78,10 +77,9 @@ export async function waitServing(url: string, seconds = 180): Promise<Resp> {
   throw new Error(`not serving in ${seconds}s: ${last}`);
 }
 
-/** Admin-only (docs/service-access-gating.md "Account members"): the v2 order, signed with the admin root. */
+/** Admin-only access mode changes are account-credential commands. */
 export async function setMode(acct: Account, box: Box, serviceRef: string, mode: "open" | "restricted"): Promise<void> {
-  const order: ServiceAccessModeOrder = { serviceRef, mode, issuedAt: Date.now() };
-  const r = await postJson(`https://${box.fqdn}/api/service-access`, { request: order, signature: bytesToHex(signServiceAccessModeV2(order, acct.keys.adminRoot)) });
+  const r = await sendCommand(acct, box, "members.access-mode", { ref: serviceRef, mode: mode === "restricted" ? "members" : mode });
   assert(r.status === 200, `set-mode ${mode} ${r.status}: ${short(r.text)}`);
 }
 
