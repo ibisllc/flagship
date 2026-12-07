@@ -727,8 +727,9 @@ export class ServiceAccessStore {
     const last = e.roles.seq[key];
     if (last !== undefined && issuedAt <= last) return "stale";
     e.roles.seq[key] = issuedAt;
+    const { removed } = this.dropAllowedMember(e, aid);
     await this.persist();
-    return (await this.removeAllowed(serviceRef, aid)) ? "removed" : "absent";
+    return removed ? "removed" : "absent";
   }
 
   /**
@@ -820,6 +821,12 @@ export class ServiceAccessStore {
     const e = this.byService.get(serviceRef);
     if (!e) return false;
     const aid = rolledTo(e.roles, visitorAidHex.toLowerCase());
+    const { removed, hadRole } = this.dropAllowedMember(e, aid);
+    if (removed || hadRole) await this.persist();
+    return removed;
+  }
+
+  private dropAllowedMember(e: ServiceAccessEntry, aid: string): { removed: boolean; hadRole: boolean } {
     const before = e.allow.length;
     e.allow = e.allow.filter((x) => x !== aid);
     for (const gid of Object.keys(e.groups)) {
@@ -831,12 +838,7 @@ export class ServiceAccessStore {
     const hadRole = aid in e.roles.aids;
     delete e.roles.aids[aid];
     for (const key of Object.keys(e.roles.grants)) if (key.endsWith(`/${aid}`)) delete e.roles.grants[key];
-    if (e.allow.length === before) {
-      if (hadRole) await this.persist();
-      return false;
-    }
-    await this.persist();
-    return true;
+    return { removed: e.allow.length !== before, hadRole };
   }
 
   /**

@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   deriveAccountId,
   deriveHouseholdKey,
@@ -270,6 +270,22 @@ describe("ServiceAccessStore", () => {
     expect(await store.addAllowed(SERVICE, hex(friendAid.publicKey))).toBe(false);
     expect(await store.removeAllowed(SERVICE, hex(friendAid.publicKey))).toBe(true);
     expect(store.isAllowed(SERVICE, hex(friendAid.publicKey))).toBe(false);
+  });
+
+  it("persistently removes a member in the same write as its order sequence", async () => {
+    const store = tempStore();
+    const aid = hex(friendAid.publicKey);
+    await store.addAllowed(SERVICE, aid);
+    const durable = store as unknown as { persist(): Promise<void> };
+    const persist = durable.persist.bind(store);
+    const duringWrite = vi.spyOn(durable, "persist").mockImplementation(async () => {
+      expect(store.isAllowed(SERVICE, aid)).toBe(false);
+      await persist();
+    });
+    expect(await store.applyRemoveOrder(SERVICE, aid, 400)).toBe("removed");
+    expect(duringWrite).toHaveBeenCalledTimes(1);
+    expect(await store.applyRemoveOrder(SERVICE, aid, 400)).toBe("stale");
+    duringWrite.mockRestore();
   });
 
   it("the on-disk file is mode-0600 JSON", async () => {
