@@ -241,7 +241,8 @@ implementation and verification land. A started test still needs a completed can
 
 `origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
 `/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
-The candidate is not live. Deploy only from main after release gates and the owner-coordinated actions.
+The candidate is not live. Integrated checkpoint `0c58dd1eb` passed 21,550 tests (148 skipped),
+parity and localization. Deploy only from main after release gates and the owner-coordinated actions.
 
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
