@@ -25,6 +25,7 @@ import type { Bytes, Keypair, UserMasterKey } from "./types.js";
 export const TAG_VAULT_ID = "flagship/vault-id/v1";
 export const TAG_VAULT_OWNER_KEY = "flagship/vault-owner-key/v1";
 export const TAG_VAULT_OWNER_KEY_V2 = "flagship/vault-owner-key/v2";
+export const TAG_VAULT_OWNER_KEY_V3 = "flagship/vault-owner-key/v3";
 export const TAG_VAULT_SLOT = "flagship/vault-slot/v1";
 export const TAG_VAULT_OPEN = "flagship/vault-open/v1";
 export const TAG_VAULT_WRITER = "flagship/vault-writer/v1";
@@ -92,6 +93,22 @@ export function deriveVaultOwnerHybridKey(umk: UserMasterKey): { publicKey: Byte
     return hybridSigKeygen(okm.slice(0, 32), okm.slice(32));
   } finally {
     okm.fill(0);
+  }
+}
+
+/** Per-Vault owner derivation. The random Vault ID and generation must be retained in recovery metadata. */
+export function deriveVaultOwnerHybridKeyV3(umk: UserMasterKey, vaultId: string, generation: number): { publicKey: Bytes; secretKey: Bytes } {
+  if (umk.seed.length !== 32 || !HEX32.test(vaultId) || !Number.isSafeInteger(generation) || generation < 0) {
+    throw new Error("vault: bad owner derivation input");
+  }
+  const context = `${TAG_VAULT_OWNER_KEY_V3}|${vaultId}|ed25519-mldsa65-v1|${generation}`;
+  const edSeed = hkdf(sha256, umk.seed, new Uint8Array(0), enc(`${context}|ed25519`), 32);
+  const mlSeed = hkdf(sha256, umk.seed, new Uint8Array(0), enc(`${context}|ml-dsa-65`), 32);
+  try {
+    return hybridSigKeygen(edSeed, mlSeed);
+  } finally {
+    edSeed.fill(0);
+    mlSeed.fill(0);
   }
 }
 
