@@ -43,11 +43,26 @@ extension PhoneCredentialStore {
     /// The account's directory as this credential reads and writes it (display name, device labels, push token), or nil
     /// when this phone holds no credential. `reason` is the prompt if the session is not unlocked yet.
     public func directory(reason: String, client: AuthStateClient = AuthStateClient()) -> CredentialDirectory? {
+        let profile = Keystore.activeProfileId
         guard let s = try? session() else { return nil }
-        var dir = CredentialDirectory(session: s, client: client, signer: { [unowned self] in try await self.signer(reason: reason) },
-                                      subRoot: { try await Keystore.subRoot($0, reason: reason) })
+        let requireProfile = {
+            guard Keystore.activeProfileId == profile else { throw CredentialError("profile-changed") }
+        }
+        var dir = CredentialDirectory(session: s, client: client, signer: { [unowned self] in
+            try requireProfile()
+            let signer = try await self.signer(reason: reason)
+            try requireProfile()
+            return signer
+        }, subRoot: { name in
+            try requireProfile()
+            let root = try await Keystore.subRoot(name, reason: reason)
+            try requireProfile()
+            return root
+        })
         dir.rootSecret = { [unowned self] name in
+            try requireProfile()
             guard let v = try await self.enrolSecrets(reason: reason)[name] else { throw SubRootError("needs-approval", need: "admin") }
+            try requireProfile()
             return v
         }
         return dir

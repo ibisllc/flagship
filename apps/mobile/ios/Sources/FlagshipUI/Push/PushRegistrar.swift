@@ -115,9 +115,10 @@ public final class PushRegistrar: PushRegistrarHandle {
             do {
                 try await dir.setPushToken(change: "revoke", platform: "apns", providerToken: token, pushKeyHex: nil)
             } catch {
-                self.lastError = error
+                if Keystore.activeProfileId == profile { self.lastError = error }
                 if !forgetOnFailure { return false }
             }
+            guard Keystore.activeProfileId == profile else { return false }
             defaults.removeObject(forKey: tokenKey)
             defaults.removeObject(forKey: sealKey)
             try? Keystore.setSealedPushTokenId(nil, profile: profile)
@@ -130,6 +131,7 @@ public final class PushRegistrar: PushRegistrarHandle {
             // against the token owner's registered IRK before deleting the
             // tether. We sign behind the biometric, exactly like register.
             let irk = try await Keystore.deriveIRK(reason: String(localized: "Revoke push token from Flagship"))
+            guard Keystore.activeProfileId == profile else { return false }
             let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
             let bytes = PushTokenRevoke.canonicalBytes(tokenId: tokenId, issuedAt: issuedAt)
             let sig = try irk.signature(for: bytes)
@@ -143,9 +145,10 @@ public final class PushRegistrar: PushRegistrarHandle {
             // Network blip (or a declined biometric) during sign-out is
             // non-fatal — the daemon can garbage-collect stale tokens on
             // its own schedule.
-            self.lastError = error
+            if Keystore.activeProfileId == profile { self.lastError = error }
             if !forgetOnFailure { return false }
         }
+        guard Keystore.activeProfileId == profile else { return false }
         try? Keystore.setPushTokenId(nil)
         self.lastRegisteredTokenId = nil
         return true
@@ -160,6 +163,7 @@ public final class PushRegistrar: PushRegistrarHandle {
         }
         lastToken = token
         guard isEnabled() else { return }
+        let profile = Keystore.activeProfileId
         if let dir = credentialDirectory() {
             await registerCredential(dir, token: HexUtil.encode(token))
             return
@@ -169,16 +173,15 @@ public final class PushRegistrar: PushRegistrarHandle {
             // the user finishes onboarding.
             return
         }
+        guard let deviceId = appState.activeProfile?.deviceId, !deviceId.isEmpty else { return }
         do {
             let providerTokenHex = HexUtil.encode(token)
             let irk = try await Keystore.deriveIRK(
                 reason: String(localized: "Register push token with Flagship")
             )
-            let pushPubHex = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed()))
+            guard Keystore.activeProfileId == profile else { return }
+            let pushPubHex = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed(profile: profile)))
             let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
-            guard let deviceId = appState.activeProfile?.deviceId, !deviceId.isEmpty else {
-                throw AccountMetadataError.malformed
-            }
             let bytes = PushTokenRegister.canonicalBytes(
                 username: username,
                 deviceId: deviceId,
@@ -200,13 +203,14 @@ public final class PushRegistrar: PushRegistrarHandle {
                 signature: HexUtil.encode(Data(sig))
             )
             let resp = try await client.registerPushToken(req)
+            guard Keystore.activeProfileId == profile else { return }
             try? Keystore.setPushTokenId(resp.tokenId)
             self.lastRegisteredTokenId = resp.tokenId
             self.lastError = nil
             // Switched off while this was in flight: take it back.
             if !isEnabled() { await unregister() }
         } catch {
-            self.lastError = error
+            if Keystore.activeProfileId == profile { self.lastError = error }
         }
     }
 
@@ -220,10 +224,12 @@ public final class PushRegistrar: PushRegistrarHandle {
             && Keystore.sealedPushTokenId(profile: profile) != nil && Keystore.pushSealSeed(profile: profile) != nil { return }
         do {
             if let old, old != token { _ = try? await dir.setPushToken(change: "revoke", platform: "apns", providerToken: old, pushKeyHex: nil) }
+            guard Keystore.activeProfileId == profile else { return }
             let pub = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed(profile: profile)))
             guard let tokenId = try await dir.setPushToken(platform: "apns", providerToken: token, pushKeyHex: pub) else {
                 throw AccountMetadataError.malformed
             }
+            guard Keystore.activeProfileId == profile else { return }
             try Keystore.setSealedPushTokenId(tokenId, profile: profile)
             defaults.set(token, forKey: tokenKey)
             defaults.set(true, forKey: sealKey)
@@ -232,7 +238,7 @@ public final class PushRegistrar: PushRegistrarHandle {
             lastError = nil
             if !isEnabled() { await unregister() }
         } catch {
-            lastError = error
+            if Keystore.activeProfileId == profile { lastError = error }
         }
     }
 }

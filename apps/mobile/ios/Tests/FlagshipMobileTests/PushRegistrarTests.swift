@@ -146,4 +146,58 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertNil(registrar.lastRegisteredTokenId)
         XCTAssertNil(Keystore.pushTokenId())
     }
+    func test_registrationCompletionCannotOverwriteNewlySelectedProfile() async throws {
+        Keystore.setActiveProfile("personal")
+        Keystore.wipe()
+        try await Keystore.generateUMK(reason: "test")
+        defer {
+            Keystore.setActiveProfile("personal"); Keystore.wipe()
+            Keystore.setActiveProfile("work"); Keystore.wipe()
+            Keystore.setActiveProfile(nil); Keystore.wipe()
+        }
+        let mock = MockFlagshipServerClient()
+        mock.simulatedLatency = 0.2
+        let registrar = PushRegistrar(appState: pairedState(username: "personal"), client: mock, credentialDirectory: { nil })
+        let registration = Task { await registrar.handle(deviceToken: Data(repeating: 0x77, count: 32)) }
+        for _ in 0..<1000 {
+            if Keystore.pushSealSeed(profile: "personal") != nil { break }
+            await Task.yield()
+        }
+        XCTAssertNotNil(Keystore.pushSealSeed(profile: "personal"))
+        Keystore.setActiveProfile("work")
+        try Keystore.setPushTokenId("work-registration")
+        await registration.value
+        XCTAssertEqual(Keystore.pushTokenId(), "work-registration")
+        XCTAssertNil(registrar.lastRegisteredTokenId)
+        XCTAssertNil(registrar.lastError)
+        XCTAssertNil(Keystore.pushSealSeed(profile: "work"))
+    }
+
+    func test_credentialDirectoryRefusesKeysAfterProfileSwitch() async throws {
+        Keystore.setActiveProfile("directory-personal")
+        Keystore.wipe()
+        defer {
+            Keystore.setActiveProfile("directory-personal"); Keystore.wipe()
+            Keystore.setActiveProfile(nil); Keystore.wipe()
+        }
+        let mock = MockFlagshipServerClient()
+        mock.simulatedLatency = 0
+        let vm = OpenAccountViewModel(username: "directory-personal", server: mock)
+        await vm.openAccount()
+        let directory = try XCTUnwrap(PhoneCredentialStore.shared.directory(reason: "test"))
+        Keystore.setActiveProfile("directory-work")
+        do {
+            _ = try await directory.signer()
+            XCTFail("a captured session must not sign with another profile")
+        } catch let error as CredentialError {
+            XCTAssertEqual(error.code, "profile-changed")
+        }
+        do {
+            _ = try await directory.subRoot(SubRoots.directoryKey)
+            XCTFail("a captured session must not read another profile's roots")
+        } catch let error as CredentialError {
+            XCTAssertEqual(error.code, "profile-changed")
+        }
+    }
+
 }
