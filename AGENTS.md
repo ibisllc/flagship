@@ -232,10 +232,16 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 
 ### ▶ "Resume 0.5": start here
 
-0.5 is in progress on branch `release/0.5` (not `main`). When the owner says "resume 0.5" (or "continue 0.5", "release
-0.5"): `git fetch && git checkout release/0.5` (or a worktree of it with its own `node_modules`), then read
-`docs/runbooks/0.5-RESUME.md` there and follow it. It lists what is built, what is left in order, the owner's open
-questions, the helper scripts and the deploy order. Its checklist is `docs/runbooks/0.5-plan.md`.
+0.5 is in progress, with the latest implementation checkpoint published at **`origin/resume-0.5`**
+(updated 2026-12-07). When the owner says "resume 0.5" (or "continue 0.5", "release 0.5"), fetch origin
+and use `/private/tmp/flagship-05-codex` on `codex/release-05`, or create an isolated writable worktree
+at `origin/resume-0.5` with its own `node_modules`. Read `docs/runbooks/0.5-WORK-IN-FLIGHT.md` first,
+then `docs/runbooks/0.5-RESUME.md` and its current Q01 package plan. Update those existing records as
+implementation and verification land. A started test still needs a completed candidate-specific receipt.
+
+`origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
+`/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
+The candidate is not live. Deploy only from main after release gates and the owner-coordinated actions.
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
