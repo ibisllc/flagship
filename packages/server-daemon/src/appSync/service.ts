@@ -90,12 +90,8 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   appSwitch(serviceId: string): boolean;
   /** Installed apps here (for the definition's switch). */
   installedApps(): string[];
-  /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown.
-   *  Used only when `syncApps` is absent. */
-  tier(): "free" | "hobby" | "maker" | "business" | null;
-  /** The signed `sync.apps` right (rightsCheck.ts): how many apps may sync; null while the rights are unknown (no
-   *  fresh document). Judges turning sync on for an app that isn't syncing yet. */
-  syncApps?(): number | "unlimited" | null;
+  /** The signed limit for starting sync. A missing or expired document returns null. */
+  syncApps(): number | "unlimited" | null;
   /** The same right for an app ALREADY syncing: the held document's until its signed `runningUntil` (offline, owner
    *  2026-12-04), "ended" once that has passed with no fresh document, null when none is held. */
   syncAppsRunning?(): number | "unlimited" | null | "ended";
@@ -160,27 +156,14 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     return authorizeSensitiveOrder({ ...authority, order, signature: Buffer.from(signatureHex, "hex"), verify: verifyAppSyncOrder, ...(hybrid ? { hybrid } : {}) });
   }
 
-  /**
-   * Whether the plan leaves room for this app to sync: the signed `sync.apps` right counts the other apps already
-   * syncing. An app already syncing keeps going on the held rights until their `runningUntil` (offline, owner
-   * 2026-12-04); turning it on for another app needs a fresh document. `unknown`: no signed answer either way (then the
-   * v1 tier decides while it is still read, until the rights cutover); a running sync is never stopped by `unknown`.
-   */
+  /** Starting and continuing sync use the signed right, with its running window only for existing sync. */
   function planAllows(serviceId: string): boolean | "unknown" {
     const others = [...manager.states.values()].filter((x) => x.serviceId !== serviceId && x.role !== "off").length;
     const running = (manager.states.get(serviceId)?.role ?? "off") !== "off";
-    if (opts.syncApps) {
-      const fresh = opts.syncApps();
-      const limit = fresh !== null ? fresh : running ? (opts.syncAppsRunning?.() ?? null) : null;
-      if (limit === "ended") return "unknown";
-      if (limit !== null) return limit === "unlimited" || others < limit;
-    }
-    // v1 fallback (removed at the rights cutover): the tier from the v1 plan attestation.
-    const t = opts.tier();
-    if (t === null) return running ? true : "unknown";
-    if (t === "free") return false;
-    if (t === "hobby") return others === 0;
-    return true;
+    const fresh = opts.syncApps();
+    const limit = fresh ?? (running ? (opts.syncAppsRunning?.() ?? null) : null);
+    if (limit === null || limit === "ended") return "unknown";
+    return limit === "unlimited" || others < limit;
   }
 
   const save = async () => {

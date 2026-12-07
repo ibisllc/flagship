@@ -3,8 +3,7 @@
  * and the plan covers this server, send the newest saved backup to the sibling that placement picks, over the
  * transport layer (the sibling's LAN or direct endpoints when it offered them, then the relay).
  *
- * State (`<dir>/source.json`): the holder, what it last confirmed, failures per holder, holders still to release,
- * the last plan tier this box verified.
+ * State (`<dir>/source.json`): the holder, what it last confirmed, failures per holder, and holders still to release.
  */
 import { readFile, rename, writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -13,10 +12,8 @@ import {
   clusterBodySha256,
   clusterFrameCanonicalBytes,
   clusterHolders,
-  clusterMembers,
   type ClusterFrameOp,
   type LanEndpoint,
-  type PlanTier,
 } from "@flagship/protocol";
 import type { SavedBundle } from "../serverArchive/service.js";
 import { directProvider, lanProvider, openPeerRoute, relayProvider, type PeerRoute } from "../transport/peerTransport.js";
@@ -51,8 +48,6 @@ interface SourceState {
   lastError: string | null;
   failures: Record<string, number>;
   toRelease: string[];
-  /** The tier this box last verified (kept while the plan can't be checked). */
-  lastTier: PlanTier | null;
   /** Endpoints the holder offered (LAN, direct). */
   endpoints: Record<string, { lan?: LanEndpoint[]; direct?: LanEndpoint[] }>;
   staleNoted: boolean;
@@ -68,7 +63,6 @@ const fresh = (): SourceState => ({
   lastError: null,
   failures: {},
   toRelease: [],
-  lastTier: null,
   endpoints: {},
   staleNoted: false,
   enabledAt: 0,
@@ -79,16 +73,11 @@ export interface ClusterSourceOptions {
   self: string;
   /** Is the backup policy `cluster` right now? */
   enabled: () => boolean;
-  /** The plan as the box can prove it: the tier, or "unknown" with no in-date attestation. */
-  plan: () => PlanTier | "unknown";
-  /** The signed `cluster-backup.servers` right (the first N servers in server order); null while unknown, then the
-   *  tier above decides as before. */
-  clusterServers?: () => number | "unlimited" | null;
+  /** The signed server limit. A missing or expired document returns null. */
+  clusterServers: () => number | "unlimited" | null;
   /** The same right for sending that is ALREADY running (to the holder it already has): the held document's until its
    *  signed `runningUntil` (offline, owner 2026-12-04). A new holder needs `clusterServers`. */
   clusterServersRunning?: () => number | "unlimited" | null;
-  /** An org's box: its rights are the org's (`clusterServers`), never the operating account's personal plan. */
-  orgBox?: boolean;
   refreshPlan?: () => Promise<unknown>;
   /** This box and the account's other live servers, in server order; null while `.com` hasn't answered yet. */
   servers: () => string[] | null;
@@ -116,7 +105,9 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
   async function load(): Promise<SourceState> {
     if (st) return st;
     try {
-      st = { ...fresh(), ...(JSON.parse(await readFile(opts.statePath, "utf8")) as Partial<SourceState>) };
+      const saved = JSON.parse(await readFile(opts.statePath, "utf8")) as Partial<SourceState> & { lastTier?: unknown };
+      delete saved.lastTier;
+      st = { ...fresh(), ...saved };
     } catch {
       st = fresh();
     }
@@ -227,27 +218,17 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
         await save();
         return (state = "off");
       }
-      // The org's box reads only the org's signed rights; a personal box falls back to the v1 tier while its signed
-      // rights are unknown (v1 fallback, removed at the rights cutover).
-      const planNow = (): PlanTier | "unknown" => (opts.orgBox ? "unknown" : opts.plan());
-      let fresh = opts.clusterServers?.() ?? null;
-      let p = planNow();
-      if (fresh !== "unlimited" && (fresh === null || fresh === 0) && p !== "hobby" && p !== "maker" && opts.refreshPlan) {
-        await opts.refreshPlan().catch(() => {});
-        p = planNow();
-        fresh = opts.clusterServers?.() ?? null;
-      }
-      if (p !== "unknown") s.lastTier = p;
-      const tier = opts.orgBox ? null : p === "unknown" ? s.lastTier : p;
-      /** Who may take part now: the fresh right; for the holder already in use, the running one; else the v1 tier. */
+      const freshRight = opts.clusterServers();
+      if (freshRight === null || freshRight === 0) await opts.refreshPlan?.().catch(() => {});
+      /** The existing holder can continue on the signed running right; a new holder needs fresh rights. */
       const membersNow = (forHolder: string | null): string[] | "none" | null => {
-        const f = opts.clusterServers?.() ?? null;
+        const f = opts.clusterServers();
         const running = forHolder !== null && forHolder === s.holder;
         const signed = f ?? (running ? (opts.clusterServersRunning?.() ?? null) : null);
-        if (signed === 0 || (signed === null && tier !== "hobby" && tier !== "maker")) return "none";
+        if (signed === null || signed === 0) return "none";
         const servers = opts.servers();
         if (!servers) return null;
-        return signed === null ? clusterMembers(servers, tier as string) : signed === "unlimited" ? [...servers] : servers.slice(0, signed);
+        return signed === "unlimited" ? [...servers] : servers.slice(0, signed);
       };
       const first = membersNow(s.holder);
       if (first === "none") {
@@ -353,7 +334,6 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
       const s = await load();
       return {
         state,
-        tier: s.lastTier,
         holder: s.holder,
         sentArchiveId: s.sent?.archiveId ?? null,
         sentAt: s.sent?.at ?? null,
