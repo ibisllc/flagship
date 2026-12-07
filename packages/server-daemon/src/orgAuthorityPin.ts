@@ -158,15 +158,15 @@ export function mergeOrgServed(
   admitNewSeat?: (grantIssuedAt: number, liveSeats: number) => boolean,
 ): OrgSyncResult {
   const old = prev?.file;
-  if (admitNewSeat && prev) {
+  if (admitNewSeat) {
     // The Business plan's backstop (orgPlanCheck.ts): a seat new to this box waits while the org's plan can't take it;
     // `.com` serves its grant again on the next sync, so it joins once the plan allows.
-    let live = liveSeats(prev.book, now).size;
-    const known = new Set(prev.book.seats.keys());
+    let live = prev ? liveSeats(prev.book, now).size : 0;
+    const known = new Set(prev?.book.seats.keys() ?? []);
     const grants: OrgSeatGrantBundle[] = [];
     for (const g of served.grants) {
       const seat = g.grant.seatId;
-      if (known.has(seat) || prev.book.revoked.has(seat)) grants.push(g);
+      if (known.has(seat) || prev?.book.revoked.has(seat)) grants.push(g);
       else if (admitNewSeat(g.grant.issuedAt, live)) {
         grants.push(g);
         known.add(seat);

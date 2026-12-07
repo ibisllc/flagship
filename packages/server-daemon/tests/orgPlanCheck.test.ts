@@ -93,6 +93,14 @@ describe("the seat backstop in the org sync", () => {
   const expected = { orgId: V.orgId as string, genesisHash: V.genesisHash as string };
   const served = (grants: unknown[]): OrgServed => ({ entries: chain.entries.slice(0, 2), freezes: [], overturns: [], vetoes: [], grants: grants as never, revokes: [] });
 
+  it("pins a fresh organization with no seats when admission is unavailable", () => {
+    const [g1] = books[0].grants;
+    const first = mergeOrgServed(null, served([g1]), expected, chain.now, () => false).pinned;
+    expect(first.book.seats.size).toBe(0);
+    const later = mergeOrgServed(first, served([g1]), expected, chain.now, () => true).pinned;
+    expect(later.book.seats.size).toBe(1);
+  });
+
   it("holds a new seat while the plan can't take it, keeps the existing ones, admits it once allowed", () => {
     const [g1, g2] = books[0].grants;
     const first = mergeOrgServed(null, served([g1]), expected, chain.now).pinned;

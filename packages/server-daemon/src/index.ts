@@ -400,7 +400,7 @@ import {
   type RotationPq,
 } from "./adminRootRotationConsumer.js";
 import { currentOrgPin, startOrgAuthoritySync } from "./orgAuthorityPin.js";
-import { OrgPlanCheck, currentOrgPlan, setCurrentOrgPlan } from "./orgPlanCheck.js";
+import { OrgPlanCheck, setCurrentOrgPlan } from "./orgPlanCheck.js";
 import { adoptOrgKeys, announceOrgBoxKem, fetchOrgRings, cgkRingsBetween, orgBoxKemSeed, orgBoxRotationDone, postOrgBoxLogHead, readOrgCgk, verifyOwnOrgRecipe, verifyServedRings } from "./orgBoxKeys.js";
 import { ConnectorRuntime } from "./directory/connector.js";
 import { startDirectoryConnectors } from "./directory/wiring.js";
@@ -1976,7 +1976,8 @@ async function main(): Promise<void> {
       featureRightsRef.current = orgRights;
     }
     const orgSync = await startOrgAuthoritySync({
-      admitNewSeat: (issuedAt, live) => orgPlan.admitsNewSeat(issuedAt, live),
+      // New seats wait for an authenticated admission checkpoint; a plan attestation alone cannot prove admission.
+      admitNewSeat: () => false,
       orgId: cfg.orgId,
       genesisHash: cfg.orgGenesisHash,
       serverDomain: cfg.serverId,
@@ -2931,7 +2932,7 @@ async function main(): Promise<void> {
           fetchImpl: orgReadFetch,
           log: (m) => console.warn(m),
           note: (kind, text, ok) => activityLog.note(kind, text, { ok }),
-          newPeopleAllowed: () => currentOrgPlan()?.allowsNewPeople() ?? true,
+          newPeopleAllowed: () => featureRightsRef.current?.flag("org.directory-connectors") === true,
         }),
         dataDir,
         note: (kind, text, ok) => activityLog.note(kind, text, { ok }),
