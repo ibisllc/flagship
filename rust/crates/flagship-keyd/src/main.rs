@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use flagship_keyd::acme::{AcmeAccount, LETS_ENCRYPT_HOSTS};
+use flagship_keyd::authority::AUTHORITY_PIN_FILE;
 use flagship_keyd::files::{
     CEREMONY_TOKEN_FILE, CEREMONY_WINDOW_MS, load_owner_anchor, load_policy, names_for,
     read_key_file, save_key_file, write_atomic,
@@ -127,7 +128,11 @@ fn run() -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("{CEREMONY_TOKEN_FILE}: {e}")),
     }
-    let ceremony = if swk.is_none() || cgk.is_none() {
+    let pin_exists = state
+        .join(AUTHORITY_PIN_FILE)
+        .try_exists()
+        .map_err(|e| format!("{AUTHORITY_PIN_FILE}: {e}"))?;
+    let ceremony = if swk.is_none() || cgk.is_none() || !pin_exists {
         let mut t = Zeroizing::new([0u8; 32]);
         getrandom::fill(t.as_mut()).map_err(|e| format!("random: {e}"))?;
         let text = Zeroizing::new(flagship_keyd::wire::to_hex(t.as_ref()));
