@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::{Mesh, Own, now, wire};
 use crate::authority::BoxFut;
+use crate::blessing::live_hybrid_blessing;
 use crate::hub::BlessingSource;
 use crate::payload::HelloAckTrust;
 
@@ -116,7 +117,7 @@ impl Mesh {
                 let half = b.expires_at.saturating_sub(b.issued_at) / 2;
                 !o.hybrid_service
                     .as_ref()
-                    .is_some_and(|v| live_hybrid_service(v, t))
+                    .is_some_and(|v| live_hybrid_blessing(v, t))
                     || t.saturating_sub(b.issued_at) >= BLESSING_RENEW_MS.min(half)
             })
         })
@@ -159,11 +160,9 @@ impl Mesh {
             .filter(|v| v.is_object())
             .cloned();
         let hybrid_service = answer.get("serviceBlessingV2").filter(|v| {
-            v.get("kind").and_then(Value::as_str) == Some("ServiceBlessing")
-                && v.get("version").and_then(Value::as_u64) == Some(2)
-                && v.get("hubKeyPub").and_then(Value::as_str) == Some(self.0.relay_pub.as_str())
+            v.get("hubKeyPub").and_then(Value::as_str) == Some(self.0.relay_pub.as_str())
                 && v.get("hubHost").and_then(Value::as_str) == Some(self.0.cfg.apex.as_str())
-                && live_hybrid_service(v, now())
+                && live_hybrid_blessing(v, now())
         });
         self.with_state(|s| {
             if let Some(o) = s.own.as_mut() {
@@ -379,17 +378,6 @@ impl BlessingSource for Mesh {
     }
 }
 
-fn live_hybrid_service(blessing: &Value, time: u64) -> bool {
-    blessing
-        .get("issuedAt")
-        .and_then(Value::as_u64)
-        .is_some_and(|issued| issued <= time)
-        && blessing
-            .get("expiresAt")
-            .and_then(Value::as_u64)
-            .is_some_and(|expires| expires > time)
-}
-
 impl Mesh {
     fn service_trust(&self, nonce_hex: &str, hybrid: bool) -> Option<HelloAckTrust> {
         let service = self
@@ -398,7 +386,7 @@ impl Mesh {
                     if hybrid {
                         o.hybrid_service
                             .as_ref()
-                            .filter(|v| live_hybrid_service(v, now()))
+                            .filter(|v| live_hybrid_blessing(v, now()))
                             .cloned()
                     } else {
                         o.service.clone()

@@ -15,10 +15,25 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 
 use crate::hub::BlessingSource;
+use crate::mesh::now;
 use crate::outbound::com_policy::HttpPost;
 use crate::payload::HelloAckTrust;
 
 pub const DEFAULT_REFRESH: Duration = Duration::from_secs(12 * 60 * 60);
+const HYBRID_RETRY: Duration = Duration::from_secs(60);
+
+pub(crate) fn live_hybrid_blessing(blessing: &Value, time: u64) -> bool {
+    blessing.get("kind").and_then(Value::as_str) == Some("ServiceBlessing")
+        && blessing.get("version").and_then(Value::as_u64) == Some(2)
+        && blessing
+            .get("issuedAt")
+            .and_then(Value::as_u64)
+            .is_some_and(|issued| issued <= time)
+        && blessing
+            .get("expiresAt")
+            .and_then(Value::as_u64)
+            .is_some_and(|expires| expires > time)
+}
 
 fn hex(b: &[u8]) -> String {
     flagship_crypto::trust::hex(b)
@@ -75,6 +90,7 @@ pub struct HubBlessing {
     url: String,
     shared_secret: Option<String>,
     current: Mutex<Option<Value>>,
+    hybrid: Mutex<Option<Value>>,
     log: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -104,6 +120,7 @@ impl HubBlessing {
             ),
             shared_secret: shared_secret.map(str::to_owned),
             current: Mutex::new(None),
+            hybrid: Mutex::new(None),
             log,
         }
     }
@@ -121,7 +138,8 @@ impl HubBlessing {
 
     /// Fetch a fresh blessing. Best effort: on any failure the previous blessing (or none) stays and the reason is logged.
     pub fn refresh(&self, http: &dyn HttpPost) {
-        let body = json!({ "hubKeyPub": self.hub_key_pub_hex(), "hubHost": self.hub_host });
+        let key = self.hub_key_pub_hex();
+        let body = json!({ "hubKeyPub": key, "hubHost": self.hub_host, "withHybrid": true });
         let auth = self.shared_secret.as_ref().map(|s| format!("Bearer {s}"));
         let headers: Vec<(&str, &str)> =
             auth.iter().map(|a| ("authorization", a.as_str())).collect();
@@ -132,7 +150,7 @@ impl HubBlessing {
                     b.get("kind").and_then(Value::as_str) == Some("ServiceBlessing")
                         && b.get("hubKeyPub")
                             .and_then(Value::as_str)
-                            .is_some_and(|k| k.eq_ignore_ascii_case(&self.hub_key_pub_hex()))
+                            .is_some_and(|k| k.eq_ignore_ascii_case(&key))
                 });
                 match (ours, b) {
                     (true, Some(b)) => {
@@ -144,6 +162,15 @@ impl HubBlessing {
                         ));
                         if let Ok(mut c) = self.current.lock() {
                             *c = Some(b.clone());
+                        }
+                        if let Some(hybrid) = json.get("serviceBlessingV2").filter(|v| {
+                            live_hybrid_blessing(v, now())
+                                && v.get("hubKeyPub").and_then(Value::as_str) == Some(key.as_str())
+                                && v.get("hubHost").and_then(Value::as_str)
+                                    == Some(self.hub_host.as_str())
+                        }) && let Ok(mut held) = self.hybrid.lock()
+                        {
+                            *held = Some(hybrid.clone());
                         }
                     }
                     _ => (self.log)(
@@ -168,10 +195,14 @@ impl HubBlessing {
     ) -> tokio::task::JoinHandle<()> {
         let me = Arc::clone(self);
         tokio::spawn(async move {
-            let mut t = tokio::time::interval(every);
+            let mut t = tokio::time::interval(every.min(HYBRID_RETRY));
+            let mut next = tokio::time::Instant::now();
             t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 t.tick().await;
+                if tokio::time::Instant::now() < next {
+                    continue;
+                }
                 let (m, h) = (Arc::clone(&me), Arc::clone(&http));
                 if tokio::task::spawn_blocking(move || m.refresh(h.as_ref()))
                     .await
@@ -179,7 +210,31 @@ impl HubBlessing {
                 {
                     break;
                 }
+                let delay = if me.hybrid_blessing().is_some() {
+                    every
+                } else {
+                    every.min(HYBRID_RETRY)
+                };
+                next = tokio::time::Instant::now() + delay;
             }
+        })
+    }
+
+    fn hybrid_blessing(&self) -> Option<Value> {
+        self.hybrid
+            .lock()
+            .ok()?
+            .as_ref()
+            .filter(|v| live_hybrid_blessing(v, now()))
+            .cloned()
+    }
+
+    fn service_trust(&self, nonce_hex: &str, blessing: Value) -> Option<HelloAckTrust> {
+        let nonce = unhex(nonce_hex)?;
+        Some(HelloAckTrust {
+            service_blessing_json: Some(blessing.to_string()),
+            hub_sig: Some(hex(&self.key.sign(&nonce).to_bytes())),
+            ..HelloAckTrust::default()
         })
     }
 }
@@ -187,12 +242,11 @@ impl HubBlessing {
 impl BlessingSource for HubBlessing {
     fn trust_for(&self, nonce_hex: &str) -> Option<HelloAckTrust> {
         let blessing = self.current.lock().ok()?.clone()?;
-        let nonce = unhex(nonce_hex)?;
-        Some(HelloAckTrust {
-            service_blessing_json: Some(blessing.to_string()),
-            hub_sig: Some(hex(&self.key.sign(&nonce).to_bytes())),
-            ..HelloAckTrust::default()
-        })
+        self.service_trust(nonce_hex, blessing)
+    }
+
+    fn trust_for_hybrid(&self, nonce_hex: &str) -> Option<HelloAckTrust> {
+        self.service_trust(nonce_hex, self.hybrid_blessing()?)
     }
 }
 
@@ -265,7 +319,7 @@ mod tests {
         );
         assert_eq!(
             seen[0].2,
-            json!({"hubKeyPub": p.hub_key_pub_hex(), "hubHost": "flagship.services"})
+            json!({"hubKeyPub": p.hub_key_pub_hex(), "hubHost": "flagship.services", "withHybrid": true})
         );
         drop(seen);
         let t = p.trust_for("00ff10").unwrap();
@@ -284,6 +338,29 @@ mod tests {
             p.trust_for("zz").is_none(),
             "a nonce that is not hex gets a plain ack"
         );
+    }
+
+    #[test]
+    fn a_hybrid_tunnel_gets_its_own_service_blessing() {
+        let (p, _) = provider();
+        let issued = now();
+        let hybrid = json!({
+            "kind": "ServiceBlessing", "version": 2, "hubKeyPub": p.hub_key_pub_hex(),
+            "hubHost": "flagship.services", "issuedAt": issued, "expiresAt": issued + 60_000,
+        });
+        let http = Fake {
+            reply: Mutex::new(Ok((
+                200,
+                json!({"blessing": blessing_for(&p), "serviceBlessingV2": hybrid}),
+            ))),
+            seen: Mutex::new(Vec::new()),
+        };
+        p.refresh(&http);
+        let ack = p.trust_for_hybrid("00ff10").unwrap();
+        let attached: Value = serde_json::from_str(&ack.service_blessing_json.unwrap()).unwrap();
+        assert_eq!(attached, hybrid);
+        let legacy = p.trust_for("00ff10").unwrap();
+        assert_ne!(legacy.service_blessing_json, Some(hybrid.to_string()));
     }
 
     #[test]

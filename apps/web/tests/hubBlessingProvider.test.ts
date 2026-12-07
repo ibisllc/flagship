@@ -69,6 +69,24 @@ describe("HubBlessingProvider", () => {
     expect(ed.verify(sig, nonce, kp.publicKey)).toBe(true);
   });
 
+  it("advertises hybrid support and preserves the independent legacy blessing", async () => {
+    const kp = loadOrCreateHubKeypair();
+    const key = bytesToHex(kp.publicKey);
+    const now = Date.now();
+    const hybrid = { version: 2, kind: "ServiceBlessing", hubKeyPub: key, hubHost: "flagship.services", issuedAt: now, expiresAt: now + 60_000 };
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ withHybrid: true, hubKeyPub: key });
+      return new Response(JSON.stringify({ blessing: mintBlessing(key), serviceBlessingV2: hybrid }));
+    });
+    const provider = new HubBlessingProvider({
+      keypair: kp, hubHost: "flagship.services", comBaseUrl: "https://flagshipserver.com",
+      fetchImpl, log: () => {},
+    });
+    await provider.refresh();
+    expect(provider.currentBlessing()?.version).toBe(1);
+    expect(provider.currentHybridBlessing()).toEqual(hybrid);
+  });
+
   it("authenticates to .com with the shared secret when configured", async () => {
     const kp = loadOrCreateHubKeypair();
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
