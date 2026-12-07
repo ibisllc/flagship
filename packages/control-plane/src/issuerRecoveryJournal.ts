@@ -55,6 +55,28 @@ export class FencedIssuerRecoveryJournal {
     const head = this.deps.sql.exec<{ sequence: number; digest: string }>("SELECT sequence, digest FROM recovery_records ORDER BY sequence DESC LIMIT 1").toArray()[0];
     return head ?? { sequence: 0, digest: "0".repeat(64) };
   }
+  readPage(target: { sequence: number; digest: string }, after: number, limit = 16): IssuerRecoveryRecord[] | null {
+    if (!target || !Number.isSafeInteger(target.sequence) || target.sequence < 0 ||
+        typeof target.digest !== "string" || !/^[0-9a-f]{64}$/.test(target.digest) ||
+        !Number.isSafeInteger(after) || after < 0 || after > target.sequence ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 16) return null;
+    if (target.sequence === 0) return target.digest === "0".repeat(64) ? [] : null;
+    const held = this.deps.sql.exec<{ digest: string }>("SELECT digest FROM recovery_records WHERE sequence = ?", target.sequence).toArray()[0];
+    if (held?.digest !== target.digest) return null;
+    const rows = this.deps.sql.exec<{ sequence: number; previous_digest: string; digest: string; payload: string }>(
+      "SELECT sequence, previous_digest, digest, payload FROM recovery_records WHERE sequence > ? AND sequence <= ? ORDER BY sequence LIMIT ?",
+      after, target.sequence, limit,
+    ).toArray();
+    // Bound each RPC below the Worker message limit, even when records are near their maximum size.
+    let bytes = 0;
+    const records: IssuerRecoveryRecord[] = [];
+    for (const row of rows) {
+      bytes += new TextEncoder().encode(row.payload).byteLength;
+      if (bytes > 2_097_152 && records.length > 0) break;
+      records.push({ sequence: row.sequence, previousDigest: row.previous_digest, digest: row.digest, payload: row.payload });
+    }
+    return records;
+  }
   currentHead(nonce: string): IssuerRecoveryHead | null {
     if (typeof nonce !== "string" || !/^[0-9a-f]{64}$/.test(nonce)) return null;
     const deployment = this.current();

@@ -31,6 +31,9 @@ export class RecoveryJournal extends DurableObject<Env> {
   async inspectHead(): Promise<{ sequence: number; digest: string }> {
     return this.#journal.inspectHead();
   }
+  async readPage(target: { sequence: number; digest: string }, after: number, limit = 16) {
+    return this.#journal.readPage(target, after, limit);
+  }
   async currentHead(nonce: string) {
     return this.#journal.currentHead(nonce);
   }
@@ -54,6 +57,9 @@ export class AppendOnlyJournal extends WorkerEntrypoint<Env> {
 
 /** Give this binding only to the deployment/recovery coordinator. Every activation still needs an offline-root signature. */
 export class JournalDeployment extends WorkerEntrypoint<Env> {
+  async readPage(target: { sequence: number; digest: string }, after: number, limit = 16) {
+    return this.env.JOURNAL.getByName("issuer-global-v1").readPage(target, after, limit);
+  }
   async inspectHead() {
     return this.env.JOURNAL.getByName("issuer-global-v1").inspectHead();
   }
