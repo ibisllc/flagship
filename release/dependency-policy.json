@@ -31,6 +31,10 @@
   },
   "installScriptAllowlist": {
     "esbuild": "only verifies the platform binary that arrives as an optional dependency; used by the builder and developer tooling, never installed on a box",
-    "fsevents": "macOS file watcher for developer tooling; never installed on a box"
+    "fsevents": "macOS file watcher for developer tooling; never installed on a box",
+    "workerd": "Test-only runtime via apps/issuer-recovery. Reviewed 1.20260730.1: locates or links the pinned platform binary and runs --version; fallback can invoke npm or download from the npm registry. Keep postinstall DISABLED via ignore-scripts=true; runtime resolves the lockfile optional binary directly. Excluded from box workspace installs."
+  },
+  "installScriptVersions": {
+    "workerd": "1.20260730.1"
   }
 }

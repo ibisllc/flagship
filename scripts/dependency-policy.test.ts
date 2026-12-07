@@ -12,6 +12,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const policy = JSON.parse(read("release/dependency-policy.json")) as {
   boundaryPackages: Record<string, string[]>;
   installScriptAllowlist: Record<string, string>;
+  installScriptVersions?: Record<string, string>;
 };
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
@@ -41,7 +42,7 @@ describe("dependency policy", () => {
 
   it("runs no dependency lifecycle script unless it is on the audited allowlist", () => {
     expect(read(".npmrc")).toMatch(/^ignore-scripts=true$/m);
-    const lock = JSON.parse(read("package-lock.json")) as { packages: Record<string, { hasInstallScript?: boolean }> };
+    const lock = JSON.parse(read("package-lock.json")) as { packages: Record<string, { hasInstallScript?: boolean; version?: string }> };
     const withScripts = new Set(
       Object.entries(lock.packages)
         .filter(([, v]) => v.hasInstallScript)
@@ -49,6 +50,11 @@ describe("dependency policy", () => {
     );
     for (const name of withScripts) {
       expect(Object.keys(policy.installScriptAllowlist), `${name} has an install script and is not audited`).toContain(name);
+    }
+    for (const [path, entry] of Object.entries(lock.packages)) {
+      const name = path.split("node_modules/").pop()!;
+      const auditedVersion = policy.installScriptVersions?.[name];
+      if (entry.hasInstallScript && auditedVersion) expect(entry.version, `${name}: install script needs a new version audit`).toBe(auditedVersion);
     }
     for (const [name, why] of Object.entries(policy.installScriptAllowlist)) expect(why.length, name).toBeGreaterThan(20);
   });
