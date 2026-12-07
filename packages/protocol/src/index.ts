@@ -200,3 +200,5 @@ export * from "./orgAdmissionCheckpoint.js";
 export * from "./vaultAuthority.js";
 
 export * from "./entitlementTrust.js";
+
+export * from "./issuerFence.js";

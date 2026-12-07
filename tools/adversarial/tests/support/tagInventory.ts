@@ -14,6 +14,8 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  "flagship/issuer-deployment/v1": "vectors: protocol tests/issuerFence.test.ts and issuer-recovery runtime.test.ts (pinned root, validity, altered key/head/epoch; stale activation head and old signing deployment refused across workerd restart)",
+  "flagship/issuer-journal-append/v1": "vectors: protocol tests/issuerFence.test.ts (wrong deployment, epoch, altered commitment, wrong purpose); issuer-recovery runtime.test.ts (retired deployment cannot append)",
   "flagship/entitlement-delegation/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts (altered delegation epoch, expired certificate, old epoch and absent independently pinned root refused)",
   "flagship/org-admission-checkpoint/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts and server-daemon tests/orgAuthorityPin.test.ts (altered count, wrong authority head, scoped non-admin, classical signature and wrong issuer trust refused)",
   "flagship/org-admission-roster/v1": "hash: canonical exact-grant roster commitment; protocol tests/orgAdmissionCheckpoint.test.ts rejects duplicate seats, wrong org and substituted roles or roster",

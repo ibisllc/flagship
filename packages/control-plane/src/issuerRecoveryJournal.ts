@@ -1,3 +1,4 @@
+import { verifyIssuerDeployment, verifyIssuerJournalAppend, type EntitlementTrust, type IssuerDeployment, type IssuerJournalAppendProof } from "@flagship/protocol";
 import { issuerRecoveryDigest, type IssuerRecoveryRecord, type IssuerSqlite } from "./orgAdmissionSqlite.js";
 
 /** Hosted behind independent append-only authorization; this class exposes no rewrite or deletion operation. */
@@ -17,5 +18,39 @@ export class SqliteIssuerRecoveryJournal {
       this.deps.sql.exec("INSERT INTO recovery_records (sequence, previous_digest, digest, payload) VALUES (?, ?, ?, ?)", record.sequence, record.previousDigest, record.digest, record.payload);
       return true;
     });
+  }
+}
+
+/** All production append paths go through this wrapper, in addition to private service-binding authorization. */
+export class FencedIssuerRecoveryJournal {
+  readonly #journal: SqliteIssuerRecoveryJournal;
+  constructor(private readonly deps: {
+    sql: IssuerSqlite;
+    transactionSync<T>(action: () => T): T;
+    trust(): EntitlementTrust;
+  }) {
+    this.#journal = new SqliteIssuerRecoveryJournal(deps);
+    deps.sql.exec("CREATE TABLE IF NOT EXISTS recovery_deployment (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), epoch INTEGER NOT NULL, certificate TEXT NOT NULL)");
+  }
+  async activate(deployment: IssuerDeployment): Promise<boolean> {
+    if (!verifyIssuerDeployment(deployment, this.deps.trust())) return false;
+    return this.deps.transactionSync(() => {
+      const old = this.current();
+      if (old && deployment.epoch <= old.epoch) return JSON.stringify(deployment) === JSON.stringify(old);
+      const head = this.deps.sql.exec<{ sequence: number; digest: string }>("SELECT sequence, digest FROM recovery_records ORDER BY sequence DESC LIMIT 1").toArray()[0];
+      if (deployment.expectedSequence !== (head?.sequence ?? 0) || deployment.expectedDigest !== (head?.digest ?? "0".repeat(64))) return false;
+      this.deps.sql.exec("INSERT INTO recovery_deployment (singleton, epoch, certificate) VALUES (1, ?, ?) ON CONFLICT(singleton) DO UPDATE SET epoch = excluded.epoch, certificate = excluded.certificate", deployment.epoch, JSON.stringify(deployment));
+      return true;
+    });
+  }
+  private current(): IssuerDeployment | null {
+    const row = this.deps.sql.exec<{ certificate: string }>("SELECT certificate FROM recovery_deployment WHERE singleton = 1").toArray()[0];
+    return row ? JSON.parse(row.certificate) as IssuerDeployment : null;
+  }
+  async append(record: IssuerRecoveryRecord, proof: IssuerJournalAppendProof): Promise<boolean> {
+    // There is no await between checking the fence and the inner append transaction's synchronous write.
+    const deployment = this.current();
+    if (!deployment || !verifyIssuerDeployment(deployment, this.deps.trust()) || !verifyIssuerJournalAppend(record, proof, deployment)) return false;
+    return this.#journal.append(record);
   }
 }
