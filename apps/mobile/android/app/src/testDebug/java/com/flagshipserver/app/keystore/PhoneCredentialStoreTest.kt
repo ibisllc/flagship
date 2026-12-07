@@ -59,4 +59,34 @@ class PhoneCredentialStoreTest {
         assertEquals(chain, store.chain())
         assertTrue(prefs.all.keys.all { it.startsWith("pq.mldsa.v1.harbour.credential.") })
     }
+    @Test
+    fun capturedCredentialStaysBoundWhenAuthenticationSwitchesProfile() = runBlocking {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("cred-profile-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val wrapper = FakeWrapper()
+        Keystore.setActiveProfile("alice")
+        val dynamic = PhoneCredentialStore({ prefs }, { Keystore.credentialKeyPrefix() }, wrapper, {
+            Keystore.setActiveProfile("bob")
+            wrapper.locked = false
+        })
+        val alice = dynamic.forProfile("alice")
+        val a = PhoneCredentialStore.generate(now = 1L) { CredentialCustody.HARDWARE_WRAPPED }
+        val b = PhoneCredentialStore.generate(now = 1L) { CredentialCustody.HARDWARE_WRAPPED }
+        try {
+            alice.save(a, "11".repeat(16))
+            dynamic.forProfile("bob").save(b, "22".repeat(16))
+            wrapper.locked = true
+            val signer = alice.signer("test")
+            assertEquals("bob", Keystore.currentProfileSlot)
+            assertArrayEquals(a.record.edPub, signer.edPub)
+            alice.pushRegistration = "fcm|alice-token"
+            assertNull(dynamic.pushRegistration)
+            assertEquals("fcm|alice-token", alice.pushRegistration)
+        } finally {
+            a.discard()
+            b.discard()
+            Keystore.setActiveProfile(null)
+        }
+    }
+
 }

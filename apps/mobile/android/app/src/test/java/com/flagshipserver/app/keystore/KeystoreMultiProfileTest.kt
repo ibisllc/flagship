@@ -231,4 +231,44 @@ class KeystoreMultiProfileTest {
         // And no suffixed alice slot leaked in.
         assertNull(raw.getString("umk.seed.alice", null))
     }
+    @Test fun capturedPushStorage_doesNotFollowProfileSwitch() {
+        Keystore.setActiveProfile("alice")
+        val profile = Keystore.currentProfileSlot
+        val aliceSeed = Keystore.loadOrCreatePushSealSeed(profile)
+        Keystore.setActiveProfile("bob")
+        val bobSeed = Keystore.loadOrCreatePushSealSeed()
+        Keystore.setPushTokenId("bob-token", sealed = true)
+
+        Keystore.setPushTokenId("alice-token", sealed = true, profile = profile)
+        assertEquals("bob-token", Keystore.pushTokenId())
+        assertArrayEquals(bobSeed, Keystore.pushSealSeed())
+        assertEquals("alice-token", Keystore.pushTokenId(profile))
+        assertArrayEquals(aliceSeed, Keystore.pushSealSeed(profile))
+        assertEquals(true, Keystore.isPushSealRegistered(profile))
+
+        Keystore.setPushTokenId(null, profile = profile)
+        assertNull(Keystore.pushTokenId(profile))
+        assertEquals(false, Keystore.isPushSealRegistered(profile))
+        assertEquals("bob-token", Keystore.pushTokenId())
+    }
+
+    @Test fun capturedCredentialStore_keepsOriginalRegistrationNamespace() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ctx.getSharedPreferences("credential-profile-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val dynamic = PhoneCredentialStore(prefs = { prefs })
+        Keystore.setActiveProfile("alice")
+        val alice = dynamic.forProfile(Keystore.currentProfileSlot)
+        alice.pushRegistration = "fcm|alice-token"
+        Keystore.setActiveProfile("bob")
+        val bob = dynamic.forProfile(Keystore.currentProfileSlot)
+        bob.pushRegistration = "fcm|bob-token"
+
+        assertEquals("fcm|alice-token", alice.pushRegistration)
+        alice.pushRegistration = null
+        assertNull(alice.pushRegistration)
+        assertEquals("fcm|bob-token", bob.pushRegistration)
+        assertEquals("fcm|bob-token", dynamic.pushRegistration)
+    }
+
 }

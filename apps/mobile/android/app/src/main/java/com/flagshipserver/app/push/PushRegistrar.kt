@@ -103,40 +103,44 @@ class PushRegistrar(
     }
 
     /** Q01 P15: a profile with its own credential registers by `com.push-token`; nothing then needs the IRK. */
-    private fun credentialStore(): PhoneCredentialStore? = PhoneCredentialStore.shared.takeIf { runCatching { it.hasCredential() }.getOrDefault(false) }
+    private fun credentialStore(profile: String?): PhoneCredentialStore? = PhoneCredentialStore.shared.forProfile(profile).takeIf { runCatching { it.hasCredential() }.getOrDefault(false) }
 
-    private suspend fun registerByCredential(store: PhoneCredentialStore, platform: String, token: String): Boolean = try {
-        val session = requireNotNull(store.session()) { "no credential session" }
-        val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed())
-        val reason = FSStrings.get(R.string.register_push_token_with_flagship)
-        val tokenId = CredentialDirectory(session, authStateClient, { store.signer(reason) })
-            .setPushToken("register", platform, token, HexUtil.encode(pushPub))
-        store.pushRegistration = "$platform|$token"
-        Keystore.setPushTokenId(tokenId, sealed = true)
-        transports?.lastRegistered = "$platform|$token"
-        _lastRegisteredTokenId.value = tokenId
-        _lastError.value = null
-        true
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (t: Throwable) {
-        _lastError.value = t
-        false
+    private suspend fun registerByCredential(store: PhoneCredentialStore, profile: String?, platform: String, token: String): Boolean {
+        return try {
+            val session = requireNotNull(store.session()) { "no credential session" }
+            val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed(profile))
+            val reason = FSStrings.get(R.string.register_push_token_with_flagship)
+            val tokenId = CredentialDirectory(session, authStateClient, { store.signer(reason) })
+                .setPushToken("register", platform, token, HexUtil.encode(pushPub))
+            if (Keystore.currentProfileSlot != profile) return false
+            store.pushRegistration = "$platform|$token"
+            Keystore.setPushTokenId(tokenId, sealed = true, profile = profile)
+            transports?.lastRegistered = "$platform|$token"
+            _lastRegisteredTokenId.value = tokenId
+            _lastError.value = null
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (Keystore.currentProfileSlot == profile) _lastError.value = t
+            false
+        }
     }
 
     private suspend fun register(platform: String, token: String?): Boolean {
         if (token.isNullOrEmpty()) return false  // OS revoked — leave the prior tokenId
-        credentialStore()?.let { return registerByCredential(it, platform, token) }
+        val profile = Keystore.currentProfileSlot
+        credentialStore(profile)?.let { return registerByCredential(it, profile, platform, token) }
         val username = appState.currentUser.value
         if (username.isNullOrEmpty()) return false  // pre-pairing
+        val deviceId = appState.activeProfile?.deviceId?.takeIf { it.isNotEmpty() } ?: return false
         return try {
+            if (Keystore.currentProfileSlot != profile) return false
             val irk = Keystore.deriveIRK(reason = FSStrings.get(R.string.register_push_token_with_flagship))
-            val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed())
+            if (Keystore.currentProfileSlot != profile) return false
+            val pushPub = PushSeal.publicKey(Keystore.loadOrCreatePushSealSeed(profile))
             val pushPubHex = HexUtil.encode(pushPub)
             val issuedAt = System.currentTimeMillis()
-            val deviceId = requireNotNull(appState.activeProfile?.deviceId?.takeIf { it.isNotEmpty() }) {
-                "account-scoped device identity is not initialized"
-            }
             val canonical = PushTokenRegister.canonicalBytes(
                 username = username,
                 deviceId = deviceId,
@@ -158,7 +162,8 @@ class PushRegistrar(
                 signature = signature,
             )
             val resp = client.registerPushToken(req)
-            Keystore.setPushTokenId(resp.tokenId, sealed = true)
+            if (Keystore.currentProfileSlot != profile) return false
+            Keystore.setPushTokenId(resp.tokenId, sealed = true, profile = profile)
             transports?.lastRegistered = "$platform|$token"
             _lastRegisteredTokenId.value = resp.tokenId
             _lastError.value = null
@@ -166,7 +171,7 @@ class PushRegistrar(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
-            _lastError.value = t
+            if (Keystore.currentProfileSlot == profile) _lastError.value = t
             false
         }
     }
@@ -186,7 +191,8 @@ class PushRegistrar(
      *  passes `forgetOnFailure = false` so a failed revoke keeps the tokenId
      *  and is retried. True when no registration remains. */
     suspend fun revoke(forgetOnFailure: Boolean = true): Boolean {
-        val store = credentialStore()
+        val profile = Keystore.currentProfileSlot
+        val store = credentialStore(profile)
         val registered = store?.pushRegistration
         if (store != null && registered != null) {
             val (platform, token) = registered.substringBefore('|') to registered.substringAfter('|')
@@ -197,21 +203,23 @@ class PushRegistrar(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _lastError.value = t
+                if (Keystore.currentProfileSlot == profile) _lastError.value = t
                 if (!forgetOnFailure) return false
             }
+            if (Keystore.currentProfileSlot != profile) return false
             store.pushRegistration = null
-            Keystore.setPushTokenId(null)
+            Keystore.setPushTokenId(null, profile = profile)
             transports?.lastRegistered = null
             _lastRegisteredTokenId.value = null
             return true
         }
-        val tokenId = Keystore.pushTokenId() ?: return true
+        val tokenId = Keystore.pushTokenId(profile) ?: return true
         try {
             // Revoke is now IRK-signed (SEC): .com verifies the envelope
             // against the token owner's registered IRK before deleting the
             // tether. Sign behind the biometric, exactly like register.
             val irk = Keystore.deriveIRK(reason = FSStrings.get(R.string.revoke_push_token_from_flagship))
+            if (Keystore.currentProfileSlot != profile) return false
             val issuedAt = System.currentTimeMillis()
             val canonical = PushTokenRevoke.canonicalBytes(tokenId = tokenId, issuedAt = issuedAt)
             val signature = HexUtil.encode(irk.sign(canonical))
@@ -224,10 +232,11 @@ class PushRegistrar(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
-            _lastError.value = t
+            if (Keystore.currentProfileSlot == profile) _lastError.value = t
             if (!forgetOnFailure) return false
         }
-        Keystore.setPushTokenId(null)
+        if (Keystore.currentProfileSlot != profile) return false
+        Keystore.setPushTokenId(null, profile = profile)
         transports?.lastRegistered = null
         _lastRegisteredTokenId.value = null
         return true

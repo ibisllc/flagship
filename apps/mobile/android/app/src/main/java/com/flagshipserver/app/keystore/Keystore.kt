@@ -126,7 +126,7 @@ object Keystore {
      * `pq.mldsa.v1.<profile>.credential.` prefix, so [wipe] and [wipePq] erase it with the profile's other keys.
      */
     internal fun credentialPrefs(): SharedPreferences? = pqPrefs.firstOrNull()
-    internal fun credentialKeyPrefix(): String = "pq.mldsa.v1.${activeProfileId ?: "-"}.credential."
+    internal fun credentialKeyPrefix(profile: String? = activeProfileId): String = "pq.mldsa.v1.${profile ?: "-"}.credential."
 
     /** Test-only: attach to a plain SharedPreferences. */
     fun attachForTest(testPrefs: SharedPreferences) {
@@ -260,8 +260,8 @@ object Keystore {
      * for legacy single-profile installs. Non-default profiles get a
      * ".<profileId>" suffix so their slots never collide.
      */
-    private fun pkey(base: String): String {
-        val pid = activeProfileId ?: return base
+    private fun pkey(base: String, profile: String? = activeProfileId): String {
+        val pid = profile ?: return base
         return "$base.$pid"
     }
 
@@ -743,14 +743,14 @@ object Keystore {
         return !authority.isFresh() || (!PqSessionKek.isOpen() && anySealedSeed())
     }
 
-    fun pushSealSeed(): ByteArray? = requirePrefs().getString(pkey(KEY_PUSH_SEAL_SEED), null)
+    fun pushSealSeed(profile: String? = activeProfileId): ByteArray? = requirePrefs().getString(pkey(KEY_PUSH_SEAL_SEED, profile), null)
         ?.let(HexUtil::decode)?.takeIf { it.size == 32 }
 
     @Synchronized
-    fun loadOrCreatePushSealSeed(): ByteArray {
-        pushSealSeed()?.let { return it }
+    fun loadOrCreatePushSealSeed(profile: String? = activeProfileId): ByteArray {
+        pushSealSeed(profile)?.let { return it }
         val seed = ByteArray(32).also(rng::nextBytes)
-        check(requirePrefs().edit().putString(pkey(KEY_PUSH_SEAL_SEED), HexUtil.encode(seed)).commit())
+        check(requirePrefs().edit().putString(pkey(KEY_PUSH_SEAL_SEED, profile), HexUtil.encode(seed)).commit())
         return seed
     }
 
@@ -1370,16 +1370,16 @@ object Keystore {
         editor.apply()
     }
 
-    fun pushTokenId(): String? = requirePrefs().getString(pkey(KEY_PUSH_TOKEN_ID), null)
+    fun pushTokenId(profile: String? = activeProfileId): String? = requirePrefs().getString(pkey(KEY_PUSH_TOKEN_ID, profile), null)
 
-    fun isPushSealRegistered(): Boolean =
-        requirePrefs().getBoolean(pkey(KEY_PUSH_SEAL_REGISTERED), false) && pushSealSeed() != null
+    fun isPushSealRegistered(profile: String? = activeProfileId): Boolean =
+        requirePrefs().getBoolean(pkey(KEY_PUSH_SEAL_REGISTERED, profile), false) && pushSealSeed(profile) != null
 
-    fun setPushTokenId(id: String?, sealed: Boolean = false) {
+    fun setPushTokenId(id: String?, sealed: Boolean = false, profile: String? = activeProfileId) {
         val p = requirePrefs().edit()
-        val key = pkey(KEY_PUSH_TOKEN_ID)
+        val key = pkey(KEY_PUSH_TOKEN_ID, profile)
         if (id == null) p.remove(key) else p.putString(key, id)
-        p.putBoolean(pkey(KEY_PUSH_SEAL_REGISTERED), id != null && sealed)
+        p.putBoolean(pkey(KEY_PUSH_SEAL_REGISTERED, profile), id != null && sealed)
         p.apply()
     }
 

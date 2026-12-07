@@ -64,6 +64,11 @@ class PhoneCredentialStore(
         private fun unb64(s: String) = java.util.Base64.getDecoder().decode(s)
     }
 
+    fun forProfile(profile: String?): PhoneCredentialStore {
+        val capturedPrefix = Keystore.credentialKeyPrefix(profile)
+        return PhoneCredentialStore(prefs, { capturedPrefix }, wrapper, authenticate)
+    }
+
     private fun p(): SharedPreferences = prefs() ?: throw CredentialSessionException("credential-unavailable")
     private fun key(k: String) = prefix() + k
 
