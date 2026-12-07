@@ -232,7 +232,7 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 
 ### Resume 0.5
 
-Fetch `origin`, then recover the isolated checkpoint from `origin/mac/q01-p39-keyd` or reuse
+Fetch `origin`, then recover the isolated checkpoint from `origin/resume-0.5` or reuse
 `/private/tmp/flagship-05-codex` if it is ahead. Start at the [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md#resume-05)
 and follow the [resume runbook](docs/runbooks/0.5-RESUME.md). Preserve the handoff and owner checkouts.
 After each step, update the work register and record the exact tests and results in the resume journal.
