@@ -87,6 +87,11 @@ describe("handleHubBlessing", () => {
     const trust = { holderBindings: [vector.holderBinding], pinnedMandateHash: "cd".repeat(32), pin: vector.pin };
     expect(blessing).toMatchObject(body);
     expect(verifyHybridServiceBlessing(blessing, chain, now, trust)).toEqual({ ok: true });
+    const dual = handleHubBlessing(options, { ...body, version: 1, withHybrid: true }, SECRET);
+    expect(dual.status).toBe(200);
+    const paired = dual.body as { blessing: ServiceBlessing; serviceBlessingV2: HybridServiceBlessing };
+    expect(paired.blessing.version).toBe(1);
+    expect(verifyHybridServiceBlessing(paired.serviceBlessingV2, chain, now, trust)).toEqual({ ok: true });
     expect(verifyCaSignedServiceBlessing(blessing as unknown as ServiceBlessing, chain, now, trust.pinnedMandateHash)).toEqual({ ok: false, reason: "signature-unverified" });
     expect(verifyHybridServiceBlessing({ ...blessing, hubKeyPub: "cd".repeat(32) }, chain, now, trust)).toMatchObject({ ok: false });
     expect(verifyHybridServiceBlessing({ ...blessing, signature: blessing.signature.slice(0, 128) }, chain, now, trust)).toMatchObject({ ok: false });

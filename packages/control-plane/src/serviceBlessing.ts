@@ -57,6 +57,7 @@ export interface HubBlessingDeps {
 
 export interface HubBlessingRequest {
   version?: 1 | 2;
+  withHybrid?: boolean;
   hubKeyPub: string;
   hubHost: string;
   nonce?: string;
@@ -119,7 +120,16 @@ export function handleHubBlessing(
     return ok({ blessing: signHybridServiceBlessing(unsigned, deps.caHybrid) });
   }
   if (b.version !== undefined && b.version !== 1) return malformed("unsupported hub blessing version");
-  return ok({ blessing: signServiceBlessing(unsigned, deps.ca.keypair) });
+  const blessing = signServiceBlessing(unsigned, deps.ca.keypair);
+  if (b.withHybrid === true && deps.caHybrid) {
+    if (b.hubHost.length > 253 || nonce.length > 128) return malformed("hub blessing field too long");
+    const serviceBlessingV2 = signHybridServiceBlessing({
+      ...unsigned,
+      expiresAt: now + Math.min(ttlMs, SERVICE_BLESSING_DEFAULT_TTL_MS),
+    }, deps.caHybrid);
+    return ok({ blessing, serviceBlessingV2 });
+  }
+  return ok({ blessing });
 }
 
 export interface TrustExceptionDeps {

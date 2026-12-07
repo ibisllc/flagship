@@ -91,6 +91,11 @@ export interface HubBlessingProviderOptions {
 }
 
 const DEFAULT_REFRESH_MS = 12 * 60 * 60_000;
+const HYBRID_RETRY_MS = 60_000;
+
+function liveHybridBlessing(b: HybridServiceBlessing | null | undefined, now: number): b is HybridServiceBlessing {
+  return b?.kind === "ServiceBlessing" && b.version === 2 && b.issuedAt <= now && b.expiresAt > now;
+}
 
 /**
  * Holds the current relay blessing, refreshes it on a timer, and signs box
@@ -107,6 +112,7 @@ export class HubBlessingProvider {
   private readonly clearIntervalFn: typeof clearInterval;
   private readonly log: (line: string) => void;
   private current: ServiceBlessing | null = null;
+  private hybrid: HybridServiceBlessing | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(opts: HubBlessingProviderOptions) {
@@ -129,6 +135,10 @@ export class HubBlessingProvider {
   /** The current in-memory blessing, or null if none has been fetched yet. */
   currentBlessing(): ServiceBlessing | null {
     return this.current;
+  }
+
+  currentHybridBlessing(): HybridServiceBlessing | null {
+    return liveHybridBlessing(this.hybrid, Date.now()) ? this.hybrid : null;
   }
 
   /**
@@ -158,6 +168,7 @@ export class HubBlessingProvider {
           body: JSON.stringify({
             hubKeyPub: this.hubKeyPubHex(),
             hubHost: this.hubHost,
+            withHybrid: true,
           }),
         },
       );
@@ -167,13 +178,17 @@ export class HubBlessingProvider {
         );
         return this.current;
       }
-      const body = (await resp.json()) as { blessing?: ServiceBlessing };
+      const body = (await resp.json()) as { blessing?: ServiceBlessing; serviceBlessingV2?: HybridServiceBlessing };
       if (
         body.blessing &&
         body.blessing.kind === "ServiceBlessing" &&
         body.blessing.hubKeyPub.toLowerCase() === this.hubKeyPubHex()
       ) {
         this.current = body.blessing;
+        const hybrid = body.serviceBlessingV2;
+        if (liveHybridBlessing(hybrid, Date.now()) && hybrid.hubKeyPub === this.hubKeyPubHex() && hybrid.hubHost === this.hubHost) {
+          this.hybrid = hybrid;
+        }
         this.log(
           `[relay-blessing] refreshed expiresAt=${body.blessing.expiresAt} signedBy=${body.blessing.signedBy}`,
         );
@@ -192,9 +207,14 @@ export class HubBlessingProvider {
   /** Fetch once immediately, then on the refresh cadence. */
   async start(): Promise<void> {
     await this.refresh();
+    let next = this.currentHybridBlessing() ? Date.now() + this.refreshIntervalMs : 0;
     this.timer = this.setIntervalFn(() => {
-      void this.refresh();
-    }, this.refreshIntervalMs);
+      if (Date.now() < next) return;
+      next = Number.POSITIVE_INFINITY;
+      void this.refresh().finally(() => {
+        next = this.currentHybridBlessing() ? Date.now() + this.refreshIntervalMs : 0;
+      });
+    }, Math.min(this.refreshIntervalMs, HYBRID_RETRY_MS));
     (this.timer as { unref?: () => void }).unref?.();
   }
 
@@ -280,7 +300,7 @@ export class RelayBlessingProvider {
 
   currentHybridBlessing(): HybridServiceBlessing | null {
     const held = this.serviceBlessingV2;
-    return held && held.issuedAt <= this.now() && held.expiresAt > this.now() ? held : null;
+    return liveHybridBlessing(held, this.now()) ? held : null;
   }
 
   /** This relay's RelayBlessing while it is valid, else null. */
@@ -321,9 +341,8 @@ export class RelayBlessingProvider {
       if (sb?.kind === "ServiceBlessing" && sb.hubKeyPub?.toLowerCase() === this.relayKeyHex()) this.serviceBlessing = sb;
       if (ok) {
         const hybrid = body.serviceBlessingV2 as HybridServiceBlessing | undefined;
-        if (hybrid?.kind === "ServiceBlessing" && hybrid.version === 2
-          && hybrid.hubKeyPub === this.relayKeyHex() && hybrid.hubHost === this.opts.servicesApex
-          && hybrid.issuedAt <= this.now() && hybrid.expiresAt > this.now()) {
+        if (liveHybridBlessing(hybrid, this.now())
+          && hybrid.hubKeyPub === this.relayKeyHex() && hybrid.hubHost === this.opts.servicesApex) {
           this.serviceBlessingV2 = hybrid;
         }
         this.log(`[relay-blessing] renewed ${this.opts.relayId} expiresAt=${this.relayBlessing?.expiresAt}`);
