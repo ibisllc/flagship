@@ -18,11 +18,13 @@ const quiet = () => {};
 
 // The gym's live lease (K endorses K for 100 years; public, committed on the gym branch).
 const GYM_LIVE = {"kind": "CaEndorsement", "version": 1, "endorsementId": "gymca000-0000-4000-8000-000000000010", "track": "ca", "caPubkey": "2e6585d75f992a0fc097e05ee6e11e8ccc31e229394d3aec238e68a81b7ba930", "scope": "flagship/directory-attestation", "notBefore": "2024-01-01T00:00:00.000Z", "notAfter": "2124-01-01T00:00:00.000Z", "issuedAt": "2024-01-01T00:00:00.000Z", "signedBy": "2e6585d75f992a0fc097e05ee6e11e8ccc31e229394d3aec238e68a81b7ba930", "signatures": [{"pubkey": "2e6585d75f992a0fc097e05ee6e11e8ccc31e229394d3aec238e68a81b7ba930", "sig": "7bde114f964ff60554dcbcce4f859a71389a85683d711a10c41159cfd1c50c52d0d5850170e9387eea96740719970425b90d60fca051cebc0f243f118ea16904"}]};
+const RUST_PIN = "rust/crates/flagship-crypto/src/ca_time.rs";
 const PIN_FILES = [
   "packages/protocol/src/caLeasePq.ts",
   "apps/web/public/webapp/lib/maintainerTrust.js",
   "apps/mobile/shared/Sources/FlagshipCore/CaLeasePq.swift",
   "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/CaLeasePq.kt",
+  RUST_PIN,
 ];
 const PROD_HOLDER = "1c07f1ffe8e6e8b89d8b8c8c14544d6f065decfa67ea76ec50c30fadaadb9434";
 
@@ -57,7 +59,7 @@ describe("gym CA PQ half", () => {
     expect(a.caEd25519PubHex).toBe(gymK().pubHex);
   });
 
-  it("writes the holder binding, the lease companion, the CA statement, the bundle and all four pins; then a feature-rights document verifies at a gym box", async () => {
+  it("writes the holder binding, the lease companion, the CA statement, the bundle and all five pins; then a feature-rights document verifies at a gym box", async () => {
     const wt = worktree("fresh");
     const before = await cmdCheck({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet);
     expect(before.ok).toBe(false);
@@ -72,6 +74,15 @@ describe("gym CA PQ half", () => {
     }
     const after = await cmdCheck({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet);
     expect(after).toMatchObject({ ok: true, problems: [] });
+  });
+
+  it("refuses a stale Rust pin even when every other pin is current", async () => {
+    const wt = worktree("rust-pin");
+    await cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet);
+    cpSync(join(root, RUST_PIN), join(wt, RUST_PIN));
+    expect((await cmdCheck({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet)).ok).toBe(false);
+    expect((await cmdEnsure({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet)).changed).toEqual([RUST_PIN]);
+    expect((await cmdCheck({ wt, keyFile: caKeyFile, releaseKeyFile }, quiet)).ok).toBe(true);
   });
 
   it("is idempotent: a second run changes nothing", async () => {

@@ -140,9 +140,10 @@ const PIN_TS = "packages/protocol/src/caLeasePq.ts";
 const PIN_WEB = "apps/web/public/webapp/lib/maintainerTrust.js";
 const PIN_SWIFT = "apps/mobile/shared/Sources/FlagshipCore/CaLeasePq.swift";
 const PIN_KT = "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/CaLeasePq.kt";
+const PIN_RUST = "rust/crates/flagship-crypto/src/ca_time.rs";
 const NOTE = "GYM TEST BRANCH ONLY: the gym's ca-track holder (K + the gym PQ release key's ML-DSA half, scripts/gym-ca-pq.mjs).";
 
-/** The four pin copies, each naming exactly the holder (and no lease signed before the cut-over). */
+/** The five pin copies, each naming exactly the holder (and no lease signed before the cut-over). */
 export function renderPins(wt, holderKeyId) {
   const q = `"${holderKeyId}"`;
   const gymNote = (ind) => `(?:^${ind}\\/\\/[^\\n]*GYM TEST BRANCH ONLY[^\\n]*\\n)*`;
@@ -157,6 +158,19 @@ export function renderPins(wt, holderKeyId) {
       s.replace(new RegExp(`${gymNote(" *")}^( *)public static let pin = Pin\\((?:[^\\n]*\\)|\\n[\\s\\S]*?\\n\\1\\))$`, "m"), (_m, ind) => `${ind}// ${NOTE}\n${ind}public static let pin = Pin(keyIds: [${q}], legacyLeases: [])`),
     [PIN_KT]: (s) =>
       s.replace(new RegExp(`${gymNote(" *")}^( *)val PIN = Pin\\(\\n[\\s\\S]*?\\n\\1\\)`, "m"), (_m, ind) => `${ind}// ${NOTE}\n${ind}val PIN = Pin(\n${ind}    keyIds = listOf(${q}),\n${ind}    legacyLeases = listOf(),\n${ind})`),
+    [PIN_RUST]: (s) =>
+      s.replace(
+        new RegExp(`${gymNote(" *")}^( *)// BEGIN CA_LEASE_PQ_PIN \\(generated\\)[\\s\\S]*?^\\1// END CA_LEASE_PQ_PIN$`, "m"),
+        (_m, ind) => [
+          `${ind}// ${NOTE}`,
+          `${ind}// BEGIN CA_LEASE_PQ_PIN (generated)`,
+          `${ind}key_ids: vec![`,
+          `${ind}    ${q}.to_owned(),`,
+          `${ind}],`,
+          `${ind}legacy_leases: Vec::new(),`,
+          `${ind}// END CA_LEASE_PQ_PIN`,
+        ].join("\n"),
+      ),
   };
   const changed = [];
   for (const [rel, edit] of Object.entries(edits)) {
@@ -196,9 +210,11 @@ export function inspect(wt, { caKey, releaseKey, now = Date.now() }) {
     caKeys: readJsonDir(path.join(root, "ca-pq", "ca-keys")).map(({ j }) => j),
   };
   const bundleOk = JSON.stringify(bundle) === JSON.stringify(want);
-  const pinSrc = fs.readFileSync(path.join(wt, PIN_TS), "utf8");
-  const block = /BEGIN CA_LEASE_PQ_PIN[\s\S]*?END CA_LEASE_PQ_PIN/.exec(pinSrc)?.[0] ?? "";
-  const pinOk = (block.match(/[0-9a-f]{64}/g) ?? []).join() === holder.keyId;
+  const pinOk = [PIN_TS, PIN_RUST].every((rel) => {
+    const pinSrc = fs.readFileSync(path.join(wt, rel), "utf8");
+    const block = /BEGIN CA_LEASE_PQ_PIN[\s\S]*?END CA_LEASE_PQ_PIN/.exec(pinSrc)?.[0] ?? "";
+    return (block.match(/[0-9a-f]{64}/g) ?? []).join() === holder.keyId;
+  });
   return { lease, holder, pin, binding: bindingOk ? binding.j : null, leaseOk, statement: statementOk ? st : null, bundleOk, pinOk };
 }
 

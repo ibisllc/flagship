@@ -217,6 +217,7 @@ else
   if [ "$ca_pq" != "unchanged" ]; then
     (cd "$WT" && git add .maintainers/ca-pq release/head-receipt-keys.json packages/protocol/src/caLeasePq.ts apps/web/public/webapp/lib/maintainerTrust.js \
         apps/mobile/shared/Sources/FlagshipCore/CaLeasePq.swift apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/CaLeasePq.kt \
+        rust/crates/flagship-crypto/src/ca_time.rs \
       && git -c user.name="flagship-gym" -c user.email="gym@flagshipserver.com" commit -q -m "gym: the gym CA's PQ half (scripts/gym-ca-pq.mjs)" \
         -m "Gym boxes verify hybrid crowns and feature-rights documents under the gym's ca-track holder, as production boxes do under theirs.") \
       || die "could not commit the gym CA's PQ half"

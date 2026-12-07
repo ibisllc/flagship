@@ -48,6 +48,7 @@ impl CaLeasePqPin {
     #[must_use]
     pub fn baked() -> Self {
         Self {
+            // BEGIN CA_LEASE_PQ_PIN (generated)
             key_ids: vec![
                 "1c07f1ffe8e6e8b89d8b8c8c14544d6f065decfa67ea76ec50c30fadaadb9434".to_owned(),
             ],
@@ -59,6 +60,7 @@ impl CaLeasePqPin {
             ]
             .map(str::to_owned)
             .to_vec(),
+            // END CA_LEASE_PQ_PIN
         }
     }
 
