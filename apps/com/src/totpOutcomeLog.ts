@@ -67,9 +67,13 @@ export async function readTotpOutcomes(db: D1Database, sinceDay: string): Promis
   return r.results;
 }
 
-export async function pruneTotpOutcomeLog(db: D1Database, now: Date): Promise<void> {
+export function pruneTotpOutcomeLogStatement(db: D1Database, now: Date) {
   const cutoff = new Date(now.getTime() - TOTP_OUTCOME_LOG_RETENTION_DAYS * 86_400_000);
-  await db.prepare("DELETE FROM totp_outcome_log WHERE bucket_hour < ?").bind(hourBucket(cutoff)).run();
+  return db.prepare("DELETE FROM totp_outcome_log WHERE bucket_hour < ?").bind(hourBucket(cutoff));
+}
+
+export async function pruneTotpOutcomeLog(db: D1Database, now: Date): Promise<void> {
+  await pruneTotpOutcomeLogStatement(db, now).run();
 }
 
 export interface TotpOutcomeReport {

@@ -88,7 +88,11 @@ export async function readRateLimitLog(db: D1Database, sinceDay: string): Promis
   return r.results;
 }
 
-export async function pruneRateLimitLog(db: D1Database, now: Date): Promise<void> {
+export function pruneRateLimitLogStatement(db: D1Database, now: Date) {
   const cutoff = new Date(now.getTime() - RATE_LIMIT_LOG_RETENTION_DAYS * 86_400_000);
-  await db.prepare("DELETE FROM rate_limit_log WHERE bucket_hour < ?").bind(hourBucket(cutoff)).run();
+  return db.prepare("DELETE FROM rate_limit_log WHERE bucket_hour < ?").bind(hourBucket(cutoff));
+}
+
+export async function pruneRateLimitLog(db: D1Database, now: Date = new Date()): Promise<void> {
+  await pruneRateLimitLogStatement(db, now).run();
 }

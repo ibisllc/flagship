@@ -5602,11 +5602,11 @@ export class D1SuggestThrottleStorage implements SuggestThrottleStorage {
       .bind(rec.deviceKey, rec.count, rec.windowStart, rec.lastAt, rec.nextAllowedAt)
       .run();
   }
+  pruneStatement(olderThan: number): D1PreparedStatement {
+    return this.db.prepare(`DELETE FROM username_suggest_throttle WHERE last_at < ?1`).bind(olderThan);
+  }
   async prune(olderThan: number): Promise<number> {
-    const r = await this.db
-      .prepare(`DELETE FROM username_suggest_throttle WHERE last_at < ?1`)
-      .bind(olderThan)
-      .run();
+    const r = await this.pruneStatement(olderThan).run();
     return r.meta?.changes ?? 0;
   }
 }
@@ -6101,11 +6101,11 @@ export class D1UsernameOfferStorage implements UsernameOfferStorage {
       .bind(name.toLowerCase())
       .run();
   }
+  pruneStatement(olderThan: number): D1PreparedStatement {
+    return this.db.prepare(`DELETE FROM username_offer WHERE offered_at < ?1`).bind(olderThan);
+  }
   async prune(olderThan: number): Promise<number> {
-    const r = await this.db
-      .prepare(`DELETE FROM username_offer WHERE offered_at < ?1`)
-      .bind(olderThan)
-      .run();
+    const r = await this.pruneStatement(olderThan).run();
     return r.meta?.changes ?? 0;
   }
 }

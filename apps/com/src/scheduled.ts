@@ -19,7 +19,7 @@ import { paymentsConfigFromEnv, runRecoveryTick, runVoucherRateAlarm } from "@fl
 import { authStateDeps, type ControlPlaneEnv } from "./controlPlaneRoutes.js";
 import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
-import { D1BootUnlockV3Storage, D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
+import { D1BootUnlockV3Storage, D1RightsPolicyStorage, D1Storage, D1SuggestThrottleStorage, D1UsernameOfferStorage, D1VoucherSupplyStorage } from "@flagship/storage";
 import {
   buildPushForwarder,
   wrapForwarderAsV12Fanout,
@@ -48,9 +48,9 @@ import { runAdapterInsights } from "./adapterInsights.js";
 import type { ServiceInferenceEnv } from "./serviceInference.js";
 import { runRelayDirectoryCron, type RelayDirectoryEnv } from "./relayDirectory.js";
 import { cronPlan, SUGGESTION_ATTEMPTS_PER_TICK, type CronJobId, type CronPlan } from "./cronPlan.js";
-import { pruneRateLimitLog } from "./rateLimitLog.js";
-import { pruneTotpOutcomeLog } from "./totpOutcomeLog.js";
-import { pruneOutboundDaily } from "./outboundHosts.js";
+import { pruneRateLimitLogStatement } from "./rateLimitLog.js";
+import { pruneTotpOutcomeLogStatement } from "./totpOutcomeLog.js";
+import { pruneOutboundDailyStatement } from "./outboundHosts.js";
 import { protectedAccountsFrom } from "./prodReap.js";
 import { runRelayProbeCron, type OhttpEnv } from "./ohttpRoutes.js";
 import { runOhttpCommunityCron } from "./ohttpCommunity.js";
@@ -151,7 +151,7 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return runCaLeaseWarning(env, now);
     case "prune-rate-limit-log":
       return env.DB
-        ? Promise.all([pruneRateLimitLog(env.DB, now), pruneOutboundDaily(env.DB, now), pruneTotpOutcomeLog(env.DB, now)])
+        ? env.DB.batch([pruneRateLimitLogStatement(env.DB, now), pruneOutboundDailyStatement(env.DB, now), pruneTotpOutcomeLogStatement(env.DB, now)])
         : null;
     case "demo":
       return runDemoCron(env, now);
@@ -277,9 +277,10 @@ export async function runSuggestionQueueCron(env: ScheduledEnv, now: Date): Prom
     // fills over a few ticks instead of in one invocation's 50.
     attemptCap: SUGGESTION_ATTEMPTS_PER_TICK,
   });
-  await storage.suggestThrottle.prune(nowMs - 2 * THROTTLE_WINDOW_RESET_MS);
-  // Drop offers well past their claimable window (the gate uses OFFER_TTL_MS).
-  await storage.usernameOffers.prune(nowMs - 2 * OFFER_TTL_MS);
+  await env.DB.batch([
+    new D1SuggestThrottleStorage(env.DB).pruneStatement(nowMs - 2 * THROTTLE_WINDOW_RESET_MS),
+    new D1UsernameOfferStorage(env.DB).pruneStatement(nowMs - 2 * OFFER_TTL_MS),
+  ]);
 }
 
 /** GC the graceful-decommission eviction chain: drop successor-acked rows that

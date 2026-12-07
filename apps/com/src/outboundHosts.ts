@@ -155,9 +155,13 @@ export async function setOutboundHostStatus(
 /** Daily rows older than this are dropped by the cron (a month is plenty for a complaint). */
 export const OUTBOUND_DAILY_RETENTION_DAYS = 60;
 
-export async function pruneOutboundDaily(db: D1Database, now: Date): Promise<void> {
+export function pruneOutboundDailyStatement(db: D1Database, now: Date) {
   const cutoff = today(new Date(now.getTime() - OUTBOUND_DAILY_RETENTION_DAYS * 86_400_000));
-  await db.prepare("DELETE FROM outbound_host_daily WHERE day < ?").bind(cutoff).run();
+  return db.prepare("DELETE FROM outbound_host_daily WHERE day < ?").bind(cutoff);
+}
+
+export async function pruneOutboundDaily(db: D1Database, now: Date): Promise<void> {
+  await pruneOutboundDailyStatement(db, now).run();
 }
 
 function json(body: unknown, status: number): Response {
