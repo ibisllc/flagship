@@ -1,3 +1,4 @@
+import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqWire } from "./caKeyPq.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { canonicalOrgSeatGrant, verifyOrgRecordedApprovals, type OrgApproval, type OrgAuthorityState, type OrgSeatBook, type OrgSeatGrant } from "./orgAuthority.js";
 import type { Bytes } from "./types.js";
@@ -80,6 +81,34 @@ export function verifyOrgAdmissionApproval(c: OrgAdmissionCheckpoint, state: Org
         !Array.isArray(approvals) || approvals.length === 0 || approvals.some((a) => a.oarVersion !== state.current.version)) return false;
     verifyOrgRecordedApprovals(state, book, canonicalOrgAdmissionCheckpoint(c), approvals, state.current.version, now);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface OrgAdmissionEntitlementApproval {
+  version: 1;
+  suite: "hybrid-ed25519-mldsa65/v1";
+  checkpointDigest: string;
+  signature: string;
+  caPq: CaKeyPqWire;
+}
+
+/** Only a serialized entitlement issuer that checked active rights may call this signer. */
+export function signOrgAdmissionEntitlement(c: OrgAdmissionCheckpoint, signer: CaHybridSigner): OrgAdmissionEntitlementApproval {
+  const message = canonicalOrgAdmissionCheckpoint(c);
+  return {
+    version: 1, suite: "hybrid-ed25519-mldsa65/v1", checkpointDigest: orgAdmissionCheckpointDigest(c),
+    signature: signAsCaHybrid(signer.edSeed, signer.mldsaSeed, TAG_ORG_ADMISSION_CHECKPOINT, message), caPq: signer.caPq,
+  };
+}
+
+/** Authenticity only; a signed historical admission is not evidence of current heads or unrevoked seats. */
+export function verifyOrgAdmissionEntitlement(c: OrgAdmissionCheckpoint, approval: OrgAdmissionEntitlementApproval,
+  trust: Pick<Parameters<typeof verifyCaHybridArtifact>[0], "authorizedCaKeys" | "holderBindings" | "now" | "pin">): boolean {
+  try {
+    if (approval.version !== 1 || approval.suite !== "hybrid-ed25519-mldsa65/v1" || approval.checkpointDigest !== orgAdmissionCheckpointDigest(c)) return false;
+    return verifyCaHybridArtifact({ ...trust, purpose: TAG_ORG_ADMISSION_CHECKPOINT, message: canonicalOrgAdmissionCheckpoint(c), signatureHex: approval.signature, caPq: approval.caPq }).ok;
   } catch {
     return false;
   }

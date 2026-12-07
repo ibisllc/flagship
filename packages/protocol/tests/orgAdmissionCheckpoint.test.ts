@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, orgAdmissionExtends, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
+import { signOrgAdmissionEntitlement, verifyOrgAdmissionEntitlement, canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, orgAdmissionExtends, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
 import type { OrgSeatGrant } from "../src/orgAuthority.js";
 
 const orgId = "ab".repeat(16);
@@ -33,6 +34,19 @@ describe("organization admission checkpoint commitments", () => {
       { ...next, orgId: "cd".repeat(16) }, { ...next, genesisHash: "aa".repeat(32) },
       { ...next, admissionEpoch: 2 }, { ...next, rightsRevision: 3 },
     ]) expect(orgAdmissionExtends(prior, changed)).toBe(false);
+  });
+
+  it("requires a hybrid entitlement signature for the exact checkpoint", () => {
+    const k = JSON.parse(readFileSync(new URL("../test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+    const v = JSON.parse(readFileSync(new URL("../test-vectors/feature-rights/vectors.json", import.meta.url), "utf8"));
+    const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
+    const c = checkpoint();
+    const approval = signOrgAdmissionEntitlement(c, { edSeed: bytes(k.caEd25519SeedHex), mldsaSeed: bytes(k.caMldsaSeedHex), caPq: k.caPq });
+    const trust = { authorizedCaKeys: [k.caEd25519PubHex], holderBindings: [k.holderBinding], now: v.now, pin: k.pin };
+    expect(verifyOrgAdmissionEntitlement(c, approval, trust)).toBe(true);
+    expect(verifyOrgAdmissionEntitlement({ ...c, activeCount: 2 }, approval, trust)).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, { ...approval, signature: "00".repeat(64) }, trust)).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, approval, { ...trust, authorizedCaKeys: [] })).toBe(false);
   });
 
 });
