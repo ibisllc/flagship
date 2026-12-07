@@ -138,6 +138,12 @@ describe("the co-manager cap on the box", () => {
     expect(x.store.list()).toHaveLength(0);
   });
 
+  it("refreshes an unknown signed right before admitting a share", async () => {
+    let available = false;
+    const x = setup(source({ signedCap: () => available ? 5 : undefined, refreshPlan: async () => { available = true; } }));
+    expect((await share(x, 1)).status).toBe(200);
+  });
+
   it("keeps an existing share when its signed right expires and resumes after refresh", async () => {
     let available = true;
     const x = setup(source({ signedCap: () => available ? 5 : undefined }));
