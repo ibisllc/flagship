@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
+import type { OrgSeatGrant } from "../src/orgAuthority.js";
+
+const orgId = "ab".repeat(16);
+const grant = (seat: string): OrgSeatGrant => ({ orgId, seatId: seat.repeat(16), labelSha256: "22".repeat(32), memberKeyId: "33".repeat(32), adminKeyId: "", rolesHash: "44".repeat(32), oarVersion: 0, issuedAt: 10, expiresAt: 20 });
+const checkpoint = (): OrgAdmissionCheckpoint => ({ orgId, genesisHash: "55".repeat(32), authorityHead: "66".repeat(32), sequence: 0, previousDigest: "00".repeat(32), admissionEpoch: 0, rightsDigest: "77".repeat(32), rightsRevision: 1, rosterDigest: orgAdmissionRosterDigest(orgId, [grant("aa")]), activeCount: 1, revocationHead: "88".repeat(32) });
+
+describe("organization admission checkpoint commitments", () => {
+  it("binds the exact roster regardless of order", () => {
+    const a = grant("aa"), b = grant("bb");
+    expect(orgAdmissionRosterDigest(orgId, [a, b])).toBe(orgAdmissionRosterDigest(orgId, [b, a]));
+    expect(orgAdmissionRosterDigest(orgId, [a])).not.toBe(orgAdmissionRosterDigest(orgId, [{ ...a, rolesHash: "99".repeat(32) }]));
+    expect(() => orgAdmissionRosterDigest(orgId, [a, a])).toThrow();
+    expect(() => orgAdmissionRosterDigest(orgId, [{ ...a, orgId: "99".repeat(16) }])).toThrow();
+  });
+  it("binds rights, revocations and predecessor to the checkpoint", () => {
+    const c = checkpoint(), digest = orgAdmissionCheckpointDigest(c);
+    expect(orgAdmissionRosterMatches(c, [grant("aa")])).toBe(true);
+    expect(orgAdmissionRosterMatches(c, [])).toBe(false);
+    expect(orgAdmissionRosterMatches(c, [grant("bb")])).toBe(false);
+    for (const changed of [{ ...c, rightsRevision: 2 }, { ...c, revocationHead: "99".repeat(32) }, { ...c, activeCount: 2 }, { ...c, authorityHead: "aa".repeat(32) }]) expect(orgAdmissionCheckpointDigest(changed)).not.toBe(digest);
+    expect(() => canonicalOrgAdmissionCheckpoint({ ...c, sequence: 1 })).toThrow();
+    expect(() => canonicalOrgAdmissionCheckpoint({ ...c, activeCount: -1 })).toThrow();
+    expect(() => canonicalOrgAdmissionCheckpoint({ ...c, orgId: c.orgId.toUpperCase() })).toThrow();
+  });
+});

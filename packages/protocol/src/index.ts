@@ -194,3 +194,5 @@ export * from "./authGenesis.js";
 export * from "./recipeAuthPin.js";
 export * from "./umkRotation.js";
 export * from "./tunnelHelloV3.js";
+
+export * from "./orgAdmissionCheckpoint.js";

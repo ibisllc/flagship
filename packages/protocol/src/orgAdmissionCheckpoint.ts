@@ -1,0 +1,61 @@
+import { sha256 } from "@noble/hashes/sha256";
+import { canonicalOrgSeatGrant, type OrgSeatGrant } from "./orgAuthority.js";
+import type { Bytes } from "./types.js";
+
+export const TAG_ORG_ADMISSION_ROSTER = "flagship/org-admission-roster/v1";
+export const TAG_ORG_ADMISSION_CHECKPOINT = "flagship/org-admission-checkpoint/v1";
+const HEX16 = /^[0-9a-f]{32}$/;
+const HEX32 = /^[0-9a-f]{64}$/;
+const ZERO = "0".repeat(64);
+const encode = (s: string): Bytes => new TextEncoder().encode(s);
+const hex = (b: Bytes): string => Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
+const natural = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+
+/** The digest commits to exact signed grant bodies, including roles and key identifiers. */
+export function orgAdmissionRosterDigest(orgId: string, grants: readonly OrgSeatGrant[]): string {
+  if (typeof orgId !== "string" || !HEX16.test(orgId) || grants.length > 100_000) throw new Error("org-admission: invalid roster");
+  const seen = new Set<string>();
+  const entries = grants.map((grant) => {
+    if (grant.orgId !== orgId || seen.has(grant.seatId)) throw new Error("org-admission: duplicate or wrong-org grant");
+    seen.add(grant.seatId);
+    return `${grant.seatId}:${hex(sha256(canonicalOrgSeatGrant(grant)))}`;
+  }).sort();
+  return hex(sha256(encode([TAG_ORG_ADMISSION_ROSTER, orgId, String(entries.length), ...entries].join("|"))));
+}
+
+export interface OrgAdmissionCheckpoint {
+  orgId: string;
+  genesisHash: string;
+  authorityHead: string;
+  sequence: number;
+  previousDigest: string;
+  admissionEpoch: number;
+  rightsDigest: string;
+  rightsRevision: number;
+  rosterDigest: string;
+  activeCount: number;
+  revocationHead: string;
+}
+
+/** Bytes both approving authorities must bind; authenticity and head freshness are checked separately. */
+export function canonicalOrgAdmissionCheckpoint(c: OrgAdmissionCheckpoint): Bytes {
+  if (typeof c.orgId !== "string" || !HEX16.test(c.orgId) || ![c.genesisHash, c.authorityHead, c.previousDigest, c.rightsDigest, c.rosterDigest, c.revocationHead].every((s) => typeof s === "string" && HEX32.test(s)) ||
+      ![c.sequence, c.admissionEpoch, c.rightsRevision, c.activeCount].every(natural) ||
+      (c.sequence === 0 ? c.previousDigest !== ZERO : c.previousDigest === ZERO)) throw new Error("org-admission: invalid checkpoint");
+  return encode([TAG_ORG_ADMISSION_CHECKPOINT, c.orgId, c.genesisHash, c.authorityHead, String(c.sequence), c.previousDigest,
+    String(c.admissionEpoch), c.rightsDigest, String(c.rightsRevision), c.rosterDigest, String(c.activeCount), c.revocationHead].join("|"));
+}
+
+export function orgAdmissionCheckpointDigest(c: OrgAdmissionCheckpoint): string {
+  return hex(sha256(canonicalOrgAdmissionCheckpoint(c)));
+}
+
+/** Refuse a partial or substituted roster even when its checkpoint is otherwise valid. */
+export function orgAdmissionRosterMatches(c: OrgAdmissionCheckpoint, grants: readonly OrgSeatGrant[]): boolean {
+  try {
+    canonicalOrgAdmissionCheckpoint(c);
+    return c.activeCount === grants.length && c.rosterDigest === orgAdmissionRosterDigest(c.orgId, grants);
+  } catch {
+    return false;
+  }
+}
