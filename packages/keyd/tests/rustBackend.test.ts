@@ -41,6 +41,7 @@ import {
   canonicalPqKeyBinding,
   verifyPqKeyBinding,
   verifyVaultRequest,
+  verifyVaultWriterPossessionV3,
 } from "@flagship/protocol";
 import { AcmeAccount, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydServer, KeydService, KeydSyncClient, LETS_ENCRYPT_HOSTS, TlsKeys, encodeFrame, namesFor, readKeyFile, tls12ServerSignedMessage, tls13ServerSignedMessage } from "../src/index.js";
 import { KeydAcmeIssuer } from "../../server-daemon/src/acme/keydAcme.js";
@@ -242,6 +243,19 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
         expect(verifyVaultRequest({ ...args, signerPub }, tsSignature)).toBe(true);
         expect(verifyVaultRequest({ ...args, signerPub }, rustSignature)).toBe(true);
         expect(verifyVaultRequest({ ...args, signerPub, arg: "1" }, rustSignature)).toBe(false);
+        const scoped = String(ts.handle({ id: 10, op: "vault.public.v3", args: { vaultId: args.vaultId } }).result.publicKey);
+        expect(await c.call("vault.public.v3", { vaultId: args.vaultId })).toEqual({ publicKey: scoped });
+        expect(scoped).not.toBe(signerPub);
+        const other = String((await c.call("vault.public.v3", { vaultId: "ac".repeat(16) })).publicKey);
+        expect(other).not.toBe(scoped);
+        const enrollment = { vaultId: args.vaultId, genesisDigest: "12".repeat(32), stateDigest: "13".repeat(32), grantId: "14".repeat(16), permissionsDigest: "15".repeat(32), pairingSession: "16".repeat(32), challenge: "17".repeat(32) };
+        const proofTs = ts.handle({ id: 11, op: "vault.prove.v3", args: enrollment }).result.sig;
+        const proofRust = (await c.call("vault.prove.v3", enrollment)).sig;
+        expect(verifyVaultWriterPossessionV3({ ...enrollment, writerPub: scoped }, String(proofTs))).toBe(true);
+        expect(verifyVaultWriterPossessionV3({ ...enrollment, writerPub: scoped }, String(proofRust))).toBe(true);
+        expect(verifyVaultWriterPossessionV3({ ...enrollment, writerPub: other }, String(proofRust))).toBe(false);
+        expect(verifyVaultRequest({ ...args, signerPub: scoped }, String((await c.call("vault.sign.v3", args)).sig))).toBe(true);
+        await expect(c.call("vault.prove.v3", { ...enrollment, writerPub: scoped })).rejects.toMatchObject({ code: "bad-request" });
         for (const refused of [{ ...args, op: "download" }, { ...args, object: "" }, { ...args, signerPub: hex(HYBRID_PUB) }]) {
           expect(() => ts.handle({ id: 3, op: "vault.sign", args: refused })).toThrow();
           await expect(c.call("vault.sign", refused)).rejects.toMatchObject({ code: "bad-request" });

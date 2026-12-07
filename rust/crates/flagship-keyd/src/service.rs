@@ -85,6 +85,7 @@ pub struct KeydService {
     /// The STK AND its ML-DSA-65 key (`identity-mldsa.key`), for `sign.hybrid`.
     hybrid: Option<HybridSigningKey>,
     vault_writer: Option<HybridSigningKey>,
+    vault_writer_seed: Option<Key32>,
     mldsa_pub_hex: Option<String>,
     /// The box's X-Wing receive key (`identity-kem.key`, boxKem.ts): the SWK, the CGK, their re-keys
     /// and a disk re-key's passphrase arrive hybrid-sealed to it.
@@ -192,6 +193,7 @@ impl KeydService {
             pub_hex,
             hybrid: None,
             vault_writer: None,
+            vault_writer_seed: None,
             mldsa_pub_hex: None,
             kem: None,
             kem_pub_hex: None,
@@ -466,6 +468,7 @@ impl KeydService {
         let mldsa = hkdf32(seed, &[], b"flagship/keyd/vault-writer-mldsa/v1");
         self.vault_writer =
             Some(HybridSigningKey::from_seeds(&ed, &mldsa).map_err(|e| e.to_string())?);
+        self.vault_writer_seed = Some(Zeroizing::new(*seed));
         Ok(self)
     }
 
@@ -507,6 +510,8 @@ impl KeydService {
 
     /// Drop every key (each type zeroizes itself on drop).
     pub fn destroy(&mut self) {
+        self.vault_writer = None;
+        self.vault_writer_seed = None;
         self.signing = None;
         self.hybrid = None;
         self.kem = None;
@@ -810,6 +815,67 @@ impl KeydService {
                     r.insert("kemPublicKey".to_owned(), Value::from(k.clone()));
                 }
                 done(r)
+            }
+            "vault.public.v3" | "vault.sign.v3" | "vault.prove.v3" => {
+                let allowed: &[&str] = match op {
+                    "vault.public.v3" => &["vaultId"],
+                    "vault.sign.v3" => &["vaultId", "op", "slot", "object", "arg", "issuedAt"],
+                    _ => &[
+                        "vaultId",
+                        "genesisDigest",
+                        "stateDigest",
+                        "grantId",
+                        "permissionsDigest",
+                        "pairingSession",
+                        "challenge",
+                    ],
+                };
+                no_extra_args(a, allowed)?;
+                let vault_id = to_hex(&hex_arg(a, "vaultId", HexBounds::exact(16))?);
+                let root = self
+                    .vault_writer_seed
+                    .as_ref()
+                    .ok_or_else(|| KeydError::not_provisioned("Vault writer key is unavailable"))?;
+                let context = format!("flagship/keyd/vault-writer/v3|{vault_id}");
+                let ed = hkdf32(root.as_ref(), &[], format!("{context}|ed25519").as_bytes());
+                let ml = hkdf32(
+                    root.as_ref(),
+                    &[],
+                    format!("{context}|ml-dsa-65").as_bytes(),
+                );
+                let key = HybridSigningKey::from_seeds(&ed, &ml)
+                    .map_err(|_| KeydError::failed("could not derive Vault key"))?;
+                let public = to_hex(key.verifying_key().as_bytes());
+                if op == "vault.public.v3" {
+                    return done(obj! { "publicKey" => public });
+                }
+                let (purpose, message) = if op == "vault.prove.v3" {
+                    let field =
+                        |name, size| hex_arg(a, name, HexBounds::exact(size)).map(|v| to_hex(&v));
+                    (
+                        "flagship/vault-writer-enrollment/v3",
+                        format!(
+                            "flagship/vault-writer-enrollment/v3|{}|{}|{}|{}|{}|{}|{}|{}",
+                            vault_id,
+                            field("genesisDigest", 32)?,
+                            field("stateDigest", 32)?,
+                            field("grantId", 16)?,
+                            public,
+                            field("permissionsDigest", 32)?,
+                            field("pairingSession", 32)?,
+                            field("challenge", 32)?
+                        ),
+                    )
+                } else {
+                    (VAULT_REQUEST, vault_writer_message(a, &public)?)
+                };
+                let sig = key
+                    .sign(purpose, message.as_bytes())
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                Ok(Handled {
+                    result: obj! { "sig" => to_hex(&sig) },
+                    purpose: Some(purpose.to_owned()),
+                })
             }
             "vault.public" | "vault.sign" => {
                 let public_only = op == "vault.public";
@@ -2253,6 +2319,17 @@ mod access_execution_tests {
 
     fn seed(label: &str) -> [u8; 32] {
         Sha256::digest(format!("flagship/q01-fixture/v1|{label}")).into()
+    }
+
+    #[test]
+    fn vault_writer_is_discarded_on_destroy() {
+        let mut service = KeydService::new(&[1; 32], None, None, None, None, None)
+            .with_vault_writer_seed(&[2; 32])
+            .unwrap();
+        assert!(service.handle("vault.public", &Map::new()).is_ok());
+        service.destroy();
+        assert!(service.handle("vault.public", &Map::new()).is_err());
+        assert!(service.vault_writer_seed.is_none());
     }
 
     #[test]

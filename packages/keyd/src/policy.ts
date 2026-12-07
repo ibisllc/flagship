@@ -358,6 +358,8 @@ export const DEFAULT_RATE_LIMITS: Record<string, { perSecond: number; burst: num
   sign: { perSecond: 2000, burst: 4000 },
   "sign.hybrid": { perSecond: 200, burst: 400 },
   "vault.sign": { perSecond: 8, burst: 32 },
+  "vault.sign.v3": { perSecond: 8, burst: 32 },
+  "vault.prove.v3": { perSecond: 8, burst: 32 },
   unseal: { perSecond: 50, burst: 100 },
   "tls.sign": { perSecond: 500, burst: 1000 },
   "tls.createKey": { perSecond: 24 / 3600, burst: 24 },

@@ -34,6 +34,7 @@ import {
   type UnlockProjectionBody,
   type UnlockWrapsDepositBody,
   type VaultRequest,
+  type VaultWriterEnrollmentV3,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
 import type { BoxSigner, GossipOps, SwkOps, BootAuthArgs } from "./keyCustodian.js";
@@ -177,6 +178,22 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   signHybridAsBox(msg: Bytes): Bytes {
     return unhex(this.#client.call("sign.hybrid", { msg: hex(msg) }).sig);
   }
+  vaultWriterPublicKeyV3(vaultId: string): string {
+    const value = this.#client.call("vault.public.v3", { vaultId }).publicKey;
+    if (typeof value !== "string" || !/^[0-9a-f]{3968}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer key");
+    return value;
+  }
+  proveVaultWriterV3(enrollment: Omit<VaultWriterEnrollmentV3, "writerPub">): string {
+    const value = this.#client.call("vault.prove.v3", { ...enrollment }).sig;
+    if (typeof value !== "string" || !/^[0-9a-f]{6746}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer proof");
+    return value;
+  }
+  signVaultWriterRequestV3(request: Omit<VaultRequest, "signerPub">): string {
+    const value = this.#client.call("vault.sign.v3", { ...request }).sig;
+    if (typeof value !== "string" || !/^[0-9a-f]{6746}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer signature");
+    return value;
+  }
+
   vaultWriterPublicKey(): string {
     const value = this.#client.call("vault.public", {}).publicKey;
     if (typeof value !== "string" || !/^[0-9a-f]{3968}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer key");

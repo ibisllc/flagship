@@ -1,5 +1,7 @@
 import { hkdfSync } from "node:crypto";
 import {
+  canonicalVaultWriterEnrollmentV3,
+  TAG_VAULT_WRITER_ENROLLMENT_V3,
   accessExecutionBytes,
   accessExecutionVerdict,
   CA_LEASE_PQ_PIN,
@@ -214,7 +216,8 @@ export class KeydService {
   readonly #ownerKeyPath: string | null;
   #ownerKey: OwnerKeyState | null;
   readonly #store: KeyStore | undefined;
-  readonly #vaultWriter: ReturnType<typeof hybridSigKeygen> | null;
+  #vaultWriter: ReturnType<typeof hybridSigKeygen> | null;
+  #vaultWriterSeed: Uint8Array | null;
   readonly #purposes: ReadonlySet<string>;
   readonly #tls: TlsKeys | null;
   readonly #acme: AcmeAccount | null;
@@ -242,6 +245,8 @@ export class KeydService {
   constructor(init: KeydServiceInit) {
     if (init.identitySeed.length !== 32) throw new Error("keyd: identity seed must be 32 bytes");
     this.#seed = init.identitySeed.slice();
+    if (init.vaultWriterSeed && init.vaultWriterSeed.length !== 32) throw new Error("keyd: invalid Vault writer seed");
+    this.#vaultWriterSeed = init.vaultWriterSeed?.slice() ?? null;
     this.#vaultWriter = init.vaultWriterSeed ? vaultWriterKey(init.vaultWriterSeed) : null;
     this.#pub = ed.getPublicKey(this.#seed);
     this.#pubHex = toHex(this.#pub);
@@ -301,6 +306,10 @@ export class KeydService {
 
   /** Zero the key material (shutdown). */
   destroy(): void {
+    this.#vaultWriterSeed?.fill(0);
+    this.#vaultWriterSeed = null;
+    this.#vaultWriter?.secretKey.fill(0);
+    this.#vaultWriter = null;
     this.#seed.fill(0);
     this.#pqSeed?.fill(0);
     this.#kemSeed?.fill(0);
@@ -429,6 +438,31 @@ export class KeydService {
             ...(this.#kemPubHex ? { kemPublicKey: this.#kemPubHex } : {}),
           },
         };
+      case "vault.public.v3":
+      case "vault.sign.v3":
+      case "vault.prove.v3": {
+        noExtraArgs(a, req.op === "vault.public.v3" ? ["vaultId"] : req.op === "vault.sign.v3" ? ["vaultId", "op", "slot", "object", "arg", "issuedAt"] : ["vaultId", "genesisDigest", "stateDigest", "grantId", "permissionsDigest", "pairingSession", "challenge"]);
+        const vaultId = toHex(hexArg(a, "vaultId", { exact: 16 }));
+        const root = this.#vaultWriterSeed;
+        if (!root) throw new KeydError("not-provisioned", "Vault writer key is unavailable");
+        const context = `flagship/keyd/vault-writer/v3|${vaultId}`;
+        const edSeed = hkdf(sha256, root, undefined, `${context}|ed25519`, 32);
+        const mlSeed = hkdf(sha256, root, undefined, `${context}|ml-dsa-65`, 32);
+        let key: ReturnType<typeof hybridSigKeygen>;
+        try { key = hybridSigKeygen(edSeed, mlSeed); } finally { edSeed.fill(0); mlSeed.fill(0); }
+        try {
+          const publicKey = toHex(key.publicKey);
+          if (req.op === "vault.public.v3") return { result: { publicKey } };
+          if (req.op === "vault.prove.v3") {
+            const fields = { vaultId, writerPub: publicKey, genesisDigest: toHex(hexArg(a, "genesisDigest", { exact: 32 })), stateDigest: toHex(hexArg(a, "stateDigest", { exact: 32 })), grantId: toHex(hexArg(a, "grantId", { exact: 16 })), permissionsDigest: toHex(hexArg(a, "permissionsDigest", { exact: 32 })), pairingSession: toHex(hexArg(a, "pairingSession", { exact: 32 })), challenge: toHex(hexArg(a, "challenge", { exact: 32 })) };
+            const msg = canonicalVaultWriterEnrollmentV3(fields);
+            return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_WRITER_ENROLLMENT_V3, msg)) }, purpose: TAG_VAULT_WRITER_ENROLLMENT_V3 };
+          }
+          const request = parseVaultRequest({ ...a, signerPub: publicKey });
+          if (!request || request.op === "download" || request.op === "writer-revoke" || [a.slot, a.object, a.arg].some(value => typeof value !== "string")) throw new KeydError("bad-request", "invalid Vault writer request");
+          return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_REQUEST, vaultRequestCanonicalBytes(request))) }, purpose: TAG_VAULT_REQUEST };
+        } finally { key.secretKey.fill(0); }
+      }
       case "vault.public":
       case "vault.sign": {
         noExtraArgs(a, req.op === "vault.public" ? [] : ["vaultId", "op", "slot", "object", "arg", "issuedAt"]);
