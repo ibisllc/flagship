@@ -4,7 +4,7 @@
  * and a second machine holding the same recipe, at the same moment or later, gets nothing.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -25,10 +25,11 @@ import {
   type CredentialSecrets,
 } from "@flagship/protocol";
 import { handleGetAuthState, handlePostAuthState, loadAuthHead, storeGenesis, type AuthStateServiceDeps } from "@flagship/control-plane";
+import { KeydService } from "@flagship/keyd";
 import { InMemoryAuthStateStorage } from "@flagship/storage";
 import { BOX_SIGN_PURPOSES, checkSign } from "../../keyd/src/policy.js";
 import { serverIdForDomain } from "../src/commandRoute.js";
-import { bootKeyIdOf, InstallJoinError, joinAccount, joinOnce, serverIdOf, type InstallJoinOptions } from "../src/installJoin.js";
+import { bootKeyIdOf, InstallJoinError, joinAccount, joinOnce, persistInstallAuthorityPin, serverIdOf, type InstallJoinOptions } from "../src/installJoin.js";
 
 const NOW = Date.UTC(2026, 11, 6);
 const DOMAIN = "home.harry.flagship.services";
@@ -130,6 +131,34 @@ describe("the install-time server join", () => {
     expect((await w.head()).stateHash).toBe(head.stateHash);
   });
 
+  it("pins keyd from the verified recipe before publishing the server join", async () => {
+    const w = await world();
+    const machine = w.machine();
+    const root = await mkdtemp(join(tmpdir(), "flagship-join-authority-"));
+    const stateDir = join(root, "keyd");
+    const pinFile = join(stateDir, "authority.json");
+
+    await expect(joinOnce({
+      ...machine.o,
+      pinAuthority: async () => { throw new Error("pin not saved"); },
+    })).rejects.toThrow("pin not saved");
+    expect((await w.head()).body.servers).toEqual([]);
+
+    const opts = { ...machine.o, pinAuthority: (pin: InstallJoinOptions["pin"]) => persistInstallAuthorityPin(stateDir, pin) };
+    const joined = await joinOnce(opts);
+    expect(JSON.parse(await readFile(pinFile, "utf8"))).toEqual({
+      v: 1, accountId: machine.o.pin.accountId, genesisHash: machine.o.pin.genesisHash,
+      head: { version: machine.o.pin.headVersion, stateHash: machine.o.pin.headHash },
+    });
+    expect((await stat(pinFile)).mode & 0o777).toBe(0o600);
+    const keyd = new KeydService({ identitySeed: randomBytes(32), authorityPinPath: pinFile });
+    expect(() => keyd.handle({ id: 1, op: "authority.project", args: { chain: [] } })).toThrow("no-boot-share");
+    expect(await joinOnce(opts)).toEqual(joined);
+    await expect(persistInstallAuthorityPin(stateDir, {
+      ...machine.o.pin, genesisHash: "aa".repeat(32),
+    })).rejects.toThrow("already pinned to a different account");
+  });
+
   it("gives one of two machines with the same recipe the server, even at once, and the other nothing", async () => {
     const w = await world();
     const a = w.machine();
@@ -148,6 +177,9 @@ describe("the install-time server join", () => {
     const m = w.machine();
     expect(await code(joinOnce({ ...m.o, enrolmentSecret: randomBytes(32) }))).toBe("bad-pin");
     expect(await code(joinOnce({ ...m.o, serial: "other" }))).toBe("bad-pin");
+    expect(await code(joinOnce({
+      ...m.o, pin: { ...m.o.pin, headVersion: 1, headHash: m.o.pin.genesisHash },
+    }))).toBe("bad-pin");
     expect((await w.head()).body.servers).toEqual([]);
   });
 

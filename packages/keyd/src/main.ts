@@ -2,8 +2,9 @@
 import { join } from "node:path";
 import { KeydServer, fileKeyStore, readKeyFile, readKeyListFile } from "./server.js";
 import { KeydService } from "./service.js";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { AUTHORITY_PIN_FILE } from "./authority.js";
 import { AcmeAccount } from "./acme.js";
 import { TlsKeys } from "./tls.js";
 import { CEREMONY_TOKEN_FILE, CEREMONY_WINDOW_MS, handOverToKeydUser, legacyTlsFiles, loadOwnerAnchor, loadPolicy, migrateKeyFiles, namesFor, scrubEnvFile, shareInstallBlobWithDaemon, writeOwnerAnchorFromConfig, writePolicyFromEnv } from "./migrate.js";
@@ -106,7 +107,7 @@ async function main(): Promise<void> {
   const tokenPath = join(STATE, CEREMONY_TOKEN_FILE);
   let ceremony: { token: Uint8Array; notAfter: number } | null = null;
   rmSync(tokenPath, { force: true });
-  if (!swk || !cgk) {
+  if (!swk || !cgk || !existsSync(join(STATE, AUTHORITY_PIN_FILE))) {
     ceremony = { token: new Uint8Array(randomBytes(32)), notAfter: Date.now() + CEREMONY_WINDOW_MS };
     writeFileSync(tokenPath, Buffer.from(ceremony.token).toString("hex"), { mode: 0o400 });
   }
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
     caKeysPath: join(STATE, "ca-keys.json"),
     revocationListPath: join(STATE, "revocation-list.json"),
     orgPinPath: join(STATE, "org.json"),
-    authorityPinPath: join(STATE, "authority.json"),
+    authorityPinPath: join(STATE, AUTHORITY_PIN_FILE),
     bootSharePath: join(STATE, "boot-share.json"),
     owner: owner && policy ? { irkPubHex: owner.irkPubHex, serverFqdn: policy.serverFqdn, adminRootPubHex: owner.adminRootPubHex ?? null } : null,
     ceremony,

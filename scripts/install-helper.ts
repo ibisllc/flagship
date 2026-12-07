@@ -426,13 +426,14 @@ async function joinServerCmd(argv: string[]): Promise<void> {
   const bootDir = optArg(argv, "--boot-dir") ?? "/boot";
   const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
   const keydStateDir = optArg(argv, "--keyd-state") ?? "/var/lib/flagship-keyd";
-  const { bootKeyIdOf, boxKemIdOfPublic, boxKemIdOfSeed, installBoxKemSeed, joinAccount, serverIdOf } = await import("../packages/server-daemon/src/installJoin.js");
+  const { bootKeyIdOf, boxKemIdOfPublic, boxKemIdOfSeed, installAuthorityAlreadyPinned, installBoxKemSeed, joinAccount, persistInstallAuthorityPin, serverIdOf } = await import("../packages/server-daemon/src/installJoin.js");
   const privHex = optArg(argv, "--priv-hex");
   let stkPub: Uint8Array;
   let signAsBox: (m: Uint8Array) => Uint8Array;
   let signJoin: (m: Uint8Array) => Uint8Array;
   let mldsaPubHex: string;
   let boxKemId: string;
+  let pinAuthority = (verified: typeof pin) => persistInstallAuthorityPin(keydStateDir, verified);
   if (privHex) {
     const seed = hexToBytes(privHex);
     stkPub = ed.getPublicKey(seed);
@@ -456,6 +457,11 @@ async function joinServerCmd(argv: string[]): Promise<void> {
     const kemPubHex = String(status.kemPublicKey ?? "").toLowerCase();
     if (!/^[0-9a-f]+$/.test(mldsaPubHex) || !/^[0-9a-f]+$/.test(kemPubHex)) throw new Error("join-server: flagship-keyd holds no ML-DSA or receive key");
     boxKemId = boxKemIdOfPublic(kemPubHex);
+    pinAuthority = async (verified) => {
+      if (await installAuthorityAlreadyPinned(keydStateDir, verified)) return;
+      const ceremony = readFileSync(optArg(argv, "--ceremony-file") ?? `${keydStateDir}/provision-ceremony.token`, "utf8").trim();
+      client.call("authority.pin", { ...verified, ceremony });
+    };
   }
   const stkEd = bytesToHex(stkPub);
   const r = await joinAccount({
@@ -470,6 +476,7 @@ async function joinServerCmd(argv: string[]): Promise<void> {
     stkPub,
     signAsBox,
     signJoin,
+    pinAuthority,
     waitMs: Number(optArg(argv, "--wait-ms") ?? 10 * 60_000),
     log: (m) => process.stderr.write(`${m}\n`),
   });

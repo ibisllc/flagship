@@ -12,8 +12,8 @@
  * only once the daemon's holder adopts a head naming these keys (receipt-covered, §28.5).
  */
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { link, mkdir, mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   buildServerJoinHop,
   decisionFields,
@@ -21,6 +21,7 @@ import {
   effectiveHead,
   hybridSealKeygen,
   hybridSigKeygen,
+  parseRecipeAuthPin,
   pqKeyId,
   SUITE_HYBRID_SEAL_V1,
   SUITE_HYBRID_SIG_ED25519_MLDSA65_V1,
@@ -31,6 +32,7 @@ import {
   type Bytes,
   type ServerJoinSigner,
 } from "@flagship/protocol";
+import { AUTHORITY_PIN_FILE, authorityPinJson, checkAuthorityPin } from "@flagship/keyd";
 import type { AuthStatePin } from "./authState/holder.js";
 import { HttpAuthStateSource } from "./authState/source.js";
 import { bootPqPaths, seedFromPkcs8Pem } from "./bootPq.js";
@@ -94,6 +96,58 @@ export async function installBoxKemSeed(p: { identityDir: string; keydStateDir: 
 export const boxKemIdOfPublic = (kemPubHex: string): string => hex(pqKeyId(SUITE_HYBRID_SEAL_V1, Buffer.from(kemPubHex, "hex")));
 export const boxKemIdOfSeed = (seedHex: string): string => boxKemIdOfPublic(hex(hybridSealKeygen(Buffer.from(seedHex, "hex")).publicKey));
 
+export async function installAuthorityAlreadyPinned(keydStateDir: string, pin: AuthStatePin): Promise<boolean> {
+  try {
+    const file = await readFile(join(keydStateDir, AUTHORITY_PIN_FILE), "utf8");
+    const held = checkAuthorityPin(JSON.parse(file));
+    if (held.accountId !== pin.accountId || held.genesisHash !== pin.genesisHash) {
+      throw new InstallJoinError("bad-pin", "keyd is already pinned to a different account");
+    }
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+/** The verified recipe on installers that still hold the STK before keyd starts. The custody migration
+ * hands the complete state directory to keyd. Never replace an existing authority file. */
+export async function persistInstallAuthorityPin(keydStateDir: string, pin: AuthStatePin): Promise<void> {
+  const checked = checkAuthorityPin({
+    v: 1, accountId: pin.accountId, genesisHash: pin.genesisHash,
+    head: { version: pin.headVersion, stateHash: pin.headHash },
+  });
+  if (await installAuthorityAlreadyPinned(keydStateDir, pin)) return;
+  const created = await mkdir(keydStateDir, { recursive: true, mode: 0o700 });
+  if (created) {
+    const parent = await open(dirname(created), "r");
+    try {
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+  }
+  const temp = await mkdtemp(join(keydStateDir, ".authority-"));
+  try {
+    const candidate = join(temp, AUTHORITY_PIN_FILE);
+    await writeFileDurable(candidate, authorityPinJson(checked));
+    try {
+      await link(candidate, join(keydStateDir, AUTHORITY_PIN_FILE));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      if (!(await installAuthorityAlreadyPinned(keydStateDir, pin))) throw e;
+    }
+    const dir = await open(keydStateDir, "r");
+    try {
+      await dir.sync();
+    } finally {
+      await dir.close();
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
 export interface InstallJoinOptions {
   controlOrigin: string;
   username: string;
@@ -108,6 +162,7 @@ export interface InstallJoinOptions {
   signAsBox: (m: Bytes) => Bytes;
   /** Hybrid-signs as the box (keyd `sign.hybrid`, or the installer's STK seeds). */
   signJoin: ServerJoinSigner;
+  pinAuthority?: (pin: AuthStatePin) => Promise<void>;
   fetchImpl?: typeof fetch;
   now?: () => number;
   gym?: boolean;
@@ -155,12 +210,23 @@ export async function joinOnce(o: InstallJoinOptions): Promise<{ version: number
   const source = new HttpAuthStateSource({ controlOrigin, authorization: async () => token, fetchImpl });
   const domain = o.serverDomain.toLowerCase();
   let head = await readHead(o, source, now());
-  if (holdsKeys(head, domain, o.keys)) return { version: head.body.version, serverId: o.keys.serverId };
+  const joined = holdsKeys(head, domain, o.keys);
+  if (joined && !o.pinAuthority) return { version: head.body.version, serverId: o.keys.serverId };
 
+  const signedPin = parseRecipeAuthPin(o.authPin);
+  if (typeof signedPin === "string" || signedPin.accountId !== o.pin.accountId
+    || signedPin.genesisHash !== o.pin.genesisHash || signedPin.headVersion !== o.pin.headVersion
+    || signedPin.headHash !== o.pin.headHash) {
+    throw new InstallJoinError("bad-pin", "the recipe's state does not match its signed account pin");
+  }
   const signed = verifyRecipeAuthPin(o.authPin, { serverDomain: o.serverDomain, serial: o.serial }, head, now());
   if (signed !== "ok") throw new InstallJoinError("bad-pin", `the recipe's account pin is not signed for this order by an admin device (${signed})`);
   const keyId = deriveJoinKey(o.enrolmentSecret).pub.id;
-  if ((o.authPin as { joinKeyId?: string }).joinKeyId !== keyId) throw new InstallJoinError("bad-pin", "the recipe's pin names another enrolment key");
+  if (signedPin.joinKeyId !== keyId) throw new InstallJoinError("bad-pin", "the recipe's pin names another enrolment key");
+  if (joined) {
+    await o.pinAuthority?.(o.pin);
+    return { version: head.body.version, serverId: o.keys.serverId };
+  }
   const slot = head.body.slots?.find((s) => s.domain === domain && s.enrolKey.id === keyId);
   if (!slot) {
     throw new InstallJoinError("slot-unavailable", "this recipe's slot in the account is gone: it was used by another machine or taken back. Create the server again.");
@@ -173,6 +239,7 @@ export async function joinOnce(o: InstallJoinOptions): Promise<{ version: number
     if (check.code === "expired") throw new InstallJoinError("slot-unavailable", "this recipe's slot in the account has expired. Create the server again.");
     throw new InstallJoinError("refused", `the join does not verify (${check.code})`);
   }
+  await o.pinAuthority?.(o.pin);
   const res = await fetchImpl(`${controlOrigin}/api/accounts/${o.pin.accountId}/auth-state`, {
     method: "POST",
     headers: { "content-type": "application/json" },
