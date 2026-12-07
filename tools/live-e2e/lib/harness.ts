@@ -47,7 +47,7 @@ export async function http(url: string, init: HttpInit = {}, timeoutMs = 45_000)
       const method = String(init.method ?? "GET").toUpperCase();
       const neverSent = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", NEVER_SENT].includes(String(cause?.code ?? ""));
       const retryable = method === "GET" || method === "HEAD" || neverSent || init.idempotent === true;
-      if (attempt >= RETRY_DELAYS_MS.length + 1 || !retryable) throw new Error(`fetch failed (${why}) after ${attempt} attempt${attempt === 1 ? "" : "s"}: ${url}`);
+      if (attempt >= RETRY_DELAYS_MS.length + 1 || !retryable) throw new Error(`fetch failed (${why}) after ${attempt} attempt${attempt === 1 ? "" : "s"}: ${url}`, { cause: cause ?? e });
       await sleep(RETRY_DELAYS_MS[attempt - 1]!);
     }
   }
@@ -143,9 +143,9 @@ export async function tryHttp(url: string, init: HttpInit = {}, timeoutMs = 45_0
   try {
     return await http(url, init, timeoutMs);
   } catch (e) {
-    const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
-    const msg = cause?.code ?? cause?.message ?? (e instanceof Error ? e.message : String(e));
-    const code = cause?.code ?? (e instanceof Error && e.name === "AbortError" ? "ABORTED" : "");
+    const cause = (e as { cause?: { code?: string; name?: string } })?.cause;
+    const msg = e instanceof Error ? e.message : String(e);
+    const code = cause?.code ?? (cause?.name === "AbortError" ? "ABORTED" : "");
     const transportError = /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "UNKNOWN";
     return { status: 0, transportError, text: `fetch failed: ${msg}`, json: null, setCookies: [], headers: new Headers() };
   }
