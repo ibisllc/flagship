@@ -23,6 +23,9 @@
 
 import { legacyFieldGuard } from "./auth.js";
 import { ed } from "./edSync.js";
+import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqWire } from "./caKeyPq.js";
+import type { CaLeasePqPin } from "./caLeasePq.js";
+import { HYBRID_SIG_LEN } from "./pqHybrid.js";
 import {
   authorizedCaKeysOrFailClosed,
   MAINTAINER_PINNED_MANDATE_HASH,
@@ -32,6 +35,8 @@ import {
 import type { Bytes, Keypair } from "./types.js";
 
 const TAG_SERVICE_BLESSING = "flagship/service-blessing/v1";
+export const TAG_SERVICE_BLESSING_V2 = "flagship/service-blessing/v2";
+const HYBRID_SUITE = "hybrid-ed25519-mldsa65/v1";
 
 /** Hub blessings are re-minted ~daily; ~26h gives slack past 24h. */
 export const SERVICE_BLESSING_DEFAULT_TTL_MS = 26 * 60 * 60_000;
@@ -52,6 +57,17 @@ export interface ServiceBlessing {
   signatures: { pubkey: string; sig: string }[];
 }
 
+type ServiceBlessingBody = Pick<ServiceBlessing, "hubKeyPub" | "hubHost" | "nonce" | "issuedAt" | "expiresAt">;
+
+export interface HybridServiceBlessing extends ServiceBlessingBody {
+  kind: "ServiceBlessing";
+  version: 2;
+  suite: typeof HYBRID_SUITE;
+  signedBy: string;
+  signature: string;
+  caPq: CaKeyPqWire;
+}
+
 function hexToBytes(h: string): Bytes {
   if (h.length % 2 !== 0) throw new Error("odd-length hex");
   const out = new Uint8Array(h.length / 2);
@@ -69,18 +85,17 @@ function bytesToHex(b: Bytes): string {
   return s;
 }
 
-export function canonicalServiceBlessing(
-  b: Pick<
-    ServiceBlessing,
-    "hubKeyPub" | "hubHost" | "nonce" | "issuedAt" | "expiresAt"
-  >,
-): Bytes {
+export function canonicalServiceBlessing(b: ServiceBlessingBody): Bytes {
+  return serviceBlessingBytes(b, TAG_SERVICE_BLESSING);
+}
+
+function serviceBlessingBytes(b: ServiceBlessingBody, tag: string): Bytes {
   legacyFieldGuard("hubKeyPub", b.hubKeyPub);
   legacyFieldGuard("hubHost", b.hubHost);
   legacyFieldGuard("nonce", b.nonce);
   return new TextEncoder().encode(
     [
-      TAG_SERVICE_BLESSING,
+      tag,
       b.hubKeyPub,
       b.hubHost,
       b.nonce,
@@ -96,10 +111,7 @@ export function canonicalServiceBlessing(
  * single-signer authority).
  */
 export function signServiceBlessing(
-  unsigned: Pick<
-    ServiceBlessing,
-    "hubKeyPub" | "hubHost" | "nonce" | "issuedAt" | "expiresAt"
-  >,
+  unsigned: ServiceBlessingBody,
   caKeypair: Keypair,
 ): ServiceBlessing {
   const sig = ed.sign(canonicalServiceBlessing(unsigned), caKeypair.privateKey);
@@ -142,6 +154,9 @@ export function verifyCaSignedServiceBlessing(
 ): { ok: true } | { ok: false; reason: CaArtifactReject } {
   const gate = authorizedCaKeysOrFailClosed(chain, now, pinnedMandateHash);
   if (!gate.ok) return gate;
+  if (b?.kind !== "ServiceBlessing" || b.version !== 1 || !Array.isArray(b.signatures)) {
+    return { ok: false, reason: "signature-unverified" };
+  }
   if (!withinTtl(b.issuedAt, b.expiresAt, now)) {
     return { ok: false, reason: "artifact-expired" };
   }
@@ -171,4 +186,68 @@ export function verifyCaSignedServiceBlessing(
     }
   }
   return { ok: false, reason: "signature-unverified" };
+}
+
+function hybridServiceBlessingBytes(b: ServiceBlessingBody): Bytes {
+  if (typeof b.hubKeyPub !== "string" || !/^[0-9a-f]{64}$/.test(b.hubKeyPub)
+    || typeof b.hubHost !== "string" || b.hubHost.length === 0 || b.hubHost.length > 253
+    || typeof b.nonce !== "string" || b.nonce.length > 128
+    || !Number.isSafeInteger(b.issuedAt) || b.issuedAt < 0
+    || !Number.isSafeInteger(b.expiresAt) || b.expiresAt <= b.issuedAt
+    || b.expiresAt - b.issuedAt > SERVICE_BLESSING_DEFAULT_TTL_MS) {
+    throw new Error("malformed hybrid service blessing");
+  }
+  return serviceBlessingBytes(b, TAG_SERVICE_BLESSING_V2);
+}
+
+export function signHybridServiceBlessing(b: ServiceBlessingBody, ca: CaHybridSigner): HybridServiceBlessing {
+  const message = hybridServiceBlessingBytes(b);
+  const { hubKeyPub, hubHost, nonce, issuedAt, expiresAt } = b;
+  return {
+    kind: "ServiceBlessing",
+    version: 2,
+    hubKeyPub,
+    hubHost,
+    nonce,
+    issuedAt,
+    expiresAt,
+    suite: HYBRID_SUITE,
+    signedBy: ca.caPq.caEd25519PubHex,
+    signature: signAsCaHybrid(ca.edSeed, ca.mldsaSeed, TAG_SERVICE_BLESSING_V2, message),
+    caPq: ca.caPq,
+  };
+}
+
+export function verifyHybridServiceBlessing(
+  input: unknown,
+  chain: CaTrustChain | null,
+  now: number,
+  opts: { holderBindings: readonly unknown[]; pinnedMandateHash?: string; pin?: CaLeasePqPin },
+): { ok: true } | { ok: false; reason: CaArtifactReject } {
+  const gate = authorizedCaKeysOrFailClosed(chain, now, opts.pinnedMandateHash ?? MAINTAINER_PINNED_MANDATE_HASH);
+  if (!gate.ok) return gate;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, reason: "signature-unverified" };
+  const b = input as HybridServiceBlessing;
+  if (b.kind !== "ServiceBlessing" || b.version !== 2 || b.suite !== HYBRID_SUITE
+    || typeof b.signedBy !== "string" || !/^[0-9a-f]{64}$/.test(b.signedBy)
+    || typeof b.signature !== "string" || b.signature.length !== HYBRID_SIG_LEN * 2 || !/^[0-9a-f]+$/.test(b.signature)
+    || b.caPq?.caEd25519PubHex !== b.signedBy) return { ok: false, reason: "signature-unverified" };
+  let message: Bytes;
+  try {
+    message = hybridServiceBlessingBytes(b);
+  } catch {
+    return { ok: false, reason: "signature-unverified" };
+  }
+  if (!withinTtl(b.issuedAt, b.expiresAt, now)) return { ok: false, reason: "artifact-expired" };
+  const result = verifyCaHybridArtifact({
+    message,
+    purpose: TAG_SERVICE_BLESSING_V2,
+    signatureHex: b.signature,
+    caPq: b.caPq,
+    authorizedCaKeys: gate.keys,
+    holderBindings: opts.holderBindings,
+    now,
+    ...(opts.pin ? { pin: opts.pin } : {}),
+  });
+  return result.ok ? { ok: true } : { ok: false, reason: "signature-unverified" };
 }

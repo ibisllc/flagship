@@ -2,10 +2,13 @@
  * .com relay-blessing issuer + trust-exception sync handlers
  * (docs/maintainer-trust-enforcement.md).
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ed,
   verifyCaSignedServiceBlessing,
+  verifyHybridServiceBlessing,
+  type HybridServiceBlessing,
   signTrustException,
   relayCertHash,
   type CaTrustChain,
@@ -58,6 +61,37 @@ describe("handleHubBlessing", () => {
     expect(
       verifyCaSignedServiceBlessing(blessing, chain, NOW, "deadbeef".repeat(8)),
     ).toEqual({ ok: true });
+  });
+
+  it("authenticates a v2 blessing through the hybrid CA lease and requires both components", () => {
+    const vector = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+    const { now } = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/feature-rights/vectors.json", import.meta.url), "utf8"));
+    const options = {
+      ...AUTH,
+      ca: { keypair: ca, issuer: "x" },
+      caHybrid: {
+        edSeed: new Uint8Array(Buffer.from(vector.caEd25519SeedHex, "hex")),
+        mldsaSeed: new Uint8Array(Buffer.from(vector.caMldsaSeedHex, "hex")),
+        caPq: vector.caPq,
+      },
+      now: () => now,
+    };
+    const body = { version: 2, hubKeyPub, hubHost: "flagship.services", nonce: "fixed-nonce" };
+    expect(handleHubBlessing(options, body, "wrong").status).toBe(401);
+    expect(handleHubBlessing(options, { ...body, hubHost: "other.example" }, SECRET).status).toBe(403);
+    expect(handleHubBlessing(options, { ...body, nonce: "n".repeat(129) }, SECRET).status).toBe(400);
+    const res = handleHubBlessing(options, body, SECRET);
+    expect(res.status).toBe(200);
+    const { blessing } = res.body as { blessing: HybridServiceBlessing };
+    const chain = { authorizedCaKeys: () => [vector.caEd25519PubHex] };
+    const trust = { holderBindings: [vector.holderBinding], pinnedMandateHash: "cd".repeat(32), pin: vector.pin };
+    expect(blessing).toMatchObject(body);
+    expect(verifyHybridServiceBlessing(blessing, chain, now, trust)).toEqual({ ok: true });
+    expect(verifyCaSignedServiceBlessing(blessing as unknown as ServiceBlessing, chain, now, trust.pinnedMandateHash)).toEqual({ ok: false, reason: "signature-unverified" });
+    expect(verifyHybridServiceBlessing({ ...blessing, hubKeyPub: "cd".repeat(32) }, chain, now, trust)).toMatchObject({ ok: false });
+    expect(verifyHybridServiceBlessing({ ...blessing, signature: blessing.signature.slice(0, 128) }, chain, now, trust)).toMatchObject({ ok: false });
+    expect(verifyHybridServiceBlessing(blessing, chain, now, { ...trust, holderBindings: [] })).toMatchObject({ ok: false });
+    expect(verifyHybridServiceBlessing(blessing, chain, blessing.expiresAt, trust)).toEqual({ ok: false, reason: "artifact-expired" });
   });
 
   it("honors a caller-supplied nonce", () => {

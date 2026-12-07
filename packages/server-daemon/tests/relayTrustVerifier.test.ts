@@ -9,6 +9,7 @@
  * computes + logs a verdict; relaying is the caller's concern (enforcement
  * lives in relayLockdown.ts behind the flag).
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   generateKeypair,
@@ -18,7 +19,7 @@ import {
   type CaEndorsement,
   type Mandate,
 } from "@ibisllc/maintainers";
-import { ed, signServiceBlessing, type Keypair } from "@flagship/protocol";
+import { caLeaseV1Digest, ed, signHybridServiceBlessing, signServiceBlessing, type Keypair } from "@flagship/protocol";
 import { RelayTrustVerifier, servicesApexOf } from "../src/relayTrustVerifier.js";
 
 const ISO_MANDATE_FROM = "2026-05-01T00:00:00.000Z";
@@ -64,7 +65,7 @@ const genesis: Mandate = signMandate(
 const PIN = mandatePinHash(genesis);
 const hotCaKey = kp(0xca);
 
-function endorsement(caPubkey: string): CaEndorsement {
+function endorsement(caPubkey: string, notBefore = ISO_LEASE_FROM, notAfter = ISO_LEASE_TO): CaEndorsement {
   return signCaEndorsement(
     {
       kind: "CaEndorsement",
@@ -73,9 +74,9 @@ function endorsement(caPubkey: string): CaEndorsement {
       track: "ca",
       caPubkey,
       scope: "flagship/directory-attestation",
-      notBefore: ISO_LEASE_FROM,
-      notAfter: ISO_LEASE_TO,
-      issuedAt: ISO_LEASE_FROM,
+      notBefore,
+      notAfter,
+      issuedAt: notBefore,
       signedBy: authority.pubKey,
     },
     [{ privKey: authority.privKey }],
@@ -137,6 +138,44 @@ describe("RelayTrustVerifier (OBSERVE)", () => {
     const { nonce, sig } = nonceAndSig();
     const verdict = await v.verify(mintBlessing(), sig, nonce);
     expect(verdict).toEqual({ verified: true, reason: "ok", hubKeyPub: hubPubHex });
+  });
+
+  it("checks a v2 CA blessing against the pinned PQ holder and the hub nonce", async () => {
+    const vector = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+    const now = vector.caPq.issuedAt + 60_000;
+    const mandate = signMandate({
+      ...genesis,
+      issuedAt: new Date(now - 86_400_000).toISOString(),
+      expiresAt: new Date(now + 86_400_000).toISOString(),
+    }, [{ privKey: authority.privKey }]);
+    const lease = endorsement(vector.caEd25519PubHex, mandate.issuedAt, mandate.expiresAt);
+    const pin = { ...vector.pin, legacyLeases: [caLeaseV1Digest(lease)!] };
+    const verifier = new RelayTrustVerifier({
+      comBaseUrl: "https://flagshipserver.com",
+      servicesApex: "flagship.services",
+      pinnedMandateHash: mandatePinHash(mandate),
+      caLeasePqPin: pin,
+      fetchImpl: async () => Response.json({
+        mandates: [mandate],
+        caEndorsements: [lease],
+        caLeasePq: { bindings: [vector.holderBinding], endorsements: [] },
+      }),
+      now: () => now,
+      log: () => {},
+    });
+    const blessing = signHybridServiceBlessing(
+      { hubKeyPub: hubPubHex, hubHost: "flagship.services", nonce: "n1", issuedAt: now, expiresAt: now + 60_000 },
+      {
+        edSeed: hexToBytes(vector.caEd25519SeedHex),
+        mldsaSeed: hexToBytes(vector.caMldsaSeedHex),
+        caPq: vector.caPq,
+      },
+    );
+    const { nonce, sig } = nonceAndSig();
+    expect(await verifier.verify(blessing, sig, nonce)).toMatchObject({ verified: true, reason: "ok" });
+    expect(await verifier.verify(blessing, sig, new Uint8Array(32))).toMatchObject({ verified: false, reason: "hubsig-mismatch" });
+    expect(await verifier.verify({ ...blessing, signature: blessing.signature.slice(0, 128) }, sig, nonce))
+      .toMatchObject({ verified: false, reason: "signature-unverified" });
   });
 
   it("fails closed when the box has no services apex", async () => {

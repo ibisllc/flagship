@@ -71,6 +71,12 @@ describe("POST /api/services/hub-blessing — dispatch", () => {
     ).toEqual({ ok: true });
   });
 
+  it("503 for a v2 request without the hybrid signer, with no classical fallback", async () => {
+    const r = await tryControlPlane(blessingRequest({ ...hub, version: 2 }, `Bearer ${SECRET}`), env());
+    expect(r!.status).toBe(503);
+    expect(await r!.json()).toEqual({ error: "hub-blessing-hybrid-unavailable" });
+  });
+
   it("401 for an anonymous caller (the reported signing-oracle request)", async () => {
     const r = await tryControlPlane(
       blessingRequest({ hubKeyPub: "d7".repeat(32), hubHost: "probe-verify.invalid" }),

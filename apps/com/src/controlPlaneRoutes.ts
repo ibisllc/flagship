@@ -2220,6 +2220,7 @@ export async function tryControlPlane(
       handleHubBlessing(
         {
           ca,
+          caHybrid: caHybridFromEnv(env, workerCaKeysPq()),
           ...(env.SERVICES_CONTROL_SECRET ? { sharedSecret: env.SERVICES_CONTROL_SECRET } : {}),
           allowedHubHosts: [env.SERVICES_APEX ?? "flagship.services"],
         },

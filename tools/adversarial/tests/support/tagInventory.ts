@@ -87,6 +87,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/account-key-attestation/v1": "bespoke AT-ENV-26; serverShareAcceptAdmin.test.ts",
   "flagship/account-key-attestation/v2": "vectors: serverShareAcceptAdmin.test.ts (altered proof, missing ML-DSA half, missing CA binding)",
   "flagship/service-blessing/v1": "bespoke AT-ENV-26; serviceBlessing.test.ts",
+  "flagship/service-blessing/v2": "hybrid CA chain and signature; control-plane serviceBlessing.test.ts",
   "flagship/order/noop/v1": "bespoke AT-ENV-27 (every phone order type, cross-type replay)",
   "flagship/order/set-backup-policy/v1": "bespoke AT-ENV-27",
   "flagship/order/shut-down/v1": "bespoke AT-ENV-27",

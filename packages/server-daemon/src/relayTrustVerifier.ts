@@ -30,8 +30,10 @@ import {
   MAINTAINER_PINNED_MANDATE_HASH,
   ed,
   gateCaLeasesPq,
+  verifyHybridServiceBlessing,
   type CaLeasePqMaterial,
   type CaLeasePqPin,
+  type HybridServiceBlessing,
   type ServiceBlessing,
 } from "@flagship/protocol";
 import {
@@ -69,6 +71,7 @@ export interface RelayTrustVerdict {
 export interface MaintainerChainMaterial {
   mandates: Mandate[];
   caEndorsements: CaEndorsement[];
+  holderBindings: readonly unknown[];
 }
 
 export interface RelayTrustVerifierOptions {
@@ -157,6 +160,7 @@ export class RelayTrustVerifier {
     // (caLeasePq.ts); `.com` cannot lift that by leaving the companions out.
     const material: MaintainerChainMaterial = {
       mandates: Array.isArray(body.mandates) ? body.mandates : [],
+      holderBindings: Array.isArray(body.caLeasePq?.bindings) ? body.caLeasePq.bindings : [],
       caEndorsements: gateCaLeasesPq(Array.isArray(body.caEndorsements) ? body.caEndorsements : [], body.caLeasePq, { now, ...(this.caLeasePqPin ? { pin: this.caLeasePqPin } : {}) }).accepted,
     };
     this.cache = { material, fetchedAt: now };
@@ -171,7 +175,7 @@ export class RelayTrustVerifier {
    * @param nonce the box's HELLO nonce bytes (the same the box signed).
    */
   async verify(
-    blessing: ServiceBlessing | undefined,
+    blessing: ServiceBlessing | HybridServiceBlessing | undefined,
     hubSigHex: string | undefined,
     nonce: Uint8Array,
   ): Promise<RelayTrustVerdict> {
@@ -180,15 +184,17 @@ export class RelayTrustVerifier {
       this.emit(v);
       return v;
     }
-    const hubKeyPub = blessing.hubKeyPub?.toLowerCase();
+    const hubKeyPub = typeof blessing.hubKeyPub === "string" ? blessing.hubKeyPub.toLowerCase() : undefined;
 
     // (a) build the chain from the baked pin.
     let chainResult: RelayTrustVerdict | null = null;
     let chain;
+    let holderBindings: readonly unknown[];
     try {
       const material = await this.fetchChainMaterial();
       const verified = verifyMandateChainFromPin(this.pinnedMandateHash, material.mandates);
-      const caEndorsements = material.caEndorsements;
+      const { caEndorsements } = material;
+      holderBindings = material.holderBindings;
       chain = {
         authorizedCaKeys: (n: number): string[] =>
           authorizedCaKeys(caEndorsements, verified, new Date(n)),
@@ -204,7 +210,14 @@ export class RelayTrustVerifier {
     }
 
     // (b) chain + TTL gate.
-    const gate = shouldRelayThroughHub(blessing, chain, this.pinnedMandateHash, this.now());
+    const now = this.now();
+    const gate = blessing.version === 2
+      ? verifyHybridServiceBlessing(blessing, chain, now, {
+        holderBindings,
+        pinnedMandateHash: this.pinnedMandateHash,
+        ...(this.caLeasePqPin ? { pin: this.caLeasePqPin } : {}),
+      })
+      : shouldRelayThroughHub(blessing, chain, this.pinnedMandateHash, now);
     if (!gate.ok) {
       const v: RelayTrustVerdict = {
         verified: false,

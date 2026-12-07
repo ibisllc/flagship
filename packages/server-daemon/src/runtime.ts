@@ -68,7 +68,7 @@ import {
   relayTrustEnforceFromEnv,
   type RelaySosEvent,
 } from "./relayLockdown.js";
-import type { ServiceBlessing } from "@flagship/protocol";
+import type { HybridServiceBlessing, ServiceBlessing } from "@flagship/protocol";
 import { buildOrdersHandler, type OrderExecutor } from "./orders.js";
 import { corsPreflight, withCors } from "./cors.js";
 import { acceptSiblingUpgrade } from "./sibling/wsServer.js";
@@ -1443,7 +1443,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   }): void => {
     void (async () => {
       const verdict = await relayTrustVerifier.verify(
-        (e.serviceBlessing as ServiceBlessing | undefined) ?? undefined,
+        (e.serviceBlessing as ServiceBlessing | HybridServiceBlessing | undefined) ?? undefined,
         e.hubSig,
         e.nonce,
       );
