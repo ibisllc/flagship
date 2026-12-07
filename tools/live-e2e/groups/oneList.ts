@@ -119,14 +119,15 @@ export const oneList: Group = {
     });
     if (!ready) return;
 
-    await rec.check("an order on the follower (home2) reaches the leader (home)", async () => {
+    const replicated = await rec.check("an order on the follower (home2) reaches the leader (home)", async () => {
       await setMode(A, b2, serviceRef, "restricted");
       await until("home restricted", async () => (await mode(b1)) === "restricted", 4 * 60_000);
       return "home: restricted";
     });
+    if (!replicated) return;
 
     let inviteId = "";
-    await rec.check("a person who joins on home2 gets in on home", async () => {
+    const joined = await rec.check("a person who joins on home2 gets in on home", async () => {
       const secret = randomBytes(32);
       inviteId = randomServiceInviteId();
       const c: CreateServiceInvite = {
@@ -154,8 +155,9 @@ export const oneList: Group = {
       await until("the friend gets in on home", async () => (await knock(b1, friend)) === 200, 4 * 60_000);
       return "200 on home";
     });
+    if (!joined) return;
 
-    await rec.check("a withdraw made while home2 is down holds on home2 once it is back", async () => {
+    const withdrawn = await rec.check("a withdraw made while home2 is down holds on home2 once it is back", async () => {
       // Shut down, not restart: a real restart is back in well under a minute (the bootlock fix, 508d9feb9), so the
       // withdraw below could land after home2 returned and prove nothing about catching up. Powered on after it.
       const p = await sendCommand(A, b2, "server.power", { action: "power-off" });
@@ -185,6 +187,7 @@ export const oneList: Group = {
       assert(seen.at(-1) === 401, `home2 never settled on 401: ${seen.join(",")}`);
       return seen.join(",");
     });
+    if (!withdrawn) return;
 
     await rec.check("the leader going down hands the role to home2: it takes orders and new people on its own", async () => {
       const p = await sendCommand(A, b1, "server.power", { action: "power-off" });
