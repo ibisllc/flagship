@@ -5,13 +5,12 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { InMemoryCommandReplayStore, commandOpId, signCommand, type Command } from "@flagship/protocol";
 import { InMemoryAuthStateStorage, type AuthStateStorage } from "@flagship/storage";
 import { handleMintAccountReadToken, type AccountReadTokenDeps } from "../../src/accountReadToken.js";
 import { storeGenesis } from "../../src/authStateService.js";
 
-const V = JSON.parse(readFileSync(resolve(__dirname, "../../../protocol/test-vectors/auth-state/vectors.json"), "utf8"));
+const V = JSON.parse(readFileSync(new URL("../../../protocol/test-vectors/auth-state/vectors.json", import.meta.url), "utf8"));
 
 const fx = (label: string): Uint8Array => new Uint8Array(createHash("sha256").update(`flagship/q01-fixture/v1|${label}`).digest());
 
