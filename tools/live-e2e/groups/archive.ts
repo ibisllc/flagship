@@ -1,40 +1,29 @@
 // Back up a whole server and restore it onto another (docs/server-backup-and-
 // clone.md). On home: the phone starts a backup with two key slots (account
-// key + passcode), the box builds the sealed archive, both slots open it, the
-// browser download needs the admin root's approval and serves byte ranges.
-// home3 (an unpaired box of the same account) gets the pairing order with an
-// admin-root-signed `flagship/server-restore/v1` beside it through `.com`'s
-// sealed pairing deposit, waits for that backup (`awaitingBackup` on /pods),
-// takes the upload in chunks (out-of-order refused), and rebuilds the apps
+// key + passcode), the box generates the archive key and wraps it, and both slots open it.
+// The approved browser download serves byte ranges. Home3 takes an owner credential restore
+// command, waits for that backup, accepts the upload in order and opens its sealed key envelope.
+// The restore rebuilds the apps
 // from the archive with their Postgres rows and files.
 import { createHash, randomBytes } from "node:crypto";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { bytesToHex } from "@noble/hashes/utils";
 import {
-  deriveServerArchiveKey,
-  openBackupWithAccountKey,
-  openBackupWithPasscode,
-  pairingOrderToJson,
-  parseBackupFile,
-  sealForEd25519Recipient,
+  openBackupWithUmk,
+  openBackupWithPasscodeV3,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
   signArchiveDownloadApproval,
-  signPhoneOrder,
-  signServerRestoreOrder,
-  wrapAccountSlot,
-  wrapPasscodeSlot,
   type ArchiveDownloadApproval,
-  type PhoneOrder,
-  type ServerRestoreOrder,
 } from "@flagship/protocol";
-import { mailboxReadToken } from "../readToken.js";
+import { readHistory, waitJoined } from "../lib/accountHistory.js";
+import { armRestore, prepareRestoreEnvelope } from "../lib/restore.js";
 import { pair, pods } from "../lib/fleet.js";
-import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
+import { assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { BUNDLE_MAGIC, splitBundle } from "../lib/bundle.js";
 import { PY_APP } from "./runtimes.js";
 import type { Group } from "./types.js";
 
 const PASSCODE = "gym-backup-passcode-7k3m";
-/** Cheap Argon2 for the harness (the box never opens slots; the app's default is 64 MiB). */
-const ARGON = { m: 1024, t: 1, p: 1 };
 const CHUNK = 4 * 1024 * 1024;
 
 export const archive: Group = {
@@ -48,23 +37,21 @@ export const archive: Group = {
     const session = await pair(A, src);
     const s = { "x-flagship-session": session };
     const archiveId = randomBytes(16).toString("hex");
-    const contentKey = new Uint8Array(randomBytes(32));
-    const accountKek = deriveServerArchiveKey({ seed: A.keys.umk }, archiveId);
+    await waitJoined(A, src.fqdn);
+    const { accountId, head } = await readHistory(A);
+    const entry = head.body.servers.find((server) => server.domain === src.fqdn);
+    assert(entry, "home is absent from the account head");
+    const source = { accountId, serverId: entry.serverId };
+    let contentKey: Uint8Array | null = null;
     let meta: { bytes: number; sha256: string; apps: string[] } | null = null;
     let data: Buffer | null = null;
 
     const built = await rec.check("home builds a sealed backup with an account-key slot and a passcode slot", async () => {
-      const slots = [
-        wrapAccountSlot(archiveId, contentKey, accountKek, new Uint8Array(randomBytes(12))),
-        wrapPasscodeSlot(archiveId, contentKey, PASSCODE, new Uint8Array(randomBytes(16)), new Uint8Array(randomBytes(12)), ARGON),
-      ];
-      const r = await postJson(`https://${src.fqdn}/api/screens/server-archive/start`, { archiveId, key: bytesToHex(contentKey), slots }, s, 60_000);
+      const endpoint = `https://${src.fqdn}/api/screens/server-archive/start`;
+      const noPasscode = await postJson(endpoint, { archiveId }, s);
+      assert(noPasscode.status === 400 && noPasscode.json?.code === "passcode-required", `no passcode: ${short(noPasscode.text)}`);
+      const r = await postJson(endpoint, { archiveId, passcode: PASSCODE }, s, 60_000);
       assert(r.status === 202, `start ${r.status}: ${short(r.text)}`);
-      // The same backup again, so losing the race (a near-empty box can finish before this
-      // arrives) only remakes the same archive with the same key. 409 while it runs; 202 is
-      // right only if the first one had already finished.
-      const busy = await postJson(`https://${src.fqdn}/api/screens/server-archive/start`, { archiveId, key: bytesToHex(contentKey), slots }, s);
-      assert(busy.status === 409 || busy.status === 400 || busy.status === 202, `a second backup while one runs: ${busy.status}`);
       const deadline = Date.now() + 20 * 60_000;
       let last = "";
       while (Date.now() < deadline) {
@@ -83,17 +70,18 @@ export const archive: Group = {
     if (!built || !meta) return;
     const m = meta as { bytes: number; sha256: string; apps: string[] };
 
-    await rec.check("the backup file opens with the account key and with the passcode; the body names the data file", async () => {
+    const opened = await rec.check("the backup file opens with the account key and with the passcode; the body names the data file", async () => {
       const f = await http(`https://${src.fqdn}/api/screens/server-archive/backup-file`, { headers: s });
       assert(f.status === 200, `backup-file ${f.status}`);
-      const file = parseBackupFile(f.text);
-      const byAccount = openBackupWithAccountKey(file, accountKek);
-      assert(byAccount && bytesToHex(byAccount.contentKey) === bytesToHex(contentKey), "account slot doesn't open");
-      const byPass = openBackupWithPasscode(file, PASSCODE);
-      assert(bytesToHex(byPass.contentKey) === bytesToHex(contentKey), "passcode slot doesn't open");
+      const file = parseBackupFileV3(f.text);
+      assert(file.archiveId === archiveId, "backup file names a different archive");
+      const byAccount = openBackupWithUmk(file, A.keys.umk, source);
+      const byPass = openBackupWithPasscodeV3(file, PASSCODE);
+      assert(bytesToHex(byPass.contentKey) === bytesToHex(byAccount.contentKey), "the slots open different content keys");
+      contentKey = byAccount.contentKey;
       let wrong = false;
       try {
-        openBackupWithPasscode(file, "not-the-passcode-0000");
+        openBackupWithPasscodeV3(file, "not-the-passcode-0000");
       } catch {
         wrong = true;
       }
@@ -102,9 +90,12 @@ export const archive: Group = {
       assert(body.data.sha256 === m.sha256 && body.data.bytes === m.bytes, `body data ${short(body.data)} vs ${m.bytes}/${m.sha256}`);
       const names = JSON.stringify(body.apps);
       assert(names.includes(PY_APP), `the python app isn't in the backup: ${short(names, 200)}`);
-      assert(!names.includes(bytesToHex(contentKey)), "the key is in the body");
+      assert(!names.includes(bytesToHex(byAccount.contentKey)), "the key is in the body");
       return `${body.apps.length} apps in the body`;
     });
+
+    if (!opened || !contentKey) return;
+    const key = contentKey as Uint8Array;
 
     await rec.check("the browser download needs the admin root's approval (IRK refused), then serves ranges and the whole file", async () => {
       const link = await postJson(`https://${src.fqdn}/api/screens/server-archive/link`, {}, s);
@@ -134,7 +125,10 @@ export const archive: Group = {
       const bundleSha = createHash("sha256").update(bundle).digest("hex");
       assert(full.status === 200 && bundle.length === total && bundleSha === link.json.bundleSha256, `full ${full.status} ${bundle.length} B sha ${bundleSha.slice(0, 12)}`);
       const parts = splitBundle(bundle);
-      assert(openBackupWithAccountKey(parseBackupFile(parts.backupText), accountKek), "the file's metadata part doesn't open with the account key");
+      const backup = parseBackupFileV3(parts.backupText);
+      assert(backup.archiveId === archiveId, "bundle names a different archive");
+      const byAccount = openBackupWithUmk(backup, A.keys.umk, source);
+      assert(bytesToHex(byAccount.contentKey) === bytesToHex(key), "bundle wraps a different content key");
       data = parts.data;
       const sha = createHash("sha256").update(data).digest("hex");
       assert(data.length === m.bytes && sha === m.sha256, `data part ${data.length} B sha ${sha.slice(0, 12)} vs ${m.bytes}/${m.sha256.slice(0, 12)}`);
@@ -143,41 +137,15 @@ export const archive: Group = {
     if (!data) return;
     const bytes = data as Buffer;
 
+    let envelope = "";
     let restoreToken = "";
-    const armed = await rec.check("home3 gets its pairing + an admin-root-signed restore order through .com, and /pods shows it awaiting the backup", async () => {
-      const p = (await pods(A.username)).find((x) => x.serverDomain === dst.fqdn);
-      assert(p?.identityPubKey, `home3 /pods row ${short(p)}`);
-      restoreToken = randomBytes(24).toString("hex");
-      const order: PhoneOrder = { type: "add-paired-session", serverId: dst.fqdn, token: restoreToken, issuedAt: Date.now() };
-      const pairing = JSON.parse(pairingOrderToJson(order, signPhoneOrder(order, A.keys.irk)));
-      const restore: ServerRestoreOrder = { serverDomain: dst.fqdn, archiveId, bytes: m.bytes, sha256: m.sha256, issuedAt: Date.now() };
-      pairing.restore = { order: restore, signatureHex: bytesToHex(signServerRestoreOrder(restore, A.keys.adminRoot)) };
-      const issuedAt = Date.now();
-      const d = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(dst.fqdn)}/pairing-deposit`, {
-        readToken: await mailboxReadToken(CONTROL, A.username, A.keys.irk),
-        deposit: {
-          serverDomain: dst.fqdn,
-          requestNonceHex: randomBytes(32).toString("hex"),
-          stkPub: String(p.identityPubKey).toLowerCase(),
-          sealed: bytesToHex(sealForEd25519Recipient(new TextEncoder().encode(JSON.stringify(pairing)), hexToBytes(String(p.identityPubKey)))),
-          issuedAt,
-        },
-      });
-      assert(d.status === 200, `deposit ${d.status}: ${short(d.text)}`);
-      // The box claims deposits on its 5-minute heartbeat.
-      const deadline = Date.now() + 8 * 60_000;
-      let last = "";
-      while (Date.now() < deadline) {
-        const row = (await pods(A.username)).find((x) => x.serverDomain === dst.fqdn);
-        last = short(row?.awaitingBackup ?? "none");
-        if (row?.awaitingBackup?.archiveId === archiveId) {
-          const w = await http(`https://${dst.fqdn}/api/screens/server-restore`, { headers: { "x-flagship-session": restoreToken } });
-          assert(w.status === 200 && w.json?.waiting?.archiveId === archiveId && w.json.waiting.sha256 === m.sha256, `server-restore ${w.status}: ${short(w.text)}`);
-          return `awaitingBackup ${row.awaitingBackup.state}`;
-        }
-        await sleep(15_000);
-      }
-      throw new Error(`home3 never showed awaitingBackup (last ${last})`);
+    const armed = await rec.check("home3 receives the owner credential restore command and waits for the named backup", async () => {
+      const restore = { archiveId, bytes: m.bytes, sha256: m.sha256 };
+      envelope = await prepareRestoreEnvelope(A, dst, restore, key);
+      restoreToken = await armRestore(A, dst, { ...restore, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) });
+      const w = await http(`https://${dst.fqdn}/api/screens/server-restore`, { headers: { "x-flagship-session": restoreToken } });
+      assert(w.status === 200 && w.json?.waiting?.archiveId === archiveId && w.json.waiting.sha256 === m.sha256, `server-restore ${w.status}: ${short(w.text)}`);
+      return "awaiting the signed archive";
     });
     if (!armed) return;
     const ds = { "x-flagship-session": restoreToken };
@@ -209,8 +177,8 @@ export const archive: Group = {
     });
     if (!uploaded) return;
 
-    const restored = await rec.check("commit the content key: the box checks the file and rebuilds the apps (restore done)", async () => {
-      const c = await postJson(`https://${dst.fqdn}/api/screens/server-restore/commit`, { key: bytesToHex(contentKey) }, ds);
+    const restored = await rec.check("commit the sealed content key: the box checks the file and rebuilds the apps (restore done)", async () => {
+      const c = await postJson(`https://${dst.fqdn}/api/screens/server-restore/commit`, { envelope }, ds);
       assert(c.status === 202, `commit ${c.status}: ${short(c.text)}`);
       const deadline = Date.now() + 30 * 60_000;
       let last = "";
@@ -253,7 +221,7 @@ export const archive: Group = {
       const want = { home: ["server.backup.started", "server.backup.created", "server.backup.download-approved"], home3: ["server.restore.waiting", "server.restore.started", "server.restore.finished"] };
       const miss = [...want.home.filter((k) => !srcKinds.includes(k)).map((k) => `home:${k}`), ...want.home3.filter((k) => !dstKinds.includes(k)).map((k) => `home3:${k}`)];
       assert(!miss.length, `missing ${miss.join(", ")}`);
-      const leaked = [...srcKinds, ...dstKinds].length && JSON.stringify(await http(`https://${src.fqdn}/api/screens/activity?limit=200`, { headers: s }).then((x) => x.json)).includes(bytesToHex(contentKey));
+      const leaked = [...srcKinds, ...dstKinds].length && JSON.stringify(await http(`https://${src.fqdn}/api/screens/activity?limit=200`, { headers: s }).then((x) => x.json)).includes(bytesToHex(key));
       assert(!leaked, "the activity log holds the content key");
       return "backup + restore entries, no key";
     });

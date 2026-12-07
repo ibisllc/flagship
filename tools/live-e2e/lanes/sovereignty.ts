@@ -70,21 +70,19 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import {
   checkRescueHello,
-  deriveServerArchiveKey,
   deriveSWK,
-  openBackupWithPasscode,
-  parseBackupFile,
   rescueHelloDigest,
   rescueHelloFromBody,
-  wrapAccountSlot,
-  wrapPasscodeSlot,
   type RescueExchange,
+  openBackupWithPasscodeV3,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
 } from "@flagship/protocol";
 import { addBox, createRealAccount, pair, pods, waitOnline, type Account, type Box } from "../lib/fleet.js";
 import { ADMIN, CONTROL, Recorder, adminHeaders, assert, http, runDir, short, sleep, tryHttp, writeJson } from "../lib/harness.js";
 import { takeGymLock } from "../lib/gymLock.js";
 import { buildAndDeploy, finishAndWaitLive, mcpOpen } from "../lib/mcpBuild.js";
-import { armRestore, uploadAndRestore } from "../lib/restore.js";
+import { armRestore, prepareRestoreEnvelope, uploadAndRestore } from "../lib/restore.js";
 import { splitBundle } from "../lib/bundle.js";
 import { createDebianVm, destroyVm, run, serverAddresses, ssh, type Vm } from "../lib/upcloudVm.js";
 import {
@@ -108,7 +106,6 @@ import { PY_APP, pyAppFiles } from "../groups/runtimes.js";
 import { signOwnerCommand } from "../lib/accountHistory.js";
 
 const PASSCODE = "gym-rescue-passcode-9v4q";
-const ARGON = { m: 1024, t: 1, p: 1 };
 const log = (s: string): void => void process.stdout.write(`[sovereignty] ${s}\n`);
 
 interface Answer {
@@ -412,17 +409,13 @@ async function main(): Promise<number> {
 
     // ── 5. rescue my data ───────────────────────────────────────────────────────────────────────
     const archiveId = randomBytes(16).toString("hex");
-    const contentKey = new Uint8Array(randomBytes(32));
+    let contentKey: Uint8Array | null = null;
     let meta: { bytes: number; sha256: string } | null = null;
     let data: Buffer | null = null;
     const made = await rec.check("a backup (passcode + account slots) is made through the rescue session", async () => {
-      const slots = [
-        wrapAccountSlot(archiveId, contentKey, deriveServerArchiveKey({ seed: A.keys.umk }, archiveId), new Uint8Array(randomBytes(12))),
-        wrapPasscodeSlot(archiveId, contentKey, PASSCODE, new Uint8Array(randomBytes(16)), new Uint8Array(randomBytes(12)), ARGON),
-      ];
-      const noPass = await lan("POST", "/api/rescue/archive/start", { archiveId, key: bytesToHex(contentKey), slots: slots.slice(0, 1) }, rh);
-      assert(noPass.status === 400, `a backup without a passcode: ${noPass.status}`);
-      const r = await lan("POST", "/api/rescue/archive/start", { archiveId, key: bytesToHex(contentKey), slots }, rh);
+      const noPass = await lan("POST", "/api/rescue/archive/start", { archiveId }, rh);
+      assert(noPass.status === 400 && noPass.json?.code === "passcode-required", `a backup without a passcode: ${noPass.status}`);
+      const r = await lan("POST", "/api/rescue/archive/start", { archiveId, passcode: PASSCODE }, rh);
       assert(r.status === 202, `start ${r.status}: ${short(r.body.toString("utf8"))}`);
       const deadline = Date.now() + 20 * 60_000;
       let last = "";
@@ -456,8 +449,11 @@ async function main(): Promise<number> {
       const sha = createHash("sha256").update(bundle).digest("hex");
       assert(bundle.length === total && sha === want, `${bundle.length}/${total} B, sha ${sha.slice(0, 12)} vs ${want.slice(0, 12)}`);
       const split = splitBundle(bundle);
-      const opened = openBackupWithPasscode(parseBackupFile(split.backupText), PASSCODE);
-      assert(bytesToHex(opened.contentKey) === bytesToHex(contentKey), "the passcode opened another key");
+      const file = parseBackupFileV3(split.backupText);
+      assert(file.archiveId === archiveId, "bundle names a different archive");
+      const opened = openBackupWithPasscodeV3(file, PASSCODE);
+      assert(opened.body.data.sha256 === m.sha256 && opened.body.data.bytes === m.bytes, "the encrypted metadata differs from the listing");
+      contentKey = opened.contentKey;
       assert(split.data.length === m.bytes && createHash("sha256").update(split.data).digest("hex") === m.sha256, "the data part differs from the backup's record");
       data = split.data;
       return `${bundle.length} B in ${parts.length} part(s)`;
@@ -492,14 +488,16 @@ async function main(): Promise<number> {
     });
 
     // ── 8. import into account B with the passcode ──────────────────────────────────────────────
-    if (!fetched || !data) return finish();
+    if (!fetched || !data || !contentKey) return finish();
     if (!(await madeB) || !b) return finish();
     const boxB = b;
     if (!(await rec.check("B's box comes online (≤25 min)", () => waitOnline(boxB, 25, log)))) return finish();
     const bytes = data as Buffer;
     const restored = await rec.check("B's box adopts the rescued file (opened with the passcode, not A's account key) and rebuilds the app", async () => {
-      const tok = await armRestore(B, boxB, { archiveId, bytes: m.bytes, sha256: m.sha256 });
-      return await uploadAndRestore(boxB, tok, archiveId, bytes, contentKey);
+      const meta = { archiveId, bytes: m.bytes, sha256: m.sha256 };
+      const envelope = await prepareRestoreEnvelope(B, boxB, meta, contentKey as Uint8Array);
+      const tok = await armRestore(B, boxB, { ...meta, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) });
+      return await uploadAndRestore(boxB, tok, archiveId, bytes, envelope);
     });
     if (restored) {
       await rec.check("the app on B's box serves the same row and file", async () => {

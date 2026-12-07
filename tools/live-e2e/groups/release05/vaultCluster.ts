@@ -22,23 +22,23 @@ import { pair, type Account, type Box } from "../../lib/fleet.js";
 import { CONTROL, SkipError, assert, http, postJson, short, sleep } from "../../lib/harness.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
 import { newWriterKey, vaultFlow } from "../../lib/vaultFlow.js";
-import { depositKeys } from "../migrate.js";
+import { sendCommand, waitJoined } from "../../lib/accountHistory.js";
 import type { Group } from "../types.js";
 
 const PIECE = 4 * 1024 * 1024;
 
-function setPolicy(acct: Account, b: Box, s: Record<string, string>, policy: BackupPolicyKind, vault: boolean) {
-  const order = backupPolicyOrderFor({ serverDomain: b.fqdn, policy, phoneReserveBytes: 0, vault, issuedAt: Date.now() });
-  return postJson(`https://${b.fqdn}/api/screens/backup-policy`, { order, signatureHex: bytesToHex(signBackupPolicy(order, acct.keys.adminRoot)) }, s);
+function setPolicy(acct: Account, b: Box, policy: BackupPolicyKind, vault: boolean) {
+  return sendCommand(acct, b, "server.backup-policy", { policy, limitBytes: 0, vault });
 }
 
 /** Back up now on `b` and wait for it; returns the saved entry. */
-async function backUpNow(b: Box, s: Record<string, string>): Promise<{ archiveId: string; bundleBytes: number; bundleSha256: string }> {
-  const run = await postJson(`https://${b.fqdn}/api/screens/server-archive/backups/run`, {}, s);
-  assert(run.status === 202 && run.json?.archiveId, `run ${run.status}: ${short(run.text)}`);
+async function backUpNow(acct: Account, b: Box, s: Record<string, string>): Promise<{ archiveId: string; bundleBytes: number; bundleSha256: string }> {
+  const run = await sendCommand(acct, b, "server.backup-now");
+  const archiveId = run.json?.outcome?.archiveId;
+  assert(run.status === 200 && typeof archiveId === "string", `run ${run.status}: ${short(run.text)}`);
   for (let i = 0; i < 90; i++) {
     const l = (await http(`https://${b.fqdn}/api/screens/server-archive/backups`, { headers: s })).json ?? {};
-    const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === run.json.archiveId);
+    const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === archiveId);
     if (e && !l.running && l.lastRun?.ok === true) return e;
     if (l.lastRun?.ok === false) throw new Error(`backup failed: ${l.lastRun.reason}`);
     await sleep(10_000);
@@ -64,28 +64,23 @@ export const vaultCluster: Group = {
         return `Pro until ${new Date(Number(r.json.paidUntil)).toISOString()}`;
       });
       if (!pro) return;
-      const policies = await rec.check("both boxes take the admin-signed backup-policy/v2 order for cluster (the IRK is refused)", async () => {
+      const policies = await rec.check("both boxes take the owner credential backup-policy command for cluster", async () => {
         const order = backupPolicyOrderFor({ serverDomain: src.fqdn, policy: "cluster", phoneReserveBytes: 0, vault: false, issuedAt: Date.now() });
         const irk = await postJson(`https://${src.fqdn}/api/screens/backup-policy`, { order, signatureHex: bytesToHex(signBackupPolicy(order, A.keys.irk)) }, s1);
-        assert(irk.status === 403, `an IRK-signed policy: ${irk.status} ${short(irk.text)}`);
-        for (const [b, s] of [[src, s1], [holder, s2]] as const) {
-          const r = await setPolicy(A, b, s, "cluster", false);
+        assert(irk.status === 405, `old policy write: ${irk.status} ${short(irk.text)}`);
+        for (const b of [src, holder]) {
+          await waitJoined(A, b.fqdn);
+          const r = await setPolicy(A, b, "cluster", false);
           assert(r.status === 200, `${b.serverName}: ${r.status} ${short(r.text)}`);
         }
         const v = (await http(`https://${src.fqdn}/api/screens/backup-policy`, { headers: s1 })).json;
         assert(v?.policy?.policy === "cluster", `home's policy view ${short(v?.policy)}`);
-        return "cluster on home and home2; IRK 403";
+        return "cluster on home and home2";
       });
       if (!policies) return;
-      const keyed = await rec.check("an admin device gives home 3 backup keys", async () => {
-        const k = await depositKeys(A, src, s1, 3);
-        assert(k.status === 200, `keys ${k.status}: ${short(k.text)}`);
-        return `keysLeft ${k.json?.keysLeft}`;
-      });
-      if (!keyed) return;
       let saved: { archiveId: string; bundleBytes: number; bundleSha256: string } | null = null;
       const sent = await rec.check("Back up now on home; the save starts the cluster send, and home names home2 as the holder of that archive", async () => {
-        saved = await backUpNow(src, s1);
+        saved = await backUpNow(A, src, s1);
         let last = "";
         for (let i = 0; i < 60; i++) {
           const c = (await http(`https://${src.fqdn}/api/screens/backup-policy`, { headers: s1 })).json?.cluster;
@@ -153,10 +148,8 @@ export const vaultCluster: Group = {
         await flow.addWriter(view.writerPub, slots[0]!);
         const cfg = await postJson(`https://${src.fqdn}/api/screens/vault/config`, { vaultId: flow.vaultId, slot: slots[0] }, s1);
         assert(cfg.status === 200, `vault config ${cfg.status}: ${short(cfg.text)}`);
-        const keys = await depositKeys(A, src, s1, 1);
-        assert(keys.status === 200, `keys ${keys.status}`);
-        const e = await backUpNow(src, s1);
-        const p = await setPolicy(A, src, s1, "cluster", true);
+        const e = await backUpNow(A, src, s1);
+        const p = await setPolicy(A, src, "cluster", true);
         assert(p.status === 200, `policy with the vault ${p.status}: ${short(p.text)}`);
         for (let i = 0; i < 60; i++) {
           const o = (await flow.objects()).find((x) => x.slot === slots[0] && x.object === e.archiveId);
@@ -176,7 +169,7 @@ export const vaultCluster: Group = {
         return `${n} copy(ies) deleted`;
       });
     } finally {
-      for (const [b, s] of [[src, s1], [holder, s2]] as const) await setPolicy(A, b, s, "none", false).catch(() => null);
+      for (const b of [src, holder]) await setPolicy(A, b, "none", false).catch(() => null);
     }
   },
 };

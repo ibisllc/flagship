@@ -1,32 +1,28 @@
 // Backups saved on the server (docs/server-backup-and-clone.md "Scheduled
 // backups", "The one file", "Backup policy"), the backup agent's spec, on
-// account B: home sets a phone backup policy, takes a batch of backup keys
-// from an admin device, makes a backup now, serves it as ONE .flagship file
+// account B: home sets a phone backup policy, wraps each backup
+// through keyd, makes a backup now, serves it as ONE .flagship file
 // (4 MiB pieces and an approved browser link with Range), which imports onto
 // home2 waiting for it; a schedule makes one by itself and retention drops
 // the older; and the policy's limit refuses new apps until it is lifted.
 import { createHash, randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
-  BACKUP_DATA_MAGIC,
-  backupFrameAad,
-  backupFrameNonce,
-  deriveServerArchiveKey,
-  openBackupWithAccountKey,
-  parseBackupFile,
+  openBackupWithUmk,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
   signArchiveDownloadApproval,
   signBackupPolicy,
   type ArchiveDownloadApproval,
   type BackupPolicyOrder,
-  type Keypair,
 } from "@flagship/protocol";
 import { splitBundle } from "../lib/bundle.js";
 import { pair, type Account, type Box } from "../lib/fleet.js";
 import { SkipError, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { buildAndDeploy, finishAndWaitLive, mcpOpen } from "../lib/mcpBuild.js";
-import { armRestore, uploadAndRestore } from "../lib/restore.js";
+import { armRestore, prepareRestoreEnvelope, uploadAndRestore } from "../lib/restore.js";
 import { installWhoami } from "./gating.js";
-import { depositKeys } from "./migrate.js";
+import { readHistory, sendCommand, waitJoined } from "../lib/accountHistory.js";
 import { pyAppFiles } from "./runtimes.js";
 import type { Group } from "./types.js";
 
@@ -41,14 +37,13 @@ function appFiles(): Record<string, string> {
   return { ...pyAppFiles, "flagship.app.json": JSON.stringify(manifest, null, 2) };
 }
 
-function setPolicy(acct: Account, b: Box, s: Record<string, string>, policy: BackupPolicyOrder["policy"], reserve: number, signer: Keypair = acct.keys.adminRoot) {
-  const order: BackupPolicyOrder = { serverDomain: b.fqdn, policy, phoneReserveBytes: policy === "phone" ? reserve : 0, issuedAt: Date.now() };
-  return postJson(`https://${b.fqdn}/api/screens/backup-policy`, { order, signatureHex: bytesToHex(signBackupPolicy(order, signer)) }, s);
+function setPolicy(acct: Account, b: Box, policy: "phone" | "none", limitBytes: number) {
+  return sendCommand(acct, b, "server.backup-policy", { policy, limitBytes, vault: false });
 }
 
 export const backups: Group = {
   name: "backups",
-  title: "backups saved on the server: phone policy + limit, admin-device keys, back up now, one .flagship file (pieces + approved link), import onto home2, schedule + retention",
+  title: "backups saved on the server: phone policy + limit, box-wrapped archives, back up now, one .flagship file (pieces + approved link), import onto home2, schedule + retention",
   needs: ["B1", "B2"],
   phase: 6,
   async run({ B, rec, box }) {
@@ -60,26 +55,28 @@ export const backups: Group = {
     const appUrl = `https://${APP}.${a.fqdn}`;
     const marker = `bk-${randomBytes(3).toString("hex")}`;
 
-    const policySet = await rec.check("the policy starts unset; an admin device sets phone-side backups with a 10 GB reserve (the IRK is refused)", async () => {
+    const policySet = await rec.check("the policy starts unset; a credential sets phone-side backups with a 10 GB reserve", async () => {
       const g = await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s });
       assert(g.status === 200 && g.json?.policy?.policy === "unset", `policy ${g.status}: ${short(g.text)}`);
-      const byIrk = await setPolicy(acct, a, s, "phone", 10 * GiB, acct.keys.irk);
-      assert(byIrk.status === 403, `IRK-signed policy ${byIrk.status}: ${short(byIrk.text)}`);
-      const r = await setPolicy(acct, a, s, "phone", 10 * GiB);
-      assert(r.status === 200 && r.json?.policy?.policy === "phone" && r.json?.cap?.limitBytes === 10 * GiB, `policy ${r.status}: ${short(r.text)}`);
-      return `limit ${r.json.cap.limitBytes} B, used ${r.json.cap.usedBytes}`;
+      const order: BackupPolicyOrder = { serverDomain: a.fqdn, policy: "phone", phoneReserveBytes: 10 * GiB, issuedAt: Date.now() };
+      const legacy = await postJson(`https://${a.fqdn}/api/screens/backup-policy`, { order, signatureHex: bytesToHex(signBackupPolicy(order, acct.keys.irk)) }, s);
+      assert(legacy.status === 405, `old policy write ${legacy.status}: ${short(legacy.text)}`);
+      await waitJoined(acct, a.fqdn);
+      const r = await setPolicy(acct, a, "phone", 10 * GiB);
+      assert(r.status === 200 && r.json?.outcome?.policy === "phone", `policy ${r.status}: ${short(r.text)}`);
+      const current = await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s });
+      assert(current.json?.cap?.limitBytes === 10 * GiB, `cap ${short(current.text)}`);
+      return `limit ${current.json.cap.limitBytes} B, used ${current.json.cap.usedBytes}`;
     });
     if (!policySet) return;
 
-    const keyed = await rec.check("an admin device gives the server 5 backup keys; an app with Postgres and files holds a row and a file", async () => {
-      const k = await depositKeys(acct, a, s, 5);
-      assert(k.status === 200 && k.json?.keysLeft === 5, `keys ${k.status}: ${short(k.text)}`);
+    const keyed = await rec.check("an app with Postgres and files holds a row and a file", async () => {
       const c = await mcpOpen(a, s["x-flagship-session"], "gym-backups");
       await buildAndDeploy(c, appFiles());
       await finishAndWaitLive(c, a, `${acct.username}--${APP}`);
       for (let i = 0; i < 24; i++) {
         const w = await tryHttp(`${appUrl}/write?text=${marker}`);
-        if (w.status === 200) return `keysLeft 5; wrote ${marker}`;
+        if (w.status === 200) return `wrote ${marker}`;
         await sleep(5000);
       }
       throw new Error(`${appUrl} never took the write`);
@@ -87,15 +84,14 @@ export const backups: Group = {
     if (!keyed) return;
 
     let saved: { archiveId: string; bytes: number; sha256: string; bundleBytes: number; bundleSha256: string } | null = null;
-    const made = await rec.check("Back up now: the backup is listed with lastRun ok, and one key is used (keysLeft 4)", async () => {
-      const run = await postJson(`https://${a.fqdn}/api/screens/server-archive/backups/run`, {}, s);
-      assert(run.status === 202 && run.json?.archiveId, `run ${run.status}: ${short(run.text)}`);
+    const made = await rec.check("Back up now: the backup is listed with lastRun ok, and keyd wraps it to the account", async () => {
+      const run = await sendCommand(acct, a, "server.backup-now");
+      const archiveId = run.json?.outcome?.archiveId;
+      assert(run.status === 200 && typeof archiveId === "string", `run ${run.status}: ${short(run.text)}`);
       for (let i = 0; i < 90; i++) {
         const l = await list();
-        const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === run.json.archiveId);
+        const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === archiveId);
         if (e && l.lastRun?.ok === true && !l.running) {
-          // One key per backup: a scheduled backup that fired just before this one has used its own.
-          assert(l.keysLeft <= 4 && l.keysLeft >= 5 - ((l.backups ?? []).length + 1), `keysLeft ${l.keysLeft} with ${(l.backups ?? []).length} backup(s)`);
           assert(e.trigger === "now" && (e.apps ?? []).some((x: unknown) => JSON.stringify(x).includes(APP)), `entry ${short(e)}`);
           saved = e;
           return `${e.archiveId.slice(0, 8)}… ${e.bytes} B data, ${e.bundleBytes} B file`;
@@ -128,8 +124,13 @@ export const backups: Group = {
       const sha = createHash("sha256").update(file).digest("hex");
       assert(sha === headerSha && sha === sv.bundleSha256 && file.length === sv.bundleBytes, `sha ${sha.slice(0, 12)} header ${headerSha.slice(0, 12)} len ${file.length}`);
       const parts = splitBundle(file);
-      const opened = openBackupWithAccountKey(parseBackupFile(parts.backupText), deriveServerArchiveKey({ seed: acct.keys.umk }, sv.archiveId));
-      assert(opened, "the metadata part doesn't open with the account key");
+      const { accountId, head } = await readHistory(acct);
+      const source = head.body.servers.find((server) => server.domain === a.fqdn);
+      assert(source, "home is absent from the current account head");
+      const backup = parseBackupFileV3(parts.backupText);
+      assert(backup.archiveId === sv.archiveId, "bundle names a different archive");
+      const opened = openBackupWithUmk(backup, acct.keys.umk, { accountId, serverId: source.serverId });
+      assert(opened.body.data.sha256 === sv.sha256 && opened.body.data.bytes === sv.bytes, "the encrypted metadata differs from the listing");
       assert(createHash("sha256").update(parts.data).digest("hex") === sv.sha256 && parts.data.length === sv.bytes, "the data part isn't the one the backup names");
       data = parts.data;
       contentKey = opened.contentKey;
@@ -157,9 +158,10 @@ export const backups: Group = {
       const d = data as Buffer;
       const key = contentKey as Uint8Array;
       await rec.check("home2, waiting for this backup, imports the data part and runs the app with its row and file", async () => {
-        const session = await armRestore(acct, b2, { archiveId: sv.archiveId, bytes: sv.bytes, sha256: sv.sha256 });
+        const envelope = await prepareRestoreEnvelope(acct, b2, sv, key);
+        const session = await armRestore(acct, b2, { ...sv, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) });
         restoredSession = session;
-        const done = await uploadAndRestore(b2, session, sv.archiveId, d, key);
+        const done = await uploadAndRestore(b2, session, sv.archiveId, d, envelope);
         let r = await tryHttp(`https://${APP}.${b2.fqdn}/read`);
         for (let i = 0; i < 36 && r.status !== 200; i++) {
           await sleep(5000);
@@ -192,7 +194,6 @@ export const backups: Group = {
     });
 
     await rec.check("a daily schedule 10 minutes ahead makes a backup by itself, and keep-1-daily drops the older one", async () => {
-      const keysBefore = Number((await list()).keysLeft);
       const at = new Date(Date.now() + 10 * 60_000);
       const minuteOfDayUtc = at.getUTCHours() * 60 + at.getUTCMinutes();
       const put = await http(`https://${a.fqdn}/api/screens/server-archive/backups/schedule`, {
@@ -210,7 +211,6 @@ export const backups: Group = {
         if (sched.length && !l.running) {
           const older = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === sv.archiveId);
           assert(!older, `retention kept the older backup: ${last}`);
-          assert(l.keysLeft === keysBefore - sched.length, `keysLeft ${l.keysLeft}, was ${keysBefore} before ${sched.length} scheduled backup(s)`);
           return `scheduled backup ${sched[0].archiveId.slice(0, 8)}…; the older one is gone`;
         }
         await sleep(30_000);
@@ -218,16 +218,17 @@ export const backups: Group = {
       throw new Error(`no scheduled backup in 22 min (${last})`);
     });
 
-    await rec.check("the limit: a reserve below what the server holds is refused (409 with the sentence); at it, a new app is refused; with no policy it installs", async () => {
+    await rec.check("the limit: a reserve below what the server holds is refused with its reason; at it, a new app is refused; with no policy it installs", async () => {
       const used = Number((await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s })).json?.cap?.usedBytes);
       assert(used > 0, `usedBytes ${used}`);
-      const below = await setPolicy(acct, a, s, "phone", Math.max(1, used - 1024 * 1024));
-      assert(below.status === 409 && below.json?.code === "over-backup-limit" && /Reserve at least/.test(below.json?.error ?? ""), `below ${below.status}: ${short(below.text)}`);
+      const below = await setPolicy(acct, a, "phone", Math.max(1, used - 1024 * 1024));
+      assert(below.status >= 400 && below.json?.code === "over-backup-limit" && /Reserve at least/.test(below.json?.detail ?? ""), `below ${below.status}: ${short(below.text)}`);
       let over = false;
       for (let i = 0; i < 3 && !over; i++) {
         const now = Number((await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s })).json?.cap?.usedBytes);
-        const at = await setPolicy(acct, a, s, "phone", now);
-        over = at.status === 200 && at.json?.cap?.overLimit === true;
+        const at = await setPolicy(acct, a, "phone", now);
+        const policy = await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s });
+        over = at.status === 200 && policy.json?.cap?.overLimit === true;
       }
       assert(over, "couldn't set the reserve at what the server holds");
       let refused = "";
@@ -237,14 +238,14 @@ export const backups: Group = {
         refused = String(e);
       }
       assert(/over its backup limit/.test(refused), `install at the limit: ${short(refused || "installed", 200)}`);
-      const none = await setPolicy(acct, a, s, "none", 0);
-      assert(none.status === 200 && none.json?.cap?.limitBytes === null, `none ${none.status}: ${short(none.text)}`);
+      const none = await setPolicy(acct, a, "none", 0);
+      assert(none.status === 200 && none.json?.outcome?.policy === "none", `none ${none.status}: ${short(none.text)}`);
       await installWhoami(acct, a, "bkextra", { enabled: true, public_routes: ["/*"] });
       return `refused at ${used} B: ${short(refused, 90)}; installs with no policy`;
     });
     // Later groups on this box must not run under a limit or a schedule.
     const g = await http(`https://${a.fqdn}/api/screens/backup-policy`, { headers: s }).catch(() => null);
-    if (g?.json?.policy?.policy === "phone") await setPolicy(acct, a, s, "none", 0).catch(() => null);
+    if (g?.json?.policy?.policy === "phone") await setPolicy(acct, a, "none", 0).catch(() => null);
     await http(`https://${a.fqdn}/api/screens/server-archive/backups/schedule`, {
       method: "PUT",
       headers: { "content-type": "application/json", ...s },

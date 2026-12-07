@@ -5372,9 +5372,9 @@ async function wireRuntimeSurfaces(deps: {
     });
     commandRouterRef.current?.register("server.backup-now", async () => {
       const r = await serverArchiveService.backupNow();
-      const body = JSON.parse(String(r.body)) as { error?: string; code?: string };
+      const body = JSON.parse(String(r.body)) as { error?: string; code?: string; archiveId?: string };
       if (r.status >= 300) throw new CommandEffectError(body.code ?? "backup-busy", body.error ?? "the backup didn't start");
-      return { outcome: { started: true } };
+      return { outcome: { started: true, ...(body.archiveId ? { archiveId: body.archiveId } : {}) } };
     });
   }
   if (peerEngine && serverArchiveService) {

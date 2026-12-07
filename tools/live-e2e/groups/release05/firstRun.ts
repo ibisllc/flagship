@@ -15,14 +15,14 @@
 // needed it).
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { deriveSWK } from "@flagship/protocol";
+import { deriveSWK, restoreEnvelopeDigest } from "@flagship/protocol";
 import { addBox, createRealAccount, pair, rememberRealAccount, waitOnline, type Account, type Box } from "../../lib/fleet.js";
 import { downloadBackupFile, openBackupFile, recoverOnSecondDevice, setUpRecovery, Steps, type SavedBackup } from "../../lib/firstRunFlow.js";
 import { CONTROL, SERVICES, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { softPasskey } from "../../lib/softPasskey.js";
 import { buildAndDeploy, finishAndWaitLive, mcpOpen } from "../../lib/mcpBuild.js";
-import { armRestore, uploadAndRestore } from "../../lib/restore.js";
-import { depositKeys } from "../migrate.js";
+import { armRestore, prepareRestoreEnvelope, uploadAndRestore } from "../../lib/restore.js";
+import { readHistory, sendCommand } from "../../lib/accountHistory.js";
 import { pyAppFiles } from "../runtimes.js";
 import type { Group } from "../types.js";
 
@@ -85,15 +85,17 @@ export const firstRun: Group = {
     });
     await steps.step("open it from outside: the row and the attachment are served over the internet", () => readBack(`https://${APP}.${home.fqdn}/read`, marker, 6));
 
-    const saved = await steps.step("back it up: backup keys from the admin device, Back up now, the one .flagship file downloaded (the phone's copy)", async () => {
-      const k = await depositKeys(acct, home, s, 2);
-      assert(k.status === 200, `backup keys ${k.status}: ${short(k.text)}`);
-      const run = await postJson(`https://${home.fqdn}/api/screens/server-archive/backups/run`, {}, s);
-      assert(run.status === 202 && run.json?.archiveId, `run ${run.status}: ${short(run.text)}`);
+    const saved = await steps.step("back it up: an admin asks the box to make and wrap the backup, then downloads the .flagship file", async () => {
+      const { accountId, head } = await readHistory(acct);
+      const entry = head.body.servers.find((server) => server.domain === home.fqdn);
+      assert(entry, "home has not joined the account");
+      const run = await sendCommand(acct, home, "server.backup-now");
+      const archiveId = run.json?.outcome?.archiveId;
+      assert(run.status === 200 && typeof archiveId === "string", `run ${run.status}: ${short(run.text)}`);
       for (let i = 0; i < 90; i++) {
         const l = (await http(`https://${home.fqdn}/api/screens/server-archive/backups`, { headers: s })).json ?? {};
-        const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === run.json.archiveId) as SavedBackup | undefined;
-        if (e && l.lastRun?.ok === true && !l.running) return { meta: e, file: await downloadBackupFile(home, s, e) };
+        const e = (l.backups ?? []).find((x: { archiveId: string }) => x.archiveId === archiveId) as SavedBackup | undefined;
+        if (e && l.lastRun?.ok === true && !l.running) return { meta: e, file: await downloadBackupFile(home, s, e), source: { accountId, serverId: entry.serverId } };
         if (l.lastRun?.ok === false) throw new Error(`backup failed: ${l.lastRun.reason}`);
         await sleep(10_000);
       }
@@ -115,7 +117,7 @@ export const firstRun: Group = {
     if (!second) return;
     const device2 = second.acct;
 
-    const opened = await steps.step("the second device opens the saved backup with the recovered account key", async () => openBackupFile(saved.file, device2.keys.umk, saved.meta), (o) => `${o.data.length} B of app data`);
+    const opened = await steps.step("the second device opens the saved backup with the recovered account key", async () => openBackupFile(saved.file, device2.keys.umk, saved.meta, saved.source), (o) => `${o.data.length} B of app data`);
     if (!opened) return;
     const clean = await steps.step("the second device adds a clean box", async () => {
       const b = await newBox(device2, "home2");
@@ -125,8 +127,9 @@ export const firstRun: Group = {
     }, (b) => b.fqdn);
     if (!clean) return;
     await steps.step("restore the backup on the clean box", async () => {
-      const session = await armRestore(device2, clean, { archiveId: saved.meta.archiveId, bytes: saved.meta.bytes, sha256: saved.meta.sha256 });
-      return short(await uploadAndRestore(clean, session, saved.meta.archiveId, opened.data, opened.contentKey), 160);
+      const envelope = await prepareRestoreEnvelope(device2, clean, saved.meta, opened.contentKey);
+      const session = await armRestore(device2, clean, { ...saved.meta, keyEnvelopeDigest: restoreEnvelopeDigest(envelope) });
+      return short(await uploadAndRestore(clean, session, saved.meta.archiveId, opened.data, envelope), 160);
     });
     await steps.step("read the row and open the attachment on the restored box, from outside", () => readBack(`https://${APP}.${clean.fqdn}/read`, marker));
     rec.log(`first run: ${steps.summary()}`);

@@ -15,10 +15,9 @@ import { bytesToHex } from "@noble/hashes/utils";
 import type { SoftPasskey } from "./softPasskey.js";
 import {
   ciphertextDigestHex,
-  deriveServerArchiveKey,
   ed,
-  openBackupWithAccountKey,
-  parseBackupFile,
+  openBackupWithUmk,
+  parseBackupFileV3,
   signRecoveryRecord,
   verifyRecoveryRecordAdmin,
   type Keypair,
@@ -206,10 +205,12 @@ export async function downloadBackupFile(box: Box, session: Record<string, strin
 }
 
 /** Opens the file with an account key: its data part and the content key, or a reason. */
-export function openBackupFile(file: Buffer, umk: Uint8Array, b: Pick<SavedBackup, "archiveId" | "bytes" | "sha256">): { data: Buffer; contentKey: Uint8Array } {
+export function openBackupFile(file: Buffer, umk: Uint8Array, b: Pick<SavedBackup, "archiveId" | "bytes" | "sha256">, source: { accountId: string; serverId: string }): { data: Buffer; contentKey: Uint8Array } {
   const parts = splitBundle(file);
-  const opened = openBackupWithAccountKey(parseBackupFile(parts.backupText), deriveServerArchiveKey({ seed: umk }, b.archiveId));
-  assert(opened, "the backup's account slot doesn't open with this account key");
+  const backup = parseBackupFileV3(parts.backupText);
+  assert(backup.archiveId === b.archiveId, "the backup's archive ID differs from the listing");
+  const opened = openBackupWithUmk(backup, umk, source);
+  assert(opened.body.data.sha256 === b.sha256 && opened.body.data.bytes === b.bytes, "the encrypted metadata differs from the listing");
   assert(createHash("sha256").update(parts.data).digest("hex") === b.sha256 && parts.data.length === b.bytes, "the data part isn't the one the backup names");
   return { data: parts.data, contentKey: opened.contentKey };
 }

@@ -7,18 +7,14 @@
 // home2 takes over the name, restarts as `home` and asks the phone (the
 // harness) for a new entitlement, and home wipes itself after the hand-off.
 import { randomBytes } from "node:crypto";
+import { prepareRestoreEnvelope } from "../lib/restore.js";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
-  archiveKeysDigest,
-  deriveServerArchiveKey,
-  mintArchiveKeys,
-  openBackupWithAccountKey,
-  parseBackupFile,
+  openBackupWithUmk,
+  parseBackupFileV3,
+  restoreEnvelopeDigest,
   signArchiveDownloadApproval,
-  signArchiveKeysDeposit,
   type ArchiveDownloadApproval,
-  type ArchiveKeysDeposit,
-  type Keypair,
   signRootEntitlement,
   type RootEntitlement,
 } from "@flagship/protocol";
@@ -79,16 +75,9 @@ export async function answerEntitlement(acct: Account, fqdn: string, stkHex: str
   throw new Error(`no entitlement request from ${fqdn} in ${minutes} min`);
 }
 
-/** An admin device's batch of `count` backup keys for `b` (signed by `signer`, the admin root unless told). */
-export function depositKeys(acct: Account, b: Box, session: Record<string, string>, count: number, signer: Keypair = acct.keys.adminRoot) {
-  const keys = mintArchiveKeys({ seed: acct.keys.umk }, count, (n) => new Uint8Array(randomBytes(n)));
-  const deposit: ArchiveKeysDeposit = { serverDomain: b.fqdn, count, digest: archiveKeysDigest(keys), issuedAt: Date.now() };
-  return postJson(`https://${b.fqdn}/api/screens/server-archive/backups/keys`, { deposit, signature: bytesToHex(signArchiveKeysDeposit(deposit, signer)), keys }, session);
-}
-
 export const migrate: Group = {
   name: "migrate",
-  title: "migrate the real account's home onto home2: backup keys, admin-signed order, attach, paused backup, box-to-box pull + restore, freeze, take-over, new entitlement, old box wipes",
+  title: "migrate the real account's home onto home2: box-wrapped backup, credential order, attach, paused backup, box-to-box pull + restore, freeze, take-over, new entitlement, old box wipes",
   needs: ["R1", "R2"],
   phase: 1,
   async run({ R, rec, box }) {
@@ -101,15 +90,14 @@ export const migrate: Group = {
     const oldStk = await stkOf(x.fqdn);
     const newStk = await stkOf(y.fqdn);
 
-    const ready = await rec.check("home runs an app, and an admin device gives it backup keys (the IRK's batch is refused)", async () => {
+    const ready = await rec.check("home runs an app and both boxes have distinct keys in the account", async () => {
       assert(/^[0-9a-f]{64}$/.test(oldStk) && /^[0-9a-f]{64}$/.test(newStk) && oldStk !== newStk, `STKs ${oldStk} / ${newStk}`);
       await installWhoami(acct, x, SLUG, { enabled: true, public_routes: ["/*"] });
       await waitServing(`https://${SLUG}.${x.fqdn}/`);
-      const byIrk = await depositKeys(acct, x, xs, 2, acct.keys.irk);
-      assert(byIrk.status === 403, `IRK-signed keys ${byIrk.status}: ${short(byIrk.text)}`);
-      const r = await depositKeys(acct, x, xs, 3);
-      assert(r.status === 200 && r.json?.keysLeft === 3, `keys ${r.status}: ${short(r.text)}`);
-      return "keysLeft 3";
+      const { head } = await readHistory(acct);
+      assert(head.body.servers.some((entry) => entry.domain === x.fqdn && entry.stkEd === oldStk), "home is absent from the account head");
+      assert(head.body.servers.some((entry) => entry.domain === y.fqdn && entry.stkEd === newStk), "home2 is absent from the account head");
+      return "both boxes joined";
     });
     if (!ready) return;
 
@@ -156,11 +144,21 @@ export const migrate: Group = {
 
     const seeded = await rec.check("home2 takes the restore order, pulls the backup box to box from an approved link, restores it, and pre-seeds", async () => {
       const bf = await http(`https://${x.fqdn}/api/screens/server-archive/backups/${sv.archiveId}/backup-file`, { headers: xs });
-      const opened = openBackupWithAccountKey(parseBackupFile(bf.text), deriveServerArchiveKey({ seed: acct.keys.umk }, sv.archiveId));
-      assert(opened, "the move's backup doesn't open with the account key");
-      // home2 waits for exactly this archive on the owner's server.restore command (pq-suites §31.8). Left for P24's gym work:
-      // the key envelope the digest names, and the commit below that still sends the pre-v3 `key`.
-      const ro = await sendCommand(acct, y, "server.restore", { archiveId: sv.archiveId, archiveDigest: sv.sha256, bytes: sv.bytes, keyEnvelopeDigest: "00".repeat(32), into: "new-server" });
+      const { accountId, head } = await readHistory(acct);
+      const source = head.body.servers.find((entry) => entry.domain === x.fqdn);
+      assert(source, "home is absent from the account head");
+      const file = parseBackupFileV3(bf.text);
+      assert(bf.status === 200 && file.archiveId === sv.archiveId, `backup file ${bf.status} for a different archive`);
+      const opened = openBackupWithUmk(file, acct.keys.umk, { accountId, serverId: source.serverId });
+      assert(opened.body.data.sha256 === sv.sha256 && opened.body.data.bytes === sv.bytes, "the encrypted metadata differs from the listing");
+      const envelope = await prepareRestoreEnvelope(acct, y, sv, opened.contentKey);
+      const ro = await sendCommand(acct, y, "server.restore", {
+        archiveId: sv.archiveId,
+        archiveDigest: sv.sha256,
+        bytes: sv.bytes,
+        keyEnvelopeDigest: restoreEnvelopeDigest(envelope),
+        into: "new-server",
+      });
       assert(ro.status === 200, `server.restore ${ro.status}: ${short(ro.text)}`);
       const link = await postJson(`https://${x.fqdn}/api/screens/server-archive/backups/${sv.archiveId}/link`, {}, xs);
       assert(link.status === 200 && link.json?.path, `link ${link.status}: ${short(link.text)}`);
@@ -178,7 +176,7 @@ export const migrate: Group = {
         if (st?.reason && st?.state !== "uploading") throw new Error(`pull: ${last}`);
         await sleep(5000);
       }
-      const c = await postJson(`https://${y.fqdn}/api/screens/server-restore/commit`, { key: bytesToHex(opened.contentKey) }, ys);
+      const c = await postJson(`https://${y.fqdn}/api/screens/server-restore/commit`, { envelope }, ys);
       assert(c.status === 202, `commit ${c.status}: ${short(c.text)} (${last})`);
       const m = await waitPhase(x.fqdn, /^pre-seeded$/, 20, (t) => rec.log(t));
       return `pulled ${sv.bytes} B, pre-seeded ${m.preSeededAt}`;
