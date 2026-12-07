@@ -35,6 +35,9 @@
  * 5MB+ each).
  */
 
+import { isPushSealKey, sealPushFields } from "@flagship/protocol";
+import type { PushTokenRecord } from "@flagship/storage";
+import { hexToBytes } from "./hex.js";
 import { appRouteLink } from "./appLink.js";
 import { checkPushEndpointUrl, type PushEndpointPolicy } from "./pushEndpointGuard.js";
 
@@ -87,6 +90,19 @@ export interface PushTarget {
   tokenId: string;
   platform: PushTargetPlatform;
   providerToken: string;
+  pushSealKeyHex?: string;
+}
+
+export function pushTargetForToken(token: PushTokenRecord): PushTarget {
+  const { tokenId, platform, providerToken } = token;
+  const target: PushTarget = { tokenId, platform, providerToken };
+  // Browser registrations before v336 advertised keys whose seeds were discarded.
+  if (platform !== "webpush" && /^[0-9a-f]{64}$/.test(token.deviceId)
+    && /^[0-9a-f]{2432}$/.test(token.pushX25519PubHex)
+    && isPushSealKey(hexToBytes(token.pushX25519PubHex))) {
+    target.pushSealKeyHex = token.pushX25519PubHex;
+  }
+  return target;
 }
 
 export interface PushFanoutResult {
@@ -148,6 +164,10 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
     await Promise.all(
       args.targets.map(async (t) => {
         try {
+          const sealed = t.pushSealKeyHex
+            ? sealPushFields(hexToBytes(t.pushSealKeyHex), t.tokenId, { ...args.displayData, category: args.category }, now())
+            : undefined;
+          const displayData = sealed ?? args.displayData;
           if (t.platform === "apns" && cfg.apns) {
             await sendApns({
               cfg: cfg.apns,
@@ -157,7 +177,7 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
               fetchImpl,
               now,
               state: apnsState,
-              ...(args.displayData ? { displayData: args.displayData } : {}),
+              ...(displayData ? { displayData } : {}),
             });
             sent++;
             return;
@@ -171,7 +191,7 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
               fetchImpl,
               now,
               state: fcmState,
-              ...(args.displayData ? { displayData: args.displayData } : {}),
+              ...(displayData ? { displayData } : {}),
             });
             sent++;
             return;
@@ -192,7 +212,7 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
             await sendWebpush({
               cfg: cfg.webpush,
               providerToken: t.providerToken,
-              payloadBytes: unifiedPushPayload(args.category, args.displayData),
+              payloadBytes: unifiedPushPayload(args.category, displayData),
               padTo: UNIFIEDPUSH_PAD_BLOCK,
               urgency: "high",
               fetchImpl,
@@ -391,7 +411,7 @@ export function buildDeviceRemovedNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets,
       category: DEVICE_REMOVED_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_REMOVED_CATEGORY, kind: DEVICE_REMOVED_CATEGORY })),
@@ -407,7 +427,7 @@ export function buildAuthStateNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets,
       category: AUTH_STATE_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: AUTH_STATE_CATEGORY, kind: AUTH_STATE_CATEGORY })),
@@ -423,7 +443,7 @@ export function buildAccountKeyRotatedNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets,
       category: ACCOUNT_KEY_ROTATED_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: ACCOUNT_KEY_ROTATED_CATEGORY, kind: ACCOUNT_KEY_ROTATED_CATEGORY })),
@@ -441,7 +461,7 @@ export function buildDeviceSignedInNotifier(
     if (targets.length === 0) return;
     const deepLink = appRouteLink("account/devices", {}, apex);
     await forwarder({
-      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets,
       category: DEVICE_SIGNED_IN_KIND,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_SIGNED_IN_KIND, kind: DEVICE_SIGNED_IN_KIND, deepLink })),
@@ -486,11 +506,12 @@ async function sendApns(args: {
     state.token = await mintApnsJwt(cfg, now);
     state.mintedAt = now();
   }
+  const category = args.displayData?.sealedPush ? "flagship-wake" : args.category;
   const apsBody: Record<string, unknown> = {
-    alert: apnsLocalizedAlertFor(args.category, args.displayData?.kind),
+    alert: apnsLocalizedAlertFor(category, args.displayData?.kind),
     "mutable-content": 1,
-    category: args.category,
-    "thread-id": args.category,
+    category,
+    "thread-id": category,
   };
   if (APNS_BACKGROUND_WAKE.has(args.category)) apsBody["content-available"] = 1;
   // Non-secret display fields (e.g. provision-phase) ride at the top
@@ -504,6 +525,7 @@ async function sendApns(args: {
     for (const [k, v] of Object.entries(args.displayData)) bodyObj[k] = v;
   }
   const body = JSON.stringify(bodyObj);
+  if (args.displayData?.sealedPush && new TextEncoder().encode(body).length > 4096) throw new Error("sealed APNs payload too large");
   const r = await postApns(args.fetchImpl, cfg.host, args.providerToken, {
     method: "POST",
     headers: {
@@ -602,7 +624,7 @@ async function sendFcm(args: {
   // fields (e.g. provision-phase) so the Android FCM service can build a
   // phase-aware notification + advance its progress model directly.
   const data: Record<string, string> = {
-    category: args.category,
+    ...(args.displayData?.sealedPush ? {} : { category: args.category }),
     sealed: args.sealedPayloadHex,
     ...(args.displayData ?? {}),
   };
@@ -614,6 +636,8 @@ async function sendFcm(args: {
       apns: { headers: { "apns-priority": "10" } },
     },
   });
+  if (args.displayData?.sealedPush && new TextEncoder().encode(JSON.stringify(data)).length > 4096)
+    throw new Error("sealed FCM payload too large");
   const r = await args.fetchImpl(url, {
     method: "POST",
     headers: {
@@ -675,8 +699,9 @@ const UNIFIEDPUSH_MAX_PLAINTEXT = 3072;
  */
 export function unifiedPushPayload(category: string, displayData?: Record<string, string>): Uint8Array {
   const enc = new TextEncoder();
-  const full = enc.encode(JSON.stringify({ ...(displayData ?? {}), category }));
+  const full = enc.encode(JSON.stringify(displayData?.sealedPush ? displayData : { ...displayData, category }));
   if (full.length <= UNIFIEDPUSH_MAX_PLAINTEXT) return full;
+  if (displayData?.sealedPush) throw new Error("sealed UnifiedPush payload too large");
   const kind = displayData?.kind;
   return enc.encode(JSON.stringify(kind ? { kind, category } : { category }));
 }

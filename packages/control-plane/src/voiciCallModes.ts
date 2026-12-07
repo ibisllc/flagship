@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 /**
  * Who may call a page, and ringing a caller back, on `.com` (docs/voici-calls.md, owner-approved 2026-11-15).
  *
@@ -237,7 +238,7 @@ export function buildVoiciRingPusher(deps: {
     }
     const rest = (await deps.pushTokens.listByUser(username)).filter((t) => !voipDevices.has(t.deviceId) && t.platform !== "webpush");
     if (rest.length && deps.forward) {
-      await deps.forward({ targets: rest.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })), category: VOICI_RING_PUSH_CATEGORY, sealedPayloadHex: "", displayData: data });
+      await deps.forward({ targets: rest.map(pushTargetForToken), category: VOICI_RING_PUSH_CATEGORY, sealedPayloadHex: "", displayData: data });
       n += rest.length;
     }
     return n;

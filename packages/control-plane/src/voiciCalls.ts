@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 /**
  * voi.ci calls on `.com` (docs/voici-calls.md §1, §5, §6): `.com` arranges a call and never carries it.
  *
@@ -334,7 +335,7 @@ export function buildVoiciCallRinger(deps: VoiciCallRingerDeps) {
         const rest = (await deps.pushTokens.listByUser(username)).filter((t) => admins.has(t.deviceId) && !voipDevices.has(t.deviceId) && t.platform !== "webpush");
         if (rest.length && deps.forward) {
           await deps.forward({
-            targets: rest.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+            targets: rest.map(pushTargetForToken),
             category: VOICI_CALL_PUSH_CATEGORY,
             sealedPayloadHex: "",
             displayData: payload,

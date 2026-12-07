@@ -32,7 +32,7 @@ import type {
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { appRouteLink } from "./appLink.js";
 import { hexToBytes } from "./hex.js";
-import { apnsAlertFor } from "./pushBridge.js";
+import { apnsAlertFor, pushTargetForToken } from "./pushBridge.js";
 import type { V12PushFanout } from "./totp.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -154,7 +154,7 @@ async function wakeOwner(deps: BoxProxyLaneDeps, username: string): Promise<void
     const a = apnsAlertFor(PROXY_ALERT_PUSH_CATEGORY);
     await deps.pushFanout({
       username,
-      targets: tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets: tokens.map(pushTargetForToken),
       payload: { category: PROXY_ALERT_PUSH_CATEGORY, title: a.title, body: a.body, deepLink: appRouteLink("account/activity", {}, deps.apex) },
     });
   } catch {

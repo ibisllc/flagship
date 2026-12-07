@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 /**
  * "A device on your account invited someone to one of your apps." (owner
  * decision 2026-10-15, docs/service-access-gating.md "Who can invite").
@@ -103,7 +104,7 @@ export function buildNotifyAdminDevices(deps: {
       if (tokens.length === 0) return 0;
       const displayData = inviteCreatedDisplayData(deps.apex);
       await deps.forward({
-        targets: tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+        targets: tokens.map(pushTargetForToken),
         category: INVITE_CREATED_CATEGORY,
         sealedPayloadHex: "",
         webpushPayloadBytes: new TextEncoder().encode(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { apnsAlertFor, apnsLocalizedAlertFor, buildDeviceRemovedNotifier, buildPushForwarder, buildVoipPushSender, secretRequestDisplayData } from "../src/pushBridge.js";
+import { base64UrlDecode, hybridSealKeygen, openPushPayload } from "@flagship/protocol";
+import { apnsAlertFor, apnsLocalizedAlertFor, buildDeviceRemovedNotifier, buildPushForwarder, buildVoipPushSender, pushTargetForToken, secretRequestDisplayData } from "../src/pushBridge.js";
 
 interface Captured {
   url: string;
@@ -76,6 +77,60 @@ describe("buildPushForwarder — APNs", () => {
     expect(body["flagship-sealed"]).toBe("deadbeef");
     // iOS shows nothing for a closed app without aps.alert.
     expect(body.aps.alert).toEqual({ title: "Flagship", body: "One of your servers needs your attention.", "loc-key": "One of your servers needs your attention." });
+  });
+
+  it("opens the provider seal only for the registered recipient without exposing its fields", async () => {
+    const seed = new Uint8Array(32).fill(7);
+    const tokenId = "ab".repeat(16);
+    const upgraded = {
+      tokenId,
+      username: "fixture",
+      deviceId: "af".repeat(32),
+      platform: "apns" as const,
+      providerToken: "UPGRADED",
+      pushX25519PubHex: Buffer.from(hybridSealKeygen(seed).publicKey).toString("hex"),
+      registrationSignatureHex: "",
+      registeredAt: 1,
+      lastSeenAt: 1,
+    };
+    const legacy = { ...upgraded, deviceId: "af".repeat(16), tokenId: "cd".repeat(16), providerToken: "LEGACY" };
+    const browser = { ...upgraded, platform: "webpush" as const };
+    const { f, calls } = fakeFetch([]);
+    const forward = buildPushForwarder({
+      apns: { keyId: "ABC1234567", teamId: "TEAM123456", privateKeyPem: APNS_TEST_KEY, bundleId: "com.flagship.app" },
+      fetchImpl: f,
+      now: () => 1_700_000_000_000,
+    });
+    const displayData = { kind: "device-removed", deepLink: "https://example.test/app" };
+    expect(pushTargetForToken(browser).pushSealKeyHex).toBeUndefined();
+    expect(await forward({
+      targets: [upgraded, legacy].map(pushTargetForToken),
+      category: "device-removed",
+      sealedPayloadHex: "deadbeef",
+      displayData,
+    })).toEqual({ ok: true, sent: 2, failed: 0 });
+    const body = JSON.parse(calls.find((c) => c.url.endsWith("/UPGRADED"))!.body);
+    expect(body.aps.category).toBe("flagship-wake");
+    expect(body.aps["content-available"]).toBe(1);
+    expect(body["flagship-sealed"]).toBe("deadbeef");
+    expect(body.kind).toBeUndefined();
+    expect(body.deepLink).toBeUndefined();
+    const envelope = base64UrlDecode(body.sealedPush)!;
+    expect(JSON.parse(new TextDecoder().decode(openPushPayload(seed, tokenId, envelope).payload))).toEqual({
+      ...displayData,
+      category: "device-removed",
+    });
+    expect(() => openPushPayload(seed, legacy.tokenId, envelope)).toThrow();
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/LEGACY"))!.body)).toMatchObject(displayData);
+
+    calls.length = 0;
+    expect(await forward({
+      targets: [pushTargetForToken(upgraded)],
+      category: "device-removed",
+      sealedPayloadHex: "",
+      displayData: { privateField: "a".repeat(5000) },
+    })).toEqual({ ok: false, sent: 0, failed: 1 });
+    expect(calls).toHaveLength(0);
   });
 
   it("wakes a removed device content-free: a fixed alert, a background wake on APNs, a data-only FCM message", async () => {

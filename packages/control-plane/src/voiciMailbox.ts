@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 /**
  * The voi.ci Messages mailbox on `.com` (docs/voici-and-messages.md §6.4, §7, §8.3, §9.1, §9.4, §10.1):
  *
@@ -237,7 +238,7 @@ export function buildVoiciPush(deps: VoiciPushDeps): VoiciPush {
       if (tokens.length === 0) return 0;
       const displayData = { kind, deepLink: appRouteLink(route, {}, deps.apex) };
       await deps.forward({
-        targets: tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+        targets: tokens.map(pushTargetForToken),
         category,
         sealedPayloadHex: "",
         webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category, ...displayData })),

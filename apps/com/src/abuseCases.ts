@@ -10,6 +10,7 @@
  * the reporter typed and the public routing records, never sealed content. Nothing here is ever handed to a model.
  */
 import {
+  pushTargetForToken,
   ACCOUNT_KEY_HOLDERS_ONLY,
   accountExists,
   adminDeviceIds,
@@ -481,7 +482,7 @@ async function notifyAccount(storage: D1Storage, forward: AbusePushForward | nul
     if (tokens.length === 0) return 0;
     const displayData = { kind: ABUSE_NOTICE_CATEGORY };
     await forward({
-      targets: tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      targets: tokens.map(pushTargetForToken),
       category: "abuse-notice",
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: ABUSE_NOTICE_CATEGORY, body: ABUSE_NOTICE_TEXT, ...displayData })),

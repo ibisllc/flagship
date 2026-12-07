@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 import type {
   AuditEventStorage,
   AuthCodeStorage,
@@ -289,11 +290,7 @@ async function fanOutStatusPush(
       phase === "error" && detail ? `Setup failed: ${detail}` : baseBody;
     await deps.pushFanout({
       username,
-      targets: tokens.map((t) => ({
-        tokenId: t.tokenId,
-        platform: t.platform,
-        providerToken: t.providerToken,
-      })),
+      targets: tokens.map(pushTargetForToken),
       payload: {
         category: "provision-status",
         title,

@@ -1,3 +1,4 @@
+import { pushTargetForToken } from "./pushBridge.js";
 import {
   authCodeCanonicalBytes,
   tunnelBindingDigestHex,
@@ -278,11 +279,7 @@ export async function handleServerRegister(
       });
       if (firstTime && tokens.length > 0 && deps.forwardToProviders) {
         await deps.forwardToProviders({
-          targets: tokens.map((t) => ({
-            tokenId: t.tokenId,
-            platform: t.platform,
-            providerToken: t.providerToken,
-          })),
+          targets: tokens.map(pushTargetForToken),
           category: "server-registered",
           sealedPayloadHex: "",
           webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: "server-registered" })),

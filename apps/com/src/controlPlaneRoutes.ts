@@ -14,6 +14,7 @@ import { ohttpPublicConfigWithCommunity } from "./ohttpRoutes.js";
 import { clientIp } from "./rateLimit.js";
 import { MARKETPLACE_BUNDLE_MAX_BYTES } from "@flagship/protocol";
 import {
+  pushTargetForToken,
   authorizeAdmin,
   handleSchemaStatus,
   handleStampSchemaVersion,
@@ -5423,7 +5424,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
             const username = await store.usernameFor(accountId);
             if (!username) return;
             const tokens = await storage.pushTokens.listByUser(username);
-            await push(tokens.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })));
+            await push(tokens.map(pushTargetForToken));
           },
         }
       : {}),

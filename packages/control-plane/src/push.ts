@@ -38,7 +38,7 @@ import type {
   UsernameStorage,
 } from "@flagship/storage";
 import { recordAuditEvent } from "./auditEvents.js";
-import type { PushTargetPlatform } from "./pushBridge.js";
+import { pushTargetForToken, type PushTarget } from "./pushBridge.js";
 import { checkWebPushSubscription, type PushEndpointPolicy } from "./pushEndpointGuard.js";
 import { hexToBytes, bytesToHex } from "./hex.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
@@ -81,7 +81,7 @@ export interface PushDeps {
    * returns ok=true for at-least-one-success.
    */
   forwardToProviders?: (args: {
-    targets: Array<{ tokenId: string; platform: PushTargetPlatform; providerToken: string }>;
+    targets: PushTarget[];
     category: string;
     sealedPayloadHex: string;
     /** Web Push body; the others see the category only. */
@@ -398,11 +398,7 @@ export async function handlePushRelay(
     return ok({ ok: true, simulated: true, fanout: tokens.length });
   }
   const result = await deps.forwardToProviders({
-    targets: tokens.map((t) => ({
-      tokenId: t.tokenId,
-      platform: t.platform,
-      providerToken: t.providerToken,
-    })),
+    targets: tokens.map(pushTargetForToken),
     category: r.category,
     sealedPayloadHex: r.sealedPayloadHex,
     // The browser decrypts what it gets; the category alone, as APNs and FCM

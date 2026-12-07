@@ -1,4 +1,4 @@
-import { secretRequestDisplayData, type PushFanoutResult } from "@flagship/control-plane";
+import { pushTargetForToken, secretRequestDisplayData, type PushFanoutResult } from "@flagship/control-plane";
 import type { PushTokenStorage } from "@flagship/storage";
 
 export interface UserDevicesForward {
@@ -27,11 +27,7 @@ export function buildPushUserDevices(
       const tokens = await pushTokens.listByUser(username);
       if (tokens.length === 0) return;
       await forwarder({
-        targets: tokens.map((t) => ({
-          tokenId: t.tokenId,
-          platform: t.platform,
-          providerToken: t.providerToken,
-        })),
+        targets: tokens.map(pushTargetForToken),
         category,
         sealedPayloadHex: "",
         ...(payload ? { webpushPayloadBytes: payload } : {}),
