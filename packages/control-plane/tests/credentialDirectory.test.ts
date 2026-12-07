@@ -117,11 +117,11 @@ describe("com.push-token", () => {
       endpoint: "https://updates.push.services.mozilla.com/wpush/v2/fixture",
       keys: { p256dh: "a".repeat(87), auth: "b".repeat(22) },
     };
-    const register = (providerToken: string, now: number) => handlePostPushToken(deps, account.accountId, {
+    const register = (providerToken: string, now: number, change = "register") => handlePostPushToken(deps, account.accountId, {
       providerToken,
       command: accountCommand(account, {
         op: "com.push-token", now, cred: account.browser,
-        payload: { change: "register", platform: "webpush", tokenDigest: pushTokenDigest(providerToken), pushKey: "ab".repeat(32) },
+        payload: { change, platform: "webpush", tokenDigest: pushTokenDigest(providerToken), ...(change === "register" ? { pushKey: "ab".repeat(32) } : {}) },
       }),
     });
     const first = await register(JSON.stringify(old), NOW);
@@ -130,6 +130,8 @@ describe("com.push-token", () => {
     expect([first.status, second.status]).toEqual([200, 200]);
     expect(second.body).toEqual(first.body);
     expect(await deps.pushTokens.listByUser("calm-heron")).toMatchObject([{ providerToken: upgraded }]);
+    expect((await register(JSON.stringify(old), NOW + 2, "revoke")).status).toBe(200);
+    expect(await deps.pushTokens.listByUser("calm-heron")).toEqual([]);
   });
 
   it("refuses a register without a push key and a token that does not match its digest", async () => {

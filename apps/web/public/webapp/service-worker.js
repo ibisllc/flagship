@@ -723,7 +723,9 @@
 //  v334: Bound encrypted share acceptances before decoding.
 //  v335: Sign both custom link domain-proof steps with the account credential.
 //  v336: Retain and use the browser's push receive key.
-const SHELL_VERSION = "v337";
+//  v337: Open the inner seal delivered through browser push providers.
+//  v338: Upgrade existing browser subscriptions after loading the new worker.
+const SHELL_VERSION = "v338";
 if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 

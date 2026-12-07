@@ -133,15 +133,16 @@ export async function handlePostPushToken(deps: CredentialDirectoryDeps, account
     const pl = cmd.payload as { change: "register" | "revoke"; platform: "apns" | "fcm" | "webpush" | "unifiedpush"; tokenDigest: string; pushKey?: string };
     if (pushTokenDigest(token) !== pl.tokenDigest) return { refuse: "bad-encoding" };
     const mine = (await deps.pushTokens.listByUser(username)).filter((t) => t.deviceId === cmd.signer);
+    const endpoint = pl.platform === "webpush" ? webPushSubscriptionEndpoint(token) : undefined;
+    const matching = mine.filter((t) => t.platform === pl.platform && (t.providerToken === token
+      || (endpoint !== undefined && webPushSubscriptionEndpoint(t.providerToken) === endpoint)));
     if (pl.change === "revoke") {
-      for (const t of mine) if (t.platform === pl.platform && t.providerToken === token) await deps.pushTokens.remove(t.tokenId);
+      for (const t of matching) await deps.pushTokens.remove(t.tokenId);
       return {};
     }
     if (!pl.pushKey) return { refuse: "bad-encoding" };
     const now = (deps.now ?? Date.now)();
-    const endpoint = pl.platform === "webpush" ? webPushSubscriptionEndpoint(token) : undefined;
-    const same = mine.find((t) => t.platform === pl.platform && (t.providerToken === token
-      || (endpoint !== undefined && webPushSubscriptionEndpoint(t.providerToken) === endpoint)));
+    const same = matching[0];
     const tokenId = same?.tokenId ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
     await deps.pushTokens.put({
       tokenId,

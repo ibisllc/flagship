@@ -15,6 +15,7 @@ import { getSession } from "./state.js";
 import { get as profileGet, set as profileSet, remove as profileRemove } from "./profilesStore.js";
 import { getActiveProfile } from "./profiles.js";
 import { controlApex } from "./apex.js";
+import { pushNotificationsEnabled } from "./pushSetting.js";
 import { forgetPushToken, pushKeyForDevice, rememberPushToken } from "./pushSeal.js";
 
 import { tr } from "./i18n.js";
@@ -67,6 +68,54 @@ export async function subscribeToWebPush() {
   const profile = getActiveProfile();
   const providerToken = await webPushProviderToken();
   return registerWithCom({ session, profile, providerToken });
+}
+
+const upgradesInFlight = new Set();
+
+export async function upgradeExistingWebPush() {
+  if (!webPushSupported() || notificationPermission() !== "granted" || !pushNotificationsEnabled()) return;
+  const session = { ...getSession() };
+  const profile = getActiveProfile();
+  if (!session.credential || !profile?.cloudName || upgradesInFlight.has(session.credId)) return;
+  const slot = { cloudName: profile.cloudName };
+  const previousToken = profileGet("pushProviderToken", slot);
+  if (typeof previousToken !== "string") return;
+  const previous = JSON.parse(previousToken);
+  if (previous?.flagshipPushSeal === 1) return;
+
+  const stillCurrent = () => getSession().credId === session.credId
+    && profileGet("pushProviderToken", slot) === previousToken
+    && notificationPermission() === "granted"
+    && pushNotificationsEnabled();
+  upgradesInFlight.add(session.credId);
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription || subscription.endpoint !== previous?.endpoint || !await activeWorkerCanOpenPush()) return;
+    const providerToken = JSON.stringify({
+      endpoint: subscription.endpoint,
+      keys: subKeysToHexJson(subscription),
+      flagshipPushSeal: 1,
+    });
+    const { setPushToken } = await import("./credentialDirectory.js");
+    const publicKey = await pushKeyForDevice(session.credId);
+    if (!stillCurrent()) return;
+    const { tokenId } = await setPushToken(session, {
+      platform: "webpush", providerToken, pushKeyHex: bytesToHex(publicKey),
+    });
+    if (!stillCurrent()) return;
+    await rememberPushToken(tokenId, session.credId);
+    if (!stillCurrent()) {
+      if (!profileGet("pushProviderToken", slot)) await forgetPushToken(tokenId);
+      return;
+    }
+    const previousTokenId = profileGet("pushTokenId", slot);
+    profileSet("pushTokenId", tokenId, slot);
+    profileSet("pushProviderToken", providerToken, slot);
+    if (previousTokenId && previousTokenId !== tokenId) await forgetPushToken(previousTokenId);
+  } finally {
+    upgradesInFlight.delete(session.credId);
+  }
 }
 
 /**

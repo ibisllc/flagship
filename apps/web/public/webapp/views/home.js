@@ -1,3 +1,4 @@
+import { upgradeExistingWebPush } from "../lib/push.js";
 import { forgetPushToken } from "../lib/pushSeal.js";
 import { pinnedStk, podStk } from "../lib/serverPins.js";
 import { planTickSoon } from "./plan.js";
@@ -2178,6 +2179,7 @@ export async function renderActiveProviderChip() {
 export async function enterHome() {
   show("view-home");
   decorateHomeGrid(document);
+  void upgradeExistingWebPush().catch(() => {});
   // An unfinished "Choose your own account name" (back from the card payment, or cut off): finish or drop it first.
   if (loadNameChoice()) {
     const resumed = await resumeChosenName().catch(() => null);
