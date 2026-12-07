@@ -15,7 +15,7 @@ function setup() {
   const book = buildOrgSeatBook(state, { grants, revokes: [], freezes: [], overturns: [], now });
   const c = { orgId: V.orgId, genesisHash: V.genesisHash, authorityHead: state.currentHash, sequence: 0, previousDigest: "00".repeat(32), admissionEpoch: 0, rightsDigest: "77".repeat(32), rightsRevision: 1, rosterDigest: orgAdmissionRosterDigest(V.orgId, [...book.seats.values()].map(s => s.grant)), activeCount: book.seats.size, revocationHead: "88".repeat(32) };
   let row: OrgAdmissionLedgerRow = { revision: 0, orgId: c.orgId, genesisHash: c.genesisHash, authorityHead: c.authorityHead, revocationHead: c.revocationHead, rightsDigest: c.rightsDigest, rightsRevision: 1, admissionEpoch: 0, seatLimit: 10, activeUntil: now + 60_000, frozen: false, head: null, approval: null };
-  const storage: OrgAdmissionLedgerStorage = { get: async () => structuredClone(row), replace: async (_org, revision, next) => { if (row.revision !== revision) return false; row = structuredClone(next); return true; } };
+  const storage: OrgAdmissionLedgerStorage = { acknowledgeRecovery: async () => true, get: async () => structuredClone(row), replace: async (_org, revision, next) => { if (row.revision !== revision) return false; row = structuredClone(next); return true; } };
   const a = V.keys["A founder"];
   const approval = signOrgApproval({ orgId: c.orgId, oarVersion: state.current.version, order: canonicalOrgAdmissionCheckpoint(c), seatId: a.seatId, adminKeyId: a.keyId, issuedAt: now, notAfter: now + 3_600_000 }, bytes(a.edSeedHex + a.mldsaSeedHex));
   const root = hybridSigKeygen(new Uint8Array(32).fill(21), new Uint8Array(32).fill(22));
@@ -46,4 +46,17 @@ describe("protected organization admission commit", () => {
     expect(await commitOrgAdmission(x.input)).toEqual({ ok: false, reason: "head-conflict" });
     expect(x.held().approval).toBeNull();
   });
+  it("withholds output until recovery acknowledgement and retries the exact committed result", async () => {
+    const x = setup();
+    let available = false;
+    x.input.storage.acknowledgeRecovery = async () => available;
+    expect(await commitOrgAdmission(x.input)).toEqual({ ok: false, reason: "recovery-pending" });
+    expect(x.held().revision).toBe(1);
+    const signature = x.held().approval!.signature;
+    available = true;
+    const retried = await commitOrgAdmission(x.input);
+    expect(retried.ok && retried.approval.signature).toBe(signature);
+    expect(x.held().revision).toBe(1);
+  });
+
 });

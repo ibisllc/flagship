@@ -1,5 +1,5 @@
 import {
-  orgAdmissionExtends, orgAdmissionRosterMatches, verifyOrgAdmissionApproval,
+  orgAdmissionCheckpointDigest, orgAdmissionExtends, orgAdmissionRosterMatches, verifyOrgAdmissionApproval,
   signOrgAdmissionEntitlement, type OrgAdmissionCheckpoint, type OrgAdmissionEntitlementApproval,
   type OrgApproval, type OrgAuthorityState, type OrgSeatBook,
 } from "@flagship/protocol";
@@ -26,6 +26,8 @@ export interface OrgAdmissionLedgerStorage {
   /** Atomically compare the revision including rights, authority, revocations and freezes.
    * Refuse when entitlement has expired at commit time, using the protected store's clock. */
   replace(orgId: string, expectedRevision: number, next: OrgAdmissionLedgerRow): Promise<boolean>;
+  /** Release only after the exact committed revision is acknowledged by the independent recovery journal. */
+  acknowledgeRecovery(orgId: string, revision: number): Promise<boolean>;
 }
 
 export type OrgAdmissionResult = { ok: true; approval: OrgAdmissionEntitlementApproval } | { ok: false; reason: string };
@@ -45,6 +47,15 @@ export async function commitOrgAdmission(input: {
   const held = await storage.get(c.orgId);
   if (!held || held.orgId !== c.orgId || held.genesisHash !== c.genesisHash) return { ok: false, reason: "unprovisioned" };
   if (!Number.isSafeInteger(held.revision) || held.revision < 0 || held.revision >= Number.MAX_SAFE_INTEGER) return { ok: false, reason: "invalid-revision" };
+  const release = async (revision: number, approval: OrgAdmissionEntitlementApproval): Promise<OrgAdmissionResult> => {
+    try {
+      if (!await storage.acknowledgeRecovery(c.orgId, revision)) return { ok: false, reason: "recovery-pending" };
+      return { ok: true, approval };
+    } catch { return { ok: false, reason: "recovery-pending" }; }
+  };
+  if (held.head && held.approval && orgAdmissionCheckpointDigest(held.head) === orgAdmissionCheckpointDigest(c)) {
+    return release(held.revision, held.approval);
+  }
   if (!Number.isSafeInteger(held.activeUntil) || !Number.isSafeInteger(input.now()) || held.frozen || input.now() >= held.activeUntil) return { ok: false, reason: "inactive-entitlement" };
   if (held.authorityHead !== c.authorityHead || held.revocationHead !== c.revocationHead) return { ok: false, reason: "authority-mismatch" };
   if (held.rightsDigest !== c.rightsDigest || held.rightsRevision !== c.rightsRevision || held.admissionEpoch !== c.admissionEpoch) return { ok: false, reason: "entitlement-mismatch" };
@@ -58,5 +69,5 @@ export async function commitOrgAdmission(input: {
   if (input.now() >= held.activeUntil) return { ok: false, reason: "inactive-entitlement" };
   const next = { ...held, revision: held.revision + 1, head: structuredClone(c), approval };
   if (!await storage.replace(c.orgId, held.revision, next)) return { ok: false, reason: "head-conflict" };
-  return { ok: true, approval };
+  return release(next.revision, approval);
 }
