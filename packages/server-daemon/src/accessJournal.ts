@@ -16,7 +16,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { keepCorruptAside, withFileLock, writeFileDurable } from "./durableFile.js";
+import { keepCorruptAside, withFileLock } from "./durableFile.js";
 import type { AccessExecutionReceipt, Command } from "@flagship/protocol";
 import type { AccessWrites, AppFacts } from "./accessWrites.js";
 
@@ -282,18 +282,19 @@ export class AccessJournal {
   }
 
   private async tsAdd(serviceRef: string, e: AccessEntry): Promise<boolean> {
-    const j = this.app(serviceRef);
-    const key = entryKey(e);
-    const prev = j.entries[key];
-    if (prev) {
-      if (entryHash(prev) === entryHash(e)) return false;
-      if (!supersedes(e, prev)) return false;
-    } else if (Object.keys(j.entries).length >= JOURNAL_CAP) {
-      return false;
-    }
-    j.entries[key] = e;
-    await this.persist();
-    return true;
+    return withFileLock(this.path, async (write) => {
+      const app = this.byApp.get(serviceRef) ?? { entries: {}, peers: [] };
+      const key = entryKey(e);
+      const prev = app.entries[key];
+      if (prev) {
+        if (entryHash(prev) === entryHash(e)) return false;
+        if (!supersedes(e, prev)) return false;
+      } else if (Object.keys(app.entries).length >= JOURNAL_CAP) {
+        return false;
+      }
+      await this.persistApp(serviceRef, { ...app, entries: { ...app.entries, [key]: e } }, write);
+      return true;
+    });
   }
 
   entries(serviceRef: string): AccessEntry[] {
@@ -326,11 +327,12 @@ export class AccessJournal {
       });
       return;
     }
-    const j = this.app(serviceRef);
-    const next = [...new Set([...j.peers, ...fqdns.map((f) => f.toLowerCase())])].slice(0, 64);
-    if (next.length === j.peers.length) return;
-    j.peers = next;
-    await this.persist();
+    await withFileLock(this.path, async (write) => {
+      const app = this.byApp.get(serviceRef) ?? { entries: {}, peers: [] };
+      const next = [...new Set([...app.peers, ...fqdns.map((f) => f.toLowerCase())])].slice(0, 64);
+      if (next.length === app.peers.length) return;
+      await this.persistApp(serviceRef, { ...app, peers: next }, write);
+    });
   }
 
   apps(): string[] {
@@ -339,10 +341,11 @@ export class AccessJournal {
 
   /** Drop an app's entries but remember its peers (feat/marketplace: back to the lead server's list). */
   async reset(serviceRef: string): Promise<void> {
-    const j = this.byApp.get(serviceRef);
-    if (!j || Object.keys(j.entries).length === 0) return;
-    j.entries = {};
-    await this.persist();
+    await withFileLock(this.path, async (write) => {
+      const app = this.byApp.get(serviceRef);
+      if (!app || Object.keys(app.entries).length === 0) return;
+      await this.persistApp(serviceRef, { ...app, entries: {} }, write);
+    });
   }
 
   async forget(serviceRef: string): Promise<void> {
@@ -354,7 +357,9 @@ export class AccessJournal {
       });
       return;
     }
-    if (this.byApp.delete(serviceRef)) await this.persist();
+    await withFileLock(this.path, async (write) => {
+      if (this.byApp.has(serviceRef)) await this.persistApp(serviceRef, null, write);
+    });
   }
 
   // ── Writes through the Rust access authority (release plan R4, accessWrites.ts) ─────────────────────────────
@@ -382,13 +387,12 @@ export class AccessJournal {
     return j;
   }
 
-  private writing: Promise<void> = Promise.resolve();
-
-  private persist(): Promise<void> {
-    this.writing = this.writing.then(async () => {
-      await writeFileDurable(this.path, this.text());
-    }).catch(() => {});
-    return this.writing;
+  private async persistApp(ref: string, app: AppJournal | null, write: (snapshot: string) => Promise<void>): Promise<void> {
+    const next = new Map(this.byApp);
+    if (app) next.set(ref, app);
+    else next.delete(ref);
+    await write(JSON.stringify(Object.fromEntries(next)));
+    this.byApp = next;
   }
 }
 

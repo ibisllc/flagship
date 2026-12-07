@@ -3,7 +3,7 @@
  * inputs, writes `test-vectors/access-journal.json` with the TypeScript verdicts when UPDATE_ACCESS_VECTORS=1, and otherwise
  * checks the file; rust/crates/flagship-core/tests/access_journal_vectors.rs must give the same verdicts.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -85,6 +85,25 @@ async function addVerdicts() {
 }
 
 describe("access journal vectors (shared with flagship-core)", () => {
+  it("reports a failed write and lets the same entry retry", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "accjv-write-"));
+    const path = join(dir, "journal.json");
+    const journal = new AccessJournal(path);
+    const entry = parseEntry(join_("ab".repeat(16), AID, 10))!;
+    try {
+      mkdirSync(path);
+      await expect(journal.add("svc", entry)).rejects.toThrow();
+      expect(journal.entries("svc")).toEqual([]);
+      rmSync(path, { recursive: true });
+      await expect(journal.add("svc", entry)).resolves.toBe(true);
+      const reopened = new AccessJournal(path);
+      await reopened.load();
+      expect(reopened.entries("svc")).toEqual([entry]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the file holds the TypeScript verdicts", async () => {
     const v = verdicts();
     const doc = { about: v.about, parse: v.parse, add: await addVerdicts(), hash: v.hash };
