@@ -396,23 +396,19 @@ export class AccessScopes {
 }
 
 /**
- * Separate lists per server, judged by the signed `access-lists.per-server` right when it is known (a fresh document:
- * a verified "off" merges the lists; an expired one is unknown and merges nothing), else by the v1 plan attestation
- * (the v1 fallback, removed at the rights cutover).
+ * A verified "off" merges separate lists. An unavailable or expired right is unknown and merges nothing.
  */
 export function signedListPlan(
   rights: () => { flag(id: "access-lists.per-server"): boolean | null; refreshSoon(minMs?: number): Promise<unknown> } | null,
-  v1: Pick<PlanCheck, "state" | "refreshSoon">,
 ): Pick<PlanCheck, "state" | "refreshSoon"> {
   const state = (): ProState => {
     const f = rights()?.flag("access-lists.per-server");
-    return f === null || f === undefined ? v1.state() : f ? "pro" : "free";
+    return f == null ? "unknown" : f ? "pro" : "free";
   };
   return {
     state,
     refreshSoon: async (minMs = 60_000) => {
       await rights()?.refreshSoon(minMs);
-      await v1.refreshSoon(minMs);
       return state();
     },
   };

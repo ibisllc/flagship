@@ -6916,17 +6916,15 @@ async function wireOwnerHandlers(deps: {
       rights.start();
       featureRightsRef.current = rights;
     }
-    // The outbound proxy is Pro (docs/outbound-proxy.md): the same CA-signed attestation gates it.
-    // The signed `outbound-proxy` right when known, else the v1 plan attestation (until the rights cutover).
+    // The signed right gates new proxy settings. The persisted proxy can still be used to reach .com.
     const proxyState = (): "pro" | "free" | "unknown" => {
       const f = featureRightsRef.current?.flag("outbound-proxy");
-      return f === null || f === undefined ? plan.state() : f ? "pro" : "free";
+      return f == null ? "unknown" : f ? "pro" : "free";
     };
     outboundProxy?.setPlan({
       state: proxyState,
       refresh: async () => {
         await featureRightsRef.current?.refresh();
-        await plan.refresh();
         return proxyState();
       },
     });
@@ -6935,9 +6933,7 @@ async function wireOwnerHandlers(deps: {
       ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
       username: cfg.userId,
     };
-    // Separate lists per server: the signed `access-lists.per-server` right when known (fresh only: a verified "off"
-    // merges the lists, an expired document is unknown and merges nothing), else the v1 plan (until the rights cutover).
-    const listPlan = signedListPlan(() => featureRightsRef.current, plan);
+    const listPlan = signedListPlan(() => featureRightsRef.current);
     const listPlanState = () => listPlan.state();
     const scopes = new AccessScopes({
       path: `${accessDataDir}/data/flagship-access/access-scope.json`,
@@ -6980,7 +6976,7 @@ async function wireOwnerHandlers(deps: {
       apps: installedIds,
       fetchImpl: accessSyncFetch,
       scopes,
-      planRefresh: () => void plan.refreshSoon().catch(() => {}),
+      planRefresh: () => void listPlan.refreshSoon().catch(() => {}),
       shareCount: () => deps.accessPrincipals.shares?.().length ?? 0,
       log: (m) => console.log(m),
     });
@@ -7013,7 +7009,6 @@ async function wireOwnerHandlers(deps: {
         deps.notifyListsMerged?.();
       });
     };
-    plan.onChange(() => onPlan(listPlanState()));
     featureRightsRef.current?.onChange(() => onPlan(listPlanState()));
     // What the box already knew at boot (a lapse it saw before a restart).
     onPlan(listPlanState());

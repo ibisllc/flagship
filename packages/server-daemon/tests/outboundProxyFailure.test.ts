@@ -149,7 +149,9 @@ const keyHex = Buffer.from(encodeOhttpKeyConfig(gw)).toString("hex");
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 async function world(
-  plan?: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> },
+  plan: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> } = {
+    state: () => "pro", refresh: async () => "pro",
+  },
   community?: { list: unknown; trust: () => { caKeys: string[]; seedHex: string | null } },
 ) {
   const storage = new InMemoryStorage();
@@ -367,10 +369,13 @@ describe("the lane: reports and fixes while the proxy fails", () => {
 
 
   it("on a verified Free plan the lane can turn the proxy off but not set a new one", async () => {
-    const w = await world({ state: () => "free", refresh: async () => "free" });
+    let right: "free" | "unknown" = "unknown";
+    const w = await world({ state: () => right, refresh: async () => right });
     await failProxy(w);
     const other = order({ host: "10.0.0.9", port: 1080, issuedAt: Date.now() });
     await w.storage.boxProxyLane.putOrderIfNewer(D, U, { orderJson: JSON.stringify(other), signatureHex: signBoxProxy(other, irk), issuedAt: other.issuedAt });
+    expect(await w.lane.pollOnce()).toBe("refused");
+    right = "free";
     expect(await w.lane.pollOnce()).toBe("refused");
     const off = order({ kind: "none", host: "", port: 0, issuedAt: Date.now() + 1 });
     await w.storage.boxProxyLane.putOrderIfNewer(D, U, { orderJson: JSON.stringify(off), signatureHex: signBoxProxy(off, irk), issuedAt: off.issuedAt });

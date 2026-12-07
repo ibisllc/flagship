@@ -387,7 +387,7 @@ describe("the outbound proxy store and endpoint", () => {
   function endpoint(
     probeResult: string | null,
     now = NOW,
-    plan: { current: "pro" | "free" | "unknown"; afterRefresh?: "pro" | "free" | "unknown"; refreshes?: number } = { current: "unknown" },
+    plan: { current: "pro" | "free" | "unknown"; afterRefresh?: "pro" | "free" | "unknown"; refreshes?: number } = { current: "pro" },
   ) {
     const d = dir();
     const store = new OutboundProxyStore(join(d, "outbound-proxy.json"), authority);
@@ -461,9 +461,13 @@ describe("the outbound proxy store and endpoint", () => {
   it("takes no new proxy once the CA-signed plan says Free, but still turns one off", async () => {
     const plan: { current: "pro" | "free" | "unknown"; afterRefresh?: "pro" | "free" | "unknown"; refreshes?: number } = { current: "unknown" };
     const e = endpoint(null, NOW, plan);
-    expect(JSON.parse(String((await e.get())?.body)).available).toBe(true);
-    // Before the box holds an attestation, it doesn't refuse (it may need the proxy to ask).
+    expect(JSON.parse(String((await e.get())?.body)).available).toBe(false);
     const p = order();
+    const noRights = await e.post({ proxy: p, signature: signBoxProxy(p, irk) });
+    expect(noRights?.status).toBe(503);
+    expect(JSON.parse(String(noRights?.body)).code).toBe("rights-unavailable");
+    expect(e.store.current()).toBeNull();
+    plan.current = "pro";
     expect((await e.post({ proxy: p, signature: signBoxProxy(p, irk) }))?.status).toBe(200);
 
     plan.current = "free";
