@@ -18,7 +18,7 @@ import {
   type PaymentsConfig,
   type VoucherRail,
 } from "@flagship/protocol";
-import type { VoucherPaymentStorage } from "@flagship/storage";
+import type { VoucherPaymentRow, VoucherPaymentStorage } from "@flagship/storage";
 import { verifyAppleSignedJws } from "./appleJws.js";
 import type { VoucherSigningKey } from "./blindVouchers.js";
 import type { GooglePlayApi } from "./googlePlay.js";
@@ -278,10 +278,18 @@ export async function handlePaidIssue(deps: VoucherRailsDeps, body: unknown): Pr
 
   const paymentHash = voucherPaymentHash(rail, proof.paymentId);
   const blindedHash = voucherBlindedSetHash(k, blinded);
-  const row = await deps.payments.claim({ paymentHash, rail, units: proof.units, keyId: k, blindedHash, day: utcDay(now), state: "signed" });
-  if (row.state === "refunded") return refuse(409, "payment-refunded");
-  if (row.blindedHash !== blindedHash || row.keyId !== k) return refuse(409, "payment-used");
+  const claimRefusal = (row: VoucherPaymentRow): HandlerResponseWithHeaders | null => {
+    if (row.state === "refunded") return refuse(409, "payment-refunded");
+    return row.blindedHash !== blindedHash || row.keyId !== k || row.units !== proof.units || row.rail !== rail
+      ? refuse(409, "payment-used") : null;
+  };
+  const existing = await deps.payments.get(paymentHash);
+  if (existing) {
+    const refused = claimRefusal(existing);
+    if (refused) return refused;
+  }
 
+  // An invalid blinded message must not reserve a paid purchase permanently.
   const sigs: string[] = [];
   for (const b of blinded) {
     try {
@@ -290,6 +298,10 @@ export async function handlePaidIssue(deps: VoucherRailsDeps, body: unknown): Pr
       return refuse(400, "malformed");
     }
   }
+  const row = await deps.payments.claim({ paymentHash, rail, units: proof.units, keyId: k, blindedHash, day: utcDay(now), state: "signed" });
+  const refused = claimRefusal(row);
+  if (refused) return refused;
+
   if (rail === "google" && deps.google && typeof body.proof.productId === "string") {
     try {
       await deps.google.api.acknowledge(body.proof.productId, proof.paymentId);

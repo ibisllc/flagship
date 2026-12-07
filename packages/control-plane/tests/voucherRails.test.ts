@@ -133,6 +133,29 @@ describe("paid issue: Apple", () => {
     expect((other.body as { code: string }).code).toBe("payment-used");
   });
 
+  it("does not reserve the payment when a blinded message cannot be signed", async () => {
+    const d = baseDeps(), proof = {jws: await appleJws(appleTxn())};
+    const invalid = requests(10).map(q => q.blinded);
+    invalid[9] = "AQ==";
+    expect((await issue(d, "apple", proof, invalid)).body).toMatchObject({code: "malformed"});
+    expect(d.payments.rows.size).toBe(0);
+    const valid = requests(10).map(q => q.blinded);
+    expect((await issue(d, "apple", proof, valid)).status).toBe(200);
+    expect(d.payments.rows.size).toBe(1);
+    expect((await issue(d, "apple", proof, valid)).status).toBe(200);
+  });
+
+  it("returns only one competing blinded batch for the same purchase", async () => {
+    const d = baseDeps(), proof = {jws: await appleJws(appleTxn())};
+    const outcomes = await Promise.all([
+      issue(d, "apple", proof, requests(10).map(q => q.blinded)),
+      issue(d, "apple", proof, requests(10).map(q => q.blinded)),
+    ]);
+    expect(outcomes.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(outcomes.find(r => r.status === 409)?.body).toMatchObject({code: "payment-used"});
+    expect(d.payments.rows.size).toBe(1);
+  });
+
   it("multiplies by the store quantity and insists on the exact count", async () => {
     const d = baseDeps();
     const jws = await appleJws(appleTxn({ quantity: 3, productId: "com.flagshipserver.app.vouchers.30", transactionId: "2000000899" }));
