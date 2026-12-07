@@ -105,6 +105,12 @@ export function pushTargetForToken(token: PushTokenRecord): PushTarget {
   return target;
 }
 
+function providerTarget(token: PushTarget | PushTokenRecord): PushTarget {
+  if ("deviceId" in token) return pushTargetForToken(token);
+  const { tokenId, platform, providerToken, pushSealKeyHex } = token;
+  return { tokenId, platform, providerToken, ...(pushSealKeyHex ? { pushSealKeyHex } : {}) };
+}
+
 export interface PushFanoutResult {
   ok: boolean;
   sent: number;
@@ -420,7 +426,7 @@ export function buildDeviceRemovedNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets,
+      targets: targets.map(providerTarget),
       category: DEVICE_REMOVED_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_REMOVED_CATEGORY, kind: DEVICE_REMOVED_CATEGORY })),
@@ -436,7 +442,7 @@ export function buildAuthStateNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets,
+      targets: targets.map(providerTarget),
       category: AUTH_STATE_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: AUTH_STATE_CATEGORY, kind: AUTH_STATE_CATEGORY })),
@@ -452,7 +458,7 @@ export function buildAccountKeyRotatedNotifier(
   return async (targets) => {
     if (targets.length === 0) return;
     await forwarder({
-      targets,
+      targets: targets.map(providerTarget),
       category: ACCOUNT_KEY_ROTATED_CATEGORY,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: ACCOUNT_KEY_ROTATED_CATEGORY, kind: ACCOUNT_KEY_ROTATED_CATEGORY })),
@@ -470,7 +476,7 @@ export function buildDeviceSignedInNotifier(
     if (targets.length === 0) return;
     const deepLink = appRouteLink("account/devices", {}, apex);
     await forwarder({
-      targets,
+      targets: targets.map(providerTarget),
       category: DEVICE_SIGNED_IN_KIND,
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_SIGNED_IN_KIND, kind: DEVICE_SIGNED_IN_KIND, deepLink })),
