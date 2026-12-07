@@ -149,4 +149,39 @@ describe("issuer SQLite durable state and recovery outbox", () => {
     expect(x.deps.sql.exec("SELECT nullifier FROM issuer_voucher_spends").toArray()).toHaveLength(1);
   });
 
+  it("rebuilds spent IDs and exact outcomes from the acknowledged prefix while keeping partial recovery fenced", async () => {
+    const source = setup(), v = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/vouchers/vectors.json", import.meta.url), "utf8"));
+    const policy: IssuerRedemptionPolicy = { mintKeys: [v.key], policyDigest: "66".repeat(32), maximumVouchers: 30,
+      credit: held => ({ next: { ...held, revision: held.revision + 1, rightsRevision: held.rightsRevision + 1, rightsDigest: "55".repeat(32), activeUntil: 1000 }, result: "original durable outcome" }) };
+    const original = new SqliteOrgAdmissionLedger({ ...source.deps, redemption: policy }), a = row();
+    await original.initialize(a);
+    const request = { operationId: "11".repeat(16), orgId: a.orgId, genesisHash: a.genesisHash, policyDigest: policy.policyDigest, vouchers: [v.blind[0].voucher] };
+    expect((await original.redeem(request)).ok).toBe(true);
+    const records = [...source.acknowledged.values()];
+    const last = records.at(-1)!;
+    const clone = setup(); clone.setReady(false);
+    let restored = new SqliteOrgAdmissionLedger({ ...clone.deps, redemption: policy });
+    const target = { sequence: last.sequence, digest: last.digest };
+    expect(await restored.beginRestore(target)).toBe(true);
+    expect(await restored.replayAcknowledged(records[1]!)).toBe(false);
+    expect(await restored.replayAcknowledged(records[0]!)).toBe(true);
+    expect(restored.restoredTarget()).toBeNull();
+    clone.setReady(true);
+    expect(await restored.initialize(row("cd".repeat(16)))).toBe(false);
+    expect((await restored.redeem(request)).ok).toBe(false);
+    clone.setReady(false); clone.reopen();
+    restored = new SqliteOrgAdmissionLedger({ ...clone.deps, redemption: policy });
+    expect(await restored.beginRestore(target)).toBe(true);
+    expect(await restored.replayAcknowledged(records[0]!)).toBe(true);
+    expect(await restored.replayAcknowledged({ ...last, payload: last.payload + " " })).toBe(false);
+    expect(await restored.replayAcknowledged(last)).toBe(true);
+    expect(restored.restoredTarget()).toEqual(target);
+    expect(await restored.replayAcknowledged(last)).toBe(true);
+    // This stands in for the separate mandatory authoritative head/epoch recheck; replay itself never opens the fence.
+    clone.setReady(true);
+    expect(await restored.redeem(request)).toEqual({ ok: true, result: "original durable outcome" });
+    expect(await restored.redeem({ ...request, operationId: "22".repeat(16) })).toEqual({ ok: false, reason: "voucher-spent" });
+    expect((await restored.get(a.orgId))?.revision).toBe(1);
+  });
+
 });
