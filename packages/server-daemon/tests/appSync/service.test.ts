@@ -83,7 +83,7 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
   };
 }
 
-function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown>; com?: { direct?: boolean; down?: boolean }; running?: Map<string, boolean>; syncApps?: () => number | "unlimited" | null; syncAppsRunning?: () => number | "unlimited" | null | "ended" } = {}) {
+function make(o: { profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown>; com?: { direct?: boolean; down?: boolean }; running?: Map<string, boolean>; syncApps?: () => number | "unlimited" | null; syncAppsRunning?: () => number | "unlimited" | null | "ended" } = {}) {
   let t = 1_800_000_000_000;
   const com = fakeCom(() => t, o.com);
   const svc = buildAppSyncService({
@@ -105,8 +105,7 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     network: "flagship-apps",
     gateway: () => null,
     portFor: async () => 40000,
-    tier: () => ("tier" in o ? o.tier! : "maker"),
-    ...(o.syncApps ? { syncApps: o.syncApps } : {}),
+    syncApps: o.syncApps ?? (() => "unlimited"),
     ...(o.syncAppsRunning ? { syncAppsRunning: o.syncAppsRunning } : {}),
     refreshPlan: o.refreshPlan,
     members: (id) => (id === SID ? [C] : []),
@@ -156,27 +155,26 @@ describe("app sync service: the owner's order", () => {
     expect(v.on).toBe(false);
     expect(v.blocked).toMatch(/shared database/);
   });
-  it("refreshes a stale Free plan before deciding whether sync can start", async () => {
-    const options: { tier: "free" | "hobby"; refreshPlan?: () => Promise<void> } = { tier: "free" };
-    options.refreshPlan = async () => { options.tier = "hobby"; };
-    const m = make(options);
+  it("refreshes the signed limit before deciding whether sync can start", async () => {
+    let limit = 0;
+    const m = make({ syncApps: () => limit, refreshPlan: async () => { limit = 1; } });
     const response = await send(m.svc, order(m.now()));
     expect(JSON.parse(String(response!.body))).toMatchObject({ on: true });
   });
   it("keeps sync blocked when refreshing the Free plan fails", async () => {
-    const m = make({ tier: "free", refreshPlan: async () => { throw new Error("offline"); } });
+    const m = make({ syncApps: () => 0, refreshPlan: async () => { throw new Error("offline"); } });
     const response = await send(m.svc, order(m.now()));
     expect(JSON.parse(String(response!.body))).toMatchObject({ on: false });
   });
   it("a plan without room holds it back, in a sentence that names no tier", async () => {
-    const m = make({ tier: "free" });
+    const m = make({ syncApps: () => 0 });
     const v = JSON.parse(String((await send(m.svc, order(m.now())))!.body));
     expect(v).toMatchObject({ on: false, blocked: SYNC_PLAN_REFUSED });
     expect(v.blocked).not.toMatch(/Pro/);
   });
 
   it("signed rights: a new sync needs a fresh document; unknown waits with its own sentence", async () => {
-    const m = make({ tier: null, syncApps: () => null, syncAppsRunning: () => 1 });
+    const m = make({ syncApps: () => null, syncAppsRunning: () => 1 });
     const v = JSON.parse(String((await send(m.svc, order(m.now())))!.body));
     expect(v).toMatchObject({ on: false, blocked: SYNC_PLAN_UNKNOWN });
   });
@@ -184,7 +182,7 @@ describe("app sync service: the owner's order", () => {
   it("offline (owner, 2026-12-04): a running sync keeps going on the held rights until runningUntil, then stops; data stays", async () => {
     let fresh: number | null = 1;
     let running: number | null | "ended" = 1;
-    const m = make({ tier: null, syncApps: () => fresh, syncAppsRunning: () => running });
+    const m = make({ syncApps: () => fresh, syncAppsRunning: () => running });
     await send(m.svc, order(m.now()));
     await m.svc.manager.tick();
     expect(m.svc.manager.states.get(SID)?.role).not.toBe("off");

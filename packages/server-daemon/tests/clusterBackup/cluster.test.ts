@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clusterHolders, ed, type PlanTier } from "@flagship/protocol";
+import { clusterHolders, ed } from "@flagship/protocol";
 import { buildClusterHolder, CLUSTER_FRAME_HEADER, CLUSTER_FRAME_PATH, type ClusterHolder } from "../../src/clusterBackup/holder.js";
 import { buildClusterSource, CLUSTER_EVERY_RELAY_MS } from "../../src/clusterBackup/source.js";
 import { buildClusterBackupHttp } from "../../src/clusterBackup/http.js";
@@ -66,21 +66,17 @@ function source(
   b: () => SavedBundle | null,
   opts: {
     enabled?: () => boolean;
-    plan?: () => PlanTier | "unknown";
     refreshPlan?: () => Promise<unknown>;
     clusterServers?: () => number | "unlimited" | null;
     clusterServersRunning?: () => number | "unlimited" | null;
-    orgBox?: boolean;
   } = {},
 ) {
   return buildClusterSource({
-    ...(opts.clusterServers ? { clusterServers: opts.clusterServers } : {}),
+    clusterServers: opts.clusterServers ?? (() => "unlimited"),
     ...(opts.clusterServersRunning ? { clusterServersRunning: opts.clusterServersRunning } : {}),
-    ...(opts.orgBox ? { orgBox: true } : {}),
     statePath: join(dirs[0]!, `${self}-source.json`),
     self,
     enabled: opts.enabled ?? (() => true),
-    plan: opts.plan ?? (() => "maker"),
     refreshPlan: opts.refreshPlan,
     servers: () => servers.filter((s) => w.live.has(s)),
     newestBundle: async () => b(),
@@ -163,23 +159,21 @@ describe("cluster backup", () => {
 
   it("waits for Pro, and Pro covers the first three servers only", async () => {
     const w = await world();
-    let tier: PlanTier | "unknown" = "free";
-    const s0 = source(w, servers[0]!, () => bundle(10), { plan: () => tier });
+    let signed: number | null = 0;
+    const s0 = source(w, servers[0]!, () => bundle(10), { clusterServers: () => signed });
     expect(await s0.tick()).toBe("needs-pro");
-    tier = "hobby";
+    signed = 3;
     expect(await s0.tick()).toBe("ok");
-    const s3 = source(w, servers[3]!, () => bundle(10), { plan: () => "hobby" });
+    const s3 = source(w, servers[3]!, () => bundle(10), { clusterServers: () => 3 });
     expect(await s3.tick()).toBe("outside-plan");
-    // Plan unknown keeps the last verified answer.
-    tier = "unknown";
-    expect(await s0.tick()).toBe("ok");
+    signed = null;
+    expect(await s0.tick()).toBe("needs-pro");
   });
 
-  it("an org's box reads only the org's signed rights, never the personal plan (Business: every server)", async () => {
+  it("an unlimited signed right covers every listed server", async () => {
     const w = await world();
     let org: number | "unlimited" | null = null;
-    const s3 = source(w, servers[3]!, () => bundle(10), { plan: () => "maker", orgBox: true, clusterServers: () => org });
-    // The personal Pro Max plan doesn't count on an org box; unknown org rights wait.
+    const s3 = source(w, servers[3]!, () => bundle(10), { clusterServers: () => org });
     expect(await s3.tick()).toBe("needs-pro");
     org = "unlimited";
     expect(await s3.tick()).toBe("ok");
@@ -190,7 +184,7 @@ describe("cluster backup", () => {
     let fresh: number | "unlimited" | null = "unlimited";
     let running: number | "unlimited" | null = "unlimited";
     let cur = bundle(10);
-    const s0 = source(w, servers[0]!, () => cur, { plan: () => "unknown", clusterServers: () => fresh, clusterServersRunning: () => running });
+    const s0 = source(w, servers[0]!, () => cur, { clusterServers: () => fresh, clusterServersRunning: () => running });
     expect(await s0.tick()).toBe("ok");
     const first = (await s0.status()).holder!;
     fresh = null;
@@ -219,17 +213,17 @@ describe("cluster backup", () => {
       // The document runs out while the newest bundle is read.
       fresh = 0;
       return bundle(12);
-    }, { plan: () => "unknown", clusterServers: () => fresh });
+    }, { clusterServers: () => fresh });
     expect(await s0.tick()).toBe("needs-pro");
     expect((await s0.status()).sentArchiveId).toBeNull();
   });
 
   it("refreshes a stale Free plan before attempting a cluster backup", async () => {
     const w = await world();
-    let tier: PlanTier = "free";
+    let signed: number | "unlimited" = 0;
     const s = source(w, servers[0]!, () => bundle(10), {
-      plan: () => tier,
-      refreshPlan: async () => { tier = "maker"; },
+      clusterServers: () => signed,
+      refreshPlan: async () => { signed = "unlimited"; },
     });
     expect(await s.tick()).toBe("ok");
   });

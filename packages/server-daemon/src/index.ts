@@ -520,7 +520,6 @@ const dbWriteHandOver = new DbWriteHandOver();
 const commandLanePollRef: { current: (() => void) | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
-const accountPlanRef: { current: PlanCheck | null } = { current: null };
 /** The signed feature rights of this box's account or org (rightsCheck.ts), once fetched. */
 const featureRightsRef: { current: RightsCheck | null } = { current: null };
 /** Live app sync (appSync/service.ts), once built. */
@@ -5031,12 +5030,6 @@ async function wireRuntimeSurfaces(deps: {
       network: "flagship-apps",
       gateway: () => sandboxGateway("flagship-apps"),
       portFor: (k) => runtime.appRuntimes.ports.portFor(k),
-      // v1 fallback while the signed rights are unknown (removed at the rights cutover): an unknown v1 plan is null.
-      tier: () => {
-        if (cfg.orgId) return "business";
-        const p = accountPlanRef.current;
-        return !p || p.state() === "unknown" ? null : p.tier();
-      },
       // The signed `sync.apps` right (rightsCheck.ts): fresh to turn sync on, held until runningUntil to keep it on.
       syncApps: () => featureRightsRef.current?.limit("sync.apps") ?? null,
       syncAppsRunning: () => {
@@ -5047,7 +5040,6 @@ async function wireRuntimeSurfaces(deps: {
       },
       refreshPlan: async () => {
         await featureRightsRef.current?.refreshSoon(60_000);
-        if (!cfg.orgId) await accountPlanRef.current?.refreshSoon(60_000);
       },
       note: (kind, detail, o) => deps.activityLog.note(kind, detail, o),
       cmd: realCommandRunnerStatic,
@@ -5416,19 +5408,12 @@ async function wireRuntimeSurfaces(deps: {
       statePath: join(dataDir, "cluster-backup", "source.json"),
       self,
       enabled: () => policy.current().policy === "cluster",
-      plan: () => {
-        const p = accountPlanRef.current;
-        return !p || p.state() === "unknown" ? "unknown" : p.tier();
-      },
       // The signed `cluster-backup.servers` right (the first N servers in server order) when known.
       clusterServers: () => featureRightsRef.current?.limit("cluster-backup.servers") ?? null,
       // Sending already under way keeps the held rights until their runningUntil (offline, owner 2026-12-04).
       clusterServersRunning: () => featureRightsRef.current?.runningLimit("cluster-backup.servers") ?? null,
-      // An org's box reads the org's rights (Business), never the operating account's personal plan.
-      orgBox: Boolean(cfg?.orgId),
       refreshPlan: async () => {
         await featureRightsRef.current?.refreshSoon(60_000);
-        if (!cfg?.orgId) await accountPlanRef.current?.refreshSoon(60_000);
       },
       servers: () => clusterPeersRef.current?.allInOrder() ?? null,
       newestBundle: () => serverArchiveService.newestSavedBundle(),
@@ -6889,7 +6874,6 @@ async function wireOwnerHandlers(deps: {
       log: (m) => console.warn(m),
     });
     await plan.load();
-    accountPlanRef.current = plan;
     // The account's signed feature rights (rightsCheck.ts), issued to this box only; an org box has its org's.
     if (!cfg.orgId && env.serverFqdn) {
       const rights = new RightsCheck({
