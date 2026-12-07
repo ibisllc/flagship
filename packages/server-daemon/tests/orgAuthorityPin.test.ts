@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { signOrgApproval } from "@flagship/protocol";
+import { signOrgApproval, canonicalOrgAdmissionCheckpoint, verifyOrgAdmissionApproval } from "@flagship/protocol";
 import {
   OrgPinError,
   authorizeOrgSensitiveOrder,
@@ -72,6 +72,19 @@ describe("org authority pin on the box", () => {
     expect(p.state.current.version).toBe(1);
     const again = await loadOrgPin(store, expected, NOW);
     expect(again?.book.seats.size).toBe(2);
+  });
+
+  it("requires an org admin approval for the exact current admission checkpoint", () => {
+    const p = mergeOrgServed(null, served(), expected, NOW).pinned;
+    const c = { orgId: V.orgId, genesisHash: V.genesisHash, authorityHead: p.state.currentHash, sequence: 0, previousDigest: "00".repeat(32), admissionEpoch: 0, rightsDigest: "77".repeat(32), rightsRevision: 1, rosterDigest: "88".repeat(32), activeCount: 2, revocationHead: "99".repeat(32) };
+    const admin = k("A founder");
+    const approval = signOrgApproval({ orgId: V.orgId, oarVersion: 1, order: canonicalOrgAdmissionCheckpoint(c), seatId: admin.seatId, adminKeyId: admin.keyId, issuedAt: NOW, notAfter: NOW + 3_600_000 }, admin.secret);
+    expect(verifyOrgAdmissionApproval(c, p.state, p.book, [approval], NOW)).toBe(true);
+    expect(verifyOrgAdmissionApproval({ ...c, activeCount: 3 }, p.state, p.book, [approval], NOW)).toBe(false);
+    expect(verifyOrgAdmissionApproval({ ...c, authorityHead: "aa".repeat(32) }, p.state, p.book, [approval], NOW)).toBe(false);
+    const scoped = k("S scoped admin");
+    const scopedApproval = signOrgApproval({ orgId: V.orgId, oarVersion: 1, order: canonicalOrgAdmissionCheckpoint(c), seatId: scoped.seatId, adminKeyId: scoped.keyId, issuedAt: NOW, notAfter: NOW + 3_600_000 }, scoped.secret);
+    expect(verifyOrgAdmissionApproval(c, p.state, p.book, [scopedApproval], NOW)).toBe(false);
   });
 
   it("refuses a shorter chain and a fork", () => {

@@ -1,5 +1,5 @@
 import { sha256 } from "@noble/hashes/sha256";
-import { canonicalOrgSeatGrant, type OrgSeatGrant } from "./orgAuthority.js";
+import { canonicalOrgSeatGrant, verifyOrgRecordedApprovals, type OrgApproval, type OrgAuthorityState, type OrgSeatBook, type OrgSeatGrant } from "./orgAuthority.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_ORG_ADMISSION_ROSTER = "flagship/org-admission-roster/v1";
@@ -68,6 +68,18 @@ export function orgAdmissionExtends(previous: OrgAdmissionCheckpoint, next: OrgA
     return next.orgId === previous.orgId && next.genesisHash === previous.genesisHash &&
       next.sequence === previous.sequence + 1 && next.previousDigest === previousDigest &&
       next.admissionEpoch >= previous.admissionEpoch && next.rightsRevision >= previous.rightsRevision;
+  } catch {
+    return false;
+  }
+}
+
+/** Verify the organization approval only. This does not verify the entitlement approval or freshness. */
+export function verifyOrgAdmissionApproval(c: OrgAdmissionCheckpoint, state: OrgAuthorityState, book: OrgSeatBook, approvals: readonly OrgApproval[], now: number): boolean {
+  try {
+    if (c.orgId !== state.orgId || c.genesisHash !== state.genesisHash || c.authorityHead !== state.currentHash ||
+        !Array.isArray(approvals) || approvals.length === 0 || approvals.some((a) => a.oarVersion !== state.current.version)) return false;
+    verifyOrgRecordedApprovals(state, book, canonicalOrgAdmissionCheckpoint(c), approvals, state.current.version, now);
+    return true;
   } catch {
     return false;
   }
