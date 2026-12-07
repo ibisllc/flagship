@@ -973,7 +973,9 @@ struct FlagshipApp: App {
                     // surfaces fan out to the paired watch.
                     WatchSecurityAlertsPublisher.shared.activate()
                     let push = PushNotifications(linker: linker) {
-                        guard let seed = Keystore.pushSealSeed(), let tokenId = Keystore.pushTokenId() else { return nil }
+                        let profile = Keystore.activeProfileId
+                        guard let seed = Keystore.pushSealSeed(profile: profile),
+                              let tokenId = Keystore.sealedPushTokenId(profile: profile) else { return nil }
                         return (seed, tokenId)
                     }
                     let privacy = self.privacy
