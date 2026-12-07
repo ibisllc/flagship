@@ -526,7 +526,16 @@ export function startTunnelClient(opts: TunnelClientOptions): TunnelClient {
   }
 
   ws.on("open", () => {
-    void sendHello();
+    void sendHello().catch((error: unknown) => {
+      rejectReady(error instanceof Error ? error : new Error("HELLO construction failed"));
+      try {
+        ws.close();
+      } catch {
+        // Reconnection must still run when the socket cannot complete its close handshake.
+      } finally {
+        fireOnClose();
+      }
+    });
     if (opts.keepAlive && opts.keepAlive.intervalMs > 0) {
       // Reset on every (re)connection. We start counting missed pongs
       // immediately: each tick increments the counter then issues a

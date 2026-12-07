@@ -445,6 +445,24 @@ describe("startTunnelClient — keep-alive", () => {
     vi.useRealTimers();
   });
 
+  it.each(["entitlement", "signer"])("closes and rejects readiness when HELLO %s fails", async (phase) => {
+    const fake = new FakeWebSocket();
+    const onClose = vi.fn();
+    const factory: WebSocketFactory = Object.assign(((_url: string) => fake) as (url: string) => TunnelWebSocketLike,
+      { OPEN: FakeWebSocket.OPEN, CLOSED: FakeWebSocket.CLOSED });
+    const failure = new Error("synthetic unavailable authority");
+    const client = startTunnelClient({
+      ...commonOpts(), wsFactory: factory, onClose,
+      ...(phase === "entitlement" ? { getEntitlements: async () => { throw failure; } } : { sign: () => { throw failure; } }),
+    });
+    const rejected = expect(client.ready()).rejects.toBe(failure);
+    fake.emit("open");
+    await rejected;
+    expect(fake.closed).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
   it("pings every intervalMs while connected", async () => {
     const fake = new FakeWebSocket();
     const factory: WebSocketFactory = Object.assign(
