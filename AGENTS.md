@@ -228,14 +228,21 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > when done. History up to 2026-10-10 is frozen verbatim in
 > `docs/archive/status-log-through-2026-10-10.md`; read it for the why behind
 > anything below. Keep this section short: it loads into every agent session.
-> Last updated **2026-12-06**.
+> Last updated **2026-12-07**.
 
 ### Resume 0.5
 
-Fetch `origin`, then recover the isolated checkpoint from `origin/resume-0.5` or reuse
-`/private/tmp/flagship-05-codex` if it is ahead. Start at the [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md#resume-05)
-and follow the [resume runbook](docs/runbooks/0.5-RESUME.md). Preserve the handoff and owner checkouts.
-After each step, update the work register and record the exact tests and results in the resume journal.
+0.5 is in progress, with the latest implementation checkpoint published at **`origin/resume-0.5`**
+(updated 2026-12-07). When the owner says "resume 0.5" (or "continue 0.5", "release 0.5"), fetch origin
+and use `/private/tmp/flagship-05-codex` on `codex/release-05`, or create an isolated writable worktree
+at `origin/resume-0.5` with its own `node_modules`. Read `docs/runbooks/0.5-WORK-IN-FLIGHT.md` first,
+then `docs/runbooks/0.5-RESUME.md` and its current Q01 package plan. Update those existing records as
+implementation and verification land. A started test still needs a completed candidate-specific receipt.
+
+`origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
+`/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
+The candidate is not live. Deploy only from main after release gates and the owner-coordinated actions.
+
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
@@ -243,15 +250,16 @@ When the owner says "post 0.4", "pre 0.5", "next release" or "start 0.5", or bot
 `docs/runbooks/post-0.4-store-listing.md` before anything else (API keys for direct upload, the screenshot fixes, the
 listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release preflight and vitest while it is OPEN.
 
-### Release 0.5 (in progress on `release/0.5`)
+### Release 0.5 (in progress; not deployed)
 
-Start at [the resume runbook](docs/runbooks/0.5-RESUME.md) and [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md).
-The 2026-12-06 handover verified `origin/release/0.5` at `ea57369ea` (unsigned shell v330). Preserve local
-`mac/q01-p30b`. Candidate `origin/mac/q01-p39-keyd` has the P30b recovery, P33 custom link commands and the
-keyd-held Vault writer. P30 verifies access execution receipts in both access authorities. Crash recovery and live
-verification remain open, along with P33 operations and P37c/mesh. The call matrix,
-live gym, security sign-off and store carry-over are open. Production waits for the owner's account repair confirmation
-and release window. Use [the deployment sheet](docs/runbooks/0.5-deploy-sheet.md).
+The published implementation checkpoint is `origin/resume-0.5`; official `origin/release/0.5` remains
+`ea57369ea`. Use the [work register](docs/runbooks/0.5-WORK-IN-FLIGHT.md) and
+[resume journal](docs/runbooks/0.5-RESUME.md) for code SHAs and receipts. The latest two-box gym passed
+fleet 9/9 and one-list 4 checks; legacy invite withdrawal failed, leaving leader failover untested.
+Per-Vault keyd operations and the protected issuer's storage/journal/replay code are locally verified;
+client enrollment, issuer activation, reviewed freshness and complete restore remain open. Follow the
+[deployment sheet](docs/runbooks/0.5-deploy-sheet.md), security review and native/store gates. Account
+repair confirmation, offline-root/signing ceremonies, relay window and store actions need the owner.
 
 ### Release 0.4 (live on `.com` and in both stores)
 
