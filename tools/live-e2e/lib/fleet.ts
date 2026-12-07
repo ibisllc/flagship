@@ -382,6 +382,7 @@ export async function waitOnline(box: Box, minutes = 20, log?: (s: string) => vo
     const p = (await pods(box.account)).find((x) => x.serverDomain === box.fqdn);
     const serve = await tryHttp(`https://${box.fqdn}/`, {}, 12_000);
     last = `registered=${p ? "y" : "n"} cert=${p?.currentCert ? "y" : "n"} http=${serve.status}`;
+    if (serve.transportError) last += ` transport=${serve.transportError}`;
     if (p && serve.status === 200) {
       box.online = true;
       return last;

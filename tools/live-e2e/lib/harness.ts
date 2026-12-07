@@ -14,6 +14,7 @@ export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeou
 
 export interface Resp {
   status: number;
+  transportError?: string;
   text: string;
   json: any;
   setCookies: string[];
@@ -144,7 +145,9 @@ export async function tryHttp(url: string, init: HttpInit = {}, timeoutMs = 45_0
   } catch (e) {
     const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
     const msg = cause?.code ?? cause?.message ?? (e instanceof Error ? e.message : String(e));
-    return { status: 0, text: `fetch failed: ${msg}`, json: null, setCookies: [], headers: new Headers() };
+    const code = cause?.code ?? (e instanceof Error && e.name === "AbortError" ? "ABORTED" : "");
+    const transportError = /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "UNKNOWN";
+    return { status: 0, transportError, text: `fetch failed: ${msg}`, json: null, setCookies: [], headers: new Headers() };
   }
 }
 
