@@ -1,3 +1,4 @@
+import { forgetPushToken } from "../lib/pushSeal.js";
 import { pinnedStk, podStk } from "../lib/serverPins.js";
 import { planTickSoon } from "./plan.js";
 import { sendPendingWildcardGrants } from "../lib/firstContact.js";
@@ -1109,10 +1110,12 @@ async function detectAccountReset(username) {
   list?.parentNode?.insertBefore(host, list);
   host
     .querySelector("[data-ann-cta]")
-    ?.addEventListener("click", () => {
+    ?.addEventListener("click", async () => {
       // Clear the per-device tokens + session so a reload drops the
       // user into recovery. We deliberately keep the wrappedUmk so
       // the recovery flow can re-bind without a fresh enrolment.
+      const pushTokenId = recoveryStoreGet("pushTokenId");
+      if (pushTokenId) await forgetPushToken(pushTokenId).catch(() => {});
       profileRemove("pushTokenId");
       profileRemove("sessionId");
       profileRemove("sessionV1");

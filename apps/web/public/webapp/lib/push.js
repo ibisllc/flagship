@@ -10,12 +10,12 @@
 // and the user opens the webapp to see which server is asking.
 // RFC 8291 payload encryption can land later without re-registering.
 
-import { bytesToHex, hexToBytes, signWithIrk } from "../keystore.js";
+import { bytesToHex, signWithIrk } from "../keystore.js";
 import { getSession } from "./state.js";
 import { get as profileGet, set as profileSet, remove as profileRemove } from "./profilesStore.js";
 import { getActiveProfile } from "./profiles.js";
 import { controlApex } from "./apex.js";
-import { hybridSealKeygen } from "./voiciCore.js";
+import { forgetPushToken, pushKeyForDevice, rememberPushToken } from "./pushSeal.js";
 
 import { tr } from "./i18n.js";
 const APEX = controlApex();
@@ -64,7 +64,9 @@ export async function subscribeToWebPush() {
   const session = getSession();
   if (!session.credential && !session.umk) throw new Error("unlock first");
   if (!session.credential && !session.username) throw new Error("username required");
-  return registerWithCom({ session, providerToken: await webPushProviderToken() });
+  const profile = getActiveProfile();
+  const providerToken = await webPushProviderToken();
+  return registerWithCom({ session, profile, providerToken });
 }
 
 /**
@@ -88,9 +90,10 @@ export async function webPushProviderToken() {
   // Re-use an existing subscription if one is present and matches
   // our VAPID key. Browsers throw `InvalidStateError` on subscribe
   // when there's already a subscription with a *different* key.
-  const existing = await reg.pushManager.getSubscription();
+  let existing = await reg.pushManager.getSubscription();
   if (existing && !sameKey(existing.options?.applicationServerKey, vapidPubBytes)) {
     await existing.unsubscribe();
+    existing = null;
   }
   const sub = existing ?? (await reg.pushManager.subscribe({
     userVisibleOnly: true,
@@ -146,20 +149,22 @@ export function pushServiceLabel(service) {
  */
 export async function unsubscribeFromWebPush() {
   if (!webPushSupported()) return;
+  const profileSlot = { cloudName: getActiveProfile()?.cloudName };
+  const session = getSession();
+  const tokenId = profileGet("pushTokenId", profileSlot);
+  const credentialToken = profileGet("pushProviderToken", profileSlot);
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
   if (sub) await sub.unsubscribe();
-  const tokenId = profileGet("pushTokenId");
-  const credentialToken = profileGet("pushProviderToken");
-  if (getSession().credential && credentialToken) {
+  if (tokenId) await forgetPushToken(tokenId).catch(() => {});
+  if (session.credential && credentialToken) {
     const { setPushToken } = await import("./credentialDirectory.js");
-    await setPushToken(getSession(), { change: "revoke", platform: "webpush", providerToken: credentialToken }).catch(() => { /* best-effort */ });
-    profileRemove("pushProviderToken");
-    profileRemove("pushTokenId");
+    await setPushToken(session, { change: "revoke", platform: "webpush", providerToken: credentialToken }).catch(() => { /* best-effort */ });
+    profileRemove("pushProviderToken", profileSlot);
+    profileRemove("pushTokenId", profileSlot);
     return;
   }
   if (tokenId) {
-    const session = getSession();
     if (session.umk) {
       const issuedAt = Date.now();
       const canonical = canonicalPushRevoke({ tokenId, issuedAt });
@@ -173,31 +178,37 @@ export async function unsubscribeFromWebPush() {
         }),
       }).catch(() => { /* best-effort */ });
     }
-    profileRemove("pushTokenId");
+    profileRemove("pushTokenId", profileSlot);
   }
 }
 
 // ---- internals ----
 
-async function registerWithCom({ session, providerToken }) {
-  // A 0.5 credential registers its own token by command (`com.push-token`, Q01 P15); demo keys keep the old form.
+async function registerWithCom({ session, profile, providerToken }) {
+  const deviceId = session.credential ? session.credId : profile?.deviceId;
+  const pushX25519Pub = await pushKeyForDevice(deviceId);
+  const profileSlot = { cloudName: profile?.cloudName };
+  const previousTokenId = profileGet("pushTokenId", profileSlot);
+
+  async function saveRegistration(body) {
+    const tokenId = body?.tokenId;
+    if (typeof tokenId !== "string") throw new Error("push registration did not return a token id");
+    await rememberPushToken(tokenId, deviceId);
+    profileSet("pushTokenId", tokenId, profileSlot);
+    if (previousTokenId && previousTokenId !== tokenId) await forgetPushToken(previousTokenId);
+    return { tokenId };
+  }
+
   if (session.credential) {
     const { setPushToken } = await import("./credentialDirectory.js");
-    const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(hybridSealKeygen(randBytes(32)).publicKey) });
-    profileSet("pushProviderToken", providerToken);
-    if (typeof body.tokenId === "string") profileSet("pushTokenId", body.tokenId);
-    return { tokenId: body.tokenId };
+    const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(pushX25519Pub) });
+    profileSet("pushProviderToken", providerToken, profileSlot);
+    return saveRegistration(body);
   }
   const issuedAt = Date.now();
-  // The /api/push/register handler expects an X-Wing public key for sealed-payload routing
-  // (pushSeal.ts, Q01 P39). Payloads are content-free today and no secret is kept: a fresh
-  // key whose seed is dropped keeps the row well-formed. (Encrypted payloads will land that key into
-  // RFC 8291 use later.)
-  const pushX25519Pub = hybridSealKeygen(randBytes(32)).publicKey;
-
   const canonical = canonicalRegister({
     username: session.username,
-    deviceId: getActiveProfile()?.deviceId,
+    deviceId,
     platform: "webpush",
     providerToken,
     pushX25519Pub,
@@ -210,7 +221,7 @@ async function registerWithCom({ session, providerToken }) {
     body: JSON.stringify({
       request: {
         username: session.username,
-        deviceId: getActiveProfile()?.deviceId,
+        deviceId,
         platform: "webpush",
         providerToken,
         pushX25519Pub: bytesToHex(pushX25519Pub),
@@ -223,11 +234,7 @@ async function registerWithCom({ session, providerToken }) {
     const txt = await r.text().catch(() => "");
     throw new Error(`push/register failed: ${r.status} ${txt}`.trim());
   }
-  const body = await r.json();
-  if (typeof body.tokenId === "string") {
-    profileSet("pushTokenId", body.tokenId);
-  }
-  return { tokenId: body.tokenId };
+  return saveRegistration(await r.json());
 }
 
 // Pinned to the canonical-bytes shapes in @flagship/protocol.
@@ -298,13 +305,3 @@ function bytesToBase64Url(b) {
   for (const x of b) s += String.fromCharCode(x);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-
-function randBytes(n) {
-  const b = new Uint8Array(n);
-  crypto.getRandomValues(b);
-  return b;
-}
-
-// hexToBytes is imported but not used directly in this module — kept
-// for potential future use (e.g., decoding rotated VAPID keys).
-void hexToBytes;

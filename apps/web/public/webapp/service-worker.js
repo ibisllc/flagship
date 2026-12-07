@@ -722,7 +722,9 @@
 //  v333: Q01 P39: push registration supplies an X-Wing key.
 //  v334: Bound encrypted share acceptances before decoding.
 //  v335: Sign both custom link domain-proof steps with the account credential.
-const SHELL_VERSION = "v335";
+//  v336: Retain and use the browser's push receive key.
+const SHELL_VERSION = "v336";
+if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -791,6 +793,7 @@ const OPTIONAL_SHELL = [
   "/vendor/noble-hashes/utils.js",
   "/vendor/noble-hashes/crypto.js",
   "/lib/push.js",
+  "/lib/pushSeal.js",
   "/lib/icons.js",
   "/lib/flagshipLinkInput.js",
   "/lib/noServerCard.js",
@@ -840,6 +843,7 @@ const OPTIONAL_SHELL = [
   "/lib/assurancePolicy.js",
   "/vendor/noble-post-quantum/pq-verify.js",
   "/vendor/noble-post-quantum/pq-seal.js",
+  "/vendor/noble-post-quantum/push-worker.js",
   "/lib/x25519.js",
   "/lib/companionReceiver.js",
   "/lib/companionGuard.js",
@@ -1370,6 +1374,20 @@ self.addEventListener("push", (event) => {
     // Malformed payload — fall back to the generic body below.
   }
 
+  if (data && typeof data === "object" && Object.hasOwn(data, "sealedPush")) {
+    event.waitUntil((async () => {
+      const opened = await globalThis.FlagshipPushSeal?.openRegisteredPush(data);
+      if (!opened) return;
+      const work = [];
+      showPush(opened, { waitUntil: (promise) => work.push(promise) });
+      await Promise.all(work);
+    })());
+    return;
+  }
+  showPush(data, event);
+});
+
+function showPush(data, event) {
   // W10 — vibecode-needs-you push. The daemon fires this when the AI
   // hits a tool_use (requestEnvVar / talkToUser) and pauses the
   // session. Route to the vibe-code chat surface for the session id.
@@ -1658,7 +1676,7 @@ self.addEventListener("push", (event) => {
       data: { kind: (data && data.kind) || "generic", deepLink },
     }),
   );
-});
+}
 
 // #29 — deep-link push notifications. The push handler attaches a
 // `deepLink` field to notification.data when the payload knows where

@@ -19,7 +19,7 @@ import vm from "node:vm";
 
 const SW_PATH = join(__dirname, "../public/webapp/service-worker.js");
 
-function buildSandbox() {
+function buildSandbox(openRegisteredPush?: (payload: unknown) => Promise<Record<string, string> | null>) {
   const listeners = new Map<string, Function[]>();
   const shown: Array<{ title: string; opts: Record<string, unknown> }> = [];
   const self: any = {
@@ -58,6 +58,7 @@ function buildSandbox() {
     Array,
     Object,
     JSON,
+    FlagshipPushSeal: openRegisteredPush ? { openRegisteredPush } : undefined,
     console: { log: () => {}, warn: () => {} },
     setTimeout,
     clearTimeout,
@@ -116,6 +117,22 @@ describe("W10 — service worker routes vibecode-needs-you push", () => {
     // (so a Universal-Link / app-link routes the iOS / Android client
     // to the same surface).
     expect(data.deepLink).toBe("flagship://vibecode/sess-w10-abc");
+  });
+
+  it("routes the opened push fields and ignores a conflicting outer payload", async () => {
+    const { listeners, shown } = buildSandbox(async () => ({ kind: "vibecode-needs-you", sessionId: "inner-session" }));
+    const event = makePushEvent({ sealedPush: "opaque", kind: "vibecode-needs-you", sessionId: "outer-session" });
+    for (const cb of listeners.get("push") ?? []) cb(event);
+    await event._drain();
+    expect(shown.map((notification) => notification.opts.tag)).toEqual(["flagship-vibecode-inner-session"]);
+  });
+
+  it("does not fall back to outer routing when a sealed push fails", async () => {
+    const { listeners, shown } = buildSandbox(async () => null);
+    const event = makePushEvent({ sealedPush: "damaged", kind: "vibecode-needs-you", sessionId: "outer-session" });
+    for (const cb of listeners.get("push") ?? []) cb(event);
+    await event._drain();
+    expect(shown).toEqual([]);
   });
 
   it("falls back to a ?view=vibecode-chat deepLink when the payload omits one", async () => {
