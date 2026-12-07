@@ -153,7 +153,7 @@ describe("HubBlessingProvider", () => {
     expect(provider.currentBlessing()).toBeNull();
   });
 
-  it("start() fetches immediately and arms the refresh timer", async () => {
+  it("start() fetches immediately and retries while hybrid issuance is unavailable", async () => {
     const kp = loadOrCreateHubKeypair();
     const fetchImpl = vi.fn(async (_url, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { hubKeyPub: string };
@@ -181,10 +181,9 @@ describe("HubBlessingProvider", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(provider.currentBlessing()).not.toBeNull();
     expect(armed).not.toBeNull();
-    expect(armed!.ms).toBe(12 * 60 * 60_000);
-    // tick fires a refresh
+    expect(armed!.ms).toBe(60_000);
     armed!.cb();
-    await Promise.resolve();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     provider.stop();
     expect(clearIntervalImpl).toHaveBeenCalled();
   });
