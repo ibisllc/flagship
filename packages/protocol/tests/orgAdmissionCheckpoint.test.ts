@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
+import { canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, orgAdmissionExtends, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
 import type { OrgSeatGrant } from "../src/orgAuthority.js";
 
 const orgId = "ab".repeat(16);
@@ -24,4 +24,15 @@ describe("organization admission checkpoint commitments", () => {
     expect(() => canonicalOrgAdmissionCheckpoint({ ...c, activeCount: -1 })).toThrow();
     expect(() => canonicalOrgAdmissionCheckpoint({ ...c, orgId: c.orgId.toUpperCase() })).toThrow();
   });
+  it("rejects rollback, forks, gaps and cross-org continuations", () => {
+    const prior = { ...checkpoint(), admissionEpoch: 3, rightsRevision: 4 };
+    const next = { ...prior, sequence: 1, previousDigest: orgAdmissionCheckpointDigest(prior) };
+    expect(orgAdmissionExtends(prior, next)).toBe(true);
+    for (const changed of [
+      prior, { ...next, sequence: 2 }, { ...next, previousDigest: "99".repeat(32) },
+      { ...next, orgId: "cd".repeat(16) }, { ...next, genesisHash: "aa".repeat(32) },
+      { ...next, admissionEpoch: 2 }, { ...next, rightsRevision: 3 },
+    ]) expect(orgAdmissionExtends(prior, changed)).toBe(false);
+  });
+
 });

@@ -59,3 +59,16 @@ export function orgAdmissionRosterMatches(c: OrgAdmissionCheckpoint, grants: rea
     return false;
   }
 }
+
+/** Check local continuity only; callers must independently authenticate both checkpoints and their authority chains. */
+export function orgAdmissionExtends(previous: OrgAdmissionCheckpoint, next: OrgAdmissionCheckpoint): boolean {
+  try {
+    const previousDigest = orgAdmissionCheckpointDigest(previous);
+    canonicalOrgAdmissionCheckpoint(next);
+    return next.orgId === previous.orgId && next.genesisHash === previous.genesisHash &&
+      next.sequence === previous.sequence + 1 && next.previousDigest === previousDigest &&
+      next.admissionEpoch >= previous.admissionEpoch && next.rightsRevision >= previous.rightsRevision;
+  } catch {
+    return false;
+  }
+}
