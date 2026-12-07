@@ -232,3 +232,20 @@ function isPublicIPv6(s: string): boolean {
   if (g0 === 0x3fff && g1 < 0x1000) return false;
   return true;
 }
+
+export function webPushSealAdvertised(providerToken: string): boolean {
+  try {
+    return JSON.parse(providerToken)?.flagshipPushSeal === 1;
+  } catch {
+    return false;
+  }
+}
+
+export function webPushSubscriptionEndpoint(providerToken: string): string | undefined {
+  try {
+    const endpoint: unknown = JSON.parse(providerToken)?.endpoint;
+    return typeof endpoint === "string" ? endpoint : undefined;
+  } catch {
+    return undefined;
+  }
+}

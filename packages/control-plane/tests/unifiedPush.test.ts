@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ed, signPushTokenRegister, type Keypair } from "@flagship/protocol";
+import { base64UrlDecode, ed, hybridSealKeygen, openPushPayload, signPushTokenRegister, type Keypair } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handlePushRegister, QUARANTINE_MS } from "../src/push.js";
-import { buildPushForwarder, unifiedPushPayload, UNIFIEDPUSH_PAD_BLOCK, type FetchLike } from "../src/pushBridge.js";
+import { buildPushForwarder, pushTargetForToken, unifiedPushPayload, UNIFIEDPUSH_PAD_BLOCK, type FetchLike } from "../src/pushBridge.js";
 import { checkPushEndpointUrl, checkWebPushSubscription, resolvePushEndpointHost } from "../src/pushEndpointGuard.js";
 
 const VAPID_TEST_KEY = `-----BEGIN PRIVATE KEY-----
@@ -183,6 +183,39 @@ describe("UnifiedPush delivery", () => {
       deepLink: "https://flagshipserver.com/app/secret-requests",
       category: "secret-request",
     });
+  });
+
+  it.each(["unifiedpush", "webpush"] as const)("seals the payload inside RFC 8291 for upgraded %s registrations", async (platform) => {
+    const ua = await uaKeys();
+    const seed = new Uint8Array(32).fill(9);
+    const tokenId = "ab".repeat(16);
+    const plainSubscription = subscription("https://ntfy.sh/up", ua.pub, ua.auth);
+    const providerToken = platform === "webpush"
+      ? JSON.stringify({ ...JSON.parse(plainSubscription), flagshipPushSeal: 1 })
+      : plainSubscription;
+    const target = pushTargetForToken({
+      tokenId, username: "fixture", deviceId: "cd".repeat(32), platform, providerToken,
+      pushX25519PubHex: hex(hybridSealKeygen(seed).publicKey),
+      registrationSignatureHex: "", registeredAt: 1, lastSeenAt: 1,
+    });
+    const { f, calls } = recordingFetch();
+    const displayData = { kind: "invite", serial: "fixture" };
+    const webFields = { category: "app-access", ...displayData, nested: { count: 1 } };
+    expect(await buildPushForwarder({ ...cfg, fetchImpl: f })({
+      targets: [target],
+      category: "app-access",
+      displayData,
+      sealedPayloadHex: "",
+      webpushPayloadBytes: new TextEncoder().encode(JSON.stringify(webFields)),
+    })).toEqual({ ok: true, sent: 1, failed: 0 });
+    const { plaintext } = await decrypt(new Uint8Array(calls[0]!.init!.body as ArrayBuffer), ua);
+    const outer = JSON.parse(new TextDecoder().decode(plaintext));
+    expect(Object.keys(outer).sort()).toEqual(platform === "webpush" ? ["sealedPush", "tokenId"] : ["sealedPush"]);
+    if (platform === "webpush") expect(outer.tokenId).toBe(tokenId);
+    const inner = openPushPayload(seed, tokenId, base64UrlDecode(outer.sealedPush)!);
+    expect(JSON.parse(new TextDecoder().decode(inner.payload))).toEqual(
+      platform === "webpush" ? webFields : { ...displayData, category: "app-access" },
+    );
   });
 
   it("pads categories to the same length", async () => {

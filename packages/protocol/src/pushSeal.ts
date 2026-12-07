@@ -55,7 +55,11 @@ export function openPushPayload(recipientSeed: Bytes, tokenId: string, sealed: B
 
 /** The optional provider field understood by native clients. The outer alert contains no inner fields. */
 export function sealPushFields(recipientPub: Bytes, tokenId: string, fields: Record<string, string>, issuedAt: number): { sealedPush: string } {
-  const sealedPush = base64UrlEncode(sealPushPayload(recipientPub, tokenId, te.encode(JSON.stringify(fields)), issuedAt));
+  return encodePushSeal(recipientPub, tokenId, te.encode(JSON.stringify(fields)), issuedAt);
+}
+
+export function encodePushSeal(recipientPub: Bytes, tokenId: string, payload: Bytes, issuedAt: number): { sealedPush: string } {
+  const sealedPush = base64UrlEncode(sealPushPayload(recipientPub, tokenId, payload, issuedAt));
   if (sealedPush.length > PUSH_SEAL_MAX_FIELD) throw new Error("push seal: encoded payload too large");
   return { sealedPush };
 }

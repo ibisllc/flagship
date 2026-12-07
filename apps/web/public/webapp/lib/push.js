@@ -184,6 +184,26 @@ export async function unsubscribeFromWebPush() {
 
 // ---- internals ----
 
+async function activeWorkerCanOpenPush() {
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration?.active) return false;
+  const { port1, port2 } = new MessageChannel();
+  try {
+    return await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 500);
+      port1.onmessage = (event) => {
+        clearTimeout(timer);
+        resolve(event.data?.pushSeal === 1);
+      };
+      registration.active.postMessage({ type: "PUSH_SEAL_CAPABILITY" }, [port2]);
+    });
+  } catch {
+    return false;
+  } finally {
+    port1.close();
+  }
+}
+
 async function registerWithCom({ session, profile, providerToken }) {
   const deviceId = session.credential ? session.credId : profile?.deviceId;
   const pushX25519Pub = await pushKeyForDevice(deviceId);
@@ -201,6 +221,9 @@ async function registerWithCom({ session, profile, providerToken }) {
 
   if (session.credential) {
     const { setPushToken } = await import("./credentialDirectory.js");
+    if (await activeWorkerCanOpenPush()) {
+      providerToken = JSON.stringify({ ...JSON.parse(providerToken), flagshipPushSeal: 1 });
+    }
     const body = await setPushToken(session, { platform: "webpush", providerToken, pushKeyHex: bytesToHex(pushX25519Pub) });
     profileSet("pushProviderToken", providerToken, profileSlot);
     return saveRegistration(body);

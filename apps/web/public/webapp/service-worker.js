@@ -723,7 +723,7 @@
 //  v334: Bound encrypted share acceptances before decoding.
 //  v335: Sign both custom link domain-proof steps with the account credential.
 //  v336: Retain and use the browser's push receive key.
-const SHELL_VERSION = "v336";
+const SHELL_VERSION = "v337";
 if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
@@ -1771,6 +1771,10 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("message", (event) => {
   const data = event?.data;
   if (!data) return;
+  if (data.type === "PUSH_SEAL_CAPABILITY" && event.ports?.[0]) {
+    event.ports[0].postMessage({ pushSeal: typeof globalThis.FlagshipPushSeal?.openRegisteredPush === "function" ? 1 : 0 });
+    return;
+  }
   // Update-acknowledgement: the page detected a waiting SW, asked the
   // user, and the user opted in. Activate now. The page is responsible
   // for re-loading itself after `controllerchange` fires.

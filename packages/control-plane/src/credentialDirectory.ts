@@ -9,7 +9,7 @@ import type { CredentialDirectoryStorage, PushTokenStorage } from "@flagship/sto
 import { comAccountCommandState, type AuthStateServiceDeps } from "./authStateService.js";
 import { submitComCommand } from "./commandGate.js";
 import { bytesToHex } from "./hex.js";
-import { checkWebPushSubscription, type PushEndpointPolicy } from "./pushEndpointGuard.js";
+import { checkWebPushSubscription, webPushSubscriptionEndpoint, type PushEndpointPolicy } from "./pushEndpointGuard.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 
 const NO_STORE = { "cache-control": "private, no-store" } as const;
@@ -139,7 +139,9 @@ export async function handlePostPushToken(deps: CredentialDirectoryDeps, account
     }
     if (!pl.pushKey) return { refuse: "bad-encoding" };
     const now = (deps.now ?? Date.now)();
-    const same = mine.find((t) => t.platform === pl.platform && t.providerToken === token);
+    const endpoint = pl.platform === "webpush" ? webPushSubscriptionEndpoint(token) : undefined;
+    const same = mine.find((t) => t.platform === pl.platform && (t.providerToken === token
+      || (endpoint !== undefined && webPushSubscriptionEndpoint(t.providerToken) === endpoint)));
     const tokenId = same?.tokenId ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
     await deps.pushTokens.put({
       tokenId,

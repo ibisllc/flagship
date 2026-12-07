@@ -35,11 +35,11 @@
  * 5MB+ each).
  */
 
-import { isPushSealKey, sealPushFields } from "@flagship/protocol";
+import { encodePushSeal, isPushSealKey, sealPushFields } from "@flagship/protocol";
 import type { PushTokenRecord } from "@flagship/storage";
 import { hexToBytes } from "./hex.js";
 import { appRouteLink } from "./appLink.js";
-import { checkPushEndpointUrl, type PushEndpointPolicy } from "./pushEndpointGuard.js";
+import { checkPushEndpointUrl, webPushSealAdvertised, type PushEndpointPolicy } from "./pushEndpointGuard.js";
 
 /**
  * Minimal fetch signature this module needs. Defined locally so control-plane
@@ -96,8 +96,8 @@ export interface PushTarget {
 export function pushTargetForToken(token: PushTokenRecord): PushTarget {
   const { tokenId, platform, providerToken } = token;
   const target: PushTarget = { tokenId, platform, providerToken };
-  // Browser registrations before v336 advertised keys whose seeds were discarded.
-  if (platform !== "webpush" && /^[0-9a-f]{64}$/.test(token.deviceId)
+  // Older browser registrations advertised keys whose seeds the browser discarded.
+  if ((platform !== "webpush" || webPushSealAdvertised(providerToken)) && /^[0-9a-f]{64}$/.test(token.deviceId)
     && /^[0-9a-f]{2432}$/.test(token.pushX25519PubHex)
     && isPushSealKey(hexToBytes(token.pushX25519PubHex))) {
     target.pushSealKeyHex = token.pushX25519PubHex;
@@ -164,8 +164,10 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
     await Promise.all(
       args.targets.map(async (t) => {
         try {
-          const sealed = t.pushSealKeyHex
-            ? sealPushFields(hexToBytes(t.pushSealKeyHex), t.tokenId, { ...args.displayData, category: args.category }, now())
+          const fields = { ...args.displayData, category: args.category };
+          const recipient = t.pushSealKeyHex ? hexToBytes(t.pushSealKeyHex) : undefined;
+          const sealed = recipient && t.platform !== "webpush"
+            ? sealPushFields(recipient, t.tokenId, fields, now())
             : undefined;
           const displayData = sealed ?? args.displayData;
           if (t.platform === "apns" && cfg.apns) {
@@ -197,10 +199,17 @@ export function buildPushForwarder(cfg: PushBridgeConfig) {
             return;
           }
           if (t.platform === "webpush" && cfg.webpush) {
+            const encoder = new TextEncoder();
+            const payloadBytes = recipient
+              ? encoder.encode(JSON.stringify({
+                tokenId: t.tokenId,
+                ...encodePushSeal(recipient, t.tokenId, args.webpushPayloadBytes ?? encoder.encode(JSON.stringify(fields)), now()),
+              }))
+              : args.webpushPayloadBytes;
             await sendWebpush({
               cfg: cfg.webpush,
               providerToken: t.providerToken,
-              payloadBytes: args.webpushPayloadBytes,
+              payloadBytes,
               fetchImpl,
               now,
               ...(cfg.endpointPolicy ? { policy: cfg.endpointPolicy } : {}),
