@@ -9,8 +9,9 @@ import { resolve } from "node:path";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
 import { D1AuthStateStorage, D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
-import { ACCOUNT_READ_TOKEN_LABEL, deriveIRK, signDeviceEndpointClaim } from "@flagship/protocol";
+import { ACCOUNT_READ_TOKEN_LABEL, InMemoryCommandReplayStore, deriveIRK, signDeviceEndpointClaim } from "@flagship/protocol";
 import { FIXTURE_ACCOUNT_ID, fixtureCommand, seedCredentialAccount } from "../../../packages/control-plane/tests/support/credentialAccount.js";
+import { handlePostAuthState, storeGenesis } from "../../../packages/control-plane/src/authStateService.js";
 import { HttpAuthStateSource } from "../../../packages/server-daemon/src/authState/source.js";
 
 const V = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/auth-state/vectors.json"), "utf8"));
@@ -19,11 +20,22 @@ const irk = deriveIRK({ seed: new Uint8Array(32).fill(5) });
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
-async function setup() {
+async function setup(initialChain?: Array<{body: {issuedAt: number; accountId: string}}>) {
   const sqlite = createSqliteD1();
   const db = sqlite as unknown as D1Database;
   await new D1Storage(db).usernames.put({ username: "alice", irkPubHex: hex(irk.publicKey), claimedAt: 1 });
-  await seedCredentialAccount(new D1AuthStateStorage(db), "alice");
+  if (initialChain?.length) {
+    let now = initialChain[0]!.body.issuedAt;
+    const deps = {store: new D1AuthStateStorage(db), replay: () => new InMemoryCommandReplayStore(), now: () => now};
+    const initialized = await storeGenesis(deps, "alice", initialChain[0]);
+    if (!initialized.ok) throw new Error(initialized.code);
+    // Arrange the verified history from the migration fixture; recovery enrollment is tested separately.
+    for (const hop of initialChain.slice(1)) {
+      now = hop.body.issuedAt;
+      const result = await handlePostAuthState(deps, hop.body.accountId, {hops: [hop]});
+      if (result.status !== 200) throw new Error(JSON.stringify(result.body));
+    }
+  } else await seedCredentialAccount(new D1AuthStateStorage(db), "alice");
   const env: ControlPlaneEnv = { DB: db, ACCOUNT_READ_TOKEN_SECRET: "route-secret" };
   const call = (path: string, init?: { method?: string; body?: unknown; token?: string }) =>
     tryControlPlane(
@@ -85,6 +97,21 @@ describe("authorization-state routes", () => {
     } finally {
       close();
     }
+  });
+
+  it("routes credential UMK staging independently of device delivery reads", async () => {
+    const vectors = JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/umk-migration/vectors.json", import.meta.url), "utf8"));
+    const stage = vectors.cases.find((c: {name: string}) => c.name === "stage-compromise");
+    const [g1, g2] = stage.input.chain;
+    const {call, close} = await setup([g1, g2]);
+    try {
+      vi.useFakeTimers({toFake: ["Date"], now: stage.output.hop.body.issuedAt});
+      const body = {hop: stage.output.hop, umkSeals: stage.output.umkSeals, deliveries: stage.output.deliveries, compromise: true};
+      const response = await call(`/api/accounts/${vectors.fixtures.accountId}/umk-rotation`, {body});
+      expect(response?.status).toBe(200);
+      expect(await response!.json()).toMatchObject({migrationId: expect.any(String), stateHash: expect.any(String)});
+      expect((await call(`/api/accounts/${vectors.fixtures.accountId}/devices/${"ab".repeat(32)}/umk-rotation`))?.status).toBe(403);
+    } finally { close(); }
   });
 
   it("no longer serves the device-grant, device-admit or account pq-key-binding writes", async () => {

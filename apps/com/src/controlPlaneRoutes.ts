@@ -1164,7 +1164,7 @@ const ROUTE_RE = {
   // The authorization state (pq-suites.md §28, Q01 P04); `:id` is the accountId or the account's name.
   AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
-  UMK_ROTATION: /^\/api\/accounts\/([^/]+)\/umk-rotation$/,
+  UMK_ROTATION_STAGE: /^\/api\/accounts\/([^/]+)\/umk-rotation$/,
   UMK_ROTATION_DONE: /^\/api\/accounts\/([^/]+)\/umk-rotation\/([0-9a-f]{32})\/done$/,
   SECRET_DELIVERIES: /^\/api\/accounts\/([^/]+)\/deliveries$/,
   AUTH_RECOVERY_HISTORY: /^\/api\/accounts\/([^/]+)\/recovery-history$/,
@@ -1194,7 +1194,7 @@ const ROUTE_RE = {
   // Account master-key rotation (docs/account-key-rotation.md).
   ACCOUNT_KEY_ROTATION_APPLY: /^\/api\/users\/([^/]+)\/account-key-rotation$/,
   ACCOUNT_KEY_ROTATIONS_LIST: /^\/api\/users\/([^/]+)\/account-key-rotations$/,
-  UMK_ROTATION: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation$/,
+  UMK_ROTATION_DELIVERY: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation$/,
   UMK_ROTATION_ACK: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation\/ack$/,
   ROLLOVER_KEY_ATTESTATION: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/rollover-key-attestation$/,
   DEVICE_KEY_ROTATE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/key$/,
@@ -1263,7 +1263,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ADMIN_ROOT_ROTATIONS_LIST },
   { re: ROUTE_RE.ACCOUNT_KEY_ROTATION_APPLY },
   { re: ROUTE_RE.ACCOUNT_KEY_ROTATIONS_LIST },
-  { re: ROUTE_RE.UMK_ROTATION },
+  { re: ROUTE_RE.UMK_ROTATION_DELIVERY },
   { re: ROUTE_RE.UMK_ROTATION_ACK },
   { re: ROUTE_RE.ROLLOVER_KEY_ATTESTATION },
   { re: ROUTE_RE.DEVICE_KEY_ROTATE },
@@ -3297,7 +3297,7 @@ export async function tryControlPlane(
   // UMK rotation staging and later secret deliveries (pq-suites.md §33.1-§33.3, Q01 P27): every object is signed by a
   // credential and re-verified by the device that opens it; reads take the account's read token.
   if (
-    ((m = path.match(ROUTE_RE.UMK_ROTATION)) && method === "POST") ||
+    ((m = path.match(ROUTE_RE.UMK_ROTATION_STAGE)) && method === "POST") ||
     ((m = path.match(ROUTE_RE.UMK_ROTATION_DONE)) && method === "POST") ||
     ((m = path.match(ROUTE_RE.SECRET_DELIVERIES)) && (method === "GET" || method === "POST"))
   ) {
@@ -3312,7 +3312,7 @@ export async function tryControlPlane(
     }
     const body = await readJson(request);
     if (ROUTE_RE.SECRET_DELIVERIES.test(path)) return finish(await handlePostGrantDelivery(deps, id, body));
-    if (ROUTE_RE.UMK_ROTATION.test(path)) return finish(await handleStageUmkRotation(deps, id, body));
+    if (ROUTE_RE.UMK_ROTATION_STAGE.test(path)) return finish(await handleStageUmkRotation(deps, id, body));
     return finish(await handleUmkRotationDone(deps, id, m[2]!, body));
   }
   // The factor-proved recovery cancel (pq-suites.md §32.6): an admin person's factors, from the recovery surface.
@@ -3447,7 +3447,7 @@ export async function tryControlPlane(
     if (refused) return refused;
     return finishRead(await handleListAccountKeyRotations(accountKeyRotationDeps(storage, env.DB), username));
   }
-  if (method === "GET" && (m = path.match(ROUTE_RE.UMK_ROTATION))) {
+  if (method === "GET" && (m = path.match(ROUTE_RE.UMK_ROTATION_DELIVERY))) {
     const accountId = decodeURIComponent(m[1]!);
     return finish(await handleGetUmkRotationDeliveries(
       accountKeyRotationDeps(storage, env.DB), accountId, decodeURIComponent(m[2]!), directoryAuthorization(request, accountId, path),
