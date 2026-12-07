@@ -129,7 +129,7 @@ export interface ShareStoreOptions {
    */
   verifyAcceptAdmin: (accept: ServerShareAccept, proof: ShareAcceptAdminProof | undefined) => AcceptAdminVerdict;
   /** The account's co-manager cap (coManagerCap.ts): null lets a new share go live. */
-  admitNew?: () => Promise<CoManagerCapRefusal | null>;
+  admitNew?: () => Promise<CoManagerCapRefusal | { error: "rights-unavailable"; code: "rights-unavailable" } | null>;
   now?: () => number;
 }
 
@@ -302,6 +302,7 @@ export class ShareStore {
       // An account already over its cap keeps its shares (changes above pass) but adds none.
       const refusal = await this.opts.admitNew();
       if (refusal) {
+        if (refusal.code === "rights-unavailable") return { ok: false, status: 503, error: refusal.error, code: refusal.code };
         return { ok: false, status: 403, error: refusal.error, code: refusal.code, extra: { count: refusal.count, cap: refusal.cap, plan: refusal.plan } };
       }
     }

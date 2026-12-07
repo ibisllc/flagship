@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  coManagerCapFor,
   deriveIRK,
   deriveShareMemberKey,
   signServerShareAccept,
@@ -114,6 +115,7 @@ async function share(x: ReturnType<typeof setup>, i: number, o: Partial<ServerSh
 function source(o: Partial<CoManagerCapSource> & { tierNow?: () => string } = {}): CoManagerCapSource {
   return {
     tier: o.tierNow ?? (() => "free"),
+    signedCap: o.signedCap ?? (() => coManagerCapFor((o.tierNow ?? (() => "free"))())),
     servers: o.servers ?? (() => []),
     sharesOn: o.sharesOn ?? (async () => 0),
     ...(o.refreshPlan ? { refreshPlan: o.refreshPlan } : {}),
@@ -130,10 +132,21 @@ describe("the co-manager cap on the box", () => {
     expect(x.store.list()).toHaveLength(5);
   });
 
-  it("counts Free with no plan attestation at all (no source yet)", async () => {
+  it("refuses a new share when signed rights are unavailable", async () => {
     const x = setup(null);
-    for (let i = 1; i <= 5; i++) await share(x, i);
-    expect((await share(x, 6)).body.code).toBe("co-manager-cap");
+    expect(await share(x, 1)).toMatchObject({ status: 503, body: { code: "rights-unavailable" } });
+    expect(x.store.list()).toHaveLength(0);
+  });
+
+  it("keeps an existing share when its signed right expires and resumes after refresh", async () => {
+    let available = true;
+    const x = setup(source({ signedCap: () => available ? 5 : undefined }));
+    expect((await share(x, 1)).status).toBe(200);
+    available = false;
+    expect((await share(x, 1, { level: "view" })).status).toBe(200);
+    expect((await share(x, 2)).body.code).toBe("rights-unavailable");
+    available = true;
+    expect((await share(x, 2)).status).toBe(200);
   });
 
   it("follows the attested plan: Pro 10, Pro Max 25, Enterprise unlimited", async () => {
@@ -167,10 +180,10 @@ describe("the co-manager cap on the box", () => {
     // A restart remembers what the sibling said.
     const y = setup(src, dir);
     await y.cap.load();
-    expect((await y.cap.count({ fresh: true })).count).toBe(4);
+    expect((await y.cap.count({ fresh: true }))!.count).toBe(4);
     listed = [];
     clock += 8 * 24 * 3600_000;
-    expect((await y.cap.count({ fresh: true })).count).toBe(0);
+    expect((await y.cap.count({ fresh: true }))!.count).toBe(0);
   });
 
   it("an account over its cap keeps its shares and can change them, but adds none", async () => {

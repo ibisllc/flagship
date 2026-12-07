@@ -12,7 +12,7 @@
  * A server that doesn't answer counts with what it said last (kept here, so a
  * restart or a sibling that is off still counts); a server that left the
  * account's list a week ago stops counting. The plan comes from the CA-signed
- * plan attestation the box already holds (none, or an expired one: Free).
+ * feature-rights document the box holds. An unavailable or expired right prevents new shares.
  *
  * Two servers accepting at the very same moment could each pass at cap - 1;
  * `.com` refuses the share link before either acceptance once the account's
@@ -20,7 +20,6 @@
  */
 import { readFile } from "node:fs/promises";
 import {
-  coManagerCapFor,
   coManagerCapRefusal,
   coManagerPlanOf,
   coManagerRoomFor,
@@ -29,20 +28,13 @@ import {
 } from "@flagship/protocol";
 import { writeFileDurable } from "../durableFile.js";
 
-/** The signed right when known, else the plan's compiled cap. */
-function capOf(src: CoManagerCapSource | null | undefined, plan: ReturnType<typeof coManagerPlanOf>): number | null {
-  const signed = src?.signedCap?.();
-  return signed === undefined ? coManagerCapFor(plan) : signed;
-}
-
 export interface CoManagerCapSource {
   /** The account's plan as this box can prove it (PlanCheck.tier). */
   tier(): string;
   /** Read the plan again soon (the owner may just have upgraded). */
   refreshPlan?(): Promise<unknown>;
-  /** The signed `co-manager.shares` right (rightsCheck.ts): a cap, null for unlimited, undefined while unknown (then
-   *  the plan's compiled cap applies). */
-  signedCap?(): number | null | undefined;
+  /** The signed `co-manager.shares` right: null for unlimited, undefined while unknown. */
+  signedCap(): number | null | undefined;
   /** The account's other servers. */
   servers(): string[];
   /** How many shares `peer` holds; null when it didn't answer. */
@@ -54,7 +46,7 @@ export interface CoManagerCapOptions {
   path: string | null;
   /** Active shares on this server. */
   localCount: () => number;
-  /** Null until the box-to-box hand-over is up (then: this server alone, Free). */
+  /** Null until the box-to-box hand-over is up (new shares wait). */
   source: () => CoManagerCapSource | null;
   askTimeoutMs?: number;
   now?: () => number;
@@ -100,26 +92,29 @@ export class CoManagerCap {
    * `fresh` asks the other servers now; otherwise at most once a minute
    * (the Shared with card reads this on every visit).
    */
-  async count(opts: { fresh?: boolean } = {}): Promise<CoManagerCount> {
+  async count(opts: { fresh?: boolean } = {}): Promise<CoManagerCount | null> {
     const src = this.opts.source();
     const plan = coManagerPlanOf(src?.tier() ?? "free");
     if (src && (opts.fresh || this.now() - this.askedAt >= ASK_AGAIN_MS)) await this.ask(src);
     let total = this.opts.localCount();
     for (const p of this.peers.values()) total += p.count;
-    return { count: total, cap: capOf(src, plan), plan };
+    const cap = src?.signedCap();
+    return cap === undefined ? null : { count: total, cap, plan };
   }
 
-  /** Null when one more share may go live; otherwise the refusal. */
-  async admit(): Promise<CoManagerCapRefusal | null> {
+  /** Null when one more share may go live; otherwise a cap or retryable rights refusal. */
+  async admit(): Promise<CoManagerCapRefusal | { error: "rights-unavailable"; code: "rights-unavailable" } | null> {
     let c = await this.count({ fresh: true });
-    if (coManagerRoomFor(c)) return null;
+    if (c && coManagerRoomFor(c)) return null;
     const src = this.opts.source();
     if (src?.refreshPlan) {
       await src.refreshPlan().catch(() => {});
-      const plan = coManagerPlanOf(src.tier());
-      c = { count: c.count, cap: capOf(src, plan), plan };
-      if (coManagerRoomFor(c)) return null;
+      const cap = src.signedCap();
+      if (c && cap !== undefined) c = { count: c.count, cap, plan: coManagerPlanOf(src.tier()) };
+      else if (!c && cap !== undefined) c = await this.count();
+      if (c && coManagerRoomFor(c)) return null;
     }
+    if (!c) return { error: "rights-unavailable", code: "rights-unavailable" };
     this.opts.log?.(`[shares] co-manager cap: ${c.count} of ${c.cap} on ${c.plan}`);
     return coManagerCapRefusal({ ...c, cap: c.cap as number });
   }

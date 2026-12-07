@@ -173,7 +173,7 @@ export interface SharesDeps {
   /** A co-manager's invites to the apps (absent: the routes answer 503). */
   invites?: ShareInvites | null;
   /** The account's co-managers across its servers and the plan's cap (coManagerCap.ts). */
-  coManagers?: { count(): Promise<CoManagerCount> } | null;
+  coManagers?: { count(): Promise<CoManagerCount | null> } | null;
   now?: () => number;
   log?: (m: string) => void;
 }
