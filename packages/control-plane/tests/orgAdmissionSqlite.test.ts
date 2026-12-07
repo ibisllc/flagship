@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { SqliteIssuerRecoveryJournal } from "../src/issuerRecoveryJournal.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
-import { SqliteOrgAdmissionLedger, issuerRecoveryDigest, type IssuerRecoveryRecord } from "../src/orgAdmissionSqlite.js";
+import { SqliteOrgAdmissionLedger, issuerRecoveryDigest, type IssuerRedemptionPolicy, type IssuerRecoveryRecord } from "../src/orgAdmissionSqlite.js";
 import type { OrgAdmissionLedgerRow } from "../src/orgAdmissionLedger.js";
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
 const databases: any[] = [];
@@ -88,6 +89,64 @@ describe("issuer SQLite durable state and recovery outbox", () => {
     expect(await witness.append(gap)).toBe(false);
     const next = { sequence: 2, previousDigest: first.digest, payload, digest: issuerRecoveryDigest(first.digest, 2, payload) };
     expect(await witness.append(next)).toBe(true);
+  });
+
+  it("consumes globally across organizations and returns the original result on retry after restart", async () => {
+    const x = setup();
+    const vectors = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/vouchers/vectors.json", import.meta.url), "utf8"));
+    const policy: IssuerRedemptionPolicy = { mintKeys: [vectors.key], policyDigest: "66".repeat(32), maximumVouchers: 30,
+      credit: (held, units) => ({ next: { ...held, revision: held.revision + 1, rightsRevision: held.rightsRevision + 1, rightsDigest: issuerRecoveryDigest(held.rightsDigest, held.revision + 1, String(units)), activeUntil: held.activeUntil + units * 1000, frozen: false }, result: JSON.stringify({ units, revision: held.revision + 1 }) }) };
+    let store = new SqliteOrgAdmissionLedger({ ...x.deps, redemption: policy });
+    const a = row(), b = row("cd".repeat(16));
+    await store.initialize(a); await store.initialize(b);
+    const request = { operationId: "11".repeat(16), orgId: a.orgId, genesisHash: a.genesisHash, policyDigest: policy.policyDigest, vouchers: [vectors.blind[0].voucher] };
+    x.setAvailable(false);
+    expect(await store.redeem(request)).toEqual({ ok: false, reason: "recovery-pending" });
+    expect((await store.get(a.orgId))?.revision).toBe(1);
+    expect(await store.redeem({ ...request, operationId: "22".repeat(16), orgId: b.orgId })).toEqual({ ok: false, reason: "voucher-spent" });
+    expect(await store.redeem({ ...request, orgId: b.orgId })).toEqual({ ok: false, reason: "operation-mismatch" });
+    x.reopen(); x.setAvailable(true);
+    store = new SqliteOrgAdmissionLedger({ ...x.deps, redemption: { ...policy, mintKeys: [] } });
+    expect(await store.redeem(request)).toEqual({ ok: true, result: JSON.stringify({ units: 1, revision: 1 }) });
+    expect((await store.get(a.orgId))?.revision).toBe(1);
+    expect((await store.get(b.orgId))?.revision).toBe(0);
+    const disabled = new SqliteOrgAdmissionLedger(x.deps);
+    expect(await disabled.redeem(request)).toEqual({ ok: true, result: JSON.stringify({ units: 1, revision: 1 }) });
+    const recovered = [...x.acknowledged.values()].map(r => JSON.parse(r.payload));
+    expect(recovered.at(-1)).toMatchObject({ kind: "org-redemption", operationId: request.operationId, spends: [{ nullifier: vectors.blind[0].nullifier }] });
+  });
+
+  it("rolls consumption back with a failed result write and refuses invalid or repeated vouchers", async () => {
+    const x = setup();
+    const v = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/vouchers/vectors.json", import.meta.url), "utf8"));
+    const policy: IssuerRedemptionPolicy = { mintKeys: [v.key], policyDigest: "66".repeat(32), maximumVouchers: 30,
+      credit: (held, units) => ({ next: { ...held, revision: held.revision + 1, rightsRevision: held.rightsRevision + 1, rightsDigest: issuerRecoveryDigest(held.rightsDigest, held.revision + 1, String(units)), activeUntil: 1000 }, result: "synthetic outcome" }) };
+    const store = new SqliteOrgAdmissionLedger({ ...x.deps, redemption: policy }), a = row();
+    await store.initialize(a);
+    const request = { operationId: "11".repeat(16), orgId: a.orgId, genesisHash: a.genesisHash, policyDigest: policy.policyDigest, vouchers: [v.blind[0].voucher] };
+    expect(await store.redeem({ ...request, vouchers: [v.blind[0].voucher, v.blind[0].voucher] })).toEqual({ ok: false, reason: "duplicate-voucher" });
+    expect((await store.redeem({ ...request, vouchers: [{ ...v.blind[0].voucher, s: "AAAA" }] })).ok).toBe(false);
+    expect(await store.redeem({ ...request, vouchers: [{ ...v.blind[0].voucher, s: "A".repeat(8193) }] })).toEqual({ ok: false, reason: "malformed" });
+    const execute = x.deps.sql.exec;
+    x.deps.sql.exec = (sql, ...values) => { if (sql.startsWith("INSERT INTO issuer_redemptions")) throw new Error("disk write failed"); return execute(sql, ...values); };
+    await expect(store.redeem(request)).rejects.toThrow("disk write failed");
+    expect((await store.get(a.orgId))?.revision).toBe(0);
+    expect(x.deps.sql.exec("SELECT nullifier FROM issuer_voucher_spends").toArray()).toHaveLength(0);
+    x.deps.sql.exec = execute;
+    expect((await store.redeem(request)).ok).toBe(true);
+  });
+
+  it("allows only one of simultaneous spends of a voucher in different orgs", async () => {
+    const x = setup(), v = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/vouchers/vectors.json", import.meta.url), "utf8"));
+    const policy: IssuerRedemptionPolicy = { mintKeys: [v.key], policyDigest: "66".repeat(32), maximumVouchers: 30,
+      credit: held => ({ next: { ...held, revision: held.revision + 1, rightsRevision: held.rightsRevision + 1, rightsDigest: "55".repeat(32), activeUntil: 1000 }, result: "synthetic outcome" }) };
+    const store = new SqliteOrgAdmissionLedger({ ...x.deps, redemption: policy }), a = row(), b = row("cd".repeat(16));
+    await store.initialize(a); await store.initialize(b);
+    const base = { genesisHash: a.genesisHash, policyDigest: policy.policyDigest, vouchers: [v.blind[0].voucher] };
+    const outcomes = await Promise.all([store.redeem({ ...base, operationId: "11".repeat(16), orgId: a.orgId }), store.redeem({ ...base, operationId: "22".repeat(16), orgId: b.orgId })]);
+    expect(outcomes.filter(r => r.ok)).toHaveLength(1);
+    expect(outcomes).toContainEqual({ ok: false, reason: "voucher-spent" });
+    expect(x.deps.sql.exec("SELECT nullifier FROM issuer_voucher_spends").toArray()).toHaveLength(1);
   });
 
 });
