@@ -25,15 +25,6 @@ class GymPasskeyBrowserSyncTest : GymBase() {
     private val user get() = com.flagshipserver.app.core.GymProbe.appState!!.currentUser.value!!
     private val passphrase = "a whole sentence I will remember"
 
-    /** Google Block Store outlives the app's data: a copy from an earlier run reads as "Configured". */
-    private fun forgetBlockStoreCopy() {
-        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        kotlinx.coroutines.runBlocking { runCatching { com.flagshipserver.app.keystore.BlockStoreUmkStore(ctx).delete() } }
-    }
-
-    @org.junit.After
-    fun leaveNoRecoveryCopy() = forgetBlockStoreCopy()
-
     private fun recheckRecovery() {
         composeRule.runOnIdle { com.flagshipserver.app.core.RecoveryUpdateOffer.recheck() }
     }
@@ -42,7 +33,6 @@ class GymPasskeyBrowserSyncTest : GymBase() {
 
     @Test
     fun recoverySetUpSendsThePasskeysAttestation() {
-        forgetBlockStoreCopy()
         launch(tab = "settings", adminRoot = true, fakePasskeys = true)
         waitUntilExists("settings-title")
         tapText("Cloud recovery", 20_000)

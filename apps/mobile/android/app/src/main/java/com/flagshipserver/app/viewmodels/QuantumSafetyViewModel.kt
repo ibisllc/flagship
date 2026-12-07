@@ -486,27 +486,6 @@ class QuantumSafetyViewModel(
         }
     }
 
-    fun turnOff(fqdn: String) {
-        val user = username()?.lowercase() ?: return
-        val row = _rows.value.firstOrNull { it.fqdn == fqdn } ?: return
-        val state = row.replayed?.state ?: return
-        viewModelScope.launch {
-            _busy.value = true
-            try {
-                val sg = signer(user, FSStrings.get(R.string.turn_off_quantum_safe_protection_for, row.name))
-                post(user, QuantumSafety.compatibilityChange(user, state.scope, state, QuantumSafety.LEAVING_STRICT_LOSS, listOf(fqdn), sg.kind, sg.keyId, now()), sg)
-                _message.value = FSStrings.get(R.string.is_back_to_compatibility_turning_strict, row.name)
-                loadNow()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _message.value = e.message ?: FSStrings.get(R.string.quantum_safe_protection_wasnt_changed)
-            } finally {
-                _busy.value = false
-            }
-        }
-    }
-
     companion object {
         fun sentence(code: String): String = when (code) {
             "not-prepared" -> FSStrings.get(R.string.the_server_isnt_ready_yet_every)

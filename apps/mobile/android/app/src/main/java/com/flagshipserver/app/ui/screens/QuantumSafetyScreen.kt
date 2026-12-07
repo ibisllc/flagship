@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,7 +82,6 @@ fun QuantumSafetyScreen(nav: NavController) {
     val pendingCarries by vm.pendingCarries.collectAsState()
     val browser = remember { mutableStateMapOf<String, Boolean>() }
     val blocked = remember { mutableStateMapOf<String, Boolean>() }
-    var confirmLeave by remember { mutableStateOf<String?>(null) }
     val custody = remember(app.activeProfile?.deviceId) {
         app.activeProfile?.deviceId?.lowercase()?.let { QuantumSafetyService.pqKeys?.entry("device", it)?.label?.text }
     }
@@ -190,15 +187,5 @@ fun QuantumSafetyScreen(nav: NavController) {
             }
             else -> Text(stringResource(R.string.loading), color = FS.colors.textMuted)
         }
-    }
-
-    confirmLeave?.let { fqdn ->
-        AlertDialog(
-            onDismissRequest = { confirmLeave = null },
-            title = { Text(stringResource(R.string.turn_off_quantum_safe_protection)) },
-            text = { Text(QuantumSafety.LEAVING_STRICT_LOSS.joinToString("\n\n") { QuantumSafety.lossText(it) }) },
-            confirmButton = { TextButton(onClick = { vm.turnOff(fqdn); confirmLeave = null }) { Text(stringResource(R.string.turn_off_and_accept_these_losses)) } },
-            dismissButton = { TextButton(onClick = { confirmLeave = null }) { Text(stringResource(R.string.cancel)) } },
-        )
     }
 }

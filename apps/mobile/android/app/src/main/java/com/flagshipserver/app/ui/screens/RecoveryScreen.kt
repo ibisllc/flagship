@@ -53,7 +53,6 @@ import com.flagshipserver.app.core.LocalFlagshipServerClient
 import com.flagshipserver.app.core.LocalScreensClient
 import com.flagshipserver.app.core.LocalToastCenter
 import com.flagshipserver.app.core.NetworkErrorHumanizer
-import com.flagshipserver.app.keystore.BlockStoreUmkStore
 import com.flagshipserver.app.keystore.CloudRecoveryEnrollment
 import com.flagshipserver.app.ui.components.FSCard
 import com.flagshipserver.app.ui.components.FSField
@@ -65,6 +64,7 @@ import com.flagshipserver.app.ui.components.FSRow
 import com.flagshipserver.app.ui.components.FSScreen
 import com.flagshipserver.app.ui.components.FSSecondaryButton
 import com.flagshipserver.app.ui.theme.FS
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,8 +80,6 @@ fun RecoveryScreen(nav: NavController) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
     val scope = rememberCoroutineScope()
-
-    val blockStore = remember(ctx) { BlockStoreUmkStore(ctx.applicationContext) }
 
     var mode by remember { mutableStateOf(RecoveryMode.Choose) }
     var cloudStatus by remember { mutableStateOf(CloudStatus.Unknown) }
@@ -100,18 +98,25 @@ fun RecoveryScreen(nav: NavController) {
     val currentUser by app.currentUser.collectAsState()
     val totpVm = remember(flagshipServer) { com.flagshipserver.app.viewmodels.RecoveryTotpViewModel(flagshipServer, { app.currentUser.value }) }
     LaunchedEffect(currentUser, recordReads) {
-        val u = currentUser ?: return@LaunchedEffect
-        record = runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, flagshipServer) }.getOrNull()
+        val u = currentUser
+        if (u == null) {
+            record = null
+            cloudStatus = CloudStatus.Unknown
+            totpVm.show(false)
+            return@LaunchedEffect
+        }
+        try {
+            record = com.flagshipserver.app.core.RecoveryStatusCache.state(u, flagshipServer)
+            cloudStatus = if (record == null) CloudStatus.NotConfigured else CloudStatus.Configured
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            record = null
+            cloudStatus = CloudStatus.Failed
+        }
         totpVm.show(record?.totpRequired == true)
     }
 
-    LaunchedEffect(Unit) {
-        cloudStatus = if (RecoveryProviderStore.isConfigured(ctx)) CloudStatus.Configured else try {
-            if (blockStore.fetch() == null) CloudStatus.NotConfigured else CloudStatus.Configured
-        } catch (_: Throwable) {
-            CloudStatus.Failed
-        }
-    }
     LaunchedEffect(screensClient) {
         while (true) {
             showReattachProgress = runCatching {

@@ -251,8 +251,8 @@ public struct Keystore {
             guard let combined = sealed.combined else {
                 throw KeystoreError.wrapFailed("no combined representation")
             }
-            try keychainWrite(account: account(KCKey.wrappedUmk), data: combined)
-            try keychainWrite(account: account(KCKey.ephemeralPub), data: ephemeral.publicKey.x963Representation)
+            try keychainWrite(account: account(KCKey.wrappedUmk), data: combined, sync: .deviceLocal)
+            try keychainWrite(account: account(KCKey.ephemeralPub), data: ephemeral.publicKey.x963Representation, sync: .deviceLocal)
             // Reset the IRK version state — fresh UMK → fresh v1 IRK.
             try setCurrentIrkVersion(1)
             try setPendingIrkRotationVersion(nil)
@@ -709,9 +709,7 @@ public struct Keystore {
     /// The admin root is a brand-new Ed25519 keypair, NOT derived from the UMK:
     /// the first device holds it ⇒ it is admin by default. Both secrets seal
     /// under keys derived from the ONE ECDH secret (distinct HKDF infos), so the
-    /// wrap costs no extra biometric. The UMK/ephemeral land `.cloudRoot`
-    /// (iCloud-synced identity); the admin root's three slots land `.deviceLocal`
-    /// (never synced — the authority root stays on admin devices only).
+    /// wrap costs no extra biometric. Both roots are stored in device-local Keychain slots.
     ///
     /// Returns the IRK (for the username claim + recipe signing) and the admin
     /// root's pubkey hex (published to `.com` at claim + pinned into the recipe
@@ -725,14 +723,14 @@ public struct Keystore {
         let wrapper = try await WrappingKeypair.createOrLoad(reason: reason)
         let ecdhBytes = try wrapper.ecdh(ephemeralPublic: ephemeral.publicKey)  // single biometric
         do {
-            // 1. UMK — sealed + persisted exactly as installUMK does (cloudRoot).
+            // 1. UMK — sealed + persisted exactly as installUMK does.
             let umkWrapKey = hkdf(from: ecdhBytes, info: "flagship/umk-wrap/v1")
             let umkSealed = try AES.GCM.seal(umkBytes, using: umkWrapKey)
             guard let umkCombined = umkSealed.combined else {
                 throw KeystoreError.wrapFailed("no combined representation")
             }
-            try keychainWrite(account: account(KCKey.wrappedUmk), data: umkCombined)
-            try keychainWrite(account: account(KCKey.ephemeralPub), data: ephemeral.publicKey.x963Representation)
+            try keychainWrite(account: account(KCKey.wrappedUmk), data: umkCombined, sync: .deviceLocal)
+            try keychainWrite(account: account(KCKey.ephemeralPub), data: ephemeral.publicKey.x963Representation, sync: .deviceLocal)
             try setCurrentIrkVersion(1)
             try setPendingIrkRotationVersion(nil)
 
@@ -950,9 +948,10 @@ public struct Keystore {
         serverId: String,
         reason: String
     ) async throws -> (irk: Curve25519.Signing.PrivateKey, bak: Curve25519.Signing.PrivateKey, adminRoot: Curve25519.Signing.PrivateKey?) {
+        let profile = activeProfileId
         guard
-            let wrappedUmk = keychainRead(account: account(KCKey.wrappedUmk)),
-            let umkEphRaw = keychainRead(account: account(KCKey.ephemeralPub))
+            let wrappedUmk = keychainRead(account: account(KCKey.wrappedUmk, profile: profile)),
+            let umkEphRaw = keychainRead(account: account(KCKey.ephemeralPub, profile: profile))
         else {
             throw KeystoreError.keyNotFound
         }
@@ -973,6 +972,7 @@ public struct Keystore {
         do {
             let plaintext = try AES.GCM.open(try AES.GCM.SealedBox(combined: wrappedUmk), using: umkKey)
             umk = SymmetricKey(data: plaintext)
+            localizeLegacyUMK(wrapped: wrappedUmk, ephemeral: umkEphRaw, profile: profile)
         } catch {
             throw KeystoreError.unwrapFailed(String(describing: error))
         }
@@ -1380,7 +1380,13 @@ public struct Keystore {
         let mine = found.filter { $0.key.hasPrefix("com.flagship.") && $0.key.hasSuffix(suffix) }
         for (acct, sync) in mine {
             guard let data = keychainRead(account: acct) else { continue }
-            try? keychainWrite(account: String(acct.dropLast(suffix.count)) + "." + n, data: data, sync: sync)
+            let base = String(acct.dropLast(suffix.count))
+            let targetSync: KeychainSyncClass = (base == KCKey.wrappedUmk || base == KCKey.ephemeralPub) ? .deviceLocal : sync
+            do {
+                try keychainWrite(account: base + "." + n, data: data, sync: targetSync)
+            } catch {
+                return
+            }
         }
         for acct in mine.keys { keychainDelete(account: acct) }
         PhoneCredentialStore.shared.moveChain(from: o, to: n)
@@ -1582,10 +1588,36 @@ public struct Keystore {
             let box = try AES.GCM.SealedBox(combined: wrapped)
             let plaintext = try AES.GCM.open(box, using: unwrapKey)
             let umk = SymmetricKey(data: plaintext)
+            localizeLegacyUMK(wrapped: wrapped, ephemeral: ephemeralPub.x963Representation, profile: profile)
             storeSessionUmk(umk, for: profile)
             return umk
         } catch {
             throw KeystoreError.unwrapFailed(String(describing: error))
+        }
+    }
+
+    /// Retire a legacy cloud copy only after the original device unwraps it and holds a complete local copy.
+    private static func localizeLegacyUMK(wrapped: Data, ephemeral: Data, profile: String) {
+        let slots = [
+            (account(KCKey.wrappedUmk, profile: profile), wrapped),
+            (account(KCKey.ephemeralPub, profile: profile), ephemeral),
+        ]
+        guard slots.allSatisfy({ keychainRead(account: $0.0, sync: .cloudRoot) == $0.1 }) else { return }
+        do {
+            for (name, bytes) in slots {
+                try keychainWrite(account: name, data: bytes, sync: .deviceLocal, preserveLegacy: true)
+            }
+        } catch {
+            return
+        }
+        for (name, bytes) in slots {
+            guard keychainRead(account: name, sync: .cloudRoot) == bytes else { continue }
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccount as String: name,
+                kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+            ]
+            SecItemDelete(query as CFDictionary)
         }
     }
 
@@ -1684,15 +1716,9 @@ public struct Keystore {
     }
 
     /// W8 — write a Keychain item under the iCloud-sync class indicated
-    /// by `sync`. `.cloudRoot` keys (the IRK / wrapped UMK / ephemeral
-    /// pubkey — anything that represents the CLOUD root identity) set
-    /// `kSecAttrSynchronizable=true` so iCloud Keychain replicates them
-    /// across the user's Apple-ID devices; restoring on a new iPad
-    /// pulls them through. `.deviceLocal` keys (per-device device-IRKs,
-    /// not yet shipped) set the flag to false so a restored device
-    /// MUST mint its own device key rather than cloning an existing
-    /// device's identity.
-    internal static func keychainWrite(account: String, data: Data, sync: KeychainSyncClass) throws {
+    /// by `sync`. The wrapped account root and its companion public key use
+    /// `.deviceLocal`, like the device credential and admin root.
+    internal static func keychainWrite(account: String, data: Data, sync: KeychainSyncClass, preserveLegacy: Bool = false) throws {
         // We must filter by Synchronizable to avoid stale ghost entries
         // from a prior class. Without Synchronizable, SecItemDelete only
         // matches non-synced items; an existing synced item under the
@@ -1702,7 +1728,7 @@ public struct Keystore {
             kSecAttrAccount as String: account
         ]
         baseQuery[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
-        SecItemDelete(baseQuery as CFDictionary)
+        if !preserveLegacy { SecItemDelete(baseQuery as CFDictionary) }
 
         var add: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -1720,6 +1746,7 @@ public struct Keystore {
         }
         let status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecSuccess { return }
+        if preserveLegacy, status == errSecDuplicateItem, keychainRead(account: account, sync: sync) == data { return }
         // Test bundles on the iOS Simulator (no app host) run without
         // the Keychain entitlement, so SecItemAdd returns -34018. Fall
         // back to a process-local in-memory store so unit tests can
@@ -1749,21 +1776,26 @@ public struct Keystore {
         InMemoryStore.shared.remove(account: account)
     }
 
-    fileprivate static func keychainRead(account: String) -> Data? {
-        // Read matches BOTH synced and non-synced items so a legacy
-        // device-local UMK can still be unlocked by code that now stores
-        // new writes under .cloudRoot. The first match wins.
+    fileprivate static func keychainRead(account: String, sync: KeychainSyncClass? = nil) -> Data? {
+        // Older profiles may still hold the wrapped key in the synchronized class.
+        let synchronizable: CFTypeRef
+        switch sync {
+        case .cloudRoot: synchronizable = kCFBooleanTrue
+        case .deviceLocal: synchronizable = kCFBooleanFalse
+        case nil: synchronizable = kSecAttrSynchronizableAny
+        }
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+            kSecAttrSynchronizable as String: synchronizable
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
         if status == errSecSuccess, let data = result as? Data { return data }
         // Fall back to the in-memory store (see keychainWrite for why).
+        if let sync, InMemoryStore.shared.syncClass(account: account) != sync { return nil }
         return InMemoryStore.shared.read(account: account)
     }
 }
@@ -1838,6 +1870,10 @@ public enum KeystoreTestSupport {
     public static func write(account: String, data: Data, sync: KeychainSyncClass) throws {
         try Keystore.keychainWrite(account: account, data: data, sync: sync)
     }
+    static func read(account: String) -> Data? {
+        Keystore.keychainRead(account: account)
+    }
+
     /// The sync class the in-memory fallback recorded for the last write
     /// to `account`. Nil before the first write.
     public static func lastWrittenSyncClass(account: String) -> KeychainSyncClass? {

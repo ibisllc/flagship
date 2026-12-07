@@ -12,6 +12,8 @@
 
 package com.flagshipserver.app.keystore
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.flagshipserver.app.api.MockFlagshipServerClient
 import com.flagshipserver.app.api.RecoveryEnvelopeRequest
 import com.flagshipserver.app.core.AcmeAccountKey
@@ -29,6 +31,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +40,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class CloudRecoveryEnrollmentTest {
+
+    @Before
+    fun attachKeystore() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("cloud-recovery-enrollment", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        Keystore.attachForTest(prefs)
+    }
 
     private val username = "demo1234"
     private val passphrase = "correct horse battery staple"

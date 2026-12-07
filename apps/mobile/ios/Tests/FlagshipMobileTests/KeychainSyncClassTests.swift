@@ -9,11 +9,7 @@ import CryptoKit
 /// in-memory store; that fallback records the sync class so this test
 /// can assert on it. The same code path on a real device sets
 /// `kSecAttrSynchronizable=true` for `.cloudRoot` and `false` for
-/// `.deviceLocal` — that's the security invariant the user
-/// (correctly) calls out: the cloud ROOT key syncs across the user's
-/// Apple-ID devices so iCloud-restore works; per-device DEVICE-IRKs
-/// (when we ship them) MUST NOT sync, or restoring to a new iPad
-/// clones an existing device's identity.
+/// `.deviceLocal`. Account and device keys use device-local Keychain storage.
 final class KeychainSyncClassTests: XCTestCase {
 
     override func setUp() async throws {
@@ -54,6 +50,43 @@ final class KeychainSyncClassTests: XCTestCase {
 
     func test_cloudRootAndDeviceLocal_areDistinct() {
         XCTAssertNotEqual(KeychainSyncClass.cloudRoot, KeychainSyncClass.deviceLocal)
+    }
+
+    func test_accountRootsAndReinstalledUMKStayOnThisDevice() async throws {
+        Keystore.setActiveProfile(nil)
+        Keystore.wipe()
+        defer { Keystore.wipe() }
+
+        _ = try await Keystore.openAccountRoots(reason: "test")
+        let wrappedSlots = ["com.flagship.umk.wrapped", "com.flagship.umk.ephemeralpub"]
+        for account in wrappedSlots {
+            XCTAssertEqual(KeystoreTestSupport.lastWrittenSyncClass(account: account), .deviceLocal)
+        }
+
+        try await Keystore.installUMK(SymmetricKey(size: .bits256), reason: "test")
+        for account in wrappedSlots {
+            XCTAssertEqual(KeystoreTestSupport.lastWrittenSyncClass(account: account), .deviceLocal)
+        }
+    }
+
+    func test_unwrappingLegacyUMKMigratesBothSlots() async throws {
+        Keystore.setActiveProfile(nil)
+        Keystore.wipe()
+        defer { Keystore.wipe() }
+
+        let initial = try await Keystore.openAccountRoots(reason: "test")
+        let wrappedSlots = ["com.flagship.umk.wrapped", "com.flagship.umk.ephemeralpub"]
+        for account in wrappedSlots {
+            let data = try XCTUnwrap(KeystoreTestSupport.read(account: account))
+            try KeystoreTestSupport.write(account: account, data: data, sync: .cloudRoot)
+        }
+
+        Keystore.clearSessionKeyCache()
+        let reopened = try await Keystore.deriveIRK(reason: "test")
+        XCTAssertEqual(reopened.publicKey.rawRepresentation, initial.irk.publicKey.rawRepresentation)
+        for account in wrappedSlots {
+            XCTAssertEqual(KeystoreTestSupport.lastWrittenSyncClass(account: account), .deviceLocal)
+        }
     }
 
     /// Slice D residual-risk #6 (device-admin-tier-spec §9) — the ADMIN MASTER

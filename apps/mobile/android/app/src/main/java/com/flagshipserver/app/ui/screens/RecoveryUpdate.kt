@@ -30,7 +30,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.flagshipserver.app.R
 import com.flagshipserver.app.api.FlagshipServerClient
 import com.flagshipserver.app.core.AppState
-import com.flagshipserver.app.core.ErrorLog
 import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
@@ -40,13 +39,11 @@ import com.flagshipserver.app.core.PasskeyCheckError
 import com.flagshipserver.app.core.RecoveryCodePrompt
 import com.flagshipserver.app.core.RecoveryUpdateOffer
 import com.flagshipserver.app.core.RecoveryUpdatePromptStore
-import com.flagshipserver.app.keystore.BlockStoreUmkStore
 import com.flagshipserver.app.keystore.CloudRecoveryEnrollment
 import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.keystore.KeystoreIrkAccess
 import com.flagshipserver.app.keystore.PasskeyCeremonyAdapter
 import com.flagshipserver.app.keystore.PasskeyRecoveryManager
-import com.flagshipserver.app.keystore.WrappedUmk
 import com.flagshipserver.app.ui.components.AlertDialog
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.TextButton
@@ -96,11 +93,6 @@ object CloudRecoverySetup {
                 adminRootSeed = Keystore.adminRootSeed(),
             )
         }
-        // Block Store lets a new device on the same Google account restore on its own; the escrow on
-        // `.com` is done, so a failure here doesn't fail the set-up.
-        runCatching {
-            BlockStoreUmkStore(ctx).save(WrappedUmk(credentialId = result.credentialId, wrappedUmkBase64 = result.wrappedUmk))
-        }.onFailure { ErrorLog.caught("cloud-recovery-blockstore", it, NetworkErrorHumanizer.errorCode(it)) }
         app.setHasCloudRecovery(true)
         // Never silent: an admin key this device holds but the record doesn't is shown with "Back up admin key".
         com.flagshipserver.app.core.AdminKeyBackupState.shared.setBackupMissing(username, Keystore.hasAdminRoot() && !result.adminRootEscrowed)

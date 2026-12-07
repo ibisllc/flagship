@@ -380,24 +380,6 @@ public final class QuantumSafetyViewModel {
         }
     }
 
-    /// Leaves strict for one server after the owner read and accepted what is lost.
-    public func turnOff(server fqdn: String) async -> Bool {
-        guard let row = servers.first(where: { $0.fqdn == fqdn }), let state = row.replayed?.state else { return false }
-        busy = true; defer { busy = false }
-        do {
-            let s = try await signer(reason: String(localized: "Turn off quantum-safe protection for \(row.name)"))
-            let pub = QSHex.hex([UInt8](s.edKey.publicKey.rawRepresentation))
-            try await signAndPost(QuantumSafety.compatibilityChange(account: user, scope: state.scope, from: state, loss: QuantumSafety.leavingStrictLoss,
-                                                                    peers: [fqdn], signerKind: s.kind, signerKeyId: pub, now: now()), s)
-            message = String(localized: "\(row.name) is back to compatibility. Turning strict on again later needs a fresh check of every device and your recovery.")
-            await load()
-            return true
-        } catch {
-            message = (error as? QuantumSafetyRefusal)?.sentence ?? String(localized: "Quantum-safe protection wasn't changed.")
-            return false
-        }
-    }
-
     static func sentence(for code: String) -> String {
         switch code {
         case "not-prepared": return String(localized: "The server isn't ready yet: every device, the server and your recovery need their post-quantum keys first.")

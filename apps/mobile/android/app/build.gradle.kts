@@ -356,9 +356,6 @@ dependencies {
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
 
-    // Block Store (for cloud-recovery wrapped UMK)
-    implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
-
     // CredentialManager (passkey-PRF cloud recovery)
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")

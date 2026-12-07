@@ -10,7 +10,6 @@ public struct QuantumSafetyScreen: View {
     @Bindable var viewModel: QuantumSafetyViewModel
     @State private var browserAnswer: [String: Bool] = [:]
     @State private var connectorBlocked: [String: [String: Bool]] = [:]
-    @State private var confirmLeave: String?
 
     public init(viewModel: QuantumSafetyViewModel) { self.viewModel = viewModel }
 
@@ -60,14 +59,6 @@ public struct QuantumSafetyScreen: View {
         .navigationTitle("Quantum-safe protection")
         .task { if viewModel.phase == .idle { await viewModel.load() } }
         .refreshable { await viewModel.load() }
-        .confirmationDialog("Turn off quantum-safe protection?", isPresented: Binding(get: { confirmLeave != nil }, set: { if !$0 { confirmLeave = nil } }), titleVisibility: .visible) {
-            Button("Turn off and accept these losses", role: .destructive) {
-                if let f = confirmLeave { Task { _ = await viewModel.turnOff(server: f) } }
-                confirmLeave = nil
-            }
-        } message: {
-            Text(QuantumSafety.leavingStrictLoss.map(QuantumSafety.lossText).joined(separator: "\n\n"))
-        }
     }
 
     @ViewBuilder
