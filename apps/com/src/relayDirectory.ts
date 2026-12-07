@@ -53,6 +53,7 @@ export const RELAY_ADMIN_PATH = "/api/admin/relays";
 export interface RelayDirectoryEnv extends RelayFeedEnv {
   FLAGSHIP_ADMIN_SECRET?: string;
   FLAGSHIP_CA_PRIV_HEX?: string;
+  FLAGSHIP_CA_MLDSA_SEED_HEX?: string;
   FLAGSHIP_CA_ISSUER?: string;
   SERVING_FEED?: ServingFeedNamespace;
 }

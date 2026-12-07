@@ -391,7 +391,9 @@ impl BlessingIssuer for Issuer {
             }
             Ok(
                 json!({"relayBlessing": self.0.bless(&req.relay_id, &req.relay_key),
-                "serviceBlessing": {"kind": "ServiceBlessing", "hubKeyPub": req.relay_key},
+                "serviceBlessing": {"kind": "ServiceBlessing", "version": 1, "hubKeyPub": req.relay_key},
+                "serviceBlessingV2": {"kind": "ServiceBlessing", "version": 2, "hubKeyPub": req.relay_key,
+                    "hubHost": req.services_apex, "issuedAt": req.issued_at, "expiresAt": req.issued_at + 60_000},
                 "meshKeys": self.0.mesh_keys(&req.relay_id)}),
             )
         })
@@ -1217,6 +1219,7 @@ async fn mesh_authenticates_a_hybrid_hello_against_its_signed_log() {
             .unwrap()
     };
 
+    assert!(w.node(IDS[0]).mesh.refresh_blessing().await);
     w.com.account(&account);
     w.com.append(log_entry("00".repeat(32)));
     synced(&w).await;
@@ -1239,7 +1242,14 @@ async fn mesh_authenticates_a_hybrid_hello_against_its_signed_log() {
     let classical = ack(send_hello(hello_json(&account, pod, &stk, &BoxOpts::default())).await);
     assert!(!classical.ok);
     assert_eq!(classical.reason.as_deref(), Some("hybrid-required"));
-    assert!(ack(send_hello(make_hello()).await).ok);
+    let accepted = ack(send_hello(make_hello()).await);
+    assert!(accepted.ok);
+    let certificate = accepted.service_blessing.unwrap();
+    assert_eq!(certificate["version"], 2);
+    assert_eq!(
+        certificate["hubKeyPub"],
+        accepted.relay_blessing.unwrap()["relayKey"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

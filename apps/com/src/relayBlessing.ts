@@ -10,17 +10,21 @@
  * 2026-11-01). It is answered only for an admitted, unretired relay under its current key (or its staged next key, which
  * the request then promotes), and never for the current key once its owner-set deadline has passed (forced rotation).
  */
-import { caKeypairFromEnv, type CaIssuer } from "@flagship/control-plane";
+import { caHybridFromEnv, caKeypairFromEnv, type CaIssuer } from "@flagship/control-plane";
 import {
   checkRelayBlessingRequest,
   relayTunnelHost,
+  SERVICE_BLESSING_DEFAULT_TTL_MS,
+  signHybridServiceBlessing,
   signRelayBlessing,
   signServiceBlessing,
+  type CaHybridSigner,
   type RelayBlessing,
   type RelayBlessingRequest,
 } from "@flagship/protocol";
 import { mintRelayDirectory, publishDirectory, relayRow, type RelayDirectoryEnv } from "./relayDirectory.js";
 import { meshKeysFor, currentMeshEpoch, FEED_CACHE, FEED_OBJECTS, feedPut, resealMeshKeys, rotateMeshEpoch, servicesApexOf } from "./relayFeed.js";
+import { workerCaKeysPq } from "./caTrustChainLoader.js";
 import { pokeServingFeed } from "./servingAuthority.js";
 
 export const RELAY_BLESSING_PATH = "/api/services/relay-blessing";
@@ -58,7 +62,7 @@ function randomHex(bytes: number): string {
 export async function handleRelayBlessing(
   request: Request,
   env: RelayDirectoryEnv,
-  deps: { now?: () => number; ca?: CaIssuer; waitUntil?: (p: Promise<unknown>) => void } = {},
+  deps: { now?: () => number; ca?: CaIssuer; caHybrid?: CaHybridSigner; waitUntil?: (p: Promise<unknown>) => void } = {},
 ): Promise<Response> {
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
   const db = env.DB;
@@ -124,6 +128,15 @@ export async function handleRelayBlessing(
   // Old boxes' observe-mode check reads a ServiceBlessing over the hub key: the relay key, for as long as the relay's.
   const serviceBlessing = signServiceBlessing({ hubKeyPub: row.relay_key, hubHost: apex, nonce: randomHex(16), issuedAt: now, expiresAt }, ca.keypair);
 
+  const hybridCa = deps.caHybrid ?? caHybridFromEnv(env, workerCaKeysPq());
+  const serviceBlessingV2 = hybridCa ? signHybridServiceBlessing({
+    hubKeyPub: row.relay_key,
+    hubHost: apex,
+    nonce: randomHex(16),
+    issuedAt: now,
+    expiresAt: now + SERVICE_BLESSING_DEFAULT_TTL_MS,
+  }, hybridCa) : null;
+
   let meshKeys: unknown = null;
   if (env.RELAY_MESH_KEY_SEED) {
     const epoch = await currentMeshEpoch(db);
@@ -148,5 +161,5 @@ export async function handleRelayBlessing(
   })().catch((e) => console.error(JSON.stringify({ event: "relay-directory-publish-failed", error: String(e) })));
   if (deps.waitUntil) deps.waitUntil(publish);
   else await publish;
-  return json({ relayBlessing, serviceBlessing, meshKeys });
+  return json({ relayBlessing, serviceBlessing, ...(serviceBlessingV2 ? { serviceBlessingV2 } : {}), meshKeys });
 }

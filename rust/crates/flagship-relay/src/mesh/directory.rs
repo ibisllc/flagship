@@ -106,15 +106,18 @@ impl Mesh {
         .abort_handle()
     }
 
-    /// No valid blessing, one a day old (`.com` renews every 24 h, §3.2 as amended), or one past half its life (a
-    /// 26 h blessing of chunk A's constants).
+    /// Retry if the hybrid service blessing is missing or expired, including after recovering the
+    /// relay blessing from a peer. Otherwise renew the relay blessing daily or at half its lifetime.
     fn blessing_due(&self) -> bool {
         let t = now();
         self.with_state(|s| {
             s.own.as_ref().is_none_or(|o| {
                 let b = &o.blessing.body;
                 let half = b.expires_at.saturating_sub(b.issued_at) / 2;
-                t.saturating_sub(b.issued_at) >= BLESSING_RENEW_MS.min(half)
+                !o.hybrid_service
+                    .as_ref()
+                    .is_some_and(|v| live_hybrid_service(v, t))
+                    || t.saturating_sub(b.issued_at) >= BLESSING_RENEW_MS.min(half)
             })
         })
         .unwrap_or(true)
@@ -155,9 +158,19 @@ impl Mesh {
             .get("serviceBlessing")
             .filter(|v| v.is_object())
             .cloned();
+        let hybrid_service = answer.get("serviceBlessingV2").filter(|v| {
+            v.get("kind").and_then(Value::as_str) == Some("ServiceBlessing")
+                && v.get("version").and_then(Value::as_u64) == Some(2)
+                && v.get("hubKeyPub").and_then(Value::as_str) == Some(self.0.relay_pub.as_str())
+                && v.get("hubHost").and_then(Value::as_str) == Some(self.0.cfg.apex.as_str())
+                && live_hybrid_service(v, now())
+        });
         self.with_state(|s| {
             if let Some(o) = s.own.as_mut() {
                 o.service = service;
+                if let Some(hybrid) = hybrid_service {
+                    o.hybrid_service = Some(hybrid.clone());
+                }
             }
         });
         self.0.parts.decrypt.adopt(&answer, &self.0.key);
@@ -196,10 +209,12 @@ impl Mesh {
                     .is_none_or(|o| b.body.issued_at > o.blessing.body.issued_at)
             {
                 let service = s.own.as_ref().and_then(|o| o.service.clone());
+                let hybrid_service = s.own.as_ref().and_then(|o| o.hybrid_service.clone());
                 s.own = Some(Own {
                     blessing: b.clone(),
                     raw: raw.clone(),
                     service,
+                    hybrid_service,
                 });
             }
         });
@@ -356,8 +371,40 @@ impl Mesh {
 /// ServiceBlessing (`hubKeyPub` = the relay key) keeps old boxes' observe-mode check passing (§13.1).
 impl BlessingSource for Mesh {
     fn trust_for(&self, nonce_hex: &str) -> Option<HelloAckTrust> {
+        self.service_trust(nonce_hex, false)
+    }
+
+    fn trust_for_hybrid(&self, nonce_hex: &str) -> Option<HelloAckTrust> {
+        self.service_trust(nonce_hex, true)
+    }
+}
+
+fn live_hybrid_service(blessing: &Value, time: u64) -> bool {
+    blessing
+        .get("issuedAt")
+        .and_then(Value::as_u64)
+        .is_some_and(|issued| issued <= time)
+        && blessing
+            .get("expiresAt")
+            .and_then(Value::as_u64)
+            .is_some_and(|expires| expires > time)
+}
+
+impl Mesh {
+    fn service_trust(&self, nonce_hex: &str, hybrid: bool) -> Option<HelloAckTrust> {
         let service = self
-            .with_state(|s| s.own.as_ref().map(|o| o.service.clone()))
+            .with_state(|s| {
+                s.own.as_ref().map(|o| {
+                    if hybrid {
+                        o.hybrid_service
+                            .as_ref()
+                            .filter(|v| live_hybrid_service(v, now()))
+                            .cloned()
+                    } else {
+                        o.service.clone()
+                    }
+                })
+            })
             .flatten()?;
         let nonce = decode_hex(nonce_hex)?;
         Some(HelloAckTrust {

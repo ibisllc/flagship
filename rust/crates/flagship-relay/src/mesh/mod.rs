@@ -159,6 +159,7 @@ pub(crate) struct Own {
     pub blessing: RelayBlessing,
     pub raw: Value,
     pub service: Option<Value>,
+    pub hybrid_service: Option<Value>,
 }
 
 /// One box tunnel on this relay, as the mesh sees it.

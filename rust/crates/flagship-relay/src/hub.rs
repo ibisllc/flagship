@@ -41,6 +41,10 @@ pub type SharedRegistry = Arc<Mutex<Registry<Arc<Tunnel>>>>;
 /// Supplies the relay blessing and signs the box's HELLO nonce with the blessed key.
 pub trait BlessingSource: Send + Sync + 'static {
     fn trust_for(&self, nonce_hex: &str) -> Option<HelloAckTrust>;
+
+    fn trust_for_hybrid(&self, nonce_hex: &str) -> Option<HelloAckTrust> {
+        self.trust_for(nonce_hex)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -908,12 +912,14 @@ impl Session {
     }
 
     /// The HELLO_ACK trust: the blessing source's, plus the mesh fields for a `mesh-v1` box (relay-mesh.md §9.1).
-    fn trust(&self, nonce_hex: &str, mesh_v1: bool) -> Option<HelloAckTrust> {
-        let mut trust = self
-            .ctx
-            .blessing
-            .as_ref()
-            .and_then(|b| b.trust_for(nonce_hex));
+    fn trust(&self, nonce_hex: &str, mesh_v1: bool, hybrid_hello: bool) -> Option<HelloAckTrust> {
+        let mut trust = self.ctx.blessing.as_ref().and_then(|b| {
+            if hybrid_hello {
+                b.trust_for_hybrid(nonce_hex)
+            } else {
+                b.trust_for(nonce_hex)
+            }
+        });
         if mesh_v1
             && let Some((id, blessing)) = self
                 .ctx
@@ -1162,7 +1168,7 @@ impl Session {
             .outbound
             .as_ref()
             .map(|r| r.session(&pc, Arc::new(TunnelSink(self.tunnel.clone()))));
-        let trust = self.trust(&h.nonce_hex, negotiated.mesh);
+        let trust = self.trust(&h.nonce_hex, negotiated.mesh, h.v3.is_some());
         self.ack(true, None, trust.as_ref(), &caps);
         self.register(&pc, &canonicals);
         if let Some(m) = &self.ctx.mesh {
@@ -1249,7 +1255,7 @@ impl Session {
         if negotiated.mesh {
             caps.push(frame::CAPABILITY_MESH_V1);
         }
-        let trust = self.trust(&h.nonce_hex, negotiated.mesh);
+        let trust = self.trust(&h.nonce_hex, negotiated.mesh, h.v3.is_some());
         self.ack(true, None, trust.as_ref(), &caps);
         self.register(pc, &canonicals);
         Step::Continue

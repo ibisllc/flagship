@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
-import { decodeFrame, encodeFrame, FRAME_HELLO, FRAME_HELLO_ACK, parseHelloAck } from "@flagship/tunnel-protocol";
+import { decodeFrame, encodeFrame, FRAME_HELLO, FRAME_HELLO_ACK, parseHelloAck, type ParsedHelloAck } from "@flagship/tunnel-protocol";
 import {
   ed,
   hybridSign,
@@ -13,7 +13,9 @@ import {
   signTunnelHelloV2,
   signTunnelHelloV3,
   tunnelBindingDigestHex,
+  type HybridServiceBlessing,
   type Keypair,
+  type ServiceBlessing,
   type PqKeyBindingWire,
 } from "@flagship/protocol";
 import { TunnelRegistry } from "../src/tunnel/registry.js";
@@ -76,15 +78,15 @@ async function start(opts: TunnelHubOptions) {
   return { registry, port: (app.server.address() as AddressInfo).port };
 }
 
-async function hello(port: number, payload: Uint8Array): Promise<{ ok: boolean; reason?: string }> {
+async function hello(port: number, payload: Uint8Array): Promise<ParsedHelloAck> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/tunnel`);
   sockets.push(ws);
-  const ack = new Promise<{ ok: boolean; reason?: string }>((resolve) => {
+  const ack = new Promise<ParsedHelloAck>((resolve) => {
     ws.on("message", (raw: Buffer) => {
       const r = decodeFrame(new Uint8Array(raw), { drainNotice: true });
       if (r.kind === "ok" && r.frame.type === FRAME_HELLO_ACK) {
         const a = parseHelloAck(r.frame.payload);
-        resolve({ ok: !!a?.ok, ...(a?.reason ? { reason: a.reason } : {}) });
+        resolve(a ?? { ok: false });
       }
     });
   });
@@ -114,6 +116,20 @@ describe("tunnel hub: the hybrid hello (pq-suites.md §36)", () => {
     const { port, registry } = await start(lookups(DIGEST));
     expect((await hello(port, v3())).ok).toBe(true);
     expect(registry.findBySni(HOME)).toBeDefined();
+  });
+
+  it("attaches only the hybrid service blessing to a hybrid HELLO when the relay has one", async () => {
+    const legacy = { kind: "ServiceBlessing", version: 1 } as ServiceBlessing;
+    const hybrid = { kind: "ServiceBlessing", version: 2 } as HybridServiceBlessing;
+    const { port } = await start({
+      ...lookups(DIGEST),
+      blessingSource: {
+        currentBlessing: () => legacy,
+        currentHybridBlessing: () => hybrid,
+        signNonce: (nonce) => hex(ed.sign(nonce, fill(8))),
+      },
+    });
+    expect(await hello(port, v3())).toMatchObject({ ok: true, serviceBlessing: hybrid });
   });
 
   it("refuses a hello with no binding on file", async () => {

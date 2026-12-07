@@ -95,6 +95,7 @@ const MAX_OFFERED_CAPABILITIES = 16;
  */
 export interface RelayBlessingSource {
   currentBlessing(): import("@flagship/protocol").ServiceBlessing | null;
+  currentHybridBlessing?(): import("@flagship/protocol").HybridServiceBlessing | null;
   /** lower-hex Ed25519 signature over `nonce`, signed with the blessed key. */
   signNonce(nonce: Uint8Array): string;
 }
@@ -459,10 +460,10 @@ function attachTunnel(
    * (OBSERVE-safe — the box keeps relaying). The hubSig is over the SAME
    * nonce bytes the box signed in its HELLO, defeating blessing replay.
    */
-  const buildTrust = (nonce: Uint8Array): HelloAckTrust | undefined => {
+  const buildTrust = (nonce: Uint8Array, hybridHello: boolean): HelloAckTrust | undefined => {
     const src = opts.blessingSource;
     if (!src) return undefined;
-    const blessing = src.currentBlessing();
+    const blessing = hybridHello && src.currentHybridBlessing ? src.currentHybridBlessing() : src.currentBlessing();
     // Mesh: `hubSig` is made with the RelayBlessing's key, so a mesh box can verify it even without a v1 blessing.
     const mesh = meshNegotiated ? opts.mesh?.ackFields() ?? null : null;
     if (!blessing && !mesh) return undefined;
@@ -695,7 +696,7 @@ function attachTunnel(
       registered = tunnel;
       outbound = opts.outboundRelay?.session(tunnel.podCanonical, send) ?? null;
       lastHelloIssuedAt = helloOk.issuedAt;
-      send(helloAckFrame(true, undefined, buildTrust(helloOk.nonce), ackCapabilities()));
+      send(helloAckFrame(true, undefined, buildTrust(helloOk.nonce, helloOk.v3 !== undefined), ackCapabilities()));
       if (hub.draining && boxOffersDrain) send(drainNoticeFrame(0));
       if (opts.mesh) {
         meshSession = opts.mesh.boxUp({
@@ -775,7 +776,7 @@ function attachTunnel(
       const canonicals = built.canonicals;
       const reg = registry.register({ tunnel: registered, canonicals });
       lastHelloIssuedAt = helloOk.issuedAt;
-      send(helloAckFrame(true, undefined, buildTrust(helloOk.nonce), ackCapabilities()));
+      send(helloAckFrame(true, undefined, buildTrust(helloOk.nonce, helloOk.v3 !== undefined), ackCapabilities()));
       for (const key of reg.affectedSets) broadcastSnapshot(registry, key);
       if (canonicals.length === 0) armIdleClose();
       else cancelIdleClose();

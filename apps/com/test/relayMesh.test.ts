@@ -4,6 +4,7 @@
  * and rotation, the CA-signed directory and its versions, the proof-of-key blessing, the backfill, the outage rule's
  * inputs and the endpoints' `relays`. D1 is the real schema over sqlite; R2 is a map.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { D1Storage, type D1Database } from "@flagship/storage";
 import {
@@ -24,9 +25,11 @@ import {
   servingDecision,
   signServingRecord,
   tunnelBindingDigestHex,
+  verifyHybridServiceBlessing,
   verifyRelayBlessing,
   verifyRelayDirectory,
   verifyRelayLogHead,
+  type CaHybridSigner,
   type RelayBlessing,
   type RelayDirectory,
   type RelayLogState,
@@ -648,13 +651,13 @@ function blessingRequest(key: Uint8Array, relayId: string, issuedAt: number, o: 
   const r = { relayId, relayKey: hex(ed.getPublicKey(key)), servicesApex: o.apex ?? APEX, issuedAt };
   return { ...r, signature: hex(ed.sign(canonicalRelayBlessingRequest(r), o.signWith ?? key)) };
 }
-async function bless(w: World, body: unknown) {
+async function bless(w: World, body: unknown, caHybrid?: CaHybridSigner) {
   const r = await handleRelayBlessing(
     new Request("https://flagshipserver.com/api/services/relay-blessing", { method: "POST", body: JSON.stringify(body) }),
     w.env,
-    { now: w.now },
+    { now: w.now, ...(caHybrid ? { caHybrid } : {}) },
   );
-  return { status: r.status, body: (await r.json()) as { relayBlessing?: RelayBlessing; serviceBlessing?: { hubKeyPub: string; expiresAt: number }; meshKeys?: RelayMeshKeys; code?: string } };
+  return { status: r.status, body: (await r.json()) as { serviceBlessingV2?: unknown; relayBlessing?: RelayBlessing; serviceBlessing?: { hubKeyPub: string; expiresAt: number }; meshKeys?: RelayMeshKeys; code?: string } };
 }
 
 describe("POST /api/services/relay-blessing (proof of key)", () => {
@@ -673,6 +676,30 @@ describe("POST /api/services/relay-blessing (proof of key)", () => {
       expect(keys.ok).toBe(true);
       // Peers can hand a restarted relay its blessing back: the directory file carries it.
       expect(w.bucket.json<{ blessings: RelayBlessing[] }>("v1/directory.json").blessings).toEqual([b]);
+    } finally {
+      w.close();
+    }
+  });
+
+  it("issues a hybrid service blessing to the authenticated relay using its admitted key", async () => {
+    const w = await setup();
+    try {
+      const vector = JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+      const { now } = JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/feature-rights/vectors.json", import.meta.url), "utf8"));
+      w.tick(now - w.now());
+      await admit(w, "iad1", RELAY_A);
+      const signer = {
+        edSeed: new Uint8Array(Buffer.from(vector.caEd25519SeedHex, "hex")),
+        mldsaSeed: new Uint8Array(Buffer.from(vector.caMldsaSeedHex, "hex")),
+        caPq: vector.caPq,
+      };
+      const r = await bless(w, blessingRequest(RELAY_A, "iad1", now), signer);
+      expect(r.status).toBe(200);
+      expect(r.body.serviceBlessingV2).toMatchObject({ version: 2, hubKeyPub: hex(ed.getPublicKey(RELAY_A)), hubHost: APEX });
+      expect(verifyHybridServiceBlessing(r.body.serviceBlessingV2, { authorizedCaKeys: () => [vector.caEd25519PubHex] }, now, {
+        holderBindings: [vector.holderBinding], pinnedMandateHash: "cd".repeat(32), pin: vector.pin,
+      })).toEqual({ ok: true });
+      expect((await bless(w, blessingRequest(RELAY_A, "iad1", now, { signWith: RELAY_B }), signer)).body.serviceBlessingV2).toBeUndefined();
     } finally {
       w.close();
     }
