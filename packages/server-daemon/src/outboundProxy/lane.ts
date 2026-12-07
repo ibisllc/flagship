@@ -213,9 +213,12 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
     if (!signed) return "refused";
     if (held && signed.proxy.issuedAt <= held.signed.proxy.issuedAt) return "none";
     const p = signed.proxy;
-    if (p.kind !== "none" && deps.plan?.state() === "free" && (await deps.plan.refresh().catch(() => "unknown")) === "free") {
-      deps.note("server.proxy.lane-refused", "An outbound proxy is part of Pro; the server can still turn this one off.", { ok: false });
-      return "refused";
+    if (p.kind !== "none" && deps.plan?.state() !== "pro") {
+      const fresh = await deps.plan?.refresh().catch(() => "unknown");
+      if (fresh === "free") {
+        deps.note("server.proxy.lane-refused", "An outbound proxy is part of Pro; the server can still turn this one off.", { ok: false });
+      }
+      if (fresh !== "pro") return "refused";
     }
     let credentials = undefined as StoredOutboundProxy["credentials"];
     if (p.kind !== "none" && p.auth) {
@@ -237,6 +240,7 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
         return "refused";
       }
     }
+    if (p.kind !== "none" && deps.plan?.state() !== "pro") return "refused";
     await deps.store.save(next);
     await deps.activate(next);
     deps.note("server.proxy.changed", p.kind === "none" ? "The outbound proxy was turned off from the app." : "The outbound proxy was changed from the app.", { ok: true });

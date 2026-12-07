@@ -40,7 +40,7 @@ export interface OutboundProxyHttpDeps {
   probeTarget: () => { host: string; port: number };
   /** Switch the box to the saved setting (connector, tunnel, bridge). */
   activate: (stored: StoredOutboundProxy) => void | Promise<void>;
-  /** The account's plan as the box can prove it (accessScope.ts PlanCheck); absent = unknown. */
+  /** The box’s verified outbound-proxy entitlement. */
   plan?: PlanGate;
   now?: () => number;
   /** How long to wait after answering before switching, so the answer leaves on the old path. */
@@ -57,10 +57,15 @@ export interface PlanGate {
   refresh(): Promise<"pro" | "free" | "unknown">;
 }
 
-/** A proxy is part of Pro. Only a verified "free" refuses: until the box holds a CA-signed
- *  attestation it doesn't, because a new box must reach `.com` through its proxy to learn its plan. */
+/** A new proxy setting requires a fresh signed right. A saved setting stays usable during boot. */
 export function proxyAvailable(plan: PlanGate | undefined): boolean {
-  return plan?.state() !== "free";
+  return plan?.state() === "pro";
+}
+
+function proxyPlanRefusal(state: "free" | "unknown" | undefined): HttpResponse {
+  return state === "free"
+    ? jres(403, { code: "pro-required", error: "An outbound proxy is part of Pro. You can still turn this one off." })
+    : jres(503, { code: "rights-unavailable" });
 }
 
 export function outboundProxySummary(
@@ -104,11 +109,8 @@ export function buildOutboundProxyHttp(deps: OutboundProxyHttpDeps) {
       return jres(403, { error: "This change is too old. Try again." });
     }
     if (p.kind !== "none" && !proxyAvailable(deps.plan)) {
-      // The attestation may be hours old and the owner may have just bought Pro: ask once more.
-      const fresh = await deps.plan!.refresh().catch(() => "unknown" as const);
-      if (fresh === "free") {
-        return jres(403, { code: "pro-required", error: "An outbound proxy is part of Pro. You can still turn this one off." });
-      }
+      const fresh = await deps.plan?.refresh().catch(() => "unknown" as const);
+      if (fresh !== "pro") return proxyPlanRefusal(fresh);
     }
     const held = deps.store.current();
     if (held && p.issuedAt <= held.signed.proxy.issuedAt) {
@@ -138,9 +140,8 @@ export function buildOutboundProxyHttp(deps: OutboundProxyHttpDeps) {
       if (why) return jres(422, { error: why });
     }
     // Recheck the signed rights right before applying: the probe takes time, and a refresh may have landed meanwhile.
-    if (p.kind !== "none" && !proxyAvailable(deps.plan)) {
-      return jres(403, { code: "pro-required", error: "An outbound proxy is part of Pro. You can still turn this one off." });
-    }
+    const currentRight = deps.plan?.state();
+    if (p.kind !== "none" && currentRight !== "pro") return proxyPlanRefusal(currentRight);
     try {
       await deps.store.save(next);
     } catch (e) {

@@ -495,24 +495,18 @@ describe("PlanCheck", () => {
 });
 
 describe("separate lists per server from the signed rights (signedListPlan)", () => {
-  it("a known signed right decides; unknown falls back to the v1 plan; refresh asks both", async () => {
+  it("requires signed rights and distinguishes a verified refusal from an unknown right", async () => {
     let flag: boolean | null = null;
-    let v1: "pro" | "free" | "unknown" = "free";
     const asked: string[] = [];
-    const plan = signedListPlan(
-      () => ({ flag: () => flag, refreshSoon: async () => void asked.push("rights") }),
-      { state: () => v1, refreshSoon: async () => (asked.push("v1"), v1) } as never,
-    );
-    expect(plan.state()).toBe("free");
+    const plan = signedListPlan(() => ({ flag: () => flag, refreshSoon: async () => void asked.push("rights") }));
+    expect(plan.state()).toBe("unknown");
     flag = true;
     expect(plan.state()).toBe("pro");
     flag = false;
-    v1 = "pro";
     expect(plan.state()).toBe("free");
     flag = null;
-    v1 = "unknown";
     expect(await plan.refreshSoon(0)).toBe("unknown");
-    expect(asked).toEqual(["rights", "v1"]);
-    expect(signedListPlan(() => null, { state: () => "pro", refreshSoon: async () => "pro" } as never).state()).toBe("pro");
+    expect(asked).toEqual(["rights"]);
+    expect(signedListPlan(() => null).state()).toBe("unknown");
   });
 });

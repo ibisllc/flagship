@@ -442,18 +442,14 @@ why it doesn't launch now. Per AGENTS.md, Pro features branch off
 - **How Pro is enforced.** The plan is the account's effective tier
   (`effectiveTierOf`: `free`, `hobby` = Pro, `maker` = Pro Max; a lapsed
   subscription counts as Free).
-  - **The box (0.4):** the CA-signed `flagship/plan-attestation/v1` the box
-    already fetches and verifies for separate access lists (`PlanCheck`,
-    `accessScope.ts`; voucher spends are what extend it). Only a verified
-    `free` refuses a new or changed proxy (`403 pro-required`, "An outbound
-    proxy is part of Pro. You can still turn this one off."), and the box
-    first fetches a fresh attestation once, so a plan bought a minute ago
-    counts. The summary reports `available: false` while it holds `free`.
-    Turning a proxy off always works. A proxy already set stays on when a
-    plan lapses: dropping it would expose the box's address without the owner
-    asking. With no attestation (or an expired one) the box refuses nothing,
-    because a new box needs its proxy to reach `.com` at all. The unsigned
-    `tier` in the daemon-status reply is no longer read for this.
+  - **The box (0.5):** a new or changed proxy requires the CA-signed
+    `outbound-proxy` feature right. The box refreshes before refusing.
+    A verified Free plan returns `403 pro-required`. Missing or expired
+    rights leave the change pending and a direct request returns
+    `503 rights-unavailable`. The summary reports whether the current
+    right permits changes. Turning a proxy off remains available. A saved
+    proxy stays on when rights lapse so the box keeps its established
+    network path and can reach the issuer for renewed rights.
   - **The create flow (all three apps):** the order is signed into the
     recipe on the phone and never passes `.com`, so nothing server-side can
     stop it. The apps read the plan from `GET /api/users/:u/allowance` (account
