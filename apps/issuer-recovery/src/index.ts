@@ -28,6 +28,12 @@ export class RecoveryJournal extends DurableObject<Env> {
       },
     });
   }
+  async inspectHead(): Promise<{ sequence: number; digest: string }> {
+    return this.#journal.inspectHead();
+  }
+  async currentHead(nonce: string) {
+    return this.#journal.currentHead(nonce);
+  }
   async activate(deployment: IssuerDeployment): Promise<boolean> {
     return this.#journal.activate(deployment);
   }
@@ -38,6 +44,9 @@ export class RecoveryJournal extends DurableObject<Env> {
 
 /** Bind only the protected issuer to this entrypoint. Public fetch never dispatches journal operations. */
 export class AppendOnlyJournal extends WorkerEntrypoint<Env> {
+  async currentHead(nonce: string) {
+    return this.env.JOURNAL.getByName("issuer-global-v1").currentHead(nonce);
+  }
   async append(record: IssuerRecoveryRecord, proof: IssuerJournalAppendProof): Promise<boolean> {
     return this.env.JOURNAL.getByName("issuer-global-v1").append(record, proof);
   }
@@ -45,6 +54,9 @@ export class AppendOnlyJournal extends WorkerEntrypoint<Env> {
 
 /** Give this binding only to the deployment/recovery coordinator. Every activation still needs an offline-root signature. */
 export class JournalDeployment extends WorkerEntrypoint<Env> {
+  async inspectHead() {
+    return this.env.JOURNAL.getByName("issuer-global-v1").inspectHead();
+  }
   async activate(deployment: IssuerDeployment): Promise<boolean> {
     return this.env.JOURNAL.getByName("issuer-global-v1").activate(deployment);
   }

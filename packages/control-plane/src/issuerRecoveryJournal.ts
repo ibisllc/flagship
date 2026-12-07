@@ -1,4 +1,4 @@
-import { verifyIssuerDeployment, verifyIssuerJournalAppend, type EntitlementTrust, type IssuerDeployment, type IssuerJournalAppendProof } from "@flagship/protocol";
+import { entitlementKeyId, verifyIssuerDeployment, verifyIssuerJournalAppend, type EntitlementTrust, type IssuerDeployment, type IssuerJournalAppendProof } from "@flagship/protocol";
 import { issuerRecoveryDigest, type IssuerRecoveryRecord, type IssuerSqlite } from "./orgAdmissionSqlite.js";
 
 /** Hosted behind independent append-only authorization; this class exposes no rewrite or deletion operation. */
@@ -19,6 +19,14 @@ export class SqliteIssuerRecoveryJournal {
       return true;
     });
   }
+}
+
+export interface IssuerRecoveryHead {
+  nonce: string;
+  sequence: number;
+  digest: string;
+  epoch: number;
+  deploymentKeyId: string;
 }
 
 /** All production append paths go through this wrapper, in addition to private service-binding authorization. */
@@ -42,6 +50,16 @@ export class FencedIssuerRecoveryJournal {
       this.deps.sql.exec("INSERT INTO recovery_deployment (singleton, epoch, certificate) VALUES (1, ?, ?) ON CONFLICT(singleton) DO UPDATE SET epoch = excluded.epoch, certificate = excluded.certificate", deployment.epoch, JSON.stringify(deployment));
       return true;
     });
+  }
+  inspectHead(): { sequence: number; digest: string } {
+    const head = this.deps.sql.exec<{ sequence: number; digest: string }>("SELECT sequence, digest FROM recovery_records ORDER BY sequence DESC LIMIT 1").toArray()[0];
+    return head ?? { sequence: 0, digest: "0".repeat(64) };
+  }
+  currentHead(nonce: string): IssuerRecoveryHead | null {
+    if (typeof nonce !== "string" || !/^[0-9a-f]{64}$/.test(nonce)) return null;
+    const deployment = this.current();
+    if (!deployment || !verifyIssuerDeployment(deployment, this.deps.trust())) return null;
+    return { nonce, ...this.inspectHead(), epoch: deployment.epoch, deploymentKeyId: entitlementKeyId(deployment.deploymentPub) };
   }
   private current(): IssuerDeployment | null {
     const row = this.deps.sql.exec<{ certificate: string }>("SELECT certificate FROM recovery_deployment WHERE singleton = 1").toArray()[0];

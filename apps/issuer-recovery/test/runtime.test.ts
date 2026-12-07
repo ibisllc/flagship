@@ -10,6 +10,7 @@ import { issuerRecoveryDigest } from "../../../packages/control-plane/src/orgAdm
 const caller = `export default { async fetch(request, env) {
   if (!env.JOURNAL) return new Response(null, {status: 403});
   const body = await request.json();
+  if (new URL(request.url).pathname === "/head") return Response.json(await env.JOURNAL.currentHead(body.nonce));
   return Response.json(await env.JOURNAL.append(body.record, body.proof));
 }}`;
 
@@ -37,18 +38,23 @@ describe("issuer recovery Worker in workerd", () => {
     const first = make(1, "0".repeat(64), "synthetic first transaction");
     let epoch = 1, key = oldKey;
     const append = async (record: typeof first) => (await mf.dispatchFetch("http://issuer/append", { method: "POST", body: JSON.stringify({ record, proof: signIssuerJournalAppend(record, epoch, key.secretKey) }) })).json();
+    const head = async (nonce: string) => (await mf.dispatchFetch("http://issuer/head", { method: "POST", body: JSON.stringify({ nonce }) })).json();
     const activate = async (cert: ReturnType<typeof certificate>) => (await (await mf.getWorker("operator")).fetch("http://operator/activate", {method: "POST", body: JSON.stringify(cert)})).json();
     try {
       expect((await (await mf.getWorker("journal")).fetch("http://journal/append", { method: "POST", body: JSON.stringify(first) })).status).toBe(404);
       expect((await (await mf.getWorker("serving")).fetch("http://serving/append", { method: "POST", body: JSON.stringify(first) })).status).toBe(403);
       expect(await append(first)).toBe(false);
+      expect(await head("aa".repeat(32))).toBeNull();
       expect(await activate(certificate(1, oldKey.publicKey, 0, "0".repeat(64)))).toBe(true);
+      expect(await head("aa".repeat(32))).toMatchObject({ nonce: "aa".repeat(32), epoch: 1, sequence: 0 });
+      expect(await head("invalid nonce")).toBeNull();
       expect(await append(first)).toBe(true);
       expect(await append(first)).toBe(true);
       expect(await append(make(3, first.digest, "gap"))).toBe(false);
       expect(await activate(certificate(2, newKey.publicKey, 0, "0".repeat(64)))).toBe(false);
       expect(await activate(certificate(2, newKey.publicKey, 1, first.digest))).toBe(true);
       expect(await append(first)).toBe(false);
+      expect(await head("bb".repeat(32))).toMatchObject({ nonce: "bb".repeat(32), epoch: 2, sequence: 1, digest: first.digest });
       epoch = 2;
       expect(await append(first)).toBe(false);
       key = newKey;
