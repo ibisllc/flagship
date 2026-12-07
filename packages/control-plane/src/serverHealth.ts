@@ -1,4 +1,4 @@
-import { canonicalBoxHealthReport, ed, strictInForce, TAG_BOX_HEALTH, verifyBootPq, verifyPqKeyBinding, type VerifiedPqKeyBinding } from "@flagship/protocol";
+import { isTunnelFailureCode, type TunnelFailureCode, canonicalBoxHealthReport, ed, strictInForce, TAG_BOX_HEALTH, verifyBootPq, verifyPqKeyBinding, type VerifiedPqKeyBinding } from "@flagship/protocol";
 import type { AuthCodeStorage, DaemonStatusStorage, PqTrustStorage, ServerBootKeyStorage, ServerHealthStorage, ServerStorage } from "@flagship/storage";
 import { currentBootKeyBinding } from "./bootKeys.js";
 import { MIN_BOX_LEVEL, parseBoxLevel } from "./boxUpdateRequired.js";
@@ -27,6 +27,7 @@ export interface BoxHealthReport {
   daemon: { state: DaemonUnitState; restarts: number; lastExit: number };
   /** The daemon holds a connection to the relay. */
   tunnel: boolean;
+  tunnelFailure?: TunnelFailureCode;
   diskUsedPct: number;
 }
 
@@ -62,6 +63,7 @@ export function parseBoxHealthReport(raw: string): BoxHealthReport | null {
     !count(d.restarts) ||
     typeof d.lastExit !== "number" || !Number.isInteger(d.lastExit) ||
     typeof r.tunnel !== "boolean" ||
+    (r.tunnelFailure !== undefined && !isTunnelFailureCode(r.tunnelFailure)) ||
     !count(r.diskUsedPct, 100)
   ) {
     return null;
@@ -77,6 +79,7 @@ export function parseBoxHealthReport(raw: string): BoxHealthReport | null {
     oomKills: r.oomKills,
     daemon: { state: d.state as DaemonUnitState, restarts: d.restarts, lastExit: d.lastExit },
     tunnel: r.tunnel,
+    ...(isTunnelFailureCode(r.tunnelFailure) ? { tunnelFailure: r.tunnelFailure } : {}),
     diskUsedPct: r.diskUsedPct,
   };
 }

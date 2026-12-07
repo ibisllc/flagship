@@ -106,6 +106,19 @@ describe("box health reporter", () => {
     expect(script).toContain("{report:$r, signature:$s}");
   });
 
+  it("includes only an allowlisted tunnel failure in the signed report", () => {
+    const dir = mkdtempSync(join(tmpdir(), "health-tunnel-"));
+    try {
+      const path = join(dir, "failure");
+      const script = buildHealthReportScript({ ...ARGS, tunnelFailurePath: path });
+      const block = script.slice(script.indexOf("tunnel_failure="), script.indexOf("at=$(("));
+      for (const [value, expected] of [["tls", ',"tunnelFailure":"tls"'], ["private arbitrary error", ""], ["tls\nprivate", ""]]) {
+        writeFileSync(path, value!);
+        expect(execFileSync("bash", ["-c", block + `\nprintf '%s' "$failure_field"`], { encoding: "utf8" })).toBe(expected);
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("writes exactly the bytes .com verifies (the script's own printf, under bash)", () => {
     const script = buildHealthReportScript({ ...ARGS, keyPath: "/boot/identity.pem" });
     const line = script.split("\n").find((l) => l.startsWith("printf '%s|%s'"))!;

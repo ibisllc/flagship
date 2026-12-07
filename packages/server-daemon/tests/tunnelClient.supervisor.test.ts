@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import {
+  tunnelFailureCode,
   startTunnelClient,
   superviseTunnelClient,
   type SupervisorOptions,
@@ -624,5 +625,14 @@ describe("superviseTunnelClient — options reach every inner client", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(handles[0]!.receivedOpts.mailboxAnnouncements).toBe(mailboxAnnouncements);
     expect(handles[0]!.receivedOpts.onMail).toBe(onMail);
+  });
+});
+
+describe("tunnel failure privacy", () => {
+  it("reduces errors to fixed codes without exposing peer-controlled text", () => {
+    expect(tunnelFailureCode({ code: "ECONNRESET", message: "private synthetic address" })).toBe("transport");
+    expect(tunnelFailureCode({ code: "ERR_TLS_CERT_ALTNAME_INVALID" })).toBe("tls");
+    expect(tunnelFailureCode(new Error("hybrid hello refused: synthetic untrusted details"))).toBe("hello-binding");
+    expect(tunnelFailureCode(new Error("private arbitrary message"))).toBe("unknown");
   });
 });

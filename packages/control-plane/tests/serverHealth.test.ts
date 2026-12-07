@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bootKeyBindingToWire, canonicalBoxHealthReport, canonicalPqKeyBinding, ed, hybridSealKeygen, hybridSigKeygen, hybridSign, signBootKeyBinding, signBootKeyBindingV3, signPqKeyBinding, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { parseBoxHealthReport } from "../src/serverHealth.js";
 import { handlePutBootKey } from "../src/bootKeys.js";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleGetUserPods, handlePostServerHealth } from "../src/index.js";
@@ -28,6 +29,10 @@ async function setup() {
 }
 
 describe("box health reports", () => {
+  it("retains fixed tunnel failure codes and refuses arbitrary error text", () => {
+    expect(parseBoxHealthReport(report({ tunnelFailure: "tls" }))?.tunnelFailure).toBe("tls");
+    expect(parseBoxHealthReport(report({ tunnelFailure: "untrusted peer text" }))).toBeNull();
+  });
   it("stores a report signed by the box and relays it on /pods", async () => {
     const { storage, deps } = await setup();
     const r = report();

@@ -1,3 +1,4 @@
+import { writeFileDurable } from "./durableFile.js";
 import type { AuthorityHub } from "./authority/hub.js";
 import { DATA_HOST_ALIAS, sandboxedRunSql } from "./migrationSandbox.js";
 import { sandboxRunArgs } from "./egress/sandboxNetworking.js";
@@ -1455,6 +1456,11 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   // exponential backoff (capped at 60s), and runs a 30s ping/pong keep-
   // alive so a half-open connection (Fly cycled the TCP without telling
   // us) gets force-closed and reconnected within ~90s.
+  let tunnelDiagnosticWrite = Promise.resolve();
+  const recordTunnelFailure = (code: string) => {
+    if (!opts.dataDir) return;
+    tunnelDiagnosticWrite = tunnelDiagnosticWrite.then(() => writeFileDurable(`${opts.dataDir}/tunnel-failure`, code)).catch(() => {});
+  };
   const tunnel: SupervisedTunnelClient = superviseTunnelClient({
     hubUrl: opts.tunnelHubUrl,
     sign: (msg) => opts.custodian.signAsBox(msg),
@@ -1488,6 +1494,14 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     // keepAliveIntervalMs=30s, maxMissedPongs=3. Tests can override via
     // opts.tunnelSupervisor if they need deterministic timing.
     ...(opts.tunnelSupervisor ?? {}),
+    onFailure: code => {
+      recordTunnelFailure(code);
+      opts.tunnelSupervisor?.onFailure?.(code);
+    },
+    onConnected: () => {
+      recordTunnelFailure("");
+      opts.tunnelSupervisor?.onConnected?.();
+    },
   });
   void tunnelInitialDomains;
   if (opts.servingHello?.rehelloRef) opts.servingHello.rehelloRef.current = () => void tunnel.rehello().catch(() => {});

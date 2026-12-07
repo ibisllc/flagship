@@ -62,6 +62,7 @@ export function buildHealthReportScript(args: {
   proxyCurlrcPath?: string;
   /** The tunnel hub's port (`hubPortOf` of `.com`'s endpoints); 8443 when unset. */
   tunnelPort?: number;
+  tunnelFailurePath?: string;
 }): string {
   const base = args.controlPlaneBaseUrl.replace(/\/+$/, "");
   const domain = args.serverDomain.toLowerCase();
@@ -77,6 +78,8 @@ export function buildHealthReportScript(args: {
   for (const p of [key, node, entry, socket, bootEntry, bootMldsa]) if (!/^\/[A-Za-z0-9._\/-]+$/.test(p)) throw new Error("unsafe key path");
   const curlrc = args.proxyCurlrcPath ?? "/var/flagship/outbound-proxy.curlrc";
   if (!/^\/[A-Za-z0-9._/-]+$/.test(curlrc)) throw new Error("unsafe proxy config path");
+  const failurePath = args.tunnelFailurePath ?? "/var/flagship/tunnel-failure";
+  if (!/^\/[A-Za-z0-9._/-]+$/.test(failurePath)) throw new Error("unsafe tunnel failure path");
   const hubPort = args.tunnelPort ?? 8443;
   if (!Number.isInteger(hubPort) || hubPort < 1 || hubPort > 65535) throw new Error("bad tunnel port");
   return `#!/bin/bash
@@ -98,8 +101,13 @@ last_exit=$(num "$(systemctl show -p ExecMainStatus --value flagship-daemon 2>/d
 tunnel=false
 tunnel_up && tunnel=true
 disk=$(num "$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')")
+tunnel_failure=$(head -c 128 ${failurePath} 2>/dev/null) || tunnel_failure=""
+failure_field=""
+case "$tunnel_failure" in
+  transport|tls|hello-binding|hello-registration|hello-refused|hello-build|unknown) failure_field=",\\"tunnelFailure\\":\\"$tunnel_failure\\"" ;;
+esac
 at=$(( $(date +%s) * 1000 ))
-report="{\\"v\\":1,\\"domain\\":\\"${domain}\\",\\"at\\":$at,\\"uptimeS\\":$uptime_s,\\"memTotalMB\\":$mem_total,\\"memAvailMB\\":$mem_avail,\\"swapUsedMB\\":$swap_used,\\"oomKills\\":$oom,\\"daemon\\":{\\"state\\":\\"$state\\",\\"restarts\\":$restarts,\\"lastExit\\":$last_exit},\\"tunnel\\":$tunnel,\\"diskUsedPct\\":$disk}"
+report="{\\"v\\":1,\\"domain\\":\\"${domain}\\",\\"at\\":$at,\\"uptimeS\\":$uptime_s,\\"memTotalMB\\":$mem_total,\\"memAvailMB\\":$mem_avail,\\"swapUsedMB\\":$swap_used,\\"oomKills\\":$oom,\\"daemon\\":{\\"state\\":\\"$state\\",\\"restarts\\":$restarts,\\"lastExit\\":$last_exit},\\"tunnel\\":$tunnel,\\"diskUsedPct\\":$disk$failure_field}"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 printf '%s|%s' '${TAG_BOX_HEALTH}' "$report" > "$tmp"
@@ -176,6 +184,7 @@ export interface HealthReporterInstallOptions {
   serverDomain: string;
   proxyCurlrcPath?: string;
   tunnelPort?: number;
+  tunnelFailurePath?: string;
   run: (cmd: string, args: string[]) => Promise<unknown>;
   read?: (path: string) => Promise<string | null>;
   write?: (path: string, content: string, mode: number) => Promise<void>;

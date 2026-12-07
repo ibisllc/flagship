@@ -1,3 +1,4 @@
+import type { TunnelFailureCode } from "@flagship/protocol";
 import { connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
@@ -992,6 +993,19 @@ export interface SupervisedTunnelClient {
   close(): Promise<void>;
 }
 
+export function tunnelFailureCode(error: unknown): TunnelFailureCode {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  if (typeof e?.code === "string") {
+    if (["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN"].includes(e.code)) return "transport";
+    if (["ERR_TLS_CERT_ALTNAME_INVALID", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"].includes(e.code)) return "tls";
+  }
+  if (e?.message === "no hybrid binding on file" || (typeof e?.message === "string" && e.message.startsWith("hybrid hello refused:"))) return "hello-binding";
+  if (e?.message === "serverId not registered with .com") return "hello-registration";
+  if (e?.message === "HELLO_ACK rejected" || e?.message === "hybrid-required") return "hello-refused";
+  if (e?.message === "HELLO construction failed" || e?.message === "no entitlement bundle") return "hello-build";
+  return "unknown";
+}
+
 const MOVE_DIAL_TIMEOUT_MS_DEFAULT = 10_000;
 const MOVE_OLD_TUNNEL_GRACE_MS_DEFAULT = 30_000;
 const BOX_RELAY_CHECK_MS_DEFAULT = 60 * 60_000;
@@ -1054,6 +1068,8 @@ export interface SupervisorOptions {
   onReconnectAttempt?: (attempt: number) => void;
   /** Fires whenever an inner client is closed (clean or not). */
   onDisconnect?: () => void;
+  onConnected?: () => void;
+  onFailure?: (code: TunnelFailureCode) => void;
   /** Mesh moves and relay checks; needs `mesh` too. */
   meshSupervisor?: SupervisorMeshOptions;
 }
@@ -1219,7 +1235,7 @@ export function superviseTunnelClient(
       // attempt and schedule the next try. Don't reject ready; the
       // supervisor by design retries forever.
       live = null;
-      void e;
+      try { opts.onFailure?.(tunnelFailureCode(e)); } catch {}
       scheduleReconnect();
       return;
     }
@@ -1228,6 +1244,7 @@ export function superviseTunnelClient(
     live = client;
     client.ready().then(
       () => {
+        try { opts.onConnected?.(); } catch {}
         if (!readyResolved) {
           readyResolved = true;
           // Reset the backoff counter once we're authenticated.
@@ -1240,6 +1257,7 @@ export function superviseTunnelClient(
         }
       },
       (e) => {
+        try { opts.onFailure?.(tunnelFailureCode(e)); } catch {}
         // The inner client's ready() rejected (bad HELLO_ACK, bad frame).
         // The WS close handler will fire and trigger reconnect; we don't
         // reject the supervisor's ready on first attempt either — keep

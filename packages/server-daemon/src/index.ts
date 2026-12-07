@@ -1459,6 +1459,7 @@ async function main(): Promise<void> {
             serverDomain: env.serverFqdn,
             proxyCurlrcPath: `${dataDir}/outbound-proxy.curlrc`,
             tunnelPort: hubPortOf(resolvedTunnelHub),
+            tunnelFailurePath: `${dataDir}/tunnel-failure`,
             run: (cmd, args) => realUpdateCommandRunner(cmd, args),
             onLog: (m) => console.log(m),
           })
