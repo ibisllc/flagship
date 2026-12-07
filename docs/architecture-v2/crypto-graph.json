@@ -64,12 +64,12 @@
     "apps/mobile/ios/Sources/Flagship/Keystore.swift:227",
     "apps/mobile/ios/Sources/Flagship/Keystore.swift:1618"
    ],
-   "notes": "A local-only wrap: breaking it needs the wrapped blob, which iCloud Keychain sync carries (see store.icloud-keychain)."
+   "notes": "The wrapped UMK and ephemeral key are stored device-local. An older installation migrates its synchronized wrap after successful local unwrapping."
   },
   {
    "id": "store.ios-keychain-device",
    "kind": "storage-envelope",
-   "label": "iOS Keychain device-only items (the admin root's wrapped seeds)",
+   "label": "iOS Keychain device-only items (wrapped UMK and admin root)",
    "algorithms": [
     "AES-256 (Data Protection, device UID)"
    ],
@@ -85,7 +85,7 @@
   {
    "id": "store.icloud-keychain",
    "kind": "external-service",
-   "label": "iCloud Keychain sync of wrapped UMK",
+   "label": "Legacy iCloud Keychain copy of the wrapped UMK",
    "algorithms": [
     "Apple platform E2EE (classical, vendor-defined)"
    ],
@@ -93,25 +93,10 @@
    "pq": "classical-only",
    "owner": "unassigned (native/web)",
    "evidence": [
-    "apps/mobile/ios/Sources/Flagship/Keystore.swift:1192"
+    "apps/mobile/ios/Sources/Flagship/Keystore.swift:1600"
    ],
    "inferred": true,
    "notes": "Algorithm is Apple's; marked classical-only because no PQ guarantee is documented by the platform. Inferred."
-  },
-  {
-   "id": "store.android-blockstore",
-   "kind": "external-service",
-   "label": "Google Block Store copy of wrapped UMK",
-   "algorithms": [
-    "Google platform E2EE where available (classical, vendor-defined)"
-   ],
-   "location": "Google Block Store",
-   "pq": "classical-only",
-   "owner": "unassigned (native/web)",
-   "evidence": [
-    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/BlockStoreUmkStore.kt:1"
-   ],
-   "inferred": true
   },
   {
    "id": "key.android-keystore",
@@ -1792,18 +1777,9 @@
    "to": "key.ios-se-wrap",
    "type": "replaces",
    "evidence": [
-    "apps/mobile/ios/Sources/Flagship/Keystore.swift:1192"
+    "apps/mobile/ios/Sources/Flagship/Keystore.swift:1600"
    ],
-   "notes": "Synced wrapped blob is what an attacker needs before the SE wrap matters.",
-   "inferred": true
-  },
-  {
-   "from": "store.android-blockstore",
-   "to": "key.umk",
-   "type": "unwraps",
-   "evidence": [
-    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/BlockStoreUmkStore.kt:1"
-   ],
+   "notes": "Older copies may still be synchronized until the original device migrates them after verified local unwrapping.",
    "inferred": true
   },
   {
