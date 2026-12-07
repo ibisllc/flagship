@@ -1078,16 +1078,30 @@ public struct Keystore {
         }
     }
 
-    public static func pushSealSeed() -> [UInt8]? {
-        guard let raw = keychainRead(account: account(KCKey.pushSealSeed)), raw.count == 32 else { return nil }
+    public static func pushSealSeed(profile: String = activeProfileId) -> [UInt8]? {
+        guard let raw = keychainRead(account: account(KCKey.pushSealSeed, profile: profile)), raw.count == 32 else { return nil }
         return Array(raw)
     }
 
-    public static func loadOrCreatePushSealSeed() throws -> [UInt8] {
-        if let seed = pushSealSeed() { return seed }
+    public static func loadOrCreatePushSealSeed(profile: String = activeProfileId) throws -> [UInt8] {
+        if let seed = pushSealSeed(profile: profile) { return seed }
         let data = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        try keychainWrite(account: account(KCKey.pushSealSeed), data: data, sync: .deviceLocal)
+        try keychainWrite(account: account(KCKey.pushSealSeed, profile: profile), data: data, sync: .deviceLocal)
         return Array(data)
+    }
+
+    public static func setSealedPushTokenId(_ tokenId: String?, profile: String) throws {
+        let slot = account(KCKey.sealedPushTokenId, profile: profile)
+        if let tokenId {
+            try keychainWrite(account: slot, data: Data(tokenId.utf8), sync: .deviceLocal)
+        } else {
+            keychainDelete(account: slot)
+        }
+    }
+
+    public static func sealedPushTokenId(profile: String) -> String? {
+        guard let data = keychainRead(account: account(KCKey.sealedPushTokenId, profile: profile)) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// Last-registered push token-id, returned by .com from
@@ -1269,6 +1283,7 @@ public struct Keystore {
             accounts.append(KCKey.pushTokenId)
         }
         accounts.append(account(KCKey.pushSealSeed, profile: id))
+        accounts.append(account(KCKey.sealedPushTokenId, profile: id))
         accounts.append(account(q01CredentialSlot, profile: id))
         PhoneCredentialStore.shared.forgetChain(profile: id)
         for account in accounts {
@@ -1305,7 +1320,7 @@ public struct Keystore {
             keychainDelete(account: account(formerAccountDeviceIdSlot, profile: id))
             for base in [KCKey.wrappedUmk, KCKey.ephemeralPub, KCKey.simWrapPriv,
                          KCKey.irkVersion, KCKey.irkPendingVersion, KCKey.irkScheme,
-                         KCKey.watchDelegateSeed, KCKey.watchDelegateGrantId, KCKey.watchBootSeed, KCKey.pushSealSeed,
+                         KCKey.watchDelegateSeed, KCKey.watchDelegateGrantId, KCKey.watchBootSeed, KCKey.pushSealSeed, KCKey.sealedPushTokenId,
                          KCKey.acmeAccountKeyScalar,
                          KCKey.adminRootWrapped, KCKey.adminRootEphemeralPub,
                          KCKey.adminRootPub, KCKey.accountDeviceId] + AccountKeyRotationSlots.all {
@@ -1651,6 +1666,7 @@ public struct Keystore {
         static let pushSealSeed        = "com.flagship.push.xwing.seed"
         static let pushX25519Priv      = "com.flagship.push.x25519priv"
         static let pushTokenId         = "com.flagship.push.tokenid"
+        static let sealedPushTokenId   = "com.flagship.push.xwing.tokenid"
         /// B7/E2 — HKDF version counter for IRK derivation. Absent → v1. */
         static let irkVersion          = "com.flagship.irk.version"
         /// B7 — pending re-pair target version while a rotation is

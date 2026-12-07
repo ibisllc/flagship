@@ -179,6 +179,23 @@ final class KeystorePerProfileTests: XCTestCase {
                        "switching back to a profile recovers its IRK")
     }
 
+    func test_sealedPushSeedsAndTokenIdsStayTogetherAcrossProfileSwitches() throws {
+        Keystore.setActiveProfile("personal")
+        let personal = try Keystore.loadOrCreatePushSealSeed()
+        try Keystore.setSealedPushTokenId("aa", profile: "personal")
+        Keystore.setActiveProfile("work")
+        let work = try Keystore.loadOrCreatePushSealSeed()
+        try Keystore.setSealedPushTokenId("bb", profile: "work")
+        XCTAssertNotEqual(personal, work)
+        XCTAssertEqual(Keystore.pushSealSeed(profile: "personal"), personal)
+        XCTAssertEqual(Keystore.sealedPushTokenId(profile: "personal"), "aa")
+        XCTAssertEqual(Keystore.sealedPushTokenId(profile: "work"), "bb")
+        Keystore.wipe()
+        XCTAssertNil(Keystore.pushSealSeed(profile: "work"))
+        XCTAssertNil(Keystore.sealedPushTokenId(profile: "work"))
+        XCTAssertEqual(Keystore.sealedPushTokenId(profile: "personal"), "aa")
+    }
+
     func test_installingProfileB_doesNotChangeProfileA_UMK() async throws {
         Keystore.setActiveProfile("alpha")
         try await Keystore.generateUMK(reason: "test")

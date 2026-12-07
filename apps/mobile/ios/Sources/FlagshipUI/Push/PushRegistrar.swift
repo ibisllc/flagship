@@ -108,15 +108,20 @@ public final class PushRegistrar: PushRegistrarHandle {
     }
 
     private func revokeRegistration(forgetOnFailure: Bool) async -> Bool {
-        if let token = defaults.string(forKey: credentialTokenKey), let dir = credentialDirectory() {
+        let profile = Keystore.activeProfileId
+        let tokenKey = credentialTokenKey
+        let sealKey = sealRegistrationKey
+        if let token = defaults.string(forKey: tokenKey), let dir = credentialDirectory() {
             do {
                 try await dir.setPushToken(change: "revoke", platform: "apns", providerToken: token, pushKeyHex: nil)
             } catch {
                 self.lastError = error
                 if !forgetOnFailure { return false }
             }
-            defaults.removeObject(forKey: credentialTokenKey)
-            defaults.removeObject(forKey: sealRegistrationKey)
+            defaults.removeObject(forKey: tokenKey)
+            defaults.removeObject(forKey: sealKey)
+            try? Keystore.setSealedPushTokenId(nil, profile: profile)
+            if Keystore.activeProfileId == profile { lastRegisteredTokenId = nil }
             return true
         }
         guard let tokenId = Keystore.pushTokenId() else { return true }
@@ -207,17 +212,22 @@ public final class PushRegistrar: PushRegistrarHandle {
 
     /// `com.push-token` for this credential, once per token: a new token from iOS registers again.
     private func registerCredential(_ dir: CredentialDirectory, token: String) async {
-        let old = defaults.string(forKey: credentialTokenKey)
-        if old == token && defaults.bool(forKey: sealRegistrationKey) && Keystore.pushTokenId() != nil && Keystore.pushSealSeed() != nil { return }
+        let profile = Keystore.activeProfileId
+        let tokenKey = credentialTokenKey
+        let sealKey = sealRegistrationKey
+        let old = defaults.string(forKey: tokenKey)
+        if old == token && defaults.bool(forKey: sealKey)
+            && Keystore.sealedPushTokenId(profile: profile) != nil && Keystore.pushSealSeed(profile: profile) != nil { return }
         do {
             if let old, old != token { _ = try? await dir.setPushToken(change: "revoke", platform: "apns", providerToken: old, pushKeyHex: nil) }
-            let pub = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed()))
+            let pub = CanonicalJson.hex(try PushSeal.publicKey(seed: Keystore.loadOrCreatePushSealSeed(profile: profile)))
             guard let tokenId = try await dir.setPushToken(platform: "apns", providerToken: token, pushKeyHex: pub) else {
                 throw AccountMetadataError.malformed
             }
-            try Keystore.setPushTokenId(tokenId)
-            defaults.set(token, forKey: credentialTokenKey)
-            defaults.set(true, forKey: sealRegistrationKey)
+            try Keystore.setSealedPushTokenId(tokenId, profile: profile)
+            defaults.set(token, forKey: tokenKey)
+            defaults.set(true, forKey: sealKey)
+            guard Keystore.activeProfileId == profile else { return }
             lastRegisteredTokenId = tokenId
             lastError = nil
             if !isEnabled() { await unregister() }
