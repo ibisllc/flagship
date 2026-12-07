@@ -1,0 +1,13 @@
+name = "flagship-issuer-recovery"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "JOURNAL"
+class_name = "RecoveryJournal"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RecoveryJournal"]

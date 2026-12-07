@@ -14,6 +14,7 @@
     "apps/com",
     "apps/boot",
     "apps/dns-broker",
+    "apps/issuer-recovery",
     "tools/gym",
     "infra/inference/build-eval"
   ],
@@ -67,6 +68,7 @@
   "devDependencies": {
     "@types/node": "^20.14.0",
     "@types/tar-stream": "^3.1.4",
+    "miniflare": "4.20260730.0",
     "parse5": "^7.2.1",
     "tsx": "^4.19.0",
     "typescript": "5.9.3",
