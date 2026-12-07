@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { hybridSigKeygen } from "../src/pqHybrid.js";
+import { entitlementKeyId, signEntitlementDelegation } from "../src/entitlementTrust.js";
 import { describe, expect, it } from "vitest";
 import { signOrgAdmissionEntitlement, verifyOrgAdmissionEntitlement, canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionRosterDigest, orgAdmissionRosterMatches, orgAdmissionExtends, type OrgAdmissionCheckpoint } from "../src/orgAdmissionCheckpoint.js";
 import type { OrgSeatGrant } from "../src/orgAuthority.js";
@@ -37,16 +38,20 @@ describe("organization admission checkpoint commitments", () => {
   });
 
   it("requires a hybrid entitlement signature for the exact checkpoint", () => {
-    const k = JSON.parse(readFileSync(new URL("../test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
-    const v = JSON.parse(readFileSync(new URL("../test-vectors/feature-rights/vectors.json", import.meta.url), "utf8"));
-    const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
+    const root = hybridSigKeygen(new Uint8Array(32).fill(21), new Uint8Array(32).fill(22));
+    const issuer = hybridSigKeygen(new Uint8Array(32).fill(23), new Uint8Array(32).fill(24));
+    const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+    const delegation = signEntitlementDelegation({ version: 1, rootKeyId: entitlementKeyId(hex(root.publicKey)), issuerPub: hex(issuer.publicKey), epoch: 1, issuedAt: 10, expiresAt: 100 }, root.secretKey);
     const c = checkpoint();
-    const approval = signOrgAdmissionEntitlement(c, { edSeed: bytes(k.caEd25519SeedHex), mldsaSeed: bytes(k.caMldsaSeedHex), caPq: k.caPq });
-    const trust = { authorizedCaKeys: [k.caEd25519PubHex], holderBindings: [k.holderBinding], now: v.now, pin: k.pin };
+    const approval = signOrgAdmissionEntitlement(c, { secretKey: issuer.secretKey, delegation });
+    const trust = { rootPublicKeys: [hex(root.publicKey)], minimumEpoch: 1, now: 20 };
     expect(verifyOrgAdmissionEntitlement(c, approval, trust)).toBe(true);
     expect(verifyOrgAdmissionEntitlement({ ...c, activeCount: 2 }, approval, trust)).toBe(false);
     expect(verifyOrgAdmissionEntitlement(c, { ...approval, signature: "00".repeat(64) }, trust)).toBe(false);
-    expect(verifyOrgAdmissionEntitlement(c, approval, { ...trust, authorizedCaKeys: [] })).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, approval, { ...trust, rootPublicKeys: [] })).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, approval, { ...trust, minimumEpoch: 2 })).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, approval, { ...trust, now: 100 })).toBe(false);
+    expect(verifyOrgAdmissionEntitlement(c, { ...approval, delegation: { ...delegation, epoch: 2 } }, trust)).toBe(false);
   });
 
 });

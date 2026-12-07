@@ -1,7 +1,7 @@
 import {
   orgAdmissionExtends, orgAdmissionRosterMatches, verifyOrgAdmissionApproval,
   signOrgAdmissionEntitlement, type OrgAdmissionCheckpoint, type OrgAdmissionEntitlementApproval,
-  type OrgApproval, type OrgAuthorityState, type OrgSeatBook, type CaHybridSigner,
+  type OrgApproval, type OrgAuthorityState, type OrgSeatBook,
 } from "@flagship/protocol";
 
 /** State owned by the protected entitlement issuer, never populated from an admission request. */
@@ -33,7 +33,7 @@ export type OrgAdmissionResult = { ok: true; approval: OrgAdmissionEntitlementAp
 /** Issue only after a committed compare-and-set; a losing candidate's signature never leaves this function. */
 export async function commitOrgAdmission(input: {
   storage: OrgAdmissionLedgerStorage;
-  signer: CaHybridSigner;
+  signer: Parameters<typeof signOrgAdmissionEntitlement>[1];
   checkpoint: OrgAdmissionCheckpoint;
   /** Independently verified authority and complete seat history matching the protected ledger heads. */
   state: OrgAuthorityState;

@@ -198,3 +198,5 @@ export * from "./tunnelHelloV3.js";
 export * from "./orgAdmissionCheckpoint.js";
 
 export * from "./vaultAuthority.js";
+
+export * from "./entitlementTrust.js";

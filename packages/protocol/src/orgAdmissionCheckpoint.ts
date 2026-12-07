@@ -1,4 +1,5 @@
-import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqWire } from "./caKeyPq.js";
+import { hybridSign, hybridVerify } from "./pqHybrid.js";
+import { verifyEntitlementDelegation, entitlementBytes, isEntitlementSignature, type EntitlementDelegation, type EntitlementTrust } from "./entitlementTrust.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { canonicalOrgSeatGrant, verifyOrgRecordedApprovals, type OrgApproval, type OrgAuthorityState, type OrgSeatBook, type OrgSeatGrant } from "./orgAuthority.js";
 import type { Bytes } from "./types.js";
@@ -91,24 +92,26 @@ export interface OrgAdmissionEntitlementApproval {
   suite: "hybrid-ed25519-mldsa65/v1";
   checkpointDigest: string;
   signature: string;
-  caPq: CaKeyPqWire;
+  delegation: EntitlementDelegation;
 }
 
 /** Only a serialized entitlement issuer that checked active rights may call this signer. */
-export function signOrgAdmissionEntitlement(c: OrgAdmissionCheckpoint, signer: CaHybridSigner): OrgAdmissionEntitlementApproval {
+export function signOrgAdmissionEntitlement(c: OrgAdmissionCheckpoint, signer: { secretKey: Bytes; delegation: EntitlementDelegation }): OrgAdmissionEntitlementApproval {
   const message = canonicalOrgAdmissionCheckpoint(c);
   return {
     version: 1, suite: "hybrid-ed25519-mldsa65/v1", checkpointDigest: orgAdmissionCheckpointDigest(c),
-    signature: signAsCaHybrid(signer.edSeed, signer.mldsaSeed, TAG_ORG_ADMISSION_CHECKPOINT, message), caPq: signer.caPq,
+    signature: hex(hybridSign(signer.secretKey, TAG_ORG_ADMISSION_CHECKPOINT, message)), delegation: signer.delegation,
   };
 }
 
 /** Authenticity only; a signed historical admission is not evidence of current heads or unrevoked seats. */
 export function verifyOrgAdmissionEntitlement(c: OrgAdmissionCheckpoint, approval: OrgAdmissionEntitlementApproval,
-  trust: Pick<Parameters<typeof verifyCaHybridArtifact>[0], "authorizedCaKeys" | "holderBindings" | "now" | "pin">): boolean {
+  trust: EntitlementTrust): boolean {
   try {
     if (approval.version !== 1 || approval.suite !== "hybrid-ed25519-mldsa65/v1" || approval.checkpointDigest !== orgAdmissionCheckpointDigest(c)) return false;
-    return verifyCaHybridArtifact({ ...trust, purpose: TAG_ORG_ADMISSION_CHECKPOINT, message: canonicalOrgAdmissionCheckpoint(c), signatureHex: approval.signature, caPq: approval.caPq }).ok;
+    if (!isEntitlementSignature(approval.signature) || !verifyEntitlementDelegation(approval.delegation, trust)) return false;
+    hybridVerify(entitlementBytes(approval.delegation.issuerPub), TAG_ORG_ADMISSION_CHECKPOINT, canonicalOrgAdmissionCheckpoint(c), entitlementBytes(approval.signature));
+    return true;
   } catch {
     return false;
   }

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { verifyOrgAuthorityChain, buildOrgSeatBook, orgAdmissionRosterDigest, canonicalOrgAdmissionCheckpoint, signOrgApproval } from "@flagship/protocol";
+import { hybridSigKeygen, entitlementKeyId, signEntitlementDelegation, verifyOrgAuthorityChain, buildOrgSeatBook, orgAdmissionRosterDigest, canonicalOrgAdmissionCheckpoint, signOrgApproval } from "@flagship/protocol";
 import { commitOrgAdmission, type OrgAdmissionLedgerRow, type OrgAdmissionLedgerStorage } from "../src/orgAdmissionLedger.js";
 const load = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const V = load("../../protocol/test-vectors/org-authority/vectors.json");
-const K = load("../../protocol/test-vectors/ca-key-pq/vectors.json");
+
 const expand = (v: any): any => Array.isArray(v) ? v.map(expand) : v && typeof v === "object" ? v.$key ? V.keys[v.$key].binding : typeof v.$approval === "number" ? V.approvals[v.$approval] : Object.fromEntries(Object.entries(v).map(([k,x]) => [k,expand(x)])) : v;
 const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 function setup() {
@@ -18,7 +18,11 @@ function setup() {
   const storage: OrgAdmissionLedgerStorage = { get: async () => structuredClone(row), replace: async (_org, revision, next) => { if (row.revision !== revision) return false; row = structuredClone(next); return true; } };
   const a = V.keys["A founder"];
   const approval = signOrgApproval({ orgId: c.orgId, oarVersion: state.current.version, order: canonicalOrgAdmissionCheckpoint(c), seatId: a.seatId, adminKeyId: a.keyId, issuedAt: now, notAfter: now + 3_600_000 }, bytes(a.edSeedHex + a.mldsaSeedHex));
-  const input = { checkpoint: c, storage, state, book, approvals: [approval], now: () => now, signer: { edSeed: bytes(K.caEd25519SeedHex), mldsaSeed: bytes(K.caMldsaSeedHex), caPq: K.caPq } };
+  const root = hybridSigKeygen(new Uint8Array(32).fill(21), new Uint8Array(32).fill(22));
+  const issuer = hybridSigKeygen(new Uint8Array(32).fill(23), new Uint8Array(32).fill(24));
+  const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+  const delegation = signEntitlementDelegation({ version: 1, rootKeyId: entitlementKeyId(hex(root.publicKey)), issuerPub: hex(issuer.publicKey), epoch: 1, issuedAt: now, expiresAt: now + 60_000 }, root.secretKey);
+  const input = { checkpoint: c, storage, state, book, approvals: [approval], now: () => now, signer: { secretKey: issuer.secretKey, delegation } };
   return { input, held: () => row, change: (patch: Partial<OrgAdmissionLedgerRow>) => { row = { ...row, ...patch }; } };
 }
 describe("protected organization admission commit", () => {
