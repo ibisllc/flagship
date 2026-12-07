@@ -81,7 +81,7 @@ async function world(opts: { capped?: boolean } = {}) {
   const coManagers = new CoManagerCap({
     path: null,
     localCount: () => store.list().length,
-    source: () => ({ tier: () => "free", servers: () => (cap.full ? ["media.alice.flagship.services"] : []), sharesOn: async () => 5 }),
+    source: () => ({ tier: () => "free", signedCap: () => 5, servers: () => (cap.full ? ["media.alice.flagship.services"] : []), sharesOn: async () => 5 }),
   });
   const store: ShareStore = new ShareStore(null, {
     serverDomain: S,

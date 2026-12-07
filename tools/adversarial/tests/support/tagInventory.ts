@@ -14,6 +14,13 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  "flagship/entitlement-delegation/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts (altered delegation epoch, expired certificate, old epoch and absent independently pinned root refused)",
+  "flagship/org-admission-checkpoint/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts and server-daemon tests/orgAuthorityPin.test.ts (altered count, wrong authority head, scoped non-admin, classical signature and wrong issuer trust refused)",
+  "flagship/org-admission-roster/v1": "hash: canonical exact-grant roster commitment; protocol tests/orgAdmissionCheckpoint.test.ts rejects duplicate seats, wrong org and substituted roles or roster",
+  "flagship/vault-genesis/v3": "vectors: protocol tests/vaultAuthority.test.ts (altered Vault ID, recovery key, generation and classical signature refused)",
+  "flagship/vault-owner-key/v3": "kdf: separate component seeds per Vault ID and generation; protocol tests/vaultOwnerV3.test.ts (cross-Vault, generation and master separation; malformed inputs refused)",
+  "flagship/vault-writer-enrollment/v3": "vectors: protocol tests/vaultAuthority.test.ts (substituted writer, genesis, state, challenge and pairing session refused); possession alone does not authorize enrollment",
+
   // ---- rescue (Q01 P29c follow-up)
   "flagship/rescue-history/v1": "vectors: server-daemon tests/rescue.test.ts (a signature for another `after`, a stranger's credential and no signature are each refused; the request spends no hello)",
   "flagship/push-seal/v1": "vectors: protocol test-vectors/push-seal + tests/pushSeal.test.ts (X-Wing seal of a push payload, bound to the token id)",
