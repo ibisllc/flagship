@@ -161,3 +161,5 @@ export * from "./umkRotationService.js";
 export * from "./orgAdmissionLedger.js";
 export * from "./orgAdmissionSqlite.js";
 export * from "./issuerRecoveryJournal.js";
+
+export * from "./issuerRecoveryController.js";

@@ -66,6 +66,13 @@ export class SqliteOrgAdmissionLedger implements OrgAdmissionLedgerStorage {
     return row?.complete === 1 ? { sequence: row.target_sequence, digest: row.target_digest } : null;
   }
 
+  restoreProgress(): { target: { sequence: number; digest: string }; applied: { sequence: number; digest: string } } | null {
+    const target = this.deps.sql.exec<{ target_sequence: number; target_digest: string }>("SELECT target_sequence, target_digest FROM issuer_restore WHERE singleton = 1").toArray()[0];
+    if (!target) return null;
+    const head = this.deps.sql.exec<{ sequence: number; digest: string }>("SELECT sequence, digest FROM issuer_journal ORDER BY sequence DESC LIMIT 1").toArray()[0];
+    return { target: { sequence: target.target_sequence, digest: target.target_digest }, applied: head ?? { sequence: 0, digest: "0".repeat(64) } };
+  }
+
   async replayAcknowledged(record: IssuerRecoveryRecord): Promise<boolean> {
     if (this.deps.recoveryReady() || !record || !Number.isSafeInteger(record.sequence) || record.sequence < 1 || typeof record.payload !== "string" || record.payload.length > 1_048_576 || ![record.digest, record.previousDigest].every(d => typeof d === "string" && /^[0-9a-f]{64}$/.test(d)) || record.digest !== issuerRecoveryDigest(record.previousDigest, record.sequence, record.payload)) return false;
     try {

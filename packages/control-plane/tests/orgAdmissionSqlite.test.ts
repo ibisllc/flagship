@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { recoverIssuerLedger, type IssuerRecoverySource } from "../src/issuerRecoveryController.js";
 import { SqliteIssuerRecoveryJournal } from "../src/issuerRecoveryJournal.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -182,6 +183,74 @@ describe("issuer SQLite durable state and recovery outbox", () => {
     expect(await restored.redeem(request)).toEqual({ ok: true, result: "original durable outcome" });
     expect(await restored.redeem({ ...request, operationId: "22".repeat(16) })).toEqual({ ok: false, reason: "voucher-spent" });
     expect((await restored.get(a.orgId))?.revision).toBe(1);
+  });
+
+  it("resumes controller replay after a lost page and never opens the deployment fence", async () => {
+    const source = setup(), original = new SqliteOrgAdmissionLedger(source.deps);
+    const a = row(), b = row("cd".repeat(16));
+    await original.initialize(a); await original.initialize(b);
+    await original.acknowledgeRecovery(b.orgId, 0);
+    const records = [...source.acknowledged.values()], last = records.at(-1)!;
+    const clone = setup(); clone.setReady(false);
+    let ledger = new SqliteOrgAdmissionLedger(clone.deps);
+    let nonce = 0, fail = true;
+    const readAfter: number[] = [];
+    const journal: IssuerRecoverySource = {
+      currentHead: async nonce => ({ nonce, epoch: 2, deploymentKeyId: "aa".repeat(32), sequence: last.sequence, digest: last.digest }),
+      readPage: async (_target, after) => {
+        readAfter.push(after);
+        if (after === 1 && fail) throw new Error("connection lost");
+        return records.slice(after, after + 1);
+      },
+    };
+    const options = () => ({ ledger, source: journal, deployment: {epoch: 2, keyId: "aa".repeat(32)}, nonce: () => (++nonce).toString(16).padStart(64, "0") });
+    expect(await recoverIssuerLedger(options())).toEqual({ok: false, reason: "journal-unavailable"});
+    expect(ledger.restoreProgress()?.applied.sequence).toBe(1);
+    clone.reopen(); ledger = new SqliteOrgAdmissionLedger(clone.deps); fail = false;
+    expect(await recoverIssuerLedger(options())).toMatchObject({ok: true, head: {sequence: 2, digest: last.digest, epoch: 2}});
+    expect(readAfter).toEqual([0, 1, 1]);
+    expect(await ledger.initialize(row("ef".repeat(16)))).toBe(false);
+    expect(ledger.restoredTarget()).toEqual({sequence: 2, digest: last.digest});
+  });
+
+  it.each(["nonce", "epoch", "key", "advance"])("refuses %s changes during the final authenticated head check", async fault => {
+    const clone = setup(); clone.setReady(false);
+    const ledger = new SqliteOrgAdmissionLedger(clone.deps);
+    let calls = 0, nonce = 0;
+    const head = {sequence: 0, digest: "0".repeat(64), epoch: 2, deploymentKeyId: "aa".repeat(32)};
+    const result = await recoverIssuerLedger({ ledger, deployment: {epoch: 2, keyId: head.deploymentKeyId}, nonce: () => (++nonce).toString(16).padStart(64, "0"), source: {
+      currentHead: async nonce => {
+        if (++calls === 1) return {...head, nonce};
+        if (fault === "nonce") return {...head, nonce: "ff".repeat(32)};
+        if (fault === "epoch") return {...head, nonce, epoch: 3};
+        if (fault === "key") return {...head, nonce, deploymentKeyId: "bb".repeat(32)};
+        return {...head, nonce, sequence: 1, digest: "cc".repeat(32)};
+      },
+      readPage: async () => {throw new Error("empty prefix needs no page");},
+    } });
+    expect(result).toEqual({ok: false, reason: fault === "nonce" ? "journal-unavailable" : "head-changed"});
+    expect(await ledger.initialize(row())).toBe(false);
+  });
+
+  it("bounds replay work and rejects gapped pages and mismatched deployments", async () => {
+    const source = setup(), original = new SqliteOrgAdmissionLedger(source.deps);
+    await original.initialize(row()); await original.initialize(row("cd".repeat(16)));
+    await original.acknowledgeRecovery("cd".repeat(16), 0);
+    const records = [...source.acknowledged.values()], last = records.at(-1)!;
+    const clone = setup(); clone.setReady(false);
+    const ledger = new SqliteOrgAdmissionLedger(clone.deps);
+    let nonce = 0;
+    const deps = {ledger, deployment: {epoch: 2, keyId: "aa".repeat(32)}, nonce: () => (++nonce).toString(16).padStart(64, "0"), source: {
+      currentHead: async (nonce: string) => ({nonce, sequence: 2, digest: last.digest, epoch: 2, deploymentKeyId: "aa".repeat(32)}),
+      readPage: async (_target: unknown, after: number) => records.slice(after, after + 1),
+    }};
+    expect(await recoverIssuerLedger({...deps, deployment: {...deps.deployment, epoch: 1}})).toEqual({ok: false, reason: "deployment-mismatch"});
+    expect(ledger.restoreProgress()).toBeNull();
+    expect(await recoverIssuerLedger({...deps, source: {...deps.source, readPage: async () => [last]}})).toEqual({ok: false, reason: "page-invalid"});
+    expect(await recoverIssuerLedger({...deps, maximumPages: 1})).toEqual({ok: false, reason: "incomplete"});
+    expect(ledger.restoreProgress()?.applied.sequence).toBe(1);
+    expect(await recoverIssuerLedger(deps)).toMatchObject({ok: true});
+    expect(await recoverIssuerLedger({...deps, nonce: () => "11".repeat(32)})).toEqual({ok: false, reason: "invalid-configuration"});
   });
 
 });
