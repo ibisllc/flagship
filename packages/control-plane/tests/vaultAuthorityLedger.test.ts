@@ -29,6 +29,7 @@ const target = permissions.slot + "/" + "bb".repeat(16);
 const genesis = {vaultId: "11".repeat(16), ownerPub: hex(owner.publicKey), ownerGeneration: 0, policyDigest: "22".repeat(32), recoveryPub: hex(key(107).publicKey)};
 const genesisSignature = signVaultGenesisV3(genesis, owner.secretKey), pin = vaultGenesisDigestV3(genesis);
 const base = (state: VaultAuthorityStateV3) => ({vaultId: state.vaultId, genesisDigest: state.genesisDigest, sequence: state.sequence + 1, previousDigest: state.headDigest});
+const resourceLimits = {maxReservedBytes: 100 * VAULT_PAD_BYTES, maxUploadGenerations: 100, maxUnexpiredPartUrls: 100, maxUnexpiredPartBytes: 100 * VAULT_PAD_BYTES};
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "vault-authority-ledger-")), path = join(dir, "state.sqlite");
   let db = new DatabaseSync(path);
@@ -46,7 +47,7 @@ function fixture() {
     trustedHead: () => trusted,
     authorize: () => permit,
     authorityChanged: (_sql: IssuerSqlite, _before: VaultAuthorityStateV3, _after: VaultAuthorityStateV3) => {},
-    apply: (sql: IssuerSqlite, request: VaultWriteV3) => {sql.exec("INSERT INTO effects (operation_id) VALUES (?)", request.operationId); if (failEffect) throw new Error("disk failed"); return "accepted";},
+    apply: (sql: IssuerSqlite, request: VaultWriteV3, _payload: string) => {sql.exec("INSERT INTO effects (operation_id) VALUES (?)", request.operationId); if (failEffect) throw new Error("disk failed"); return "accepted";},
   };
   let ledger = new SqliteVaultAuthorityLedger(deps);
   const trust = () => {trusted = ledger.state(genesis.vaultId);};
@@ -191,13 +192,13 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("persists an immutable provider intent and reservation with the write receipt across restart", () => {
     const x = fixture(); initialize(x); add(x);
-    let intents = new SqliteVaultObjectIntents(x.sql);
+    let intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: 2 * VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     const request = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
     const signature = signVaultWriteV3(request, writer.secretKey);
     expect(x.ledger.acceptWrite(request, signature, payload)).toMatchObject({ok: true, replayed: false});
-    x.reopen(); intents = new SqliteVaultObjectIntents(x.sql);
+    x.reopen(); intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     expect(x.ledger.acceptWrite(request, signature, payload)).toMatchObject({ok: true, replayed: true});
     const [intent] = intents.pending();
     expect(intents.pending()).toHaveLength(1);
@@ -212,7 +213,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("claims each generation create once and recovers its upload selection through restart", () => {
     const x = fixture(); initialize(x); add(x);
-    let intents = new SqliteVaultObjectIntents(x.sql);
+    let intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -226,7 +227,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     const once = claim()!;
     expect(once.kind).toBe("dispatch-once");
     expect(once.bindingDigest).toMatch(/^[0-9a-f]{64}$/);
-    x.reopen(); intents = new SqliteVaultObjectIntents(x.sql);
+    x.reopen(); intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     expect(claim()).toEqual({...once, kind: "recover-only"});
     expect(x.deps.transactionSync(() => intents.adoptUploadInTransaction(x.sql, start.vaultId, start.operationId, once.providerKey + "other", "upload-1"))).toBe(false);
     expect(x.deps.transactionSync(() => intents.adoptUploadInTransaction(x.sql, start.vaultId, start.operationId, once.providerKey, "upload-1"))).toBe(true);
@@ -239,7 +240,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("never exposes an upload result when revocation wins the provider-response race", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -255,7 +256,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("abandons only the old staging generation and never lets a late ID revive it over a replacement", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -278,7 +279,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("rolls back generation abandonment if freeing its reservation fails", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -293,7 +294,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("rolls back an upload selection if its result cannot be persisted", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -309,7 +310,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it.each(["revoke-first", "commit-first"])("orders final content admission against revocation: %s", order => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -359,7 +360,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("rolls back revocation if its durable upload cleanup cannot be recorded", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -378,7 +379,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
   });
   it("serializes per-object work and rejects stale upload generations and invalid lifecycle operations", () => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const start = {...write(x), op: "upload-start" as const};
     const startPayload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: 2 * VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, start, startPayload));
@@ -397,11 +398,11 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(() => intents.pending(129)).toThrow();
     expect(() => intents.pending(0)).toThrow();
     x.reopen();
-    expect(new SqliteVaultObjectIntents(x.sql).pending(1)[0]?.request.operationId).toBe(start.operationId);
+    expect(new SqliteVaultObjectIntents(x.sql, () => resourceLimits).pending(1)[0]?.request.operationId).toBe(start.operationId);
   });
   it.each(["intent", "receipt"])("rolls back a provider reservation after %s persistence failure", failure => {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const request = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -479,7 +480,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
 describe("private provider upload recovery barriers", () => {
   function setup() {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -545,7 +546,7 @@ describe("private provider upload recovery barriers", () => {
 describe("bounded retired upload cleanup", () => {
   function setup() {
     const x = fixture(); initialize(x); add(x);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
@@ -616,7 +617,7 @@ describe("bounded retired upload cleanup", () => {
 describe("frozen content finalizer and gated manifests", () => {
   function setup(policy = permissions) {
     const x = fixture(); initialize(x); add(x, "33".repeat(16), hex(writer.publicKey), writer.secretKey, policy);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     let payload = "";
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -760,10 +761,10 @@ describe("frozen content finalizer and gated manifests", () => {
 
 
 describe("current-authorized fixed-expiry part capabilities", () => {
-  function setup() {
+  function setup(limits = {...resourceLimits}) {
     const x = fixture(); initialize(x); add(x); let now = 1;
     x.deps.now = () => now;
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => limits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -782,6 +783,35 @@ describe("current-authorized fixed-expiry part capabilities", () => {
       recoveryBarrier: async (_stage: "admission" | "capability") => true};
     return {x, intents, deps, part, payload, get signed() {return signed;}, setNow: (value: number) => {now = value;}, run: () => dispatchVaultPartV3(deps, genesis.vaultId, part.operationId)};
   }
+  it.each(["maxUnexpiredPartUrls", "maxUnexpiredPartBytes"] as const)("holds capabilities beyond %s without losing the pending operation", async field => {
+    const limits = {...resourceLimits, [field]: field === "maxUnexpiredPartUrls" ? 1 : VAULT_PAD_BYTES};
+    const t = setup(limits);
+    // A previously issued, now-revoked URL remains usable at the provider until expiry.
+    t.x.sql.exec("INSERT INTO vault_part_capability_budget_v3 VALUES (?, ?, ?, ?)", genesis.vaultId, "ee".repeat(16), 60_000, VAULT_PAD_BYTES);
+    expect(await t.run()).toEqual({status: "held"});
+    expect(t.x.sql.exec("SELECT * FROM vault_part_capabilities_v3").toArray()).toEqual([]);
+    expect(t.intents.pending().some(i => i.request.operationId === t.part.operationId)).toBe(true);
+    t.x.reopen(); t.setNow(60_001);
+    expect((await t.run()).status).toBe("ready");
+    expect(t.x.sql.exec("SELECT * FROM vault_part_capability_budget_v3").toArray()).toHaveLength(2);
+  });
+  it("reuses its staged budget exactly once despite a later policy decrease", async () => {
+    const limits = {...resourceLimits, maxUnexpiredPartUrls: 1}; const t = setup(limits);
+    t.deps.recoveryBarrier = async stage => stage !== "capability";
+    expect(await t.run()).toEqual({status: "held"});
+    limits.maxUnexpiredPartUrls = 0; t.x.reopen();
+    t.deps.recoveryBarrier = async () => true;
+    expect((await t.run()).status).toBe("ready");
+    expect(t.x.sql.exec("SELECT * FROM vault_part_capability_budget_v3").toArray()).toHaveLength(1);
+  });
+  it("rolls back capability budget if storing the signed capability fails", async () => {
+    const t = setup(), execute = t.x.sql.exec;
+    t.x.sql.exec = (query, ...values) => {if (query.startsWith("INSERT INTO vault_part_capabilities_v3")) throw new Error("disk failed"); return execute(query, ...values);};
+    await expect(t.run()).rejects.toThrow("disk failed");
+    t.x.sql.exec = execute; t.x.reopen();
+    expect(t.x.sql.exec("SELECT * FROM vault_part_capability_budget_v3").toArray()).toEqual([]);
+    expect((await t.run()).status).toBe("ready");
+  });
   it("reuses an identical fixed-expiry capability across restart and acknowledgment retry", async () => {
     const t = setup(); t.deps.recoveryBarrier = async stage => stage !== "capability";
     expect(await t.run()).toEqual({status: "held"});
@@ -848,7 +878,7 @@ describe("admitted staging abort", () => {
     const x = fixture(); initialize(x);
     const policy: VaultWriterPermissionsV3 = {...permissions, operations: [...permissions.operations, "upload-abort"]};
     add(x, "33".repeat(16), hex(writer.publicKey), writer.secretKey, policy);
-    const intents = new SqliteVaultObjectIntents(x.sql);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => resourceLimits);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
@@ -870,5 +900,47 @@ describe("admitted staging abort", () => {
     expect(await terminateVaultObjectV3(deps, genesis.vaultId, abort.operationId)).toEqual({status: "aborted"});
     expect(intents.pending()).toEqual([]);
     expect(x.sql.exec("SELECT released FROM vault_termination_results_v3").toArray()[0]!.released).toBe(1);
+  });
+});
+
+
+describe("transactional Vault resource reservations", () => {
+  function setup(limits: typeof resourceLimits | null = {...resourceLimits}) {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql, () => limits);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    x.deps.apply = (sql, request, payload) => intents.enqueueInTransaction(sql, request, payload);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    const start = (id: string, object = "bb".repeat(16), grant = "33".repeat(16)) => {
+      const request = {...write(x, id, grant), op: "upload-start" as const, target: permissions.slot + "/" + object, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+      return x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload);
+    };
+    return {x, intents, start};
+  }
+  it.each(["maxReservedBytes", "maxUploadGenerations"] as const)("serializes starts at %s and preserves exact replay under exhausted limits", field => {
+    const limits = {...resourceLimits, [field]: field === "maxReservedBytes" ? VAULT_PAD_BYTES : 1}; const t = setup(limits);
+    expect(t.start("71".repeat(16)).ok).toBe(true);
+    expect(t.start("72".repeat(16), "cc".repeat(16)).ok).toBe(false);
+    expect(t.intents.resourceUsage(genesis.vaultId)).toEqual({reservedBytes: VAULT_PAD_BYTES, uploadGenerations: 1});
+    t.x.reopen(); limits.maxReservedBytes = 0; limits.maxUploadGenerations = 0;
+    expect(t.start("71".repeat(16))).toMatchObject({ok: true, replayed: true});
+    expect(t.intents.pending()).toHaveLength(1);
+  });
+  it("retains retired staging debt once across revocation, abandonment and restart", () => {
+    const t = setup({...resourceLimits, maxReservedBytes: VAULT_PAD_BYTES});
+    expect(t.start("71".repeat(16)).ok).toBe(true); retire(t.x);
+    expect(t.intents.resourceUsage(genesis.vaultId)).toEqual({reservedBytes: VAULT_PAD_BYTES, uploadGenerations: 1});
+    expect(t.x.deps.transactionSync(() => t.intents.abandonUploadInTransaction(t.x.sql, genesis.vaultId, "71".repeat(16), "upload-expired"))).toBe(true);
+    t.x.reopen(); add(t.x, "88".repeat(16));
+    expect(t.intents.resourceUsage(genesis.vaultId)).toEqual({reservedBytes: VAULT_PAD_BYTES, uploadGenerations: 1});
+    expect(t.start("72".repeat(16), "bb".repeat(16), "88".repeat(16)).ok).toBe(false);
+  });
+  it("fails closed on missing or invalid resource policy and leaves no receipt or reservation", () => {
+    for (const limits of [null, {...resourceLimits, maxReservedBytes: NaN}, {...resourceLimits, maxUploadGenerations: -1}, {...resourceLimits, maxUnexpiredPartBytes: Number.MAX_SAFE_INTEGER + 1}]) {
+      const t = setup(limits); expect(t.start("71".repeat(16)).ok).toBe(false);
+      expect(t.intents.pending()).toEqual([]);
+      expect(t.x.sql.exec("SELECT * FROM vault_write_operations_v3").toArray()).toEqual([]);
+      expect(t.intents.resourceUsage(genesis.vaultId)).toEqual({reservedBytes: 0, uploadGenerations: 0});
+    }
   });
 });

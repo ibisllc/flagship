@@ -51,9 +51,18 @@ export interface VaultCreateDispatchV3 {
   bindingDigest: string;
   uploadId: string | null;
 }
+export interface VaultResourceLimitsV3 {
+  /** Includes stored objects, live reservations and retired generations still awaiting proven cleanup. */
+  maxReservedBytes: number;
+  maxUploadGenerations: number;
+  maxUnexpiredPartUrls: number;
+  maxUnexpiredPartBytes: number;
+}
 /** Private durable intents only. No provider dispatcher or public activation is installed. */
 export class SqliteVaultObjectIntents {
-  constructor(private readonly sql: IssuerSqlite) {
+  constructor(private readonly sql: IssuerSqlite, private readonly limits: (vaultId: string) => VaultResourceLimitsV3 | null) {
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_part_capability_budget_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, expires_at INTEGER NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
+    sql.exec("CREATE INDEX IF NOT EXISTS vault_part_budget_expiry_v3 ON vault_part_capability_budget_v3 (vault_id, expires_at)");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_deletions_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider_key TEXT NOT NULL, manifest_operation_id TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_termination_results_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, result_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_part_capabilities_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, capability_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
@@ -70,6 +79,17 @@ export class SqliteVaultObjectIntents {
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_finalizations_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, authority_head TEXT NOT NULL, grant_id TEXT NOT NULL, content_commitment TEXT NOT NULL, ciphertext_bytes INTEGER NOT NULL, payload_json TEXT NOT NULL, provider_key TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_intents_v3 (sequence INTEGER PRIMARY KEY AUTOINCREMENT, vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL, provider_key TEXT NOT NULL, UNIQUE(vault_id, operation_id))");
   }
+  private resourceLimits(vaultId: string): VaultResourceLimitsV3 | null {
+    const value = this.limits(vaultId);
+    if (!value || ![value.maxReservedBytes, value.maxUploadGenerations, value.maxUnexpiredPartUrls, value.maxUnexpiredPartBytes].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+    return value;
+  }
+  /** Count each generation once, even while its retired reservation is still present. Never infer physical cleanup from revocation. */
+  resourceUsage(vaultId: string): {reservedBytes: number; uploadGenerations: number} {
+    const row = this.sql.exec<{bytes: number; generations: number}>("SELECT COALESCE(SUM(bytes), 0) AS bytes, COALESCE(SUM(pending), 0) AS generations FROM (SELECT bytes, CASE WHEN state IN ('stored', 'deleting') THEN 0 ELSE 1 END AS pending FROM vault_objects_v3 WHERE vault_id = ? UNION ALL SELECT s.bytes, 1 AS pending FROM vault_retired_upload_sizes_v3 AS s WHERE s.vault_id = ? AND NOT EXISTS (SELECT 1 FROM vault_objects_v3 AS o WHERE o.vault_id = s.vault_id AND o.upload_operation_id = s.upload_operation_id))", vaultId, vaultId).toArray()[0]!;
+    if (!Number.isSafeInteger(row.bytes) || row.bytes < 0 || !Number.isSafeInteger(row.generations) || row.generations < 0) throw new Error("vault-object-intent: unsafe resource usage");
+    return {reservedBytes: row.bytes, uploadGenerations: row.generations};
+  }
   /** Pass directly as the authority ledger's SQL apply callback: intent, reservation and receipt share its transaction. */
   enqueueInTransaction(sql: IssuerSqlite, request: VaultWriteV3, text: string): string {
     if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
@@ -79,6 +99,8 @@ export class SqliteVaultObjectIntents {
     if (payload.op === "upload-start") {
       if (current) throw new Error("vault-object-intent: object exists");
       if (this.retired(request.vaultId, request.operationId)) throw new Error("vault-object-intent: retired generation");
+      const limits = this.resourceLimits(request.vaultId), usage = this.resourceUsage(request.vaultId);
+      if (!limits || payload.bytes > limits.maxReservedBytes - usage.reservedBytes || usage.uploadGenerations >= limits.maxUploadGenerations) throw new Error("vault-object-intent: resource limit");
       providerKey = vaultObjectKeyV3(request.vaultId, request.genesisDigest, request.target, request.operationId);
       sql.exec("INSERT INTO vault_objects_v3 (vault_id, target, upload_operation_id, provider_key, bytes, part_bytes, grant_id, state, pending_operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         request.vaultId, request.target, request.operationId, providerKey, payload.bytes, payload.partBytes, request.grantId, "starting", request.operationId);
@@ -261,6 +283,11 @@ export class SqliteVaultObjectIntents {
     const text = JSON.stringify(capability);
     const prior = sql.exec<{capability_json: string}>("SELECT capability_json FROM vault_part_capabilities_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
     if (prior) return prior.capability_json === text;
+    const limits = this.resourceLimits(vaultId);
+    const usage = sql.exec<{n: number; bytes: number}>("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM vault_part_capability_budget_v3 WHERE vault_id = ? AND expires_at > ?", vaultId, capability.issuedAt).toArray()[0]!;
+    // Revoked and unreleased URLs retain their budget until expiry: cancellation cannot recall provider capabilities.
+    if (!limits || !Number.isSafeInteger(usage.bytes) || usage.bytes < 0 || usage.n >= limits.maxUnexpiredPartUrls || dispatch.payload.bytes > limits.maxUnexpiredPartBytes - usage.bytes) return false;
+    sql.exec("INSERT INTO vault_part_capability_budget_v3 (vault_id, operation_id, expires_at, bytes) VALUES (?, ?, ?, ?)", vaultId, operationId, capability.expiresAt, dispatch.payload.bytes);
     sql.exec("INSERT INTO vault_part_capabilities_v3 (vault_id, operation_id, capability_json, released) VALUES (?, ?, ?, 0)", vaultId, operationId, text);
     return true;
   }
