@@ -4612,15 +4612,24 @@ client enrollment/recovery and independent cross-port vectors before activation.
 
 Object intents (`SqliteVaultObjectIntents`) are a private SQL apply callback, not a provider dispatcher.
 `VaultObjectPayloadV3` is closed and canonical JSON, binding the exact operation and upload-start ID.
-Starts commit padded byte count and part size; parts commit their index; completion commits every ETag;
+Starts commit padded byte count and part size; parts commit their index, byte count and SHA-256; completion commits the ciphertext length, ordered
+`{etag,bytes,sha256}` manifest and `flagship/vault-ciphertext/v3` content root;
 abort/delete name the exact upload generation. Validate 5 TiB object, 5 GiB part and 10,000-part ceilings,
 with 64 MiB padding and a 1 MiB payload ceiling. Provider keys are immutable:
 `v3/vaultId/genesisDigest/slot/object/uploadStartOperationId`.
 Reservation, queue entry and write receipt share the admission transaction. A target with pending work
 refuses competing changes; cleanup always addresses an exact generation. The stable result is
-`{status:"pending",operationId}`, not a claim of remote completion. Provider dispatch/reconciliation,
-full effect restore and revoked-upload cleanup remain unimplemented. Never dispatch restored intents
+`{status:"pending",operationId}`, not a claim of remote completion. Final content admission freezes original grant/head and the exact manifest atomically with its receipt.
+The revocation hook retires unadmitted generations and durably queues cancellation/cleanup; previously
+admitted finalizations survive. G2 cannot revive a retired generation. Provider dispatch/reconciliation,
+full effect restore and execution of revoked-upload cleanup remain unimplemented. Never dispatch restored intents
 without trusted recovery/fencing or publish capabilities without current authority.
+
+The ordering point is final content admission, not upload start or part URL issuance. Residual part PUTs
+are accepted for 0.5, with short bounded capabilities and immutable generations. They may never alter
+authenticated reader-visible content. A finalizer may finish only a previously admitted frozen operation
+after revocation; it cannot grant a new completion authorization. Provider checksum enforcement and
+late-replacement crash tests remain mandatory before activation.
 
 The S3 adapter now supports `createBoundMultipart` with a SigV4-signed
 `x-amz-meta-flagship-v3` digest and authenticated `headBoundObject`. `completeVaultBoundMultipart`
@@ -4628,7 +4637,7 @@ requires exact expected binding and byte count, before accepting an existing obj
 attempted completion. A lost response/NoSuchUpload alone is not success; absent or mismatched metadata
 keeps completion unacknowledged. This helper assumes the protected host has durably selected a unique
 upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch still
-need implementation; do not infer activation or complete recovery from these provider primitives.
+need implementation, including cryptographic provider content verification beyond metadata; do not infer activation or complete recovery from these provider primitives.
 
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
