@@ -4592,11 +4592,22 @@ it cannot resurrect G1 after G2 exists. Concurrent revocation wins when it commi
 S3 effects/presigned URLs require a separate durable workflow; they cannot run inside the SQL effect
 callback. The trusted-head callback is a host boundary, not a supplied HTTP field or serving cache.
 
+`VaultWriterPermissionsV3` is a closed document `{version:3, slot, operations}`. The slot is lowercase
+16-byte hex; operations are a nonempty unique subset of the five write operations. Canonical bytes are
+`flagship/vault-writer-permissions/v3|slot|alphabetically-sorted-comma-separated-operations`.
+The enrollment’s `permissionsDigest` commits its SHA-256; owner approval therefore authenticates the
+document. The private ledger requires and persists it atomically with enrollment/replacement and
+signed history. Writes must name an exact `slot/object` pair of lowercase 16-byte hex IDs in the
+granted slot and an allowed operation. Unknown fields, absent policies and substituted restore
+policies refuse access. Provider lifecycle, entitlement and capacity checks remain separate and
+mandatory. An exact authorized retry returns its committed receipt before rerunning mutable provider
+policy; a revoked/stale grant never reaches receipt lookup.
+
 Authority-history recovery verifies every signed transition from the paired genesis and requires
 an independently fresh final head. It rejects a stale prefix or withheld head and never imports a
 bare materialized snapshot. History-only recovery retains a durable write fence: it is not recovery
 of operation receipts or their SQL/remote effects. Complete operation/effect replay, production host
-isolation/fencing, nonce-bound freshness transport, permissions documents, actual object paths,
+isolation/fencing, nonce-bound freshness transport, actual object paths,
 client enrollment/recovery and independent cross-port vectors before activation.
 
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
