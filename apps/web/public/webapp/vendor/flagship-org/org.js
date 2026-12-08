@@ -11144,6 +11144,7 @@ export {
   hybridSealKeygen,
   hybridSigKeygen,
   hybridSign,
+  hybridVerify,
   isOrgSeatCount,
   markOrgVouchersSpent,
   mergeOrgVoucherWallets,

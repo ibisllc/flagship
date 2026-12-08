@@ -27,7 +27,7 @@ const entry = [
   `export { DEFAULT_PAYMENTS_CONFIG, mergePaymentsConfig, orgSeatUnitMs, orgMonthlyUnits, isOrgSeatCount } from "${SRC}/paymentsConfig.ts";`,
   `export { TAG_ORG_PLAN_ATTESTATION, canonicalOrgPlanAttestation, parseOrgPlanAttestation } from "${SRC}/planAttestation.ts";`,
   `export { verifyVoucher, voucherNullifier } from "${SRC}/voucher.ts";`,
-  `export { hybridSigKeygen, hybridSign, hybridSealKeygen } from "${SRC}/pqHybrid.ts";`,
+  `export { hybridSigKeygen, hybridSign, hybridVerify, hybridSealKeygen } from "${SRC}/pqHybrid.ts";`,
   `export { canonicalOrgReadTokenRequest, signOrgReadTokenRequest, orgSeatReadSubject, orgReadTokenPath } from "${SRC}/orgReadToken.ts";`,
   `export { ed } from "${SRC}/edSync.ts";`,
   `export { signPqKeyBinding, pqKeyBindingFromWire, verifyPqKeyBinding, messagePurpose } from "${SRC}/pqTrust.ts";`,

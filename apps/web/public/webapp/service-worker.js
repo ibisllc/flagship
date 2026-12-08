@@ -726,7 +726,8 @@
 //  v337: Open the inner seal delivered through browser push providers.
 //  v338: Upgrade existing browser subscriptions after loading the new worker.
 //  v339: Cache the per-Vault hybrid owner derivation helper.
-const SHELL_VERSION = "v339";
+//  v340: Cache Vault genesis and paired writer proof verification.
+const SHELL_VERSION = "v340";
 if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
@@ -904,6 +905,7 @@ const OPTIONAL_SHELL = [
   "/lib/backupPolicy.js",
   "/lib/vault.js",
   "/lib/vaultOwnerV3.js",
+  "/lib/vaultAuthorityV3.js",
   "/lib/peerBackup.js",
   "/lib/serverBackupFormat.js",
   "/lib/appBackup.js",
