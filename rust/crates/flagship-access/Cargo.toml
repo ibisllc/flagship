@@ -20,3 +20,6 @@ sha2 = "=0.11.0"
 [[bin]]
 name = "flagship-access"
 path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { version = "=0.31.3", default-features = false, features = ["socket", "user"] }

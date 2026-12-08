@@ -297,7 +297,12 @@ pub fn peer_uid(s: &UnixStream) -> io::Result<u32> {
     {
         Ok(rustix::net::sockopt::socket_peercred(s)?.uid.as_raw())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        let (uid, _) = nix::unistd::getpeereid(s).map_err(io::Error::from)?;
+        Ok(uid.as_raw())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = s;
         Err(io::Error::new(

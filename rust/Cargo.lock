@@ -1358,6 +1358,7 @@ version = "0.4.0"
 dependencies = [
  "flagship-crypto",
  "flagship-protocol",
+ "nix",
  "rustix",
  "serde_json",
  "sha2 0.11.0",
