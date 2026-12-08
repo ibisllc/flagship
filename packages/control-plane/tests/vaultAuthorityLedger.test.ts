@@ -9,6 +9,7 @@ import {
   vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, vaultCiphertextCommitmentV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
+import { dispatchVaultPartV3 } from "../src/vaultPartDispatcher.js";
 import { finalizeVaultObjectV3 } from "../src/vaultObjectFinalizer.js";
 import { s3ObjectStore } from "../src/vaultObjectStore.js";
 import { cleanupVaultUploadV3 } from "../src/vaultUploadCleanup.js";
@@ -689,5 +690,89 @@ describe("frozen content finalizer and gated manifests", () => {
     expect(await t.run()).toEqual({status: "retry"});
     expect(t.x.sql.exec("SELECT * FROM vault_object_manifests_v3").toArray()).toEqual([]);
     expect(t.intents.publishedManifest(t.x.ledger, genesis.vaultId, target)).toBeNull();
+  });
+});
+
+
+describe("current-authorized fixed-expiry part capabilities", () => {
+  function setup() {
+    const x = fixture(); initialize(x); add(x); let now = 1;
+    x.deps.now = () => now;
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x, "81".repeat(16)), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const claim = x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, genesis.vaultId, start.operationId))!;
+    expect(x.deps.transactionSync(() => intents.adoptUploadInTransaction(x.sql, genesis.vaultId, start.operationId, claim.providerKey, "upload-1"))).toBe(true);
+    payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-part", uploadOperationId: start.operationId, partNumber: 1, bytes: VAULT_PAD_BYTES, sha256: "ab".repeat(32)});
+    const part = {...write(x, "82".repeat(16)), op: "upload-part" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(part, signVaultWriteV3(part, writer.secretKey), payload).ok).toBe(true);
+    let signed = 0;
+    const provider = s3ObjectStore({endpoint: "https://s3.example.test", bucket: "test", region: "test", accessKeyId: "test", secretAccessKey: "test"});
+    const presign = provider.presignBoundPart.bind(provider);
+    provider.presignBoundPart = (...args) => {signed++; return presign(...args);};
+    const deps = {sql: x.sql, ledger: x.ledger, intents, transactionSync: x.deps.transactionSync, now: () => now, provider,
+      recoveryBarrier: async (_stage: "admission" | "capability") => true};
+    return {x, intents, deps, part, payload, get signed() {return signed;}, setNow: (value: number) => {now = value;}, run: () => dispatchVaultPartV3(deps, genesis.vaultId, part.operationId)};
+  }
+  it("reuses an identical fixed-expiry capability across restart and acknowledgment retry", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async stage => stage !== "capability";
+    expect(await t.run()).toEqual({status: "held"});
+    const original = t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)!;
+    expect(original.released).toBe(false); expect(original.capability.expiresAt).toBe(60_000);
+    t.x.reopen(); t.setNow(20_000); t.deps.recoveryBarrier = async () => true;
+    expect(await t.run()).toEqual({status: "ready", capability: original.capability});
+    expect(t.signed).toBe(1);
+    expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)?.released).toBe(true);
+  });
+  it("expires an unacknowledged capability without minting a longer-lived retry", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async stage => stage !== "capability";
+    expect(await t.run()).toEqual({status: "held"});
+    t.x.reopen(); t.setNow(60_001); t.deps.recoveryBarrier = async () => true;
+    expect(await t.run()).toEqual({status: "expired"}); expect(t.signed).toBe(1);
+    expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)).toBeNull();
+    expect(t.x.sql.exec("SELECT pending_operation_id FROM vault_objects_v3").toArray()[0]!.pending_operation_id).toBeNull();
+    expect(await t.run()).toEqual({status: "held"}); expect(t.signed).toBe(1);
+  });
+  it("refuses G1 capability release when revocation races the acknowledgment, including after G2", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async stage => {if (stage === "capability") retire(t.x); return true;};
+    expect(await t.run()).toEqual({status: "held"});
+    expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)).toBeNull();
+    add(t.x, "88".repeat(16)); t.x.reopen(); t.deps.recoveryBarrier = async () => true;
+    expect(await t.run()).toEqual({status: "held"}); expect(t.signed).toBe(1);
+    expect(t.x.sql.exec("SELECT released FROM vault_part_capabilities_v3").toArray()[0]!.released).toBe(0);
+  });
+  it("requires current head/freshness before generating any capability", async () => {
+    const t = setup(); t.x.setTrusted(null);
+    expect(await t.run()).toEqual({status: "held"}); expect(t.signed).toBe(0);
+    t.x.trust(); t.deps.recoveryBarrier = async () => false;
+    expect(await t.run()).toEqual({status: "held"}); expect(t.signed).toBe(0);
+  });
+  it.each(["upload", "checksum", "expiry"])("refuses a mismatched provider capability: %s", async field => {
+    const t = setup(), presign = t.deps.provider.presignBoundPart.bind(t.deps.provider);
+    t.deps.provider.presignBoundPart = async (...args) => {
+      const signed = await presign(...args), url = new URL(signed.url);
+      if (field === "upload") url.searchParams.set("uploadId", "another-upload");
+      if (field === "expiry") url.searchParams.set("X-Amz-Expires", "300");
+      if (field === "checksum") signed.headers["x-amz-checksum-sha256"] = "wrong";
+      return {...signed, url: url.toString()};
+    };
+    expect(await t.run()).toEqual({status: "held"});
+    expect(t.x.sql.exec("SELECT * FROM vault_part_capabilities_v3").toArray()).toEqual([]);
+  });
+  it("withholds a capability that expires while its publication acknowledgment is in flight", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async stage => {if (stage === "capability") t.setNow(60_001); return true;};
+    expect(await t.run()).toEqual({status: "held"});
+    expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)?.released).toBe(false);
+    expect(await t.run()).toEqual({status: "expired"}); expect(t.signed).toBe(1);
+  });
+  it("never publishes a capability whose release-result transaction failed", async () => {
+    const t = setup(), execute = t.x.sql.exec;
+    t.x.sql.exec = (query, ...values) => {if (query.startsWith("INSERT INTO vault_object_results_v3")) throw new Error("disk failed"); return execute(query, ...values);};
+    await expect(t.run()).rejects.toThrow("disk failed"); t.x.sql.exec = execute; t.x.reopen();
+    expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)?.released).toBe(false);
+    expect((await t.run()).status).toBe("ready"); expect(t.signed).toBe(1);
   });
 });

@@ -20,7 +20,7 @@ export interface VaultObjectStore {
 export interface VaultBoundObjectStore extends VaultObjectStore {
   createBoundMultipart(key: string, bindingDigest: string): Promise<string>;
   listExactMultipartUploads(key: string): Promise<string[]>;
-  presignBoundPart(key: string, uploadId: string, partNumber: number, ttlSec: number, bytes: number, sha256: string): Promise<{url: string; headers: Record<string, string>}>;
+  presignBoundPart(key: string, uploadId: string, partNumber: number, ttlSec: number, bytes: number, sha256: string, issuedAt?: number): Promise<{url: string; headers: Record<string, string>}>;
   completeBoundMultipart(key: string, uploadId: string, parts: readonly VaultCiphertextPartV3[]): Promise<void>;
   /** 404 alone is absent; missing/invalid binding metadata or denied reads fail closed. */
   headBoundObject(key: string): Promise<{bytes: number; bindingDigest: string; checksumSha256: string} | null>;
@@ -208,10 +208,10 @@ export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) =>
       }
       throw new Error("vault store: upload recovery page limit");
     },
-    async presignBoundPart(key, uploadId, partNumber, ttlSec, bytes, sha256) {
+    async presignBoundPart(key, uploadId, partNumber, ttlSec, bytes, sha256, issuedAt = Date.now()) {
       if (typeof uploadId !== "string" || !uploadId.length || uploadId.length > 2048 || !Number.isSafeInteger(partNumber) ||
-          partNumber < 1 || partNumber > 10_000 || !Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > 300) throw new Error("vault store: invalid bound part");
-      const url = await presignS3(cfg, "PUT", key, {uploadId, partNumber: String(partNumber)}, ttlSec, new Date(), {bytes, sha256});
+          partNumber < 1 || partNumber > 10_000 || !Number.isSafeInteger(issuedAt) || issuedAt < 0 || !Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > 300) throw new Error("vault store: invalid bound part");
+      const url = await presignS3(cfg, "PUT", key, {uploadId, partNumber: String(partNumber)}, ttlSec, new Date(issuedAt), {bytes, sha256});
       return {url, headers: {"content-length": String(bytes), "x-amz-checksum-sha256": checksumBase64(sha256)}};
     },
     async completeBoundMultipart(key, uploadId, parts) {

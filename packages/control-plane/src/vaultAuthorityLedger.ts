@@ -134,6 +134,12 @@ export class SqliteVaultAuthorityLedger {
       return {request, signature: proof.signature, payload: proof.payload};
     } catch {return null;}
   }
+  /** New staging capabilities require the exact current authority and a still-fresh signed request. */
+  currentPartWrite(vaultId: string, operationId: string): VaultAdmittedWriteV3 | null {
+    const proof = this.admittedWrite(vaultId, operationId), state = this.state(vaultId), now = this.deps.now();
+    return proof && state && proof.request.op === "upload-part" && Number.isSafeInteger(now) && now >= 0 &&
+      Math.abs(now - proof.request.issuedAt) <= VAULT_REQUEST_SKEW_MS && verifyVaultWriteV3(state, proof.request, proof.signature) ? proof : null;
+  }
   acceptWrite(request: VaultWriteV3, signature: string, payload: string): VaultWriteResultV3 {
     if (typeof payload !== "string" || enc(payload).length > 1_048_576) return {ok: false, reason: "malformed"};
     try {

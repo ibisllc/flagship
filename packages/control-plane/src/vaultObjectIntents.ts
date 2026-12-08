@@ -13,6 +13,13 @@ interface ObjectRow extends Record<string, unknown> {
   state: string;
   pending_operation_id: string | null;
 }
+export interface VaultPartDispatchV3 {
+  proof: VaultAdmittedWriteV3;
+  payload: Extract<VaultObjectPayloadV3, {op: "upload-part"}>;
+  providerKey: string;
+  uploadId: string;
+}
+export interface VaultPartCapabilityV3 {url: string; headers: Record<string, string>; issuedAt: number; expiresAt: number}
 export interface VaultFinalizationV3 {
   proof: VaultAdmittedWriteV3;
   payload: Extract<VaultObjectPayloadV3, {op: "upload-complete"}>;
@@ -41,6 +48,7 @@ export interface VaultCreateDispatchV3 {
 /** Private durable intents only. No provider dispatcher or public activation is installed. */
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_part_capabilities_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, capability_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_manifests_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, operation_id TEXT NOT NULL, manifest_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, target))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_cleanup_uploads_v3 (provider_key TEXT NOT NULL, upload_id TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(provider_key, upload_id))");
@@ -156,6 +164,68 @@ export class SqliteVaultObjectIntents {
       const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
       for (const row of rows) this.retireGeneration(sql, before.vaultId, row, "grant-revoked");
     }
+  }
+  partDispatch(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): VaultPartDispatchV3 | null {
+    try {
+      const proof = ledger.currentPartWrite(vaultId, operationId);
+      if (!proof) return null;
+      const payload = parseVaultObjectPayloadV3(proof.request.op, proof.payload);
+      if (payload.op !== "upload-part" || this.retired(vaultId, payload.uploadOperationId) || this.sql.exec("SELECT 1 FROM vault_object_cancellations_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray().length) return null;
+      const object = this.sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND target = ?", vaultId, proof.request.target).toArray()[0];
+      const providerKey = vaultObjectKeyV3(vaultId, proof.request.genesisDigest, proof.request.target, payload.uploadOperationId);
+      const create = this.sql.exec<{upload_id: string | null}>("SELECT upload_id FROM vault_provider_creates_v3 WHERE vault_id = ? AND operation_id = ? AND provider_key = ?", vaultId, payload.uploadOperationId, providerKey).toArray()[0];
+      const part = this.sql.exec<{bytes: number; sha256: string}>("SELECT bytes, sha256 FROM vault_upload_parts_v3 WHERE vault_id = ? AND upload_operation_id = ? AND part_number = ?", vaultId, payload.uploadOperationId, payload.partNumber).toArray()[0];
+      if (!object || object.state !== "uploading" || object.provider_key !== providerKey || object.upload_operation_id !== payload.uploadOperationId ||
+          (object.pending_operation_id !== null && object.pending_operation_id !== operationId) || !create?.upload_id || part?.bytes !== payload.bytes || part.sha256 !== payload.sha256) return null;
+      return {proof, payload, providerKey, uploadId: create.upload_id};
+    } catch {return null;}
+  }
+  partCapability(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): {capability: VaultPartCapabilityV3; released: boolean} | null {
+    if (!this.partDispatch(ledger, vaultId, operationId)) return null;
+    const row = this.sql.exec<{capability_json: string; released: number}>("SELECT capability_json, released FROM vault_part_capabilities_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    return row ? {capability: JSON.parse(row.capability_json) as VaultPartCapabilityV3, released: row.released === 1} : null;
+  }
+  stagePartCapabilityInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string, capability: VaultPartCapabilityV3): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const dispatch = this.partDispatch(ledger, vaultId, operationId);
+    if (!dispatch || !Number.isSafeInteger(capability.issuedAt) || capability.issuedAt < 0 || !Number.isSafeInteger(capability.expiresAt) ||
+        capability.expiresAt <= capability.issuedAt || capability.expiresAt - capability.issuedAt > 300_000) return false;
+    const url = new URL(capability.url);
+    const checksum = btoa(String.fromCharCode(...Uint8Array.from(dispatch.payload.sha256.match(/../g)!.map(v => parseInt(v, 16)))));
+    if (url.protocol !== "https:" || url.hash || url.username || url.password || !url.pathname.endsWith("/" + dispatch.providerKey) ||
+        new Set([...url.searchParams.keys()]).size !== [...url.searchParams.keys()].length ||
+        url.searchParams.get("X-Amz-Algorithm") !== "AWS4-HMAC-SHA256" || url.searchParams.get("X-Amz-SignedHeaders") !== "content-length;host;x-amz-checksum-sha256" ||
+        !/^[0-9a-f]{64}$/.test(url.searchParams.get("X-Amz-Signature") ?? "") ||
+        url.searchParams.get("uploadId") !== dispatch.uploadId || url.searchParams.get("partNumber") !== String(dispatch.payload.partNumber) ||
+        Number(url.searchParams.get("X-Amz-Expires")) * 1000 !== capability.expiresAt - capability.issuedAt ||
+        url.searchParams.get("X-Amz-Date") !== new Date(capability.issuedAt).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "") ||
+        capability.headers["content-length"] !== String(dispatch.payload.bytes) || capability.headers["x-amz-checksum-sha256"] !== checksum) return false;
+    const text = JSON.stringify(capability);
+    const prior = sql.exec<{capability_json: string}>("SELECT capability_json FROM vault_part_capabilities_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (prior) return prior.capability_json === text;
+    sql.exec("INSERT INTO vault_part_capabilities_v3 (vault_id, operation_id, capability_json, released) VALUES (?, ?, ?, 0)", vaultId, operationId, text);
+    return true;
+  }
+  releasePartCapabilityInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string, now: number): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const stored = this.partCapability(ledger, vaultId, operationId);
+    const dispatch = this.partDispatch(ledger, vaultId, operationId);
+    if (!stored || !dispatch || !Number.isSafeInteger(now) || now < stored.capability.issuedAt || now >= stored.capability.expiresAt) return false;
+    const result = JSON.stringify(stored.capability);
+    const prior = sql.exec<{result_json: string}>("SELECT result_json FROM vault_object_results_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (prior && prior.result_json !== result) return false;
+    if (!prior) sql.exec("INSERT INTO vault_object_results_v3 (vault_id, operation_id, result_json) VALUES (?, ?, ?)", vaultId, operationId, result);
+    sql.exec("UPDATE vault_part_capabilities_v3 SET released = 1 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId);
+    sql.exec("UPDATE vault_objects_v3 SET pending_operation_id = NULL WHERE vault_id = ? AND target = ? AND pending_operation_id = ?", vaultId, dispatch.proof.request.target, operationId);
+    return true;
+  }
+  cancelPartInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string, reason: "authorization-stale" | "capability-expired"): void {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    if (!["authorization-stale", "capability-expired"].includes(reason)) throw new Error("vault-object-intent: invalid cancellation");
+    const proof = ledger.admittedWrite(vaultId, operationId);
+    if (!proof || proof.request.op !== "upload-part") return;
+    sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) VALUES (?, ?, ?)", vaultId, operationId, reason);
+    sql.exec("UPDATE vault_objects_v3 SET pending_operation_id = NULL WHERE vault_id = ? AND target = ? AND state = 'uploading' AND pending_operation_id = ?", vaultId, proof.request.target, operationId);
   }
   finalization(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): VaultFinalizationV3 | null {
     try {
