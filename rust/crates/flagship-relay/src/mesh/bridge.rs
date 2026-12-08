@@ -1158,15 +1158,15 @@ impl Mesh {
         };
         let refusal = peer.expect_refusal(h.id);
         let mut closed = peer.closed_tx.subscribe();
-        let first = tokio::select! {
-            r = refusal => {
-                h.tunnel.close_stream(h.id);
-                return Err((r.unwrap_or_else(|_| "unreachable".into()), sock));
-            }
-            f = h.down.pop() => f,
-            _ = closed.changed() => return Err(("unreachable".into(), sock)),
-        };
+        let first = forward_start(&h, refusal, &mut closed).await;
         peer.forget_refusal(h.id);
+        let first = match first {
+            Ok(first) => first,
+            Err(code) => {
+                h.tunnel.close_stream(h.id);
+                return Err((code, sock));
+            }
+        };
         match first {
             Some(chunk) => {
                 h.tunnel.consumed(h.id, chunk.len());
@@ -1411,6 +1411,20 @@ impl Mesh {
     }
 }
 
+async fn forward_start(
+    h: &StreamHandle,
+    refusal: oneshot::Receiver<String>,
+    closed: &mut watch::Receiver<bool>,
+) -> Result<Option<Vec<u8>>, String> {
+    tokio::select! {
+        // A peer sends REFUSE then CLOSE; both may be queued before this task resumes.
+        biased;
+        r = refusal => Err(r.unwrap_or_else(|_| "unreachable".into())),
+        f = h.down.pop() => Ok(f),
+        _ = closed.changed() => Err("unreachable".into()),
+    }
+}
+
 /// Splice a byte stream (a visitor socket, or the holder's end of a duplex) with a bridge stream, credit returned as
 /// bytes reach the stream.
 pub(crate) async fn pump<S>(io: S, h: StreamHandle, first_down: Option<Vec<u8>>)
@@ -1493,6 +1507,45 @@ pub fn hello_sni(first: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn explicit_refusal_survives_an_already_queued_stream_close() {
+        for _ in 0..128 {
+            let (peer, _out) = Peer::new("holder", true, Arc::new(HubConfig::default()));
+            let h = peer
+                .tunnel
+                .open_stream("home.test.flagship.services", Vec::new())
+                .expect("open stream");
+            let refusal = peer.expect_refusal(h.id);
+            let tx = peer
+                .st
+                .lock()
+                .expect("peer state")
+                .refusals
+                .remove(&h.id)
+                .expect("refusal sender");
+            tx.send("not-holder".into()).expect("send refusal");
+            peer.tunnel.remote_close(h.id, false);
+            let mut closed = peer.closed_tx.subscribe();
+            assert_eq!(
+                forward_start(&h, refusal, &mut closed).await,
+                Err("not-holder".into())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unexplained_close_keeps_its_non_retryable_result() {
+        let (peer, _out) = Peer::new("holder", true, Arc::new(HubConfig::default()));
+        let h = peer
+            .tunnel
+            .open_stream("home.test.flagship.services", Vec::new())
+            .expect("open stream");
+        let refusal = peer.expect_refusal(h.id);
+        peer.tunnel.remote_close(h.id, false);
+        let mut closed = peer.closed_tx.subscribe();
+        assert_eq!(forward_start(&h, refusal, &mut closed).await, Ok(None));
+    }
 
     #[test]
     fn a_short_lived_bridge_does_not_reset_the_backoff() {
