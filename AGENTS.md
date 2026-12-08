@@ -258,7 +258,8 @@ The published implementation checkpoint is `origin/resume-0.5`; official `origin
 [resume journal](docs/runbooks/0.5-RESUME.md) for code SHAs and receipts. The latest two-box gym passed
 fleet 9/9 and one-list 4 checks; legacy invite withdrawal failed, leaving leader failover untested.
 Per-Vault keyd operations, native push profile-switch fixes and the protected issuer's
-storage/journal/replay controller are locally verified. Vault grant/key retirement and
+storage/journal/replay controller are locally verified. Issuer result release now rechecks the
+independent journal prefix and deployment epoch/key; production binding and client witness remain open. Vault grant/key retirement and
 grant-bound writes, committed slot/operation permissions and atomic object intents have private
 prototype coverage. Final content admission/revocation ordering and SHA-256-bound S3 parts/completion
 are verified locally. Private create recovery, repeated cleanup and frozen finalization now have
