@@ -41,7 +41,7 @@ import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { ServiceAccessStore, EntryResult } from "./serviceAccess.js";
-import { entryHash, entryKey, parseEntry, type AccessEntry, type AccessJournal } from "./accessJournal.js";
+import { entryHash, entryKey, parseEntry, type AccessEntry, type AccessOrderEntry, type AccessJournal } from "./accessJournal.js";
 import { parseAppListScopeOrder, type AppListScopeOrder } from "@flagship/protocol";
 
 export const ACCESS_SYNC_TAG = "flagship/access-sync/v1";
@@ -116,7 +116,9 @@ export function accessSyncMac(
 export interface AccessSyncOptions {
   selfFqdn: string;
   journal: AccessJournal;
-  store: Pick<ServiceAccessStore, "setCatchingUp" | "isCatchingUp"> & Partial<Pick<ServiceAccessStore, "resetList">>;
+  store: Pick<ServiceAccessStore, "setCatchingUp" | "isCatchingUp"> & Partial<Pick<ServiceAccessStore, "resetList" | "recordedAccessOrders" | "acknowledgeRecordedOrder">>;
+  /** Verify the original command and keyd receipt against account history before publishing a recovered local effect. */
+  verifyRecordedOrder?: (serviceRef: string, entry: AccessOrderEntry) => boolean;
   /** Verify and apply one handed-over entry (rank entries included). */
   apply: (serviceRef: string, entry: AccessEntry) => Promise<EntryResult>;
   /** Late-bound: null until gossip is up (then nothing is handed over). */
@@ -145,6 +147,7 @@ export interface AccessSync {
   /** A change this box accepted: keep it and hand it to the leader (or, leading, to the others). */
   record(serviceRef: string, entry: AccessEntry): void;
   recordDurable(serviceRef: string, entry: AccessEntry): Promise<void>;
+  recoverRecordedOrders(): Promise<{offered: number; held: number}>;
   /** `/api/access-sync/push` and `/api/access-sync/pull`. */
   handle(req: HttpRequest): Promise<HttpResponse | null>;
   /** Hold an app until its list is pulled from the leader (or the next live server). */
@@ -300,7 +303,39 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
   }
 
   async function recordDurable(ref: string, entry: AccessEntry): Promise<void> {
-    if (await opts.journal.add(ref, entry)) background(forward(ref, [entry]).catch(failed(ref)));
+    entry = structuredClone(entry);
+    const kept = await opts.journal.add(ref, entry);
+    const recordedOrder = (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") && entry.receipt;
+    if (recordedOrder && !opts.journal.containsOrSupersedes(ref, entry)) throw new Error("access-journal-uncommitted");
+    if (kept) background(forward(ref, [entry]).catch(failed(ref)));
+    if (opts.installed(ref) && (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") && entry.receipt) {
+      await opts.store.acknowledgeRecordedOrder?.(ref, entry);
+    }
+  }
+
+  let recoveringOrders: Promise<{offered: number; held: number}> | null = null;
+  let recoveryCursor = 0;
+  function recoverRecordedOrders(): Promise<{offered: number; held: number}> {
+    if (recoveringOrders) return recoveringOrders;
+    const run = async () => {
+      const entries = opts.store.recordedAccessOrders?.() ?? [];
+      if (!opts.verifyRecordedOrder || !opts.store.acknowledgeRecordedOrder) return {offered: 0, held: entries.length};
+      if (!entries.length) {recoveryCursor = 0; return {offered: 0, held: 0};}
+      const start = recoveryCursor % entries.length, count = Math.min(32, entries.length);
+      recoveryCursor = (start + count) % entries.length;
+      let offered = 0, held = 0;
+      for (let i = 0; i < count; i++) {
+        const {serviceRef, entry} = entries[(start + i) % entries.length]!;
+        try {
+          // Uninstall handoff policy is still under review. No installed-app bypass is implied by stored evidence.
+          if (!opts.installed(serviceRef) || !opts.verifyRecordedOrder(serviceRef, entry)) {held++; continue;}
+          await recordDurable(serviceRef, entry); offered++;
+        } catch {held++;}
+      }
+      return {offered, held};
+    };
+    recoveringOrders = run().finally(() => {recoveringOrders = null;});
+    return recoveringOrders;
   }
 
   function record(ref: string, entry: AccessEntry): void {
@@ -572,6 +607,7 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
   return {
     record,
     recordDurable,
+    recoverRecordedOrders,
     handle,
     pending,
     catchUp: async (ref) => {
@@ -645,7 +681,8 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
         if (typeof t.unref === "function") t.unref();
         timers.push(t);
       };
-      every(10_000, tickCatchUp);
+      background(recoverRecordedOrders().then(() => {}).catch(() => log("[access-sync] recorded order recovery failed")));
+      every(10_000, async () => {await recoverRecordedOrders(); await tickCatchUp();});
       every(30_000, flushOnce);
       every(120_000, reconcileOnce);
     },

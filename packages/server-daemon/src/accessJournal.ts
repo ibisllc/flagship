@@ -257,9 +257,10 @@ export class AccessJournal {
    * supersedes). A join or withdraw already held under its key is kept as is.
    */
   async add(serviceRef: string, e: AccessEntry): Promise<boolean> {
+    e = structuredClone(e);
     for (const fn of this.offered) {
       try {
-        fn(serviceRef, e);
+        fn(serviceRef, structuredClone(e));
       } catch {
         /* a listener never stops an entry */
       }
@@ -271,7 +272,7 @@ export class AccessJournal {
         const { kept, peers } = await w.writes.journalAdd(serviceRef, e, w.facts(serviceRef));
         const app = this.app(serviceRef);
         app.peers = peers;
-        if (kept) app.entries[entryKey(e)] = e;
+        if (kept) app.entries[entryKey(e)] = structuredClone(e);
         return kept;
       });
     }
@@ -298,7 +299,13 @@ export class AccessJournal {
   }
 
   entries(serviceRef: string): AccessEntry[] {
-    return Object.values(this.byApp.get(serviceRef)?.entries ?? {});
+    return structuredClone(Object.values(this.byApp.get(serviceRef)?.entries ?? {}));
+  }
+
+  /** The durable journal represents this exact entry or an authoritative newer value for its key. */
+  containsOrSupersedes(serviceRef: string, entry: AccessEntry): boolean {
+    const previous = this.byApp.get(serviceRef)?.entries[entryKey(entry)];
+    return !!previous && (entryHash(previous) === entryHash(entry) || supersedes(previous, entry));
   }
 
   keys(serviceRef: string): string[] {
@@ -389,7 +396,7 @@ export class AccessJournal {
 
   private async persistApp(ref: string, app: AppJournal | null, write: (snapshot: string) => Promise<void>): Promise<void> {
     const next = new Map(this.byApp);
-    if (app) next.set(ref, app);
+    if (app) next.set(ref, structuredClone(app));
     else next.delete(ref);
     await write(JSON.stringify(Object.fromEntries(next)));
     this.byApp = next;

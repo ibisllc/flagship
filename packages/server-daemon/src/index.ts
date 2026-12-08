@@ -6947,6 +6947,10 @@ async function wireOwnerHandlers(deps: {
       selfFqdn: env.serverFqdn,
       journal,
       store: accessStore,
+      verifyRecordedOrder: (ref, entry) => {
+        const command = verifyBoxCommandEntry(entry.command, entry.receipt);
+        return !!command && command.payload.ref === ref;
+      },
       // Entries the account's other servers relayed (over the PQ channel while strict), each admitted
       // once by the box that took it from the owner: carried as a sibling's (pqAuthority.ts).
       apply: async (ref, e) => withTransportAuthority({ kind: "sibling" }, async () => {
