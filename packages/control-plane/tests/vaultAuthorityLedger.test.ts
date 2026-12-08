@@ -9,6 +9,7 @@ import {
   vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, vaultCiphertextCommitmentV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
+import { terminateVaultObjectV3 } from "../src/vaultObjectTerminator.js";
 import { dispatchVaultPartV3 } from "../src/vaultPartDispatcher.js";
 import { finalizeVaultObjectV3 } from "../src/vaultObjectFinalizer.js";
 import { s3ObjectStore } from "../src/vaultObjectStore.js";
@@ -58,12 +59,12 @@ function fixture() {
 }
 function initialize(x: ReturnType<typeof fixture>) {expect(x.ledger.initialize(genesis, genesisSignature, pin)).toBe(true);}
 function record(change: VaultAuthorityChangeV3, secret = owner.secretKey): VaultAuthorityRecordV3 {return {change, ownerSignature: signVaultAuthorityChangeV3(change, secret), ...(change.operation === "enroll-writer" || change.operation === "replace-compromised-writer" ? {permissions} : {})};}
-function add(x: ReturnType<typeof fixture>, grantId = "33".repeat(16), pub = hex(writer.publicKey), secret = writer.secretKey) {
+function add(x: ReturnType<typeof fixture>, grantId = "33".repeat(16), pub = hex(writer.publicKey), secret = writer.secretKey, policy = permissions) {
   const state = x.ledger.state(genesis.vaultId)!;
   const enrollment = {vaultId: state.vaultId, genesisDigest: pin, stateDigest: state.headDigest, grantId, writerPub: pub,
-    permissionsDigest, pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
+    permissionsDigest: vaultWriterPermissionsDigestV3(policy), pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
   const change: VaultAuthorityChangeV3 = {...base(state), operation: "enroll-writer", enrollment, writerProof: signVaultWriterPossessionV3(enrollment, secret), replaces: ""};
-  expect(x.ledger.change(genesis.vaultId, record(change))).toBe(true); x.trust();
+  expect(x.ledger.change(genesis.vaultId, {...record(change), permissions: policy})).toBe(true); x.trust();
 }
 function write(x: ReturnType<typeof fixture>, operationId = "77".repeat(16), grantId = "33".repeat(16)): VaultWriteV3 {
   const state = x.ledger.state(genesis.vaultId)!;
@@ -613,15 +614,15 @@ describe("bounded retired upload cleanup", () => {
 
 
 describe("frozen content finalizer and gated manifests", () => {
-  function setup() {
-    const x = fixture(); initialize(x); add(x);
+  function setup(policy = permissions) {
+    const x = fixture(); initialize(x); add(x, "33".repeat(16), hex(writer.publicKey), writer.secretKey, policy);
     const intents = new SqliteVaultObjectIntents(x.sql);
     x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
     let payload = "";
     x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
     const accept = (op: VaultWriteV3["op"], opId: string, body: Parameters<typeof serializeVaultObjectPayloadV3>[0]) => {
       payload = serializeVaultObjectPayloadV3(body);
-      const request = {...write(x, opId), op, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+      const request = {...write(x, opId), permissionsDigest: vaultWriterPermissionsDigestV3(policy), op, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
       const signature = signVaultWriteV3(request, writer.secretKey);
       expect(x.ledger.acceptWrite(request, signature, payload).ok).toBe(true);
       return {request, signature, payload};
@@ -676,6 +677,70 @@ describe("frozen content finalizer and gated manifests", () => {
     expect(t.x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("finalizing");
     expect(await t.run()).toEqual({status: "stored"});
     expect(t.calls.filter(c => c === "complete")).toHaveLength(1);
+  });
+  it("replays an admitted deletion after revocation without touching a replacement generation", async () => {
+    const t = setup(); expect(await t.run()).toEqual({status: "stored"});
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "delete", uploadOperationId: "71".repeat(16)});
+    t.x.deps.apply = (sql, request) => t.intents.enqueueInTransaction(sql, request, payload);
+    const request = {...write(t.x, "74".repeat(16)), op: "delete" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(t.x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(true);
+    expect(t.intents.publishedManifest(t.x.ledger, genesis.vaultId, target)).toBeNull();
+    retire(t.x); add(t.x, "88".repeat(16)); t.x.reopen();
+    t.deps.provider.delete = async key => {expect(key).toBe(t.claim.providerKey);};
+    t.deps.provider.headBoundObject = async key => {expect(key).toBe(t.claim.providerKey); return null;};
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "deleted"});
+    const nextPayload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    t.x.deps.apply = (sql, command) => t.intents.enqueueInTransaction(sql, command, nextPayload);
+    const next = {...write(t.x, "75".repeat(16), "88".repeat(16)), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(nextPayload))};
+    expect(t.x.ledger.acceptWrite(next, signVaultWriteV3(next, writer.secretKey), nextPayload).ok).toBe(true);
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "deleted"});
+    expect(t.x.sql.exec("SELECT upload_operation_id FROM vault_objects_v3").toArray()[0]!.upload_operation_id).toBe(next.operationId);
+    expect(t.x.sql.exec("SELECT reason FROM vault_retired_uploads_v3 WHERE upload_operation_id = ?", "71".repeat(16)).toArray()[0]!.reason).toBe("writer-delete");
+  });
+  it("keeps deletion pending until remote absence and publication acknowledgment are both proven", async () => {
+    const t = setup(); expect(await t.run()).toEqual({status: "stored"});
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "delete", uploadOperationId: "71".repeat(16)});
+    t.x.deps.apply = (sql, request) => t.intents.enqueueInTransaction(sql, request, payload);
+    const request = {...write(t.x, "74".repeat(16)), op: "delete" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(t.x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(true);
+    t.deps.provider.delete = async () => {throw new Error("ambiguous response");};
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "retry"});
+    expect(t.x.sql.exec("SELECT * FROM vault_termination_results_v3").toArray()).toEqual([]);
+    t.deps.provider.headBoundObject = async () => null;
+    t.deps.recoveryBarrier = async stage => stage !== "publication";
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "held"});
+    expect(t.x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("deleting");
+    t.x.reopen(); t.deps.recoveryBarrier = async () => true;
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "deleted"});
+    expect(t.x.sql.exec("SELECT * FROM vault_objects_v3").toArray()).toEqual([]);
+  });
+  it("does not let a later abort cancel already admitted final content", async () => {
+    const policy: VaultWriterPermissionsV3 = {...permissions, operations: [...permissions.operations, "upload-abort"]};
+    const t = setup(policy);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-abort", uploadOperationId: "71".repeat(16)});
+    t.x.deps.apply = (sql, request) => t.intents.enqueueInTransaction(sql, request, payload);
+    const request = {...write(t.x, "76".repeat(16)), permissionsDigest: vaultWriterPermissionsDigestV3(policy), op: "upload-abort" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(t.x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(false);
+    expect(t.x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("finalizing");
+    expect(await t.run()).toEqual({status: "stored"});
+  });
+  it("rolls back deletion publication if its final result cannot be persisted", async () => {
+    const t = setup(); expect(await t.run()).toEqual({status: "stored"});
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "delete", uploadOperationId: "71".repeat(16)});
+    t.x.deps.apply = (sql, request) => t.intents.enqueueInTransaction(sql, request, payload);
+    const request = {...write(t.x, "77".repeat(16)), op: "delete" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(t.x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(true);
+    t.deps.provider.delete = async () => {};
+    t.deps.provider.headBoundObject = async () => null;
+    const execute = t.x.sql.exec;
+    t.x.sql.exec = (query, ...values) => {if (query.startsWith("INSERT INTO vault_object_results_v3")) throw new Error("result disk failed"); return execute(query, ...values);};
+    await expect(terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).rejects.toThrow("result disk failed");
+    t.x.sql.exec = execute; t.x.reopen();
+    expect(t.x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("deleting");
+    expect(t.x.sql.exec("SELECT * FROM vault_object_manifests_v3").toArray()).toHaveLength(1);
+    expect(t.x.sql.exec("SELECT * FROM vault_retired_uploads_v3").toArray()).toEqual([]);
+    expect(await terminateVaultObjectV3(t.deps, genesis.vaultId, request.operationId)).toEqual({status: "deleted"});
+    expect(t.x.sql.exec("SELECT * FROM vault_object_manifests_v3").toArray()).toEqual([]);
   });
   it("cannot finalize missing writer proof or a substituted frozen payload", async () => {
     for (const fault of ["proof", "payload"]) {
@@ -774,5 +839,36 @@ describe("current-authorized fixed-expiry part capabilities", () => {
     await expect(t.run()).rejects.toThrow("disk failed"); t.x.sql.exec = execute; t.x.reopen();
     expect(t.intents.partCapability(t.x.ledger, genesis.vaultId, t.part.operationId)?.released).toBe(false);
     expect((await t.run()).status).toBe("ready"); expect(t.signed).toBe(1);
+  });
+});
+
+
+describe("admitted staging abort", () => {
+  it("cancels a pending create and publishes abort only after durable acknowledgment", async () => {
+    const x = fixture(); initialize(x);
+    const policy: VaultWriterPermissionsV3 = {...permissions, operations: [...permissions.operations, "upload-abort"]};
+    add(x, "33".repeat(16), hex(writer.publicKey), writer.secretKey, policy);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x, "91".repeat(16)), permissionsDigest: vaultWriterPermissionsDigestV3(policy), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-abort", uploadOperationId: start.operationId});
+    const abort = {...start, operationId: "92".repeat(16), op: "upload-abort" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(abort, signVaultWriteV3(abort, writer.secretKey), payload).ok).toBe(true);
+    expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("aborting");
+    retire(x); x.reopen();
+    const deps = {sql: x.sql, ledger: x.ledger, intents, transactionSync: x.deps.transactionSync,
+      provider: {delete: async () => {throw new Error("abort must use repeated cleanup");}, headBoundObject: async () => null},
+      recoveryBarrier: async (stage: "admission" | "publication") => stage !== "publication"};
+    expect(await terminateVaultObjectV3(deps, genesis.vaultId, abort.operationId)).toEqual({status: "held"});
+    expect(x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+    expect(x.sql.exec("SELECT * FROM vault_objects_v3").toArray()).toEqual([]);
+    expect(intents.pending().map(i => i.request.operationId)).toEqual([abort.operationId]);
+    deps.recoveryBarrier = async () => true; x.reopen();
+    expect(await terminateVaultObjectV3(deps, genesis.vaultId, abort.operationId)).toEqual({status: "aborted"});
+    expect(intents.pending()).toEqual([]);
+    expect(x.sql.exec("SELECT released FROM vault_termination_results_v3").toArray()[0]!.released).toBe(1);
   });
 });

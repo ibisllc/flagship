@@ -13,6 +13,12 @@ interface ObjectRow extends Record<string, unknown> {
   state: string;
   pending_operation_id: string | null;
 }
+export interface VaultTerminationV3 {
+  proof: VaultAdmittedWriteV3;
+  payload: Extract<VaultObjectPayloadV3, {op: "upload-abort" | "delete"}>;
+  providerKey: string;
+  manifestOperationId: string | null;
+}
 export interface VaultPartDispatchV3 {
   proof: VaultAdmittedWriteV3;
   payload: Extract<VaultObjectPayloadV3, {op: "upload-part"}>;
@@ -48,6 +54,8 @@ export interface VaultCreateDispatchV3 {
 /** Private durable intents only. No provider dispatcher or public activation is installed. */
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_deletions_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider_key TEXT NOT NULL, manifest_operation_id TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_termination_results_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, result_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_part_capabilities_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, capability_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_manifests_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, operation_id TEXT NOT NULL, manifest_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, target))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
@@ -75,15 +83,24 @@ export class SqliteVaultObjectIntents {
       sql.exec("INSERT INTO vault_objects_v3 (vault_id, target, upload_operation_id, provider_key, bytes, part_bytes, grant_id, state, pending_operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         request.vaultId, request.target, request.operationId, providerKey, payload.bytes, payload.partBytes, request.grantId, "starting", request.operationId);
     } else {
-      if (!current || current.upload_operation_id !== payload.uploadOperationId || current.pending_operation_id !== null) throw new Error("vault-object-intent: stale or busy object");
+      if (!current || current.upload_operation_id !== payload.uploadOperationId || (payload.op !== "upload-abort" && current.pending_operation_id !== null)) throw new Error("vault-object-intent: stale or busy object");
       providerKey = current.provider_key;
       const parts = Math.ceil(current.bytes / current.part_bytes);
       if (payload.op === "delete") {
         if (current.state !== "stored") throw new Error("vault-object-intent: object not stored");
+      } else if (payload.op === "upload-abort") {
+        if (!["starting", "uploading"].includes(current.state)) throw new Error("vault-object-intent: no abortable upload");
       } else {
         if (current.state !== "uploading") throw new Error("vault-object-intent: no upload");
         if (payload.op === "upload-part" && (payload.partNumber > parts || payload.bytes !== Math.min(current.part_bytes, current.bytes - (payload.partNumber - 1) * current.part_bytes))) throw new Error("vault-object-intent: part outside object");
         if (payload.op === "upload-complete" && (payload.parts.length !== parts || payload.ciphertextBytes !== current.bytes || payload.parts.some((p, i) => p.bytes !== Math.min(current.part_bytes, current.bytes - i * current.part_bytes)))) throw new Error("vault-object-intent: incomplete parts");
+      }
+      if (payload.op === "upload-abort") sql.exec("UPDATE vault_objects_v3 SET state = ? WHERE vault_id = ? AND target = ?", "aborting", request.vaultId, request.target);
+      if (payload.op === "delete") {
+        const manifest = sql.exec<{operation_id: string; manifest_json: string}>("SELECT operation_id, manifest_json FROM vault_object_manifests_v3 WHERE vault_id = ? AND target = ? AND released = 1", request.vaultId, request.target).toArray()[0];
+        if (!manifest || (JSON.parse(manifest.manifest_json) as {providerKey?: string}).providerKey !== providerKey) throw new Error("vault-object-intent: missing stored manifest");
+        sql.exec("INSERT INTO vault_object_deletions_v3 (vault_id, operation_id, provider_key, manifest_operation_id) VALUES (?, ?, ?, ?)", request.vaultId, request.operationId, providerKey, manifest.operation_id);
+        sql.exec("UPDATE vault_objects_v3 SET state = ? WHERE vault_id = ? AND target = ?", "deleting", request.vaultId, request.target);
       }
       if (payload.op === "upload-part") sql.exec("INSERT INTO vault_upload_parts_v3 (vault_id, upload_operation_id, part_number, bytes, sha256) VALUES (?, ?, ?, ?, ?) ON CONFLICT(vault_id, upload_operation_id, part_number) DO UPDATE SET bytes = excluded.bytes, sha256 = excluded.sha256", request.vaultId, payload.uploadOperationId, payload.partNumber, payload.bytes, payload.sha256);
       if (payload.op === "upload-complete") {
@@ -142,15 +159,15 @@ export class SqliteVaultObjectIntents {
     sql.exec("INSERT OR IGNORE INTO vault_retired_upload_sizes_v3 (vault_id, upload_operation_id, bytes) VALUES (?, ?, ?)", vaultId, row.upload_operation_id, row.bytes);
     sql.exec("INSERT OR IGNORE INTO vault_retired_uploads_v3 (vault_id, upload_operation_id, provider_key, reason) VALUES (?, ?, ?, ?)", vaultId, row.upload_operation_id, row.provider_key, reason);
     sql.exec("INSERT OR IGNORE INTO vault_object_cleanup_v3 (provider_key, vault_id, target, upload_operation_id, grant_id, reason) VALUES (?, ?, ?, ?, ?, ?)", row.provider_key, vaultId, row.target, row.upload_operation_id, row.grant_id, reason);
-    sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ?", reason, vaultId, row.provider_key);
+    sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ? AND json_extract(payload_json, '$.op') IN ('upload-start', 'upload-part')", reason, vaultId, row.provider_key);
     sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ?", "retired", vaultId, row.target);
   }
   /** Service-only abandonment of unadmitted staging, after trusted recovery says a fresh generation is needed. */
-  abandonUploadInTransaction(sql: IssuerSqlite, vaultId: string, operationId: string, reason: "create-unrecoverable" | "upload-expired"): boolean {
-    if (sql !== this.sql || !["create-unrecoverable", "upload-expired"].includes(reason)) throw new Error("vault-object-intent: invalid abandonment");
+  abandonUploadInTransaction(sql: IssuerSqlite, vaultId: string, operationId: string, reason: "create-unrecoverable" | "upload-expired" | "writer-abort"): boolean {
+    if (sql !== this.sql || !["create-unrecoverable", "upload-expired", "writer-abort"].includes(reason)) throw new Error("vault-object-intent: invalid abandonment");
     const row = sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND upload_operation_id = ?", vaultId, operationId).toArray()[0];
     if (!row) return this.retired(vaultId, operationId);
-    if (!["starting", "uploading", "retired"].includes(row.state) || sql.exec("SELECT 1 FROM vault_object_finalizations_v3 WHERE provider_key = ?", row.provider_key).toArray().length) return false;
+    if (!["starting", "uploading", "aborting", "retired"].includes(row.state) || sql.exec("SELECT 1 FROM vault_object_finalizations_v3 WHERE provider_key = ?", row.provider_key).toArray().length) return false;
     this.retireGeneration(sql, vaultId, row, reason);
     // Cleanup addresses the immutable old key; its tombstone survives reuse of the logical target.
     sql.exec("DELETE FROM vault_objects_v3 WHERE vault_id = ? AND target = ? AND provider_key = ?", vaultId, row.target, row.provider_key);
@@ -164,6 +181,47 @@ export class SqliteVaultObjectIntents {
       const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
       for (const row of rows) this.retireGeneration(sql, before.vaultId, row, "grant-revoked");
     }
+  }
+  termination(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): VaultTerminationV3 | null {
+    try {
+      const proof = ledger.admittedWrite(vaultId, operationId);
+      if (!proof || !["upload-abort", "delete"].includes(proof.request.op)) return null;
+      const payload = parseVaultObjectPayloadV3(proof.request.op, proof.payload);
+      if (payload.op !== "upload-abort" && payload.op !== "delete") return null;
+      const key = vaultObjectKeyV3(vaultId, proof.request.genesisDigest, proof.request.target, payload.uploadOperationId);
+      const intent = this.sql.exec<{provider_key: string; payload_json: string}>("SELECT provider_key, payload_json FROM vault_object_intents_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+      if (!intent || intent.provider_key !== key || intent.payload_json !== proof.payload) return null;
+      const deletion = this.sql.exec<{provider_key: string; manifest_operation_id: string}>("SELECT provider_key, manifest_operation_id FROM vault_object_deletions_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+      if (payload.op === "delete" && deletion?.provider_key !== key) return null;
+      return {proof, payload, providerKey: key, manifestOperationId: deletion?.manifest_operation_id ?? null};
+    } catch {return null;}
+  }
+  stageTerminationInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const action = this.termination(ledger, vaultId, operationId);
+    if (!action) return false;
+    if (action.payload.op === "upload-abort" && !this.abandonUploadInTransaction(sql, vaultId, action.payload.uploadOperationId, "writer-abort")) return false;
+    const text = JSON.stringify({status: action.payload.op === "delete" ? "deleted" : "aborted", uploadOperationId: action.payload.uploadOperationId});
+    const prior = sql.exec<{result_json: string}>("SELECT result_json FROM vault_termination_results_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (prior) return prior.result_json === text;
+    sql.exec("INSERT INTO vault_termination_results_v3 (vault_id, operation_id, result_json, released) VALUES (?, ?, ?, 0)", vaultId, operationId, text);
+    return true;
+  }
+  releaseTerminationInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const action = this.termination(ledger, vaultId, operationId);
+    const staged = sql.exec<{result_json: string}>("SELECT result_json FROM vault_termination_results_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (!action || !staged) return false;
+    if (action.payload.op === "delete") {
+      sql.exec("INSERT OR IGNORE INTO vault_retired_uploads_v3 (vault_id, upload_operation_id, provider_key, reason) VALUES (?, ?, ?, ?)", vaultId, action.payload.uploadOperationId, action.providerKey, "writer-delete");
+      sql.exec("DELETE FROM vault_objects_v3 WHERE vault_id = ? AND target = ? AND provider_key = ? AND pending_operation_id = ?", vaultId, action.proof.request.target, action.providerKey, operationId);
+      sql.exec("DELETE FROM vault_object_manifests_v3 WHERE vault_id = ? AND target = ? AND operation_id = ?", vaultId, action.proof.request.target, action.manifestOperationId);
+    }
+    const prior = sql.exec<{result_json: string}>("SELECT result_json FROM vault_object_results_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (prior && prior.result_json !== staged.result_json) throw new Error("vault-object-intent: termination result conflict");
+    if (!prior) sql.exec("INSERT INTO vault_object_results_v3 (vault_id, operation_id, result_json) VALUES (?, ?, ?)", vaultId, operationId, staged.result_json);
+    sql.exec("UPDATE vault_termination_results_v3 SET released = 1 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId);
+    return true;
   }
   partDispatch(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): VaultPartDispatchV3 | null {
     try {
