@@ -4632,12 +4632,15 @@ after revocation; it cannot grant a new completion authorization. Provider check
 late-replacement crash tests remain mandatory before activation.
 
 The S3 adapter now supports `createBoundMultipart` with a SigV4-signed
-`x-amz-meta-flagship-v3` digest and authenticated `headBoundObject`. `completeVaultBoundMultipart`
-requires exact expected binding and byte count, before accepting an existing object or after an
-attempted completion. A lost response/NoSuchUpload alone is not success; absent or mismatched metadata
+`x-amz-meta-flagship-v3` digest and authenticated `headBoundObject`. Bound creation selects SHA-256
+COMPOSITE checksums. Part URLs sign Content-Length and SHA-256 and are capped at 300 seconds;
+completion sends each frozen part checksum. `completeVaultBoundMultipart` validates the signed content
+root, then requires exact binding, byte count and composite SHA-256 from checksum-enabled HEAD before
+accepting an existing object or a completion result. The composite value is SHA-256 over concatenated
+raw part SHA-256 digests, base64 encoded with the part-count suffix. A lost response/NoSuchUpload alone is not success; absent or mismatched metadata
 keeps completion unacknowledged. This helper assumes the protected host has durably selected a unique
 upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch still
-need implementation, including cryptographic provider content verification beyond metadata; do not infer activation or complete recovery from these provider primitives.
+need implementation and a real configured-provider proof; do not infer activation or complete recovery from these provider primitives.
 
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
