@@ -1,0 +1,115 @@
+import { sha256 } from "@noble/hashes/sha256";
+import {
+  applyVaultAuthorityChangeV3, canonicalVaultWriteV3, initializeVaultAuthorityV3, verifyVaultWriteV3,
+  vaultWritePayloadDigestV3, VAULT_REQUEST_SKEW_MS,
+  type VaultAuthorityChangeV3, type VaultAuthorityStateV3, type VaultGenesisV3, type VaultWriteV3,
+} from "@flagship/protocol";
+import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
+
+export interface VaultAuthorityCheckpointV3 {
+  vaultId: string;
+  genesisDigest: string;
+  sequence: number;
+  headDigest: string;
+}
+export interface VaultAuthorityRecordV3 {
+  change: VaultAuthorityChangeV3;
+  ownerSignature: string;
+  successorProof?: string;
+}
+export type VaultWriteResultV3 = {ok: true; result: string; replayed: boolean} | {ok: false; reason: string};
+const enc = (s: string) => new TextEncoder().encode(s);
+const digest = (b: Uint8Array) => Array.from(sha256(b), x => x.toString(16).padStart(2, "0")).join("");
+
+/** Private trusted storage; never accept a serving-tier cache or request as the trusted-head source. */
+export class SqliteVaultAuthorityLedger {
+  constructor(private readonly deps: {
+    sql: IssuerSqlite;
+    transactionSync<T>(action: () => T): T;
+    now(): number;
+    /** A current head independently authenticated with a fresh challenge before this transaction. Null holds writes. */
+    trustedHead(vaultId: string): VaultAuthorityCheckpointV3 | null;
+    /** Check the actual permissions document against its owner-committed digest and this exact operation/target. */
+    authorize(state: VaultAuthorityStateV3, request: VaultWriteV3, payload: string): boolean;
+    /** Synchronous SQL effects only, using this transaction. Remote effects require a durable outbox instead. */
+    apply(sql: IssuerSqlite, request: VaultWriteV3, payload: string): string;
+  }) {
+    deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_authority_v3 (vault_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, genesis_json TEXT NOT NULL, genesis_signature TEXT NOT NULL, history_only_restore INTEGER NOT NULL)");
+    deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_authority_history_v3 (vault_id TEXT NOT NULL, sequence INTEGER NOT NULL, record_json TEXT NOT NULL, PRIMARY KEY(vault_id, sequence))");
+    deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_write_operations_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
+  }
+  state(vaultId: string): VaultAuthorityStateV3 | null {
+    const row = this.deps.sql.exec<{state_json: string}>("SELECT state_json FROM vault_authority_v3 WHERE vault_id = ?", vaultId).toArray()[0];
+    return row ? JSON.parse(row.state_json) as VaultAuthorityStateV3 : null;
+  }
+  private current(state: VaultAuthorityStateV3): boolean {
+    const head = this.deps.trustedHead(state.vaultId);
+    return !!head && head.vaultId === state.vaultId && head.genesisDigest === state.genesisDigest && head.sequence === state.sequence && head.headDigest === state.headDigest;
+  }
+  initialize(genesis: VaultGenesisV3, signature: string, pinnedGenesisDigest: string): boolean {
+    return this.restoreHistory(genesis, signature, pinnedGenesisDigest, []);
+  }
+  /** Rebuild only into an empty Vault, from the complete signed chain, and match an independently fresh head. */
+  restoreHistory(genesis: VaultGenesisV3, signature: string, pinnedGenesisDigest: string, records: readonly VaultAuthorityRecordV3[]): boolean {
+    if (!Array.isArray(records) || records.length > 4096) return false;
+    try {
+      return this.deps.transactionSync(() => {
+        if (this.state(genesis.vaultId)) return false;
+        let state = initializeVaultAuthorityV3(genesis, signature, pinnedGenesisDigest);
+        if (!state) return false;
+        for (const record of records) {
+          const next = applyVaultAuthorityChangeV3(state, record.change, record.ownerSignature, record.successorProof);
+          if (!next) return false;
+          state = next;
+        }
+        if (!this.current(state)) return false;
+        this.deps.sql.exec("INSERT INTO vault_authority_v3 (vault_id, state_json, genesis_json, genesis_signature, history_only_restore) VALUES (?, ?, ?, ?, ?)", state.vaultId, JSON.stringify(state), JSON.stringify(genesis), signature, records.length ? 1 : 0);
+        for (const record of records) this.record(state.vaultId, record);
+        return true;
+      });
+    } catch { return false; }
+  }
+  private record(vaultId: string, record: VaultAuthorityRecordV3): void {
+    this.deps.sql.exec("INSERT INTO vault_authority_history_v3 (vault_id, sequence, record_json) VALUES (?, ?, ?)", vaultId, record.change.sequence, JSON.stringify(record));
+  }
+  change(vaultId: string, record: VaultAuthorityRecordV3): boolean {
+    try {
+      return this.deps.transactionSync(() => {
+        const state = this.state(vaultId);
+        if (!state || !this.current(state)) return false;
+        const next = applyVaultAuthorityChangeV3(state, record.change, record.ownerSignature, record.successorProof);
+        if (!next) return false;
+        this.record(vaultId, record);
+        this.deps.sql.exec("UPDATE vault_authority_v3 SET state_json = ? WHERE vault_id = ?", JSON.stringify(next), vaultId);
+        return true;
+      });
+    } catch { return false; }
+  }
+  history(vaultId: string): VaultAuthorityRecordV3[] {
+    return this.deps.sql.exec<{record_json: string}>("SELECT record_json FROM vault_authority_history_v3 WHERE vault_id = ? ORDER BY sequence", vaultId).toArray().map(row => JSON.parse(row.record_json) as VaultAuthorityRecordV3);
+  }
+  acceptWrite(request: VaultWriteV3, signature: string, payload: string): VaultWriteResultV3 {
+    if (typeof payload !== "string" || enc(payload).length > 1_048_576) return {ok: false, reason: "malformed"};
+    try {
+      return this.deps.transactionSync(() => {
+        const state = this.state(request.vaultId);
+        // Check authority before replay lookup: a G1 receipt never reauthorizes a retired G1 under G2.
+        if (!state || !this.current(state)) return {ok: false, reason: "fresh-head-required"};
+        if (!verifyVaultWriteV3(state, request, signature)) return {ok: false, reason: "writer-refused"};
+        const restore = this.deps.sql.exec<{history_only_restore: number}>("SELECT history_only_restore FROM vault_authority_v3 WHERE vault_id = ?", state.vaultId).toArray()[0];
+        // Authority history is not a backup of the operation ledger or its SQL effects.
+        if (restore?.history_only_restore !== 0) return {ok: false, reason: "write-recovery-required"};
+        const now = this.deps.now();
+        if (!Number.isSafeInteger(now) || now < 0 || Math.abs(now - request.issuedAt) > VAULT_REQUEST_SKEW_MS) return {ok: false, reason: "expired"};
+        if (vaultWritePayloadDigestV3(enc(payload)) !== request.payloadDigest || !this.deps.authorize(structuredClone(state), structuredClone(request), payload)) return {ok: false, reason: "permission-refused"};
+        const requestDigest = digest(canonicalVaultWriteV3(request));
+        const prior = this.deps.sql.exec<{request_digest: string; result: string}>("SELECT request_digest, result FROM vault_write_operations_v3 WHERE vault_id = ? AND operation_id = ?", request.vaultId, request.operationId).toArray()[0];
+        if (prior) return prior.request_digest === requestDigest ? {ok: true, result: prior.result, replayed: true} : {ok: false, reason: "operation-conflict"};
+        const result = this.deps.apply(this.deps.sql, structuredClone(request), payload);
+        if (typeof result !== "string" || enc(result).length > 65536) throw new Error("invalid Vault SQL effect result");
+        this.deps.sql.exec("INSERT INTO vault_write_operations_v3 (vault_id, operation_id, request_digest, result) VALUES (?, ?, ?, ?)", request.vaultId, request.operationId, requestDigest, result);
+        return {ok: true, result, replayed: false};
+      });
+    } catch { return {ok: false, reason: "storage-failed"}; }
+  }
+}

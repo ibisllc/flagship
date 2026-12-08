@@ -163,3 +163,5 @@ export * from "./orgAdmissionSqlite.js";
 export * from "./issuerRecoveryJournal.js";
 
 export * from "./issuerRecoveryController.js";
+
+export * from "./vaultAuthorityLedger.js";
