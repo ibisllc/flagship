@@ -4642,6 +4642,15 @@ keeps completion unacknowledged. This helper assumes the protected host has dura
 upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch still
 need implementation and a real configured-provider proof; do not infer activation or complete recovery from these provider primitives.
 
+The private object store now durably claims each generation’s create exactly once. Only the first
+claim returns `dispatch-once`; all later claims, including after restart, return `recover-only`.
+Commit the marker AND pass the independent recovery barrier before sending the POST. A crash before
+POST can leave a generation that must be abandoned rather than retried at the same key. Recover an
+upload ID only from a trusted exact-key listing; never accept a client-provided ID. Selection and the
+start result commit atomically. A revocation winning during the provider call keeps a late discovered
+ID for cleanup and never publishes it as active. Bounded listings, provider dispatcher, abandonment,
+independent recovery acknowledgment and actual output authorization remain open.
+
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
 under every grant ID. Lost freshness or incomplete write recovery holds writes.
