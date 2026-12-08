@@ -1,3 +1,4 @@
+import { vaultCiphertextCommitmentV3, type VaultCiphertextPartV3 } from "@flagship/protocol";
 // Where Flagship Vault keeps its bytes (docs/plans-and-backup-offer.md §10.4): any S3-compatible bucket (Backblaze B2,
 // Cloudflare R2, Hetzner). `.com` never carries the bytes: it presigns each part's PUT and each download's GET for the
 // box or the app, and makes the multipart calls (create, complete, abort, delete) itself. AWS Signature Version 4,
@@ -17,8 +18,10 @@ export interface VaultObjectStore {
 /** V3 uses a private provider namespace and immutable per-upload keys. */
 export interface VaultBoundObjectStore extends VaultObjectStore {
   createBoundMultipart(key: string, bindingDigest: string): Promise<string>;
+  presignBoundPart(key: string, uploadId: string, partNumber: number, ttlSec: number, bytes: number, sha256: string): Promise<{url: string; headers: Record<string, string>}>;
+  completeBoundMultipart(key: string, uploadId: string, parts: readonly VaultCiphertextPartV3[]): Promise<void>;
   /** 404 alone is absent; missing/invalid binding metadata or denied reads fail closed. */
-  headBoundObject(key: string): Promise<{bytes: number; bindingDigest: string} | null>;
+  headBoundObject(key: string): Promise<{bytes: number; bindingDigest: string; checksumSha256: string} | null>;
 }
 
 export interface S3Config {
@@ -33,6 +36,20 @@ export interface S3Config {
 }
 
 const enc = new TextEncoder();
+const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+const checksumBase64 = (s: string) => {
+  if (typeof s !== "string" || !/^[0-9a-f]{64}$/.test(s)) throw new Error("vault store: invalid SHA-256");
+  return base64(Uint8Array.from(s.match(/../g)!.map(v => parseInt(v, 16))));
+};
+export async function vaultMultipartChecksumSha256(parts: readonly VaultCiphertextPartV3[]): Promise<string> {
+  if (!Array.isArray(parts) || !parts.length || parts.length > 10_000) throw new Error("vault store: invalid parts");
+  const bytes = new Uint8Array(parts.length * 32);
+  Array.from(parts).forEach((part, i) => {
+    const raw = atob(checksumBase64(part.sha256));
+    bytes.set(Uint8Array.from(raw, v => v.charCodeAt(0)), i * 32);
+  });
+  return `${base64(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))}-${parts.length}`;
+}
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 
 async function sha256Hex(s: string): Promise<string> {
@@ -83,20 +100,28 @@ function target(cfg: S3Config, key: string): { host: string; path: string; origi
 }
 
 /** A presigned URL (query-string SigV4, UNSIGNED-PAYLOAD). */
-export async function presignS3(cfg: S3Config, method: string, key: string, query: Record<string, string>, ttlSec: number, now = new Date()): Promise<string> {
+export async function presignS3(cfg: S3Config, method: string, key: string, query: Record<string, string>, ttlSec: number, now = new Date(), part?: {bytes: number; sha256: string}): Promise<string> {
   const { host, path, origin } = target(cfg, key);
   const { amzDate, day } = amzDates(now);
   const scope = `${day}/${cfg.region}/s3/aws4_request`;
+  const extra: Record<string, string> = {};
+  if (part) {
+    if (method !== "PUT" || !Number.isSafeInteger(part.bytes) || part.bytes < 1 || part.bytes > 5 * 1024 ** 3) throw new Error("vault store: invalid part");
+    extra["content-length"] = String(part.bytes);
+    extra["x-amz-checksum-sha256"] = checksumBase64(part.sha256);
+  }
+  const signedHeaders = ["host", ...Object.keys(extra)].sort().join(";");
+  const canonicalHeaders = ["host", ...Object.keys(extra)].sort().map(name => `${name}:${name === "host" ? host : extra[name]}\n`).join("");
   const q: Record<string, string> = {
     ...query,
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(ttlSec),
-    "X-Amz-SignedHeaders": "host",
+    "X-Amz-SignedHeaders": signedHeaders,
   };
   const cq = canonicalQuery(q);
-  const canonicalRequest = [method, path, cq, `host:${host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const canonicalRequest = [method, path, cq, canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
   const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
   const sig = hex(await hmac(await signingKey(cfg.secretAccessKey, day, cfg.region), toSign));
   return `${origin}${path}?${cq}&X-Amz-Signature=${sig}`;
@@ -111,6 +136,7 @@ export async function signS3Request(
   body: string,
   now = new Date(),
   bindingDigest?: string,
+  checksumHeaders: Record<string, string> = {},
 ): Promise<{ url: string; headers: Record<string, string> }> {
   const { host, path, origin } = target(cfg, key);
   const { amzDate, day } = amzDates(now);
@@ -118,7 +144,11 @@ export async function signS3Request(
   const payloadHash = await sha256Hex(body);
   const cq = canonicalQuery(query);
   if (bindingDigest !== undefined && (typeof bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(bindingDigest))) throw new Error("vault store: invalid binding");
-  const headers: Record<string, string> = {"x-amz-content-sha256": payloadHash, "x-amz-date": amzDate,
+  for (const [name, value] of Object.entries(checksumHeaders)) {
+    const allowed: Record<string, string> = {"x-amz-checksum-algorithm": "SHA256", "x-amz-checksum-type": "COMPOSITE", "x-amz-checksum-mode": "ENABLED"};
+    if (allowed[name] !== value) throw new Error("vault store: invalid checksum header");
+  }
+  const headers: Record<string, string> = {...checksumHeaders, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate,
     ...(bindingDigest === undefined ? {} : {"x-amz-meta-flagship-v3": bindingDigest})};
   const names = ["host", ...Object.keys(headers)].sort();
   const canonicalHeaders = names.map(name => `${name}:${name === "host" ? host : headers[name]}\n`).join("");
@@ -138,8 +168,8 @@ export async function signS3Request(
 const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) => fetch(u, i)): VaultBoundObjectStore {
-  async function call(method: string, key: string, query: Record<string, string>, body = "", bindingDigest?: string): Promise<string> {
-    const r = await signS3Request(cfg, method, key, query, body, new Date(), bindingDigest);
+  async function call(method: string, key: string, query: Record<string, string>, body = "", bindingDigest?: string, checksumHeaders?: Record<string, string>): Promise<string> {
+    const r = await signS3Request(cfg, method, key, query, body, new Date(), bindingDigest, checksumHeaders);
     const res = await fetchImpl(r.url, { method, headers: r.headers, ...(body ? { body } : {}) });
     const text = await res.text();
     if (!res.ok && !(method === "DELETE" && res.status === 404)) throw new Error(`vault store ${method} ${res.status}`);
@@ -148,20 +178,34 @@ export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) =>
   return {
     async createBoundMultipart(key, bindingDigest) {
       if (typeof bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(bindingDigest)) throw new Error("vault store: invalid binding");
-      const xml = await call("POST", key, {uploads: ""}, "", bindingDigest);
+      const xml = await call("POST", key, {uploads: ""}, "", bindingDigest, {"x-amz-checksum-algorithm": "SHA256", "x-amz-checksum-type": "COMPOSITE"});
       const m = /<UploadId>([^<]+)<\/UploadId>/.exec(xml);
       if (!m) throw new Error("vault store: no upload id");
       return m[1]!;
     },
+    async presignBoundPart(key, uploadId, partNumber, ttlSec, bytes, sha256) {
+      if (typeof uploadId !== "string" || !uploadId.length || uploadId.length > 2048 || !Number.isSafeInteger(partNumber) ||
+          partNumber < 1 || partNumber > 10_000 || !Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > 300) throw new Error("vault store: invalid bound part");
+      const url = await presignS3(cfg, "PUT", key, {uploadId, partNumber: String(partNumber)}, ttlSec, new Date(), {bytes, sha256});
+      return {url, headers: {"content-length": String(bytes), "x-amz-checksum-sha256": checksumBase64(sha256)}};
+    },
+    async completeBoundMultipart(key, uploadId, parts) {
+      vaultCiphertextCommitmentV3(parts.reduce((n, p) => n + p.bytes, 0), parts);
+      const xml = parts.map((p, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(p.etag)}</ETag><ChecksumSHA256>${checksumBase64(p.sha256)}</ChecksumSHA256></Part>`).join("");
+      const result = await call("POST", key, {uploadId}, `<CompleteMultipartUpload>${xml}</CompleteMultipartUpload>`, undefined, {"x-amz-checksum-type": "COMPOSITE"});
+      if (/<Error>/.test(result)) throw new Error("vault store: complete failed");
+    },
     async headBoundObject(key) {
-      const r = await signS3Request(cfg, "HEAD", key, {}, "");
+      const r = await signS3Request(cfg, "HEAD", key, {}, "", new Date(), undefined, {"x-amz-checksum-mode": "ENABLED"});
       const res = await fetchImpl(r.url, {method: "HEAD", headers: r.headers});
       if (res.status === 404) return null;
       if (res.status !== 200) throw new Error(`vault store HEAD ${res.status}`);
       const length = res.headers.get("content-length"), bindingDigest = res.headers.get("x-amz-meta-flagship-v3");
       if (!length || !/^(0|[1-9][0-9]*)$/.test(length) || !Number.isSafeInteger(Number(length)) ||
           !bindingDigest || !/^[0-9a-f]{64}$/.test(bindingDigest)) throw new Error("vault store: invalid bound object metadata");
-      return {bytes: Number(length), bindingDigest};
+      const checksumSha256 = res.headers.get("x-amz-checksum-sha256");
+      if (res.headers.get("x-amz-checksum-type") !== "COMPOSITE" || !checksumSha256 || !/^[A-Za-z0-9+/]{43}=-([1-9][0-9]{0,3}|10000)$/.test(checksumSha256)) throw new Error("vault store: invalid object checksum");
+      return {bytes: Number(length), bindingDigest, checksumSha256};
     },
     async createMultipart(key) {
       const xml = await call("POST", key, { uploads: "" });
@@ -210,18 +254,20 @@ export function s3ConfigFromEnv(env: {
 
 /** Retry a durably journaled completion only at its immutable provider key; the host supplies verified intent fields. */
 export async function completeVaultBoundMultipart(
-  store: VaultBoundObjectStore, key: string, uploadId: string, etags: string[], expected: {bytes: number; bindingDigest: string},
+  store: VaultBoundObjectStore, key: string, uploadId: string,
+  expected: {bytes: number; bindingDigest: string; contentCommitment: string; parts: readonly VaultCiphertextPartV3[]},
 ): Promise<void> {
-  if (!Number.isSafeInteger(expected.bytes) || expected.bytes <= 0 || typeof expected.bindingDigest !== "string" ||
-      !/^[0-9a-f]{64}$/.test(expected.bindingDigest)) throw new Error("vault store: invalid completion binding");
-  const matches = (head: {bytes: number; bindingDigest: string}): boolean => head.bytes === expected.bytes && head.bindingDigest === expected.bindingDigest;
+  if (typeof expected.bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(expected.bindingDigest) ||
+      vaultCiphertextCommitmentV3(expected.bytes, expected.parts) !== expected.contentCommitment) throw new Error("vault store: invalid completion binding");
+  const checksum = await vaultMultipartChecksumSha256(expected.parts);
+  const matches = (head: {bytes: number; bindingDigest: string; checksumSha256: string}): boolean => head.bytes === expected.bytes && head.bindingDigest === expected.bindingDigest && head.checksumSha256 === checksum;
   const prior = await store.headBoundObject(key);
   if (prior) {
     if (!matches(prior)) throw new Error("vault store: completion binding mismatch");
     return;
   }
   let failure: unknown;
-  try { await store.complete(key, uploadId, etags); } catch (error) { failure = error; }
+  try { await store.completeBoundMultipart(key, uploadId, expected.parts); } catch (error) { failure = error; }
   // A completed upload ID disappears even when its successful response is lost. Never infer success from that error.
   const head = await store.headBoundObject(key);
   if (head && matches(head)) return;
