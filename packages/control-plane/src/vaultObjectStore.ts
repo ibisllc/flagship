@@ -14,6 +14,13 @@ export interface VaultObjectStore {
   readRange(key: string, offset: number, length: number): Promise<{ bytes: Uint8Array; total: number }>;
 }
 
+/** V3 uses a private provider namespace and immutable per-upload keys. */
+export interface VaultBoundObjectStore extends VaultObjectStore {
+  createBoundMultipart(key: string, bindingDigest: string): Promise<string>;
+  /** 404 alone is absent; missing/invalid binding metadata or denied reads fail closed. */
+  headBoundObject(key: string): Promise<{bytes: number; bindingDigest: string} | null>;
+}
+
 export interface S3Config {
   /** `https://s3.us-west-004.backblazeb2.com`, `https://<account>.r2.cloudflarestorage.com`, … */
   endpoint: string;
@@ -103,22 +110,26 @@ export async function signS3Request(
   query: Record<string, string>,
   body: string,
   now = new Date(),
+  bindingDigest?: string,
 ): Promise<{ url: string; headers: Record<string, string> }> {
   const { host, path, origin } = target(cfg, key);
   const { amzDate, day } = amzDates(now);
   const scope = `${day}/${cfg.region}/s3/aws4_request`;
   const payloadHash = await sha256Hex(body);
   const cq = canonicalQuery(query);
-  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+  if (bindingDigest !== undefined && (typeof bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(bindingDigest))) throw new Error("vault store: invalid binding");
+  const headers: Record<string, string> = {"x-amz-content-sha256": payloadHash, "x-amz-date": amzDate,
+    ...(bindingDigest === undefined ? {} : {"x-amz-meta-flagship-v3": bindingDigest})};
+  const names = ["host", ...Object.keys(headers)].sort();
+  const canonicalHeaders = names.map(name => `${name}:${name === "host" ? host : headers[name]}\n`).join("");
+  const signedHeaders = names.join(";");
   const canonicalRequest = [method, path, cq, canonicalHeaders, signedHeaders, payloadHash].join("\n");
   const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
   const sig = hex(await hmac(await signingKey(cfg.secretAccessKey, day, cfg.region), toSign));
   return {
     url: `${origin}${path}${cq ? `?${cq}` : ""}`,
     headers: {
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate,
+      ...headers,
       authorization: `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${sig}`,
     },
   };
@@ -126,15 +137,32 @@ export async function signS3Request(
 
 const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) => fetch(u, i)): VaultObjectStore {
-  async function call(method: string, key: string, query: Record<string, string>, body = ""): Promise<string> {
-    const r = await signS3Request(cfg, method, key, query, body);
+export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) => fetch(u, i)): VaultBoundObjectStore {
+  async function call(method: string, key: string, query: Record<string, string>, body = "", bindingDigest?: string): Promise<string> {
+    const r = await signS3Request(cfg, method, key, query, body, new Date(), bindingDigest);
     const res = await fetchImpl(r.url, { method, headers: r.headers, ...(body ? { body } : {}) });
     const text = await res.text();
     if (!res.ok && !(method === "DELETE" && res.status === 404)) throw new Error(`vault store ${method} ${res.status}`);
     return text;
   }
   return {
+    async createBoundMultipart(key, bindingDigest) {
+      if (typeof bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(bindingDigest)) throw new Error("vault store: invalid binding");
+      const xml = await call("POST", key, {uploads: ""}, "", bindingDigest);
+      const m = /<UploadId>([^<]+)<\/UploadId>/.exec(xml);
+      if (!m) throw new Error("vault store: no upload id");
+      return m[1]!;
+    },
+    async headBoundObject(key) {
+      const r = await signS3Request(cfg, "HEAD", key, {}, "");
+      const res = await fetchImpl(r.url, {method: "HEAD", headers: r.headers});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`vault store HEAD ${res.status}`);
+      const length = res.headers.get("content-length"), bindingDigest = res.headers.get("x-amz-meta-flagship-v3");
+      if (!length || !/^(0|[1-9][0-9]*)$/.test(length) || !Number.isSafeInteger(Number(length)) ||
+          !bindingDigest || !/^[0-9a-f]{64}$/.test(bindingDigest)) throw new Error("vault store: invalid bound object metadata");
+      return {bytes: Number(length), bindingDigest};
+    },
     async createMultipart(key) {
       const xml = await call("POST", key, { uploads: "" });
       const m = /<UploadId>([^<]+)<\/UploadId>/.exec(xml);
@@ -178,4 +206,26 @@ export function s3ConfigFromEnv(env: {
   const { VAULT_S3_ENDPOINT: endpoint, VAULT_S3_BUCKET: bucket, VAULT_S3_ACCESS_KEY_ID: accessKeyId, VAULT_S3_SECRET_ACCESS_KEY: secretAccessKey } = env;
   if (!endpoint || !bucket || !accessKeyId || !secretAccessKey || !/^https:\/\//.test(endpoint)) return null;
   return { endpoint, bucket, region: env.VAULT_S3_REGION || "auto", accessKeyId, secretAccessKey, style: env.VAULT_S3_STYLE === "virtual" ? "virtual" : "path" };
+}
+
+/** Retry a durably journaled completion only at its immutable provider key; the host supplies verified intent fields. */
+export async function completeVaultBoundMultipart(
+  store: VaultBoundObjectStore, key: string, uploadId: string, etags: string[], expected: {bytes: number; bindingDigest: string},
+): Promise<void> {
+  if (!Number.isSafeInteger(expected.bytes) || expected.bytes <= 0 || typeof expected.bindingDigest !== "string" ||
+      !/^[0-9a-f]{64}$/.test(expected.bindingDigest)) throw new Error("vault store: invalid completion binding");
+  const matches = (head: {bytes: number; bindingDigest: string}): boolean => head.bytes === expected.bytes && head.bindingDigest === expected.bindingDigest;
+  const prior = await store.headBoundObject(key);
+  if (prior) {
+    if (!matches(prior)) throw new Error("vault store: completion binding mismatch");
+    return;
+  }
+  let failure: unknown;
+  try { await store.complete(key, uploadId, etags); } catch (error) { failure = error; }
+  // A completed upload ID disappears even when its successful response is lost. Never infer success from that error.
+  const head = await store.headBoundObject(key);
+  if (head && matches(head)) return;
+  if (head) throw new Error("vault store: completion binding mismatch");
+  if (failure !== undefined) throw failure;
+  throw new Error("vault store: completion not yet verified");
 }
