@@ -17,11 +17,20 @@ function setup() {
   const path = join(dir, "state.sqlite");
   let db = new DatabaseSync(path); databases.push(db);
   const acknowledged = new Map<number, IssuerRecoveryRecord>();
-  let ready = true, now = 10, available = true;
+  let ready = true, now = 10, available = true, nonce = 0;
   const deps = {
     sql: { exec: (sql: string, ...values: any[]) => { const stmt = db.prepare(sql); return { toArray: () => stmt.all(...values) }; } },
     transactionSync: <T>(action: () => T): T => { db.exec("BEGIN IMMEDIATE"); try { const result = action(); db.exec("COMMIT"); return result; } catch (e) { db.exec("ROLLBACK"); throw e; } },
     now: () => now, recoveryReady: () => ready,
+    output: {
+      deployment: {epoch: 2, keyId: "77".repeat(32)},
+      nonce: () => (++nonce).toString(16).padStart(64, "0"),
+      currentHead: async (nonce: string) => {
+        if (!available) return null;
+        const head = [...acknowledged.values()].at(-1);
+        return {nonce, sequence: head?.sequence ?? 0, digest: head?.digest ?? "0".repeat(64), epoch: 2, deploymentKeyId: "77".repeat(32)};
+      },
+    },
     appendRecovery: async (record: IssuerRecoveryRecord) => {
       if (!available) return false;
       const old = acknowledged.get(record.sequence);
@@ -49,6 +58,53 @@ describe("issuer SQLite durable state and recovery outbox", () => {
     x.setReady(true); expect(store.acknowledgedHead()).toEqual(head);
     expect(await store.replace(a.orgId, 0, {...a, revision: 1})).toBe(true);
     expect(store.acknowledgedHead()).toBeNull();
+  });
+  it("holds acknowledgements under a replaced deployment, missing RPC or stale independent head", async () => {
+    const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps), a = row();
+    await store.initialize(a);
+    const current = x.deps.output.currentHead;
+    x.deps.output.deployment.epoch = 1;
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(false);
+    expect(store.acknowledgedHead()?.sequence).toBe(1);
+    x.deps.output.deployment.epoch = 2;
+    x.deps.output.currentHead = async () => null;
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(false);
+    x.deps.output.currentHead = async nonce => ({nonce, sequence: 0, digest: "0".repeat(64), epoch: 2, deploymentKeyId: "77".repeat(32)});
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(false);
+    x.deps.output.currentHead = current; x.reopen();
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(true);
+  });
+  it("acknowledges a later pending prefix when an earlier operation retries", async () => {
+    const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps), a = row(), b = row("cd".repeat(16));
+    await store.initialize(a); await store.acknowledgeRecovery(a.orgId, 0);
+    await store.initialize(b);
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(true);
+    expect(x.acknowledged.size).toBe(2);
+  });
+  it("bounds recovery catch-up and lets an old retry finish a newer pending prefix", async () => {
+    const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps);
+    for (let i = 1; i <= 257; i++) expect(await store.initialize(row(i.toString(16).padStart(32, "0")))).toBe(true);
+    const first = "1".padStart(32, "0");
+    expect(await store.acknowledgeRecovery(first, 0)).toBe(false);
+    expect(x.acknowledged.size).toBe(256); expect(store.acknowledgedHead()).toBeNull();
+    x.reopen(); expect(await store.acknowledgeRecovery(first, 0)).toBe(true);
+    expect(x.acknowledged.size).toBe(257); expect(store.acknowledgedHead()?.sequence).toBe(257);
+  });
+  it("holds a committed spend under an obsolete epoch and returns the same outcome after a fresh check", async () => {
+    const x = setup(), v = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/vouchers/vectors.json", import.meta.url), "utf8"));
+    let credited = 0;
+    const policy: IssuerRedemptionPolicy = {mintKeys: [v.key], policyDigest: "66".repeat(32), maximumVouchers: 30,
+      credit: held => {credited++; return {next: {...held, revision: held.revision + 1, rightsRevision: held.rightsRevision + 1, rightsDigest: "55".repeat(32), activeUntil: 1000}, result: "committed-once"};}};
+    const store = new SqliteOrgAdmissionLedger({...x.deps, redemption: policy}), a = row(); await store.initialize(a);
+    const request = {operationId: "11".repeat(16), orgId: a.orgId, genesisHash: a.genesisHash, policyDigest: policy.policyDigest, vouchers: [v.blind[0].voucher]};
+    x.deps.output.deployment.epoch = 1;
+    expect(await store.redeem(request)).toEqual({ok: false, reason: "recovery-pending"});
+    expect(credited).toBe(1); expect(x.acknowledged.size).toBe(2);
+    x.reopen(); expect(await store.redeem(request)).toEqual({ok: false, reason: "recovery-pending"});
+    x.deps.output.deployment.epoch = 2;
+    expect(await store.redeem(request)).toEqual({ok: true, result: "committed-once"});
+    expect(credited).toBe(1);
+    expect(await store.redeem({...request, operationId: "22".repeat(16)})).toEqual({ok: false, reason: "voucher-spent"});
   });
   it("preserves pending records across adapter restart and acknowledges the global prefix", async () => {
     const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps);
@@ -191,7 +247,8 @@ describe("issuer SQLite durable state and recovery outbox", () => {
     expect(await restored.replayAcknowledged(last)).toBe(true);
     expect(restored.restoredTarget()).toEqual(target);
     expect(await restored.replayAcknowledged(last)).toBe(true);
-    // This stands in for the separate mandatory authoritative head/epoch recheck; replay itself never opens the fence.
+    // The same independently retained source still contains the recovered spends and outcomes.
+    for (const record of records) clone.acknowledged.set(record.sequence, record);
     clone.setReady(true);
     expect(await restored.redeem(request)).toEqual({ ok: true, result: "original durable outcome" });
     expect(await restored.redeem({ ...request, operationId: "22".repeat(16) })).toEqual({ ok: false, reason: "voucher-spent" });

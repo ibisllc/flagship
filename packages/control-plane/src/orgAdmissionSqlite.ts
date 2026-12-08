@@ -1,3 +1,4 @@
+import {prepareCurrentIssuerOutput, type IssuerOutputFence} from "./issuerOutputGate.js";
 import { canonicalOrgAdmissionCheckpoint, orgAdmissionCheckpointDigest, orgAdmissionExtends, parseVoucher, verifyVoucher, voucherNullifier, type VoucherPublicKey } from "@flagship/protocol";
 import { sha256 } from "@noble/hashes/sha256";
 import type { OrgAdmissionLedgerRow, OrgAdmissionLedgerStorage } from "./orgAdmissionLedger.js";
@@ -33,6 +34,8 @@ export class SqliteOrgAdmissionLedger implements OrgAdmissionLedgerStorage {
     /** An independently established current deployment/recovery fence, not a flag from an HTTP request. */
     recoveryReady(): boolean;
     appendRecovery(record: IssuerRecoveryRecord): Promise<boolean>;
+    /** Required independent current-head and deployment checks before any acknowledgement releases output. */
+    output: IssuerOutputFence;
     redemption?: IssuerRedemptionPolicy;
   }) {
     deps.sql.exec("CREATE TABLE IF NOT EXISTS issuer_restore (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), target_sequence INTEGER NOT NULL, target_digest TEXT NOT NULL, complete INTEGER NOT NULL)");
@@ -216,13 +219,15 @@ export class SqliteOrgAdmissionLedger implements OrgAdmissionLedgerStorage {
     if (!this.isReady()) return false;
     const target = this.deps.sql.exec<{ sequence: number }>("SELECT sequence FROM issuer_journal WHERE org_id = ? AND revision = ?", orgId, revision).toArray()[0];
     if (!target) return false;
-    const pending = this.deps.sql.exec<{ sequence: number; previous_digest: string; digest: string; payload: string }>("SELECT sequence, previous_digest, digest, payload FROM issuer_journal WHERE sequence <= ? AND acknowledged = 0 ORDER BY sequence", target.sequence).toArray();
+    const pending = this.deps.sql.exec<{ sequence: number; previous_digest: string; digest: string; payload: string }>("SELECT sequence, previous_digest, digest, payload FROM issuer_journal WHERE acknowledged = 0 ORDER BY sequence LIMIT 256").toArray();
     for (const row of pending) {
       if (!this.isReady() || !await this.deps.appendRecovery({ sequence: row.sequence, previousDigest: row.previous_digest, digest: row.digest, payload: row.payload })) return false;
       if (!this.isReady()) return false;
       this.deps.sql.exec("UPDATE issuer_journal SET acknowledged = 1 WHERE sequence = ? AND digest = ?", row.sequence, row.digest);
     }
-    return this.isReady();
+    if (!this.isReady() || !this.deps.output) return false;
+    const checked = await prepareCurrentIssuerOutput({...this.deps.output, now: this.deps.now, localHead: () => this.acknowledgedHead()}, async () => true);
+    return checked.ok;
   }
 }
 

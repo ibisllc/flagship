@@ -1,6 +1,13 @@
 import type { IssuerRecoveryHead } from "./issuerRecoveryJournal.js";
 
 interface Head {sequence: number; digest: string}
+export interface IssuerOutputFence {
+  /** Private authenticated independent journal binding. */
+  currentHead(nonce: string): Promise<IssuerRecoveryHead | null>;
+  deployment: {epoch: number; keyId: string};
+  nonce(): string;
+  maximumDurationMs?: number;
+}
 export type IssuerOutputResult<T> = {ok: true; value: T; head: IssuerRecoveryHead} |
   {ok: false; reason: "invalid-configuration" | "local-state-held" | "journal-unavailable" | "deployment-mismatch" | "head-changed" | "preparation-failed" | "deadline"};
 const valid = (head: Head | null): head is Head => !!head && Number.isSafeInteger(head.sequence) && head.sequence >= 0 &&
@@ -9,16 +16,11 @@ const same = (a: Head | null, b: Head) => valid(a) && a.sequence === b.sequence 
 
 /** Prepare must compute only; it must not publish or acknowledge output before this guard returns success.
  * Private issuer output guard, not a client-verifiable witness. No success lifts a deployment/recovery fence. */
-export async function prepareCurrentIssuerOutput<T>(deps: {
+export async function prepareCurrentIssuerOutput<T>(deps: IssuerOutputFence & {
   /** Synchronous snapshot, null when fenced, incompletely restored or any local record awaits acknowledgment. */
   localHead(): Head | null;
-  /** Authenticated independent journal binding; never a serving-tier response or client request field. */
-  currentHead(nonce: string): Promise<IssuerRecoveryHead | null>;
-  deployment: {epoch: number; keyId: string};
   /** Trusted clock and CSPRNG, not values from an HTTP request. */
   now(): number;
-  nonce(): string;
-  maximumDurationMs?: number;
 }, prepare: (head: Head) => Promise<T>): Promise<IssuerOutputResult<T>> {
   const limit = deps.maximumDurationMs ?? 5000;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30_000 || !Number.isSafeInteger(deps.deployment.epoch) || deps.deployment.epoch < 1 ||
