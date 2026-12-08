@@ -258,7 +258,8 @@ The published implementation checkpoint is `origin/resume-0.5`; official `origin
 [resume journal](docs/runbooks/0.5-RESUME.md) for code SHAs and receipts. The latest two-box gym passed
 fleet 9/9 and one-list 4 checks; legacy invite withdrawal failed, leaving leader failover untested.
 Per-Vault keyd operations, native push profile-switch fixes and the protected issuer's
-storage/journal/replay controller are locally verified;
+storage/journal/replay controller are locally verified. Vault grant/key retirement and
+grant-bound writes have TS/Rust and private-SQLite prototype coverage, with activation still held;
 client enrollment, issuer activation, reviewed freshness and complete restore remain open. Follow the
 [deployment sheet](docs/runbooks/0.5-deploy-sheet.md), security review and native/store gates. Account
 repair confirmation, offline-root/signing ceremonies, relay window and store actions need the owner.

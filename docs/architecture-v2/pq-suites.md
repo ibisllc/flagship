@@ -4541,3 +4541,58 @@ intact. **Open (P19/P20):** the phones and the webapp still derive and sign the
 legacy owner key; flip `VAULT_REQUIRE_HYBRID` after they sign hybrid, and they must accept a 3968-hex `writerPub` from the box.
 The plan wording "owner becomes a credential" (the owner key chained through the account's credential records, checked by
 `.com`) is NOT built: the owner key stays a UMK-derived key opened first-wins, now hybrid-capable.
+
+
+### 37.1 Vault v3: approved revocation and compromise semantics (2026-12-07; not activated)
+
+This is the 0.5 target, superseding B-18's account-linked/first-wins owner path above. Owner identity is
+per Vault, authenticated with the genesis through private pairing; no account credential or registered
+box attestation accompanies Vault operations to `.com`. Writer keys remain independent of the STK.
+The current v3 implementations are protocol/storage prototypes, not a deployed Vault protocol.
+
+An ordinary `retire-writer` changes only the immutable grant ID. Re-admission of the same key is
+allowed under a new grant ID, with a new pairing-bound possession proof for the exact permissions,
+Vault/genesis, predecessor head and owner challenge. Reusing the old enrollment proof fails. It does
+not establish exclusive custody of a key. The UI must explicitly identify grant-only withdrawal;
+a generic lost/compromised-box revoke must permanently retire the key.
+
+`retire-writer-key` is owner-authorized, permanently records the canonical hybrid writer key and
+retires every matching grant. `replace-compromised-writer` atomically retires it and enrolls a
+successor with owner authorization and possession proof. Reusing either exposed public component
+is refused; a changed generation number alone cannot prove fresh material. Tombstones survive
+ordinary owner rotation and signed-history recovery. A compromised writer cannot nominate its
+replacement. Independent keyd generation/seed provisioning and the replacement proof binding old/new
+key fingerprints AND generations remain open; do not activate replacement before those are complete.
+Master/derivation-root compromise requires independent secret material. Owner compromise first uses
+the independently committed recovery authority; ordinary owner rotation is not compromise recovery.
+
+The v3 write signature purpose is `flagship/vault-write/v3`, with canonical fields in this order:
+
+```
+flagship/vault-write/v3|vaultId|genesisDigest|grantId|headDigest|writerPub|permissionsDigest|operationId|op|target|payloadDigest|issuedAt
+```
+
+IDs are lowercase 16-byte hex, digests lowercase 32-byte hex, and the writer key is the pinned hybrid
+suite. Targets are nonempty UTF-8, at most 1024 bytes, with no control character or `|`. Operations
+are upload-start/part/complete/abort and delete. Both signatures cover every field. TS/Rust keyd's
+`vault.sign.v3` construct that transcript themselves, refusing the former v1-shaped v3 arguments.
+The explicit legacy RPC remains separate until the clean cutover; it cannot authorize a v3 write.
+
+`SqliteVaultAuthorityLedger` is a private trusted-store prototype. Its transaction checks the exact
+local authority head against an independently authenticated fresh checkpoint, verifies the grant
+and write signature, actual permissions policy and payload digest, then commits SQL effects and a
+per-Vault operation-ID receipt together. A prior receipt is checked only AFTER current authorization;
+it cannot resurrect G1 after G2 exists. Concurrent revocation wins when it commits first. Remote
+S3 effects/presigned URLs require a separate durable workflow; they cannot run inside the SQL effect
+callback. The trusted-head callback is a host boundary, not a supplied HTTP field or serving cache.
+
+Authority-history recovery verifies every signed transition from the paired genesis and requires
+an independently fresh final head. It rejects a stale prefix or withheld head and never imports a
+bare materialized snapshot. History-only recovery retains a durable write fence: it is not recovery
+of operation receipts or their SQL/remote effects. Complete operation/effect replay, production host
+isolation/fencing, nonce-bound freshness transport, permissions documents, actual object paths,
+client enrollment/recovery and independent cross-port vectors before activation.
+
+Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
+G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
+under every grant ID. Lost freshness or incomplete write recovery holds writes.
