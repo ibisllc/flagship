@@ -37,6 +37,19 @@ function setup() {
 }
 const row = (orgId = "ab".repeat(16)): OrgAdmissionLedgerRow => ({ revision: 0, orgId, genesisHash: "11".repeat(32), authorityHead: "22".repeat(32), revocationHead: "33".repeat(32), rightsDigest: "44".repeat(32), rightsRevision: 1, admissionEpoch: 0, seatLimit: 10, activeUntil: 100, frozen: false, head: null, approval: null });
 describe("issuer SQLite durable state and recovery outbox", () => {
+  it("exposes an output head only for the acknowledged current prefix and active local fence", async () => {
+    const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps), a = row();
+    expect(store.acknowledgedHead()).toEqual({sequence: 0, digest: "0".repeat(64)});
+    expect(await store.initialize(a)).toBe(true);
+    expect(store.acknowledgedHead()).toBeNull();
+    expect(await store.acknowledgeRecovery(a.orgId, 0)).toBe(true);
+    const head = store.acknowledgedHead(); expect(head).toEqual({sequence: 1, digest: x.acknowledged.get(1)!.digest});
+    x.reopen(); expect(new SqliteOrgAdmissionLedger(x.deps).acknowledgedHead()).toEqual(head);
+    x.setReady(false); expect(store.acknowledgedHead()).toBeNull();
+    x.setReady(true); expect(store.acknowledgedHead()).toEqual(head);
+    expect(await store.replace(a.orgId, 0, {...a, revision: 1})).toBe(true);
+    expect(store.acknowledgedHead()).toBeNull();
+  });
   it("preserves pending records across adapter restart and acknowledges the global prefix", async () => {
     const x = setup(), store = new SqliteOrgAdmissionLedger(x.deps);
     const a = row(), b = row("cd".repeat(16));

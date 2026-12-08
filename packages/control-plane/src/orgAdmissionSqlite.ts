@@ -197,6 +197,15 @@ export class SqliteOrgAdmissionLedger implements OrgAdmissionLedgerStorage {
     return committed.row ? release(committed.row) : { ok: false, reason: committed.reason ?? "credit-refused" };
   }
 
+  /** Snapshot for private per-output fencing. Pending recovery work anywhere in the singleton holds output. */
+  acknowledgedHead(): {sequence: number; digest: string} | null {
+    return this.deps.transactionSync(() => {
+      if (!this.isReady() || this.deps.sql.exec("SELECT sequence FROM issuer_journal WHERE acknowledged = 0 LIMIT 1").toArray().length) return null;
+      const head = this.deps.sql.exec<{sequence: number; digest: string}>("SELECT sequence, digest FROM issuer_journal ORDER BY sequence DESC LIMIT 1").toArray()[0];
+      return head ?? {sequence: 0, digest: "0".repeat(64)};
+    });
+  }
+
   async acknowledgeRecovery(orgId: string, revision: number): Promise<boolean> {
     const task = this.acknowledgements.then(() => this.acknowledgeThrough(orgId, revision));
     this.acknowledgements = task.catch(() => {});

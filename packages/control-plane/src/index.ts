@@ -171,3 +171,5 @@ export * from "./vaultUploadCleanup.js";
 export * from "./vaultObjectFinalizer.js";
 export * from "./vaultPartDispatcher.js";
 export * from "./vaultObjectTerminator.js";
+
+export * from "./issuerOutputGate.js";
