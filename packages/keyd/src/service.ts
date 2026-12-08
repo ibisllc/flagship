@@ -1,5 +1,8 @@
 import { hkdfSync } from "node:crypto";
 import {
+  canonicalVaultWriterReplacementV3,
+  TAG_VAULT_WRITER_REPLACEMENT_V3,
+  type VaultWriterReplacementV3,
   canonicalVaultWriterEnrollmentV3,
   canonicalVaultWriteV3,
   TAG_VAULT_WRITE_V3,
@@ -135,6 +138,8 @@ function vaultWriterKey(seed: Uint8Array): ReturnType<typeof hybridSigKeygen> {
 
 export interface KeyStore {
   /** Persist a provisioned secret (0400, owned by the keyd user). */
+  loadVaultWriterGeneration?(vaultId: string, generation: number, preparationId: string): Uint8Array | undefined;
+  prepareVaultWriterGeneration?(vaultId: string, generation: number, preparationId: string): Uint8Array;
   save(name: "swk" | "cgk" | "identity-mldsa" | "identity-kem" | "swk-retired" | "vault-writer", bytes: Uint8Array): void;
 }
 
@@ -441,6 +446,47 @@ export class KeydService {
             ...(this.#kemPubHex ? { kemPublicKey: this.#kemPubHex } : {}),
           },
         };
+      case "vault.prepare.v3":
+      case "vault.replacement.public.v3":
+      case "vault.replacement.prove.v3":
+      case "vault.replacement.sign.v3": {
+        const proof = req.op === "vault.replacement.prove.v3";
+        const sign = req.op === "vault.replacement.sign.v3";
+        noExtraArgs(a, proof ? ["vaultId", "generation", "preparationId", "genesisDigest", "stateDigest", "grantId", "permissionsDigest", "pairingSession", "challenge", "oldWriterPub", "oldGeneration", "newGeneration"]
+          : sign ? ["vaultId", "generation", "preparationId", "genesisDigest", "grantId", "headDigest", "permissionsDigest", "operationId", "op", "target", "payloadDigest", "issuedAt"] : ["vaultId", "generation", "preparationId"]);
+        const vaultId = toHex(hexArg(a, "vaultId", {exact: 16}));
+        const generation = a.generation;
+        if (!Number.isSafeInteger(generation) || typeof generation !== "number" || generation < 1) throw new KeydError("bad-request", "invalid Vault writer generation");
+        const preparationId = toHex(hexArg(a, "preparationId", {exact: 32}));
+        if (!this.#vaultWriterSeed) throw new KeydError("not-provisioned", "Vault writer key is unavailable");
+        const store = this.#store;
+        if (!store?.loadVaultWriterGeneration || !store.prepareVaultWriterGeneration) throw new KeydError("not-provisioned", "Vault replacement storage is unavailable");
+        let seed: Uint8Array | undefined;
+        try { seed = req.op === "vault.prepare.v3" ? store.prepareVaultWriterGeneration(vaultId, generation, preparationId) : store.loadVaultWriterGeneration(vaultId, generation, preparationId); }
+        catch { throw new KeydError("failed", "Vault replacement storage failed"); }
+        if (!seed) throw new KeydError("not-provisioned", "Vault replacement key is unavailable");
+        const context = `flagship/keyd/vault-replacement/v3|${vaultId}|${generation}|${preparationId}`;
+        const edSeed = hkdf(sha256, seed, undefined, `${context}|ed25519`, 32);
+        const mlSeed = hkdf(sha256, seed, undefined, `${context}|ml-dsa-65`, 32);
+        let key: ReturnType<typeof hybridSigKeygen>;
+        try { key = hybridSigKeygen(edSeed, mlSeed); } finally { seed.fill(0); edSeed.fill(0); mlSeed.fill(0); }
+        try {
+          const publicKey = toHex(key.publicKey);
+          if (!proof && !sign) return {result: {publicKey, generation}};
+          let msg: Uint8Array, purpose: string;
+          try {
+            if (proof) {
+              if (a.newGeneration !== generation || a.challenge !== preparationId) throw new Error("preparation mismatch");
+              msg = canonicalVaultWriterReplacementV3({...a, vaultId, writerPub: publicKey} as unknown as VaultWriterReplacementV3);
+              purpose = TAG_VAULT_WRITER_REPLACEMENT_V3;
+            } else {
+              msg = canonicalVaultWriteV3({...a, vaultId, writerPub: publicKey} as unknown as VaultWriteV3);
+              purpose = TAG_VAULT_WRITE_V3;
+            }
+          } catch { throw new KeydError("bad-request", "invalid Vault replacement request"); }
+          return {result: {sig: toHex(hybridSign(key.secretKey, purpose, msg))}, purpose};
+        } finally {key.secretKey.fill(0);}
+      }
       case "vault.public.v3":
       case "vault.sign.v3":
       case "vault.prove.v3": {

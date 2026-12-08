@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
 
+use crate::crypto::Key32;
 use crate::wire::{decode_hex, to_hex};
 
 pub fn ensure_dir(dir: &Path, mode: u32) -> std::io::Result<()> {
@@ -242,3 +243,91 @@ pub fn load_admin_root_anchor(state: &Path) -> Option<String> {
 /// `CEREMONY_TOKEN_FILE` and `CEREMONY_WINDOW_MS` (migrate.ts).
 pub const CEREMONY_TOKEN_FILE: &str = "provision-ceremony.token";
 pub const CEREMONY_WINDOW_MS: i64 = 10 * 60_000;
+
+fn vault_writer_path(
+    dir: &Path,
+    vault: &str,
+    generation: u64,
+    preparation_id: &str,
+) -> std::io::Result<PathBuf> {
+    if vault.len() != 32
+        || !vault
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        || generation == 0
+        || generation > 9_007_199_254_740_991
+        || preparation_id.len() != 64
+        || !preparation_id
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(std::io::Error::other("invalid Vault writer generation"));
+    }
+    Ok(dir.join(format!(
+        "vault-writer-v3.{vault}.{generation}.{preparation_id}.key"
+    )))
+}
+pub fn load_vault_writer_generation(
+    dir: &Path,
+    vault: &str,
+    generation: u64,
+    preparation_id: &str,
+) -> std::io::Result<Option<Key32>> {
+    let path = vault_writer_path(dir, vault, generation, preparation_id)?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 128 => {}
+        Ok(_) => return Err(std::io::Error::other("invalid Vault replacement file")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    read_key_file(&path).map_err(std::io::Error::other)
+}
+pub fn prepare_vault_writer_generation(
+    dir: &Path,
+    vault: &str,
+    generation: u64,
+    preparation_id: &str,
+) -> std::io::Result<Key32> {
+    let path = vault_writer_path(dir, vault, generation, preparation_id)?;
+    ensure_dir(dir, 0o700)?;
+    if fs::metadata(dir)?.permissions().mode() & 0o077 != 0 {
+        return Err(std::io::Error::other(
+            "Vault replacement directory must be private",
+        ));
+    }
+    if let Some(held) = load_vault_writer_generation(dir, vault, generation, preparation_id)? {
+        fs::File::open(dir)?.sync_all()?;
+        return Ok(held);
+    }
+    let seed = Zeroizing::new(
+        crate::crypto::random::<32>().map_err(|_| std::io::Error::other("random source failed"))?,
+    );
+    let suffix =
+        crate::crypto::random::<8>().map_err(|_| std::io::Error::other("random source failed"))?;
+    let tmp = dir.join(format!(
+        "vault-writer-v3.{vault}.{generation}.{preparation_id}.{}.tmp",
+        to_hex(&suffix)
+    ));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o400)
+            .open(&tmp)?;
+        let mut text = Zeroizing::new(to_hex(seed.as_ref()));
+        text.push('\n');
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        match fs::hard_link(&tmp, &path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        fs::File::open(dir)?.sync_all()?;
+        load_vault_writer_generation(dir, vault, generation, preparation_id)?
+            .ok_or_else(|| std::io::Error::other("Vault replacement file missing"))
+    })();
+    let _ = fs::remove_file(tmp);
+    result
+}

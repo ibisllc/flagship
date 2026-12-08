@@ -1,4 +1,5 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, fsyncSync, openSync, linkSync, lstatSync, appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { Socket as NetSocket, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { DEFAULT_RATE_LIMITS, RateLimiter } from "./policy.js";
@@ -146,7 +147,38 @@ export class KeydServer {
 
 /** File-backed key store: each secret is a 0400 hex file in the keyd state directory. */
 export function fileKeyStore(dir: string): KeyStore {
+  const keyPath = (vaultId: string, generation: number, preparationId: string) => {
+    if (!/^[0-9a-f]{32}$/.test(vaultId) || !Number.isSafeInteger(generation) || generation < 1 || !/^[0-9a-f]{64}$/.test(preparationId)) throw new Error("invalid Vault writer generation");
+    return join(dir, `vault-writer-v3.${vaultId}.${generation}.${preparationId}.key`);
+  };
+  const syncDir = () => {const fd = openSync(dir, "r"); try {fsyncSync(fd);} finally {closeSync(fd);}};
+  const load = (vaultId: string, generation: number, preparationId: string) => {
+    const path = keyPath(vaultId, generation, preparationId);
+    let stat;
+    try {stat = lstatSync(path);} catch (error) {if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error;}
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 128) throw new Error("invalid Vault replacement file");
+    return readKeyFile(path);
+  };
   return {
+    loadVaultWriterGeneration: load,
+    prepareVaultWriterGeneration(vaultId, generation, preparationId) {
+      const final = keyPath(vaultId, generation, preparationId);
+      mkdirSync(dir, {recursive: true, mode: 0o700});
+      if ((statSync(dir).mode & 0o077) !== 0) throw new Error("Vault replacement directory must be private");
+      const old = load(vaultId, generation, preparationId);
+      if (old) {try {syncDir(); return old;} catch (error) {old.fill(0); throw error;}}
+      const seed = randomBytes(32), tmp = `${final}.${randomBytes(8).toString("hex")}.tmp`;
+      let fd: number | undefined;
+      try {
+        fd = openSync(tmp, "wx", 0o400);
+        writeFileSync(fd, seed.toString("hex") + "\n"); fsyncSync(fd); closeSync(fd); fd = undefined;
+        try {linkSync(tmp, final);} catch (error) {if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;}
+        syncDir();
+        const held = load(vaultId, generation, preparationId);
+        if (!held) throw new Error("Vault replacement file missing");
+        return held;
+      } finally {seed.fill(0); if (fd !== undefined) closeSync(fd); if (existsSync(tmp)) unlinkSync(tmp);}
+    },
     save(name, bytes) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       const final = join(dir, `${name}.key`);

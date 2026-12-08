@@ -35,6 +35,7 @@ import {
   type UnlockWrapsDepositBody,
   type VaultRequest,
   type VaultWriterEnrollmentV3,
+  type VaultWriterReplacementV3,
   type VaultWriteV3,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
@@ -178,6 +179,21 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   /** Hybrid-sign (STK AND its ML-DSA key) under the same purpose list as `signAsBox`. */
   signHybridAsBox(msg: Bytes): Bytes {
     return unhex(this.#client.call("sign.hybrid", { msg: hex(msg) }).sig);
+  }
+  prepareVaultWriterGenerationV3(vaultId: string, generation: number, preparationId: string): string {
+    const result = this.#client.call("vault.prepare.v3", {vaultId, generation, preparationId});
+    if (result.generation !== generation || typeof result.publicKey !== "string" || !/^[0-9a-f]{3968}$/.test(result.publicKey)) throw new Error("flagship-keyd returned an invalid Vault replacement key");
+    return result.publicKey;
+  }
+  proveVaultWriterReplacementV3(replacement: Omit<VaultWriterReplacementV3, "writerPub">): string {
+    const result = this.#client.call("vault.replacement.prove.v3", {...replacement, generation: replacement.newGeneration, preparationId: replacement.challenge});
+    if (typeof result.sig !== "string" || !/^[0-9a-f]{6746}$/.test(result.sig)) throw new Error("flagship-keyd returned an invalid Vault replacement proof");
+    return result.sig;
+  }
+  signVaultReplacementRequestV3(request: Omit<VaultWriteV3, "writerPub">, generation: number, preparationId: string): string {
+    const result = this.#client.call("vault.replacement.sign.v3", {...request, generation, preparationId});
+    if (typeof result.sig !== "string" || !/^[0-9a-f]{6746}$/.test(result.sig)) throw new Error("flagship-keyd returned an invalid Vault replacement signature");
+    return result.sig;
   }
   vaultWriterPublicKeyV3(vaultId: string): string {
     const value = this.#client.call("vault.public.v3", { vaultId }).publicKey;

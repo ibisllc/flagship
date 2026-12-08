@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { signVaultWriterReplacementV3, verifyVaultWriterReplacementV3 } from "../src/vaultWriterReplacement.js";
 import { signVaultWriteV3, verifyVaultWriteV3, vaultWritePayloadDigestV3, type VaultWriteV3 } from "../src/vaultWrite.js";
 import { hybridSigKeygen } from "../src/pqHybrid.js";
 import { signVaultGenesisV3, signVaultWriterPossessionV3, vaultGenesisDigestV3, type VaultWriterEnrollmentV3 } from "../src/vaultAuthority.js";
@@ -24,7 +25,7 @@ describe("Vault authority v3 continuity primitives", () => {
   });
   it("requires owner authorization and exact pairing-bound writer possession", () => {
     const state = initial(), change = enroll(state);
-    expect(signed(state, change)?.grants).toEqual([{grantId: "33".repeat(16), writerPub: hex(writer.publicKey), permissionsDigest: "44".repeat(32), retired: false}]);
+    expect(signed(state, change)?.grants).toEqual([{grantId: "33".repeat(16), writerPub: hex(writer.publicKey), permissionsDigest: "44".repeat(32), writerGeneration: 0, retired: false}]);
     expect(applyVaultAuthorityChangeV3(state, change, signVaultAuthorityChangeV3(change, writer.secretKey))).toBeNull();
     if (change.operation !== "enroll-writer") throw new Error("fixture");
     for (const field of ["permissionsDigest", "pairingSession", "challenge", "stateDigest"] as const) {
@@ -123,7 +124,8 @@ describe("Vault authority v3 continuity primitives", () => {
     if (candidate.operation !== "enroll-writer") throw new Error("fixture");
     const replacement = (pub: string, secret: Uint8Array): VaultAuthorityChangeV3 => {
       const enrollment = {...candidate.enrollment, writerPub: pub};
-      return {...base(state), operation: "replace-compromised-writer", writerPub: hex(writer.publicKey), enrollment, writerProof: signVaultWriterPossessionV3(enrollment, secret)};
+      const replacement = {...enrollment, oldWriterPub: hex(writer.publicKey), oldGeneration: 0, newGeneration: 1};
+      return {...base(state), operation: "replace-compromised-writer", writerPub: hex(writer.publicKey), replacement, writerProof: signVaultWriterReplacementV3(replacement, secret)};
     };
     expect(signed(state, replacement(hex(writer.publicKey), writer.secretKey))).toBeNull();
     const reuseEd = hybridSigKeygen(new Uint8Array(32).fill(93), new Uint8Array(32).fill(102));
@@ -133,8 +135,29 @@ describe("Vault authority v3 continuity primitives", () => {
     expect(applyVaultAuthorityChangeV3(state, change, signVaultAuthorityChangeV3(change, writer.secretKey))).toBeNull();
     const next = signed(state, change)!;
     expect(next.grants.map(g => g.retired)).toEqual([true, false]);
+    expect(next.grants[1]!.writerGeneration).toBe(1);
     expect(next.retiredWriterKeys).toEqual([hex(writer.publicKey)]);
     expect(state.retiredWriterKeys).toEqual([]);
+  });
+
+  it("requires the exact old generation and a distinct replacement proof purpose", () => {
+    const empty = initial(), state = signed(empty, enroll(empty))!;
+    const proposal = enroll(state, "88".repeat(16));
+    if (proposal.operation !== "enroll-writer") throw new Error("fixture");
+    const replacement = {...proposal.enrollment, writerPub: hex(successor.publicKey), oldWriterPub: hex(writer.publicKey), oldGeneration: 0, newGeneration: 1};
+    const proof = signVaultWriterReplacementV3(replacement, successor.secretKey);
+    const transition: VaultAuthorityChangeV3 = {...base(state), operation: "replace-compromised-writer", writerPub: replacement.oldWriterPub, replacement, writerProof: proof};
+    expect(signed(state, {...transition, writerProof: signVaultWriterPossessionV3(replacement, successor.secretKey)})).toBeNull();
+    const wrongGeneration = {...replacement, oldGeneration: 1, newGeneration: 2};
+    expect(signed(state, {...transition, replacement: wrongGeneration, writerProof: signVaultWriterReplacementV3(wrongGeneration, successor.secretKey)})).toBeNull();
+    expect(verifyVaultWriterReplacementV3({...replacement, newGeneration: 2}, proof)).toBe(false);
+    const next = signed(state, transition)!;
+    expect(next.grants[1]!.writerGeneration).toBe(1);
+    // An explicit grant-only revoke and re-admit of the successor retains its key generation.
+    const retired = signed(next, {...base(next), operation: "retire-writer", grantId: "88".repeat(16)})!;
+    const enrollment = {...proposal.enrollment, stateDigest: retired.headDigest, writerPub: replacement.writerPub, grantId: "99".repeat(16)};
+    const readmit: VaultAuthorityChangeV3 = {...base(retired), operation: "enroll-writer", enrollment, writerProof: signVaultWriterPossessionV3(enrollment, successor.secretKey), replaces: ""};
+    expect(signed(retired, readmit)?.grants[2]!.writerGeneration).toBe(1);
   });
 
 });

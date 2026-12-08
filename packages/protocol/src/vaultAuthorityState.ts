@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { hybridSign, hybridVerify, HYBRID_SIG_PUBLIC_KEY_LEN, HYBRID_SIG_LEN } from "./pqHybrid.js";
 import { canonicalVaultWriterEnrollmentV3, vaultGenesisDigestV3, verifyVaultGenesisV3, verifyVaultWriterPossessionV3, type VaultGenesisV3, type VaultWriterEnrollmentV3 } from "./vaultAuthority.js";
+import { canonicalVaultWriterReplacementV3, verifyVaultWriterReplacementV3, type VaultWriterReplacementV3 } from "./vaultWriterReplacement.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_VAULT_AUTHORITY_CHANGE_V3 = "flagship/vault-authority-change/v3";
@@ -17,6 +18,7 @@ export interface VaultWriterGrantV3 {
   grantId: string;
   writerPub: string;
   permissionsDigest: string;
+  writerGeneration: number;
   retired: boolean;
 }
 export interface VaultAuthorityStateV3 extends VaultGenesisV3 {
@@ -36,7 +38,7 @@ export type VaultAuthorityChangeV3 = ChangeBase & (
   { operation: "enroll-writer"; enrollment: VaultWriterEnrollmentV3; writerProof: string; replaces: string } |
   { operation: "retire-writer"; grantId: string } |
   { operation: "retire-writer-key"; writerPub: string } |
-  { operation: "replace-compromised-writer"; writerPub: string; enrollment: VaultWriterEnrollmentV3; writerProof: string } |
+  { operation: "replace-compromised-writer"; writerPub: string; replacement: VaultWriterReplacementV3; writerProof: string } |
   { operation: "rotate-owner"; ownerPub: string; ownerGeneration: number }
 );
 
@@ -60,7 +62,7 @@ export function canonicalVaultAuthorityChangeV3(c: VaultAuthorityChangeV3): Byte
     fields.push(c.writerPub);
     if (c.operation === "replace-compromised-writer") {
       if (!signature(c.writerProof)) throw new Error("vault-authority-change: malformed");
-      fields.push(new TextDecoder().decode(canonicalVaultWriterEnrollmentV3(c.enrollment)), c.writerProof);
+      fields.push(new TextDecoder().decode(canonicalVaultWriterReplacementV3(c.replacement)), c.writerProof);
     }
   } else if (c.operation === "retire-writer") {
     if (typeof c.grantId !== "string" || !HEX16.test(c.grantId)) throw new Error("vault-authority-change: malformed");
@@ -102,20 +104,29 @@ export function applyVaultAuthorityChangeV3(state: VaultAuthorityStateV3, c: Vau
       grant.retired = true;
     } else {
       if (c.operation === "retire-writer-key" || c.operation === "replace-compromised-writer") {
-        if (state.retiredWriterKeys.includes(c.writerPub)) return null;
-        next.retiredWriterKeys.push(c.writerPub);
+        if (state.retiredWriterKeys.includes(c.writerPub)) {
+          if (c.operation === "retire-writer-key") return null;
+        } else next.retiredWriterKeys.push(c.writerPub);
         for (const grant of next.grants) if (vaultWriterKeyRetiredV3(next, grant.writerPub)) grant.retired = true;
         if (c.operation === "retire-writer-key") return next;
       }
-      const e = c.enrollment;
+      const e = c.operation === "replace-compromised-writer" ? c.replacement : c.enrollment;
+      let generation = state.grants.find(g => g.writerPub === e.writerPub)?.writerGeneration ?? 0;
+      if (c.operation === "replace-compromised-writer") {
+        const old = state.grants.filter(g => g.writerPub === c.writerPub);
+        if (c.replacement.oldWriterPub !== c.writerPub || old.length === 0 ||
+            old.some(g => g.writerGeneration !== c.replacement.oldGeneration) ||
+            !verifyVaultWriterReplacementV3(c.replacement, c.writerProof)) return null;
+        generation = c.replacement.newGeneration;
+      } else if (!verifyVaultWriterPossessionV3(e, c.writerProof)) return null;
       if (e.vaultId !== state.vaultId || e.genesisDigest !== state.genesisDigest || e.stateDigest !== state.headDigest ||
-          state.grants.some(g => g.grantId === e.grantId) || vaultWriterKeyRetiredV3(next, e.writerPub) || !verifyVaultWriterPossessionV3(e, c.writerProof)) return null;
+          state.grants.some(g => g.grantId === e.grantId) || vaultWriterKeyRetiredV3(next, e.writerPub)) return null;
       if (c.operation === "enroll-writer" && c.replaces) {
         const old = next.grants.find(g => g.grantId === c.replaces);
         if (!old || old.retired) return null;
         old.retired = true;
       }
-      next.grants.push({ grantId: e.grantId, writerPub: e.writerPub, permissionsDigest: e.permissionsDigest, retired: false });
+      next.grants.push({ grantId: e.grantId, writerPub: e.writerPub, permissionsDigest: e.permissionsDigest, writerGeneration: generation, retired: false });
     }
     return next;
   } catch { return null; }

@@ -859,6 +859,155 @@ impl KeydService {
                 }
                 done(r)
             }
+            "vault.prepare.v3"
+            | "vault.replacement.public.v3"
+            | "vault.replacement.prove.v3"
+            | "vault.replacement.sign.v3" => {
+                let proof = op == "vault.replacement.prove.v3";
+                let sign = op == "vault.replacement.sign.v3";
+                no_extra_args(
+                    a,
+                    if proof {
+                        &[
+                            "vaultId",
+                            "generation",
+                            "preparationId",
+                            "genesisDigest",
+                            "stateDigest",
+                            "grantId",
+                            "permissionsDigest",
+                            "pairingSession",
+                            "challenge",
+                            "oldWriterPub",
+                            "oldGeneration",
+                            "newGeneration",
+                        ]
+                    } else if sign {
+                        &[
+                            "vaultId",
+                            "generation",
+                            "preparationId",
+                            "genesisDigest",
+                            "grantId",
+                            "headDigest",
+                            "permissionsDigest",
+                            "operationId",
+                            "op",
+                            "target",
+                            "payloadDigest",
+                            "issuedAt",
+                        ]
+                    } else {
+                        &["vaultId", "generation", "preparationId"]
+                    },
+                )?;
+                let vault_id = to_hex(&hex_arg(a, "vaultId", HexBounds::exact(16))?);
+                let generation = a
+                    .get("generation")
+                    .and_then(Value::as_u64)
+                    .filter(|g| *g > 0 && *g <= 9_007_199_254_740_991)
+                    .ok_or_else(|| KeydError::bad_request("invalid Vault writer generation"))?;
+                let preparation_id = to_hex(&hex_arg(a, "preparationId", HexBounds::exact(32))?);
+                if self.vault_writer_seed.is_none() {
+                    return Err(KeydError::not_provisioned(
+                        "Vault writer key is unavailable",
+                    ));
+                }
+                let dir = self.store.as_ref().ok_or_else(|| {
+                    KeydError::not_provisioned("Vault replacement storage is unavailable")
+                })?;
+                let root = if op == "vault.prepare.v3" {
+                    crate::files::prepare_vault_writer_generation(
+                        dir,
+                        &vault_id,
+                        generation,
+                        &preparation_id,
+                    )
+                    .map(Some)
+                } else {
+                    crate::files::load_vault_writer_generation(
+                        dir,
+                        &vault_id,
+                        generation,
+                        &preparation_id,
+                    )
+                }
+                .map_err(|_| KeydError::failed("Vault replacement storage failed"))?
+                .ok_or_else(|| {
+                    KeydError::not_provisioned("Vault replacement key is unavailable")
+                })?;
+                let context = format!(
+                    "flagship/keyd/vault-replacement/v3|{vault_id}|{generation}|{preparation_id}"
+                );
+                let ed = hkdf32(root.as_ref(), &[], format!("{context}|ed25519").as_bytes());
+                let ml = hkdf32(
+                    root.as_ref(),
+                    &[],
+                    format!("{context}|ml-dsa-65").as_bytes(),
+                );
+                let key = HybridSigningKey::from_seeds(&ed, &ml)
+                    .map_err(|_| KeydError::failed("could not derive Vault key"))?;
+                let public = to_hex(key.verifying_key().as_bytes());
+                if !proof && !sign {
+                    return done(obj! {"publicKey" => public, "generation" => generation});
+                }
+                let invalid = || KeydError::bad_request("invalid Vault replacement request");
+                let (purpose, message) = if proof {
+                    let old_generation = a
+                        .get("oldGeneration")
+                        .and_then(Value::as_u64)
+                        .filter(|g| *g <= 9_007_199_254_740_991)
+                        .ok_or_else(invalid)?;
+                    let new_generation = a
+                        .get("newGeneration")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(invalid)?;
+                    if new_generation != generation
+                        || new_generation <= old_generation
+                        || a.get("challenge").and_then(Value::as_str)
+                            != Some(preparation_id.as_str())
+                    {
+                        return Err(invalid());
+                    }
+                    let old_pub = hex_arg(a, "oldWriterPub", HexBounds::exact(1984))
+                        .map_err(|_| invalid())?;
+                    let field = |name, size| {
+                        hex_arg(a, name, HexBounds::exact(size))
+                            .map(|v| to_hex(&v))
+                            .map_err(|_| invalid())
+                    };
+                    (
+                        "flagship/vault-writer-replacement/v3",
+                        format!(
+                            "flagship/vault-writer-replacement/v3|{}|{}|{}|{}|flagship/vault-writer-enrollment/v3|{}|{}|{}|{}|{}|{}|{}|{}",
+                            to_hex(&old_pub),
+                            to_hex(&sha256(&old_pub)),
+                            old_generation,
+                            new_generation,
+                            vault_id,
+                            field("genesisDigest", 32)?,
+                            field("stateDigest", 32)?,
+                            field("grantId", 16)?,
+                            public,
+                            field("permissionsDigest", 32)?,
+                            field("pairingSession", 32)?,
+                            field("challenge", 32)?
+                        ),
+                    )
+                } else {
+                    (
+                        VAULT_WRITE_V3,
+                        vault_write_v3_message(a, &public).map_err(|_| invalid())?,
+                    )
+                };
+                let signature = key
+                    .sign(purpose, message.as_bytes())
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                Ok(Handled {
+                    result: obj! {"sig" => to_hex(&signature)},
+                    purpose: Some(purpose.to_owned()),
+                })
+            }
             "vault.public.v3" | "vault.sign.v3" | "vault.prove.v3" => {
                 let allowed: &[&str] = match op {
                     "vault.public.v3" => &["vaultId"],

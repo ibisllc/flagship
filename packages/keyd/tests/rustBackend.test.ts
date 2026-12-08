@@ -44,8 +44,9 @@ import {
   canonicalVaultWriteV3,
   TAG_VAULT_WRITE_V3,
   verifyVaultWriterPossessionV3,
+  verifyVaultWriterReplacementV3,
 } from "@flagship/protocol";
-import { AcmeAccount, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydServer, KeydService, KeydSyncClient, LETS_ENCRYPT_HOSTS, TlsKeys, encodeFrame, namesFor, readKeyFile, tls12ServerSignedMessage, tls13ServerSignedMessage } from "../src/index.js";
+import { AcmeAccount, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydServer, KeydService, KeydSyncClient, fileKeyStore, LETS_ENCRYPT_HOSTS, TlsKeys, encodeFrame, namesFor, readKeyFile, tls12ServerSignedMessage, tls13ServerSignedMessage } from "../src/index.js";
 import { KeydAcmeIssuer } from "../../server-daemon/src/acme/keydAcme.js";
 import { keydAcmeApi } from "../../server-daemon/src/keydAsync.js";
 import { MockAcme } from "../../server-daemon/tests/helpers/mockAcme.js";
@@ -279,6 +280,53 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
       await k.cleanup();
     }
   });
+
+  it("shares independently prepared Vault generations across backend restart and binds replacement proofs", async () => {
+    const dir = stateDir();
+    let k = await spawnRust(dir), c = await client(k.sock);
+    const ts = new KeydService({identitySeed: SEED, pqSeed: PQ_SEED, vaultWriterSeed: VAULT_WRITER_SEED, store: fileKeyStore(dir)});
+    const vaultId = "ab".repeat(16);
+    const call = (op: Parameters<KeydService["handle"]>[0]["op"], args: Record<string, unknown>) => ts.handle({id: 1, op, args}).result;
+    try {
+      const oldWriterPub = String((await c.call("vault.public.v3", {vaultId})).publicKey);
+      await expect(c.call("vault.replacement.public.v3", {vaultId, generation: 1, preparationId: "17".repeat(32)})).rejects.toMatchObject({code: "not-provisioned"});
+      const prepared = call("vault.prepare.v3", {vaultId, generation: 1, preparationId: "17".repeat(32)});
+      const writerPub = String(prepared.publicKey);
+      expect(await c.call("vault.replacement.public.v3", {vaultId, generation: 1, preparationId: "17".repeat(32)})).toEqual(prepared);
+      expect(writerPub.slice(0, 64)).not.toBe(oldWriterPub.slice(0, 64)); expect(writerPub.slice(64)).not.toBe(oldWriterPub.slice(64));
+      const secretFile = join(dir, `vault-writer-v3.${vaultId}.1.${"17".repeat(32)}.key`), original = readFileSync(secretFile, "utf8");
+      expect(statSync(secretFile).mode & 0o777).toBe(0o400);
+      const proof = {vaultId, generation: 1, preparationId: "17".repeat(32), oldWriterPub, oldGeneration: 0, newGeneration: 1,
+        genesisDigest: "12".repeat(32), stateDigest: "13".repeat(32), grantId: "14".repeat(16), permissionsDigest: "15".repeat(32), pairingSession: "16".repeat(32), challenge: "17".repeat(32)};
+      for (const signature of [String(call("vault.replacement.prove.v3", proof).sig), String((await c.call("vault.replacement.prove.v3", proof)).sig)]) {
+        expect(verifyVaultWriterReplacementV3({...proof, writerPub}, signature)).toBe(true);
+        expect(verifyVaultWriterReplacementV3({...proof, writerPub, oldWriterPub: writerPub}, signature)).toBe(false);
+        expect(verifyVaultWriterReplacementV3({...proof, writerPub, newGeneration: 2}, signature)).toBe(false);
+      }
+      for (const bad of [{...proof, oldGeneration: 1}, {...proof, newGeneration: 2}, {...proof, writerPub}, {...proof, generation: 0}]) {
+        expect(() => call("vault.replacement.prove.v3", bad)).toThrow();
+        await expect(c.call("vault.replacement.prove.v3", bad)).rejects.toMatchObject({code: "bad-request"});
+      }
+      const write = {vaultId, generation: 1, preparationId: "17".repeat(32), genesisDigest: proof.genesisDigest, grantId: proof.grantId, headDigest: proof.stateDigest,
+        permissionsDigest: proof.permissionsDigest, operationId: "18".repeat(16), op: "delete" as const, target: "slot/object", payloadDigest: "19".repeat(32), issuedAt: 1};
+      for (const signature of [String(call("vault.replacement.sign.v3", write).sig), String((await c.call("vault.replacement.sign.v3", write)).sig)])
+        expect(() => hybridVerify(Buffer.from(writerPub, "hex"), TAG_VAULT_WRITE_V3, canonicalVaultWriteV3({...write, writerPub}), Buffer.from(signature, "hex"))).not.toThrow();
+      const fresh = await c.call("vault.prepare.v3", {vaultId, generation: 1, preparationId: "18".repeat(32)});
+      expect(fresh.publicKey).not.toBe(writerPub);
+      expect(call("vault.replacement.public.v3", {vaultId, generation: 1, preparationId: "18".repeat(32)})).toEqual(fresh);
+      await expect(c.call("vault.replacement.prove.v3", {...proof, preparationId: "18".repeat(32)})).rejects.toMatchObject({code: "bad-request"});
+      // Both processes may prepare concurrently: exactly one seed wins, and neither overwrites it.
+      const pending = c.call("vault.prepare.v3", {vaultId, generation: 2, preparationId: "17".repeat(32)});
+      const fromTs = call("vault.prepare.v3", {vaultId, generation: 2, preparationId: "17".repeat(32)});
+      expect(await pending).toEqual(fromTs);
+      expect(fromTs.publicKey).not.toBe(writerPub);
+      c.close(); await k.stop(); k = await spawnRust(dir); c = await client(k.sock);
+      expect(await c.call("vault.prepare.v3", {vaultId, generation: 1, preparationId: "17".repeat(32)})).toEqual(prepared);
+      expect(readFileSync(secretFile, "utf8")).toBe(original);
+      expect(call("vault.replacement.public.v3", {vaultId, generation: 2, preparationId: "17".repeat(32)})).toEqual(await c.call("vault.replacement.public.v3", {vaultId, generation: 2, preparationId: "17".repeat(32)}));
+      await expect(c.call("vault.prepare.v3", {vaultId: "../escape", generation: 1})).rejects.toMatchObject({code: "bad-request"});
+    } finally {c.close(); ts.destroy(); await k.stop(); rmSync(dir, {recursive: true, force: true});}
+  }, 30_000);
 
   it("serves the synchronous client behind the protocol's opaque key", async () => {
     const k = await startRust();

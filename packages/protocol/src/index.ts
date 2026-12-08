@@ -206,3 +206,5 @@ export * from "./issuerFence.js";
 export * from "./vaultAuthorityState.js";
 
 export * from "./vaultWrite.js";
+
+export * from "./vaultWriterReplacement.js";
