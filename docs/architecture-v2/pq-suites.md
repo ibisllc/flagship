@@ -4651,6 +4651,17 @@ start result commit atomically. A revocation winning during the provider call ke
 ID for cleanup and never publishes it as active. Bounded listings, provider dispatcher, abandonment,
 independent recovery acknowledgment and actual output authorization remain open.
 
+The current private coordinators now implement bounded exact-key upload-ID recovery, once-only
+create claims, abandonment tombstones, repeated/fair cleanup and frozen-content finalization. Original
+writer signatures/payloads are retained atomically with admission and reverified against the historical
+owner chain through the current trusted head. A finalizer checks original start/key/binding, selected
+upload ID and the exact frozen content, then stages a private writer-authenticated manifest. Publication
+acknowledgment precedes atomic release of manifest, object state and result. Cleanup retains known
+IDs and byte debt across empty listings and cannot touch admitted finalizations or replacement keys.
+These remain private prototypes with required barrier callbacks: the actual protected Worker,
+independent Vault journal/fence, nonce-bound client witness, quota/debt resolution, full effect restore,
+part-capability dispatcher and shipping clients are not wired. Do not activate them from local test success.
+
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
 under every grant ID. Lost freshness or incomplete write recovery holds writes.

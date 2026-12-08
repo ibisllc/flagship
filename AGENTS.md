@@ -241,7 +241,7 @@ implementation and verification land. A started test still needs a completed can
 
 `origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
 `/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
-The candidate is not live. Integrated checkpoint `261f7172d` passed 21,623 tests (148 skipped),
+The candidate is not live. Integrated checkpoint `2e5edd2af` passed 21,665 tests (148 skipped),
 parity and localization. Deploy only from main after release gates and the owner-coordinated actions.
 
 
@@ -261,7 +261,8 @@ Per-Vault keyd operations, native push profile-switch fixes and the protected is
 storage/journal/replay controller are locally verified. Vault grant/key retirement and
 grant-bound writes, committed slot/operation permissions and atomic object intents have private
 prototype coverage. Final content admission/revocation ordering and SHA-256-bound S3 parts/completion
-are verified locally; provider dispatch and activation stay held;
+are verified locally. Private create recovery, repeated cleanup and frozen finalization now have
+writer-authenticated manifest coverage; production host and activation stay held;
 client enrollment, issuer activation, reviewed freshness and complete restore remain open. Follow the
 [deployment sheet](docs/runbooks/0.5-deploy-sheet.md), security review and native/store gates. Account
 repair confirmation, offline-root/signing ceremonies, relay window and store actions need the owner.
