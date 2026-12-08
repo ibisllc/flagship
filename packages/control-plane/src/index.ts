@@ -168,3 +168,4 @@ export * from "./vaultAuthorityLedger.js";
 export * from "./vaultObjectIntents.js";
 export * from "./vaultUploadRecovery.js";
 export * from "./vaultUploadCleanup.js";
+export * from "./vaultObjectFinalizer.js";

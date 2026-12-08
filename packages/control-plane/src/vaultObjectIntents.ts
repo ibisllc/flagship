@@ -1,3 +1,4 @@
+import type { SqliteVaultAuthorityLedger, VaultAdmittedWriteV3 } from "./vaultAuthorityLedger.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { canonicalVaultWriteV3, parseVaultObjectPayloadV3, vaultObjectKeyV3, type VaultWriteV3, type VaultObjectPayloadV3, type VaultAuthorityStateV3 } from "@flagship/protocol";
 import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
@@ -11,6 +12,13 @@ interface ObjectRow extends Record<string, unknown> {
   part_bytes: number;
   state: string;
   pending_operation_id: string | null;
+}
+export interface VaultFinalizationV3 {
+  proof: VaultAdmittedWriteV3;
+  payload: Extract<VaultObjectPayloadV3, {op: "upload-complete"}>;
+  providerKey: string;
+  bindingDigest: string;
+  uploadId: string;
 }
 export interface VaultObjectIntentV3 {
   sequence: number;
@@ -33,6 +41,7 @@ export interface VaultCreateDispatchV3 {
 /** Private durable intents only. No provider dispatcher or public activation is installed. */
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_manifests_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, operation_id TEXT NOT NULL, manifest_json TEXT NOT NULL, released INTEGER NOT NULL, PRIMARY KEY(vault_id, target))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_cleanup_uploads_v3 (provider_key TEXT NOT NULL, upload_id TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(provider_key, upload_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_retired_upload_sizes_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(vault_id, upload_operation_id))");
@@ -147,6 +156,62 @@ export class SqliteVaultObjectIntents {
       const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
       for (const row of rows) this.retireGeneration(sql, before.vaultId, row, "grant-revoked");
     }
+  }
+  finalization(ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): VaultFinalizationV3 | null {
+    try {
+      const proof = ledger.admittedWrite(vaultId, operationId);
+      if (!proof || proof.request.op !== "upload-complete") return null;
+      const payload = parseVaultObjectPayloadV3(proof.request.op, proof.payload);
+      if (payload.op !== "upload-complete" || this.retired(vaultId, payload.uploadOperationId)) return null;
+      const frozen = this.sql.exec<{provider_key: string; payload_json: string; authority_head: string; grant_id: string; ciphertext_bytes: number; content_commitment: string; upload_operation_id: string}>("SELECT * FROM vault_object_finalizations_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+      const start = ledger.admittedWrite(vaultId, payload.uploadOperationId);
+      if (!frozen || !start || start.request.op !== "upload-start" || start.request.target !== proof.request.target || start.request.genesisDigest !== proof.request.genesisDigest ||
+          frozen.payload_json !== proof.payload || frozen.authority_head !== proof.request.headDigest || frozen.grant_id !== proof.request.grantId ||
+          frozen.upload_operation_id !== payload.uploadOperationId || frozen.ciphertext_bytes !== payload.ciphertextBytes || frozen.content_commitment !== payload.contentCommitment) return null;
+      const startPayload = parseVaultObjectPayloadV3(start.request.op, start.payload);
+      if (startPayload.op !== "upload-start" || startPayload.bytes !== payload.ciphertextBytes) return null;
+      const providerKey = vaultObjectKeyV3(vaultId, proof.request.genesisDigest, proof.request.target, payload.uploadOperationId);
+      const object = this.sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND target = ?", vaultId, proof.request.target).toArray()[0];
+      const create = this.sql.exec<{binding_digest: string; upload_id: string | null}>("SELECT binding_digest, upload_id FROM vault_provider_creates_v3 WHERE vault_id = ? AND operation_id = ? AND provider_key = ?", vaultId, payload.uploadOperationId, providerKey).toArray()[0];
+      const bindingDigest = Array.from(sha256(canonicalVaultWriteV3(start.request)), b => b.toString(16).padStart(2, "0")).join("");
+      if (!object || object.provider_key !== providerKey || frozen.provider_key !== providerKey || object.upload_operation_id !== payload.uploadOperationId ||
+          object.bytes !== payload.ciphertextBytes || object.part_bytes !== startPayload.partBytes || !["finalizing", "stored"].includes(object.state) ||
+          (object.state === "finalizing" && object.pending_operation_id !== operationId) || !create?.upload_id || create.binding_digest !== bindingDigest) return null;
+      return {proof, payload, providerKey, bindingDigest, uploadId: create.upload_id};
+    } catch {return null;}
+  }
+  private manifestJson(final: VaultFinalizationV3): string {
+    return JSON.stringify({version: 3, providerKey: final.providerKey, writerCommit: final.proof});
+  }
+  stageFinalizationInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const final = this.finalization(ledger, vaultId, operationId);
+    if (!final) return false;
+    const prior = sql.exec<{operation_id: string; manifest_json: string}>("SELECT operation_id, manifest_json FROM vault_object_manifests_v3 WHERE vault_id = ? AND target = ?", vaultId, final.proof.request.target).toArray()[0];
+    const text = this.manifestJson(final);
+    if (prior) return prior.operation_id === operationId && prior.manifest_json === text;
+    sql.exec("INSERT INTO vault_object_manifests_v3 (vault_id, target, operation_id, manifest_json, released) VALUES (?, ?, ?, ?, 0)", vaultId, final.proof.request.target, operationId, text);
+    return true;
+  }
+  releaseFinalizationInTransaction(sql: IssuerSqlite, ledger: SqliteVaultAuthorityLedger, vaultId: string, operationId: string): boolean {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const final = this.finalization(ledger, vaultId, operationId);
+    if (!final) return false;
+    const manifest = sql.exec<{manifest_json: string}>("SELECT manifest_json FROM vault_object_manifests_v3 WHERE vault_id = ? AND target = ? AND operation_id = ?", vaultId, final.proof.request.target, operationId).toArray()[0];
+    if (manifest?.manifest_json !== this.manifestJson(final)) return false;
+    const result = JSON.stringify({status: "stored", target: final.proof.request.target, uploadOperationId: final.payload.uploadOperationId, contentCommitment: final.payload.contentCommitment, bytes: final.payload.ciphertextBytes});
+    const prior = sql.exec<{result_json: string}>("SELECT result_json FROM vault_object_results_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
+    if (prior && prior.result_json !== result) return false;
+    sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ? AND provider_key = ?", "stored", vaultId, final.proof.request.target, final.providerKey);
+    if (!prior) sql.exec("INSERT INTO vault_object_results_v3 (vault_id, operation_id, result_json) VALUES (?, ?, ?)", vaultId, operationId, result);
+    sql.exec("UPDATE vault_object_manifests_v3 SET released = 1 WHERE vault_id = ? AND target = ? AND operation_id = ?", vaultId, final.proof.request.target, operationId);
+    return true;
+  }
+  publishedManifest(ledger: SqliteVaultAuthorityLedger, vaultId: string, target: string): string | null {
+    const row = this.sql.exec<{operation_id: string; manifest_json: string}>("SELECT operation_id, manifest_json FROM vault_object_manifests_v3 WHERE vault_id = ? AND target = ? AND released = 1", vaultId, target).toArray()[0];
+    if (!row) return null;
+    const final = this.finalization(ledger, vaultId, row.operation_id);
+    return final && this.manifestJson(final) === row.manifest_json ? row.manifest_json : null;
   }
   /** Cleanup debt is retained separately from logical reservations, including after abandonment. */
   cleanupGeneration(providerKey: string): VaultCleanupGenerationV3 | null {
