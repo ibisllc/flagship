@@ -228,12 +228,12 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > when done. History up to 2026-10-10 is frozen verbatim in
 > `docs/archive/status-log-through-2026-10-10.md`; read it for the why behind
 > anything below. Keep this section short: it loads into every agent session.
-> Last updated **2026-12-07**.
+> Last updated **2026-12-08**.
 
 ### Resume 0.5
 
 0.5 is in progress, with the latest implementation checkpoint published at **`origin/resume-0.5`**
-(updated 2026-12-07). When the owner says "resume 0.5" (or "continue 0.5", "release 0.5"), fetch origin
+(updated 2026-12-08). When the owner says "resume 0.5" (or "continue 0.5", "release 0.5"), fetch origin
 and use `/private/tmp/flagship-05-codex` on `codex/release-05`, or create an isolated writable worktree
 at `origin/resume-0.5` with its own `node_modules`. Read `docs/runbooks/0.5-WORK-IN-FLIGHT.md` first,
 then `docs/runbooks/0.5-RESUME.md` and its current Q01 package plan. Update those existing records as
@@ -241,7 +241,7 @@ implementation and verification land. A started test still needs a completed can
 
 `origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
 `/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
-The candidate is not live. Integrated checkpoint `0c58dd1eb` passed 21,550 tests (148 skipped),
+The candidate is not live. Integrated checkpoint `1564c0224` passed 21,578 tests (148 skipped),
 parity and localization. Deploy only from main after release gates and the owner-coordinated actions.
 
 

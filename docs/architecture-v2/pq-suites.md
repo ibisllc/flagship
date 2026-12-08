@@ -4561,8 +4561,14 @@ retires every matching grant. `replace-compromised-writer` atomically retires it
 successor with owner authorization and possession proof. Reusing either exposed public component
 is refused; a changed generation number alone cannot prove fresh material. Tombstones survive
 ordinary owner rotation and signed-history recovery. A compromised writer cannot nominate its
-replacement. Independent keyd generation/seed provisioning and the replacement proof binding old/new
-key fingerprints AND generations remain open; do not activate replacement before those are complete.
+replacement. TS/Rust keyd now prepare an independent OS-random seed per
+`(vaultId, generation, preparationId)`, with durable atomic create and retry. `preparationId` is the
+owner’s fresh unpredictable challenge, and replacement proof requires exact challenge equality. A new
+ceremony must use a new challenge: a generation number alone could select old material from an exposed
+backup. Both hybrid components derive from this independent seed with separate algorithm contexts.
+The purpose-separated replacement proof binds the old key and fingerprint, old/new generations and
+the complete enrollment transcript. Authenticated pairing on a trusted/remediated box and actual client
+adoption remain required; public proof does not prove good entropy or exclusive custody.
 Master/derivation-root compromise requires independent secret material. Owner compromise first uses
 the independently committed recovery authority; ordinary owner rotation is not compromise recovery.
 
