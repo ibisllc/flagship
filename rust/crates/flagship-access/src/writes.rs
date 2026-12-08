@@ -13,6 +13,7 @@
 
 use crate::access_execution::{rank_order, verify_order};
 use crate::access_journal::{AccessJournal, parse_entry};
+use crate::access_order_recovery::mutation_order;
 use crate::apply::{EntryResult, Facts, admissible, apply_entry, apply_verified_rank};
 use crate::people::{Anchors, People};
 use crate::store::{CoManagerRecord, RoleTarget, Store};
@@ -280,8 +281,16 @@ pub fn handle_store_mutate(p: &WritePaths, a: &Value) -> Result<Value, String> {
     let _g = p.lock.lock().map_err(|_| "lock poisoned")?;
     let before = load_store(p, a)?;
     let mut s = before.clone();
+    let replication = mutation_order(m, &x)?;
     let r = || text(&x, "serviceRef");
     let result: Value = match m {
+        "ackRecordedOrder" => {
+            let entry = x
+                .get("entry")
+                .and_then(parse_entry)
+                .ok_or("access-order-recovery: malformed")?;
+            json!(s.release_recorded_order(r()?, &entry))
+        }
         "forget" => json!(s.forget(r()?)),
         "setMode" => {
             s.set_mode(r()?, text(&x, "mode")? == "restricted");
@@ -398,6 +407,11 @@ pub fn handle_store_mutate(p: &WritePaths, a: &Value) -> Result<Value, String> {
         }
         _ => return Err(format!("unknown store method {m}")),
     };
+    if result.as_str() != Some("stale") {
+        if let Some(entry) = replication {
+            s.retain_order(r()?, entry)?;
+        }
+    }
     finish_store(p, a, &before, &s, result)
 }
 

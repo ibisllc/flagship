@@ -79,7 +79,7 @@ import type { Principal, PrincipalResolver } from "./accessPrincipals.js";
 import { entryHash, type AccessEntry, type AccessOrderEntry } from "./accessJournal.js";
 import type { AccessWrites } from "./accessWrites.js";
 import { serialFileWriter } from "./serialFileWriter.js";
-import {ACCESS_ORDERS_ROW, readRecordedOrders, recordedOrdersJson, replicationOrderForMutation, retainRecordedOrder, type RecordedAccessOrders} from "./accessOrderRecovery.js";
+import {ACCESS_ORDERS_ROW, readRecordedOrders, recordedOrdersJson, replicationOrderForMutation, retainRecordedOrder, releaseRecordedOrder, type RecordedAccessOrders} from "./accessOrderRecovery.js";
 import { keepCorruptAside } from "./durableFile.js";
 import type { RestoredAccessDrafts } from "./restoredAccessDrafts.js";
 
@@ -562,6 +562,15 @@ export class ServiceAccessStore {
 
   private retainOrder(ref: string, entry?: AccessOrderEntry): void {
     if (entry) retainRecordedOrder(this.recordedOrders, ref, entry);
+  }
+
+  /** Call only after the exact entry or a newer authoritative entry is durably in the journal. */
+  async acknowledgeRecordedOrder(serviceRef: string, entry: AccessOrderEntry): Promise<boolean> {
+    return this.write("ackRecordedOrder", {serviceRef, entry}, async () => {
+      const released = releaseRecordedOrder(this.recordedOrders, serviceRef, entry);
+      await this.persist();
+      return released;
+    });
   }
 
   /** M4 — true iff the last load found the state file unreadable (every app went members-only). */

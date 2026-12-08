@@ -22,6 +22,7 @@
 pub mod access_entry;
 mod access_execution;
 pub mod access_journal;
+mod access_order_recovery;
 pub mod apply;
 pub mod decide;
 pub mod origin;

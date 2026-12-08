@@ -1,3 +1,4 @@
+import {parseCommand} from "@flagship/protocol";
 import {entryHash, entryKey, JOURNAL_CAP, parseEntry, type AccessOrderEntry} from "./accessJournal.js";
 
 export const ACCESS_ORDERS_ROW = "__access_orders_v1";
@@ -8,7 +9,7 @@ export type RecordedAccessOrders = Map<string, Map<string, AccessOrderEntry>>;
 function recordedOrder(value: unknown, ref: string): AccessOrderEntry {
   const entry = parseEntry(value);
   if (!entry || !["rank", "mode", "remove"].includes(entry.kind) || !("command" in entry) || !entry.receipt ||
-      entry.command.payload.ref !== ref || !Number.isSafeInteger(entry.command.issuedAt) || entry.command.issuedAt < 0 || Buffer.byteLength(JSON.stringify(entry)) > MAX_ORDER_BYTES) throw new Error("access-order-recovery: malformed");
+      entry.command.payload.ref !== ref || !parseCommand(entry.command).ok || !Number.isSafeInteger(entry.command.issuedAt) || entry.command.issuedAt < 0 || Buffer.byteLength(JSON.stringify(entry)) > MAX_ORDER_BYTES) throw new Error("access-order-recovery: malformed");
   return structuredClone(entry);
 }
 
@@ -54,5 +55,14 @@ export function readRecordedOrders(value: unknown): RecordedAccessOrders {
 }
 
 export function recordedOrdersJson(orders: RecordedAccessOrders): Record<string, AccessOrderEntry[]> {
-  return Object.fromEntries([...orders].map(([ref, entries]) => [ref, [...entries.values()]]));
+  return Object.fromEntries([...orders].map(([ref, entries]) => [ref, [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, entry]) => entry)]));
+}
+
+/** A late acknowledgement must never erase a newer operation under the same target key. */
+export function releaseRecordedOrder(orders: RecordedAccessOrders, ref: string, entry: AccessOrderEntry): boolean {
+  const accepted = recordedOrder(entry, ref), held = orders.get(ref), key = entryKey(accepted), previous = held?.get(key);
+  if (!previous || entryHash(previous) !== entryHash(accepted)) return false;
+  held!.delete(key);
+  if (!held!.size) orders.delete(ref);
+  return true;
 }

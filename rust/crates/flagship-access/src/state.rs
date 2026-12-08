@@ -176,6 +176,18 @@ impl AccessState {
                 services: BTreeMap::new(),
             };
         };
+        if crate::access_order_recovery::read(
+            raw.get(crate::access_order_recovery::ORDERS_ROW)
+                .and_then(|v| v.get("orders")),
+        )
+        .is_err()
+        {
+            return Self {
+                default_restricted: true,
+                failed_closed: true,
+                services: BTreeMap::new(),
+            };
+        }
         let default_restricted = raw
             .get("*")
             .and_then(|r| r.get("mode"))
@@ -183,7 +195,9 @@ impl AccessState {
             == Some("restricted");
         let services = raw
             .iter()
-            .filter(|(k, _)| k.as_str() != "*")
+            .filter(|(k, _)| {
+                k.as_str() != "*" && k.as_str() != crate::access_order_recovery::ORDERS_ROW
+            })
             .filter_map(|(k, v)| Some((k.clone(), read_entry(v.as_object()?)?)))
             .collect();
         Self {

@@ -6,6 +6,8 @@
 //! shared vectors (`packages/server-daemon/test-vectors/access-writes.json`) hold the TypeScript store's state
 //! after every step, and this one must reach the same.
 
+use crate::access_journal::{AccessEntry, entry_hash, entry_key};
+use crate::access_order_recovery::{self, ORDERS_ROW, RecordedOrders};
 use serde_json::{Map, Number, Value, json};
 use std::collections::BTreeMap;
 
@@ -159,6 +161,7 @@ pub struct Store {
     pub default_restricted: bool,
     /// Insertion order kept, as the TypeScript `Map`.
     pub rows: Vec<(String, Row)>,
+    recorded_orders: RecordedOrders,
 }
 
 fn str_map(v: Option<&Value>) -> BTreeMap<String, String> {
@@ -383,7 +386,11 @@ impl Store {
             .ok()
             .and_then(|v| v.as_object().cloned())
             .ok_or(Unreadable)?;
-        Ok(Self::from_map(&raw))
+        let mut store = Self::from_map(&raw);
+        store.recorded_orders =
+            access_order_recovery::read(raw.get(ORDERS_ROW).and_then(|v| v.get("orders")))
+                .map_err(|_| Unreadable)?;
+        Ok(store)
     }
 
     fn from_map(raw: &Map<String, Value>) -> Self {
@@ -394,7 +401,7 @@ impl Store {
             == Some("restricted");
         let mut rows = Vec::new();
         for (k, e) in raw {
-            if k == DEFAULT_ROW {
+            if k == DEFAULT_ROW || k == ORDERS_ROW {
                 continue;
             }
             let restricted = match e.get("mode").and_then(Value::as_str) {
@@ -425,6 +432,7 @@ impl Store {
         Self {
             default_restricted,
             rows,
+            recorded_orders: RecordedOrders::new(),
         }
     }
 
@@ -449,7 +457,38 @@ impl Store {
                 }),
             );
         }
+        if !self.recorded_orders.is_empty() {
+            out.insert(ORDERS_ROW.into(), json!({"mode": "open", "allow": [], "groups": {}, "orders": access_order_recovery::as_json(&self.recorded_orders)}));
+        }
         Value::Object(out)
+    }
+
+    pub(crate) fn retain_order(
+        &mut self,
+        reference: &str,
+        entry: AccessEntry,
+    ) -> Result<(), String> {
+        access_order_recovery::retain(&mut self.recorded_orders, reference, entry)
+    }
+
+    pub(crate) fn recorded_order_matches(&self, reference: &str, entry: &AccessEntry) -> bool {
+        self.recorded_orders
+            .get(reference)
+            .and_then(|held| held.get(&entry_key(entry)))
+            .is_some_and(|held| entry_hash(held) == entry_hash(entry))
+    }
+
+    pub(crate) fn release_recorded_order(&mut self, reference: &str, entry: &AccessEntry) -> bool {
+        if !self.recorded_order_matches(reference, entry) {
+            return false;
+        }
+        if let Some(held) = self.recorded_orders.get_mut(reference) {
+            held.remove(&entry_key(entry));
+            if held.is_empty() {
+                self.recorded_orders.remove(reference);
+            }
+        }
+        true
     }
 
     #[must_use]
