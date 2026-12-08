@@ -35,6 +35,7 @@ import {
   type UnlockWrapsDepositBody,
   type VaultRequest,
   type VaultWriterEnrollmentV3,
+  type VaultWriteV3,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
 import type { BoxSigner, GossipOps, SwkOps, BootAuthArgs } from "./keyCustodian.js";
@@ -188,7 +189,7 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
     if (typeof value !== "string" || !/^[0-9a-f]{6746}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer proof");
     return value;
   }
-  signVaultWriterRequestV3(request: Omit<VaultRequest, "signerPub">): string {
+  signVaultWriterRequestV3(request: Omit<VaultWriteV3, "writerPub">): string {
     const value = this.#client.call("vault.sign.v3", { ...request }).sig;
     if (typeof value !== "string" || !/^[0-9a-f]{6746}$/.test(value)) throw new Error("flagship-keyd returned an invalid Vault writer signature");
     return value;

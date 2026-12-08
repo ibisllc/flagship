@@ -76,6 +76,49 @@ fn vault_writer_message(args: &Args, public: &str) -> KeydResult<String> {
     ))
 }
 
+const VAULT_WRITE_V3: &str = "flagship/vault-write/v3";
+fn vault_write_v3_message(args: &Args, public: &str) -> KeydResult<String> {
+    let invalid = || KeydError::bad_request("invalid Vault writer request");
+    let string = |field| args.get(field).and_then(Value::as_str).ok_or_else(invalid);
+    let field = |name, size| {
+        hex_arg(args, name, HexBounds::exact(size))
+            .map(|v| to_hex(&v))
+            .map_err(|_| invalid())
+    };
+    let op = string("op")?;
+    let target = string("target")?;
+    let issued_at = args
+        .get("issuedAt")
+        .and_then(Value::as_u64)
+        .filter(|&time| time <= 9_007_199_254_740_991)
+        .ok_or_else(invalid)?;
+    if !matches!(
+        op,
+        "upload-start" | "upload-part" | "upload-complete" | "upload-abort" | "delete"
+    ) || target.is_empty()
+        || target.len() > 1024
+        || target
+            .chars()
+            .any(|c| c <= '\u{1f}' || c == '\u{7f}' || c == '|')
+    {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "{VAULT_WRITE_V3}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        field("vaultId", 16)?,
+        field("genesisDigest", 32)?,
+        field("grantId", 16)?,
+        field("headDigest", 32)?,
+        public,
+        field("permissionsDigest", 32)?,
+        field("operationId", 16)?,
+        op,
+        target,
+        field("payloadDigest", 32)?,
+        issued_at
+    ))
+}
+
 /// Where provisioned keys are written (`fileKeyStore`); `None` keeps them in memory only.
 pub type KeyStoreDir = Option<PathBuf>;
 
@@ -819,7 +862,18 @@ impl KeydService {
             "vault.public.v3" | "vault.sign.v3" | "vault.prove.v3" => {
                 let allowed: &[&str] = match op {
                     "vault.public.v3" => &["vaultId"],
-                    "vault.sign.v3" => &["vaultId", "op", "slot", "object", "arg", "issuedAt"],
+                    "vault.sign.v3" => &[
+                        "vaultId",
+                        "genesisDigest",
+                        "grantId",
+                        "headDigest",
+                        "permissionsDigest",
+                        "operationId",
+                        "op",
+                        "target",
+                        "payloadDigest",
+                        "issuedAt",
+                    ],
                     _ => &[
                         "vaultId",
                         "genesisDigest",
@@ -867,7 +921,7 @@ impl KeydService {
                         ),
                     )
                 } else {
-                    (VAULT_REQUEST, vault_writer_message(a, &public)?)
+                    (VAULT_WRITE_V3, vault_write_v3_message(a, &public)?)
                 };
                 let sig = key
                     .sign(purpose, message.as_bytes())

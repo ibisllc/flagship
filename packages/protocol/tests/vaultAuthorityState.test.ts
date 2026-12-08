@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { signVaultWriteV3, verifyVaultWriteV3, vaultWritePayloadDigestV3, type VaultWriteV3 } from "../src/vaultWrite.js";
 import { hybridSigKeygen } from "../src/pqHybrid.js";
 import { signVaultGenesisV3, signVaultWriterPossessionV3, vaultGenesisDigestV3, type VaultWriterEnrollmentV3 } from "../src/vaultAuthority.js";
 import { applyVaultAuthorityChangeV3, canonicalVaultAuthorityChangeV3, initializeVaultAuthorityV3, signVaultAuthorityChangeV3, signVaultOwnerSuccessorV3, vaultWriterAuthorizedV3, type VaultAuthorityChangeV3, type VaultAuthorityStateV3 } from "../src/vaultAuthorityState.js";
@@ -80,4 +81,60 @@ describe("Vault authority v3 continuity primitives", () => {
     }
     expect(() => canonicalVaultAuthorityChangeV3({...change, sequence: Number.MAX_SAFE_INTEGER + 1})).toThrow();
   });
+  it("allows fresh G2 writes with K but never replays a G1 write or enrollment proof as G2", () => {
+    const empty = initial(), first = enroll(empty), g1 = signed(empty, first)!;
+    const request: VaultWriteV3 = {vaultId: g1.vaultId, genesisDigest: g1.genesisDigest, grantId: "33".repeat(16), headDigest: g1.headDigest,
+      writerPub: hex(writer.publicKey), permissionsDigest: "44".repeat(32), operationId: "12".repeat(16), op: "delete", target: "slot/object", payloadDigest: vaultWritePayloadDigestV3(new Uint8Array()), issuedAt: 1};
+    const captured = signVaultWriteV3(request, writer.secretKey);
+    expect(verifyVaultWriteV3(g1, request, captured)).toBe(true);
+    const revoked = signed(g1, {...base(g1), operation: "retire-writer", grantId: request.grantId})!;
+    expect(verifyVaultWriteV3(revoked, request, captured)).toBe(false);
+    const second = enroll(revoked, "88".repeat(16));
+    if (first.operation !== "enroll-writer" || second.operation !== "enroll-writer") throw new Error("fixture");
+    expect(signed(revoked, {...second, writerProof: first.writerProof})).toBeNull();
+    const g2 = signed(revoked, second)!;
+    expect(verifyVaultWriteV3(g2, request, captured)).toBe(false);
+    const fresh = {...request, grantId: second.enrollment.grantId, headDigest: g2.headDigest};
+    expect(verifyVaultWriteV3(g2, fresh, captured)).toBe(false);
+    expect(verifyVaultWriteV3(g2, fresh, signVaultWriteV3(fresh, writer.secretKey))).toBe(true);
+    for (const field of ["grantId", "headDigest", "genesisDigest", "operationId", "target", "payloadDigest", "op"] as const) {
+      const changed = {...fresh, [field]: field === "op" ? "upload-abort" : field === "target" ? "other" : field === "grantId" || field === "operationId" ? "ff".repeat(16) : "ff".repeat(32)};
+      expect(verifyVaultWriteV3(g2, changed, signVaultWriteV3(fresh, writer.secretKey))).toBe(false);
+    }
+  });
+  it("permanently retires compromised material through owner rotation and serialized restore", () => {
+    const empty = initial(), state = signed(empty, enroll(empty))!;
+    const duplicate = signed(state, enroll(state, "88".repeat(16)))!;
+    const retirement: VaultAuthorityChangeV3 = {...base(duplicate), operation: "retire-writer-key", writerPub: hex(writer.publicKey)};
+    const retired = signed(duplicate, retirement)!;
+    expect(retired.grants.every(g => g.retired)).toBe(true);
+    expect(retired.retiredWriterKeys).toEqual([hex(writer.publicKey)]);
+    expect(duplicate.retiredWriterKeys).toEqual([]);
+    const rotation: VaultAuthorityChangeV3 = {...base(retired), operation: "rotate-owner", ownerPub: hex(successor.publicKey), ownerGeneration: 1};
+    const rotated = applyVaultAuthorityChangeV3(retired, rotation, signVaultAuthorityChangeV3(rotation, owner.secretKey), signVaultOwnerSuccessorV3(rotation, successor.secretKey))!;
+    const restored: VaultAuthorityStateV3 = JSON.parse(JSON.stringify(rotated));
+    const reentry = enroll(restored, "99".repeat(16));
+    expect(applyVaultAuthorityChangeV3(restored, reentry, signVaultAuthorityChangeV3(reentry, successor.secretKey))).toBeNull();
+    expect(restored.retiredWriterKeys).toEqual(retired.retiredWriterKeys);
+  });
+  it("atomically replaces a compromised writer only with both components changed", () => {
+    const empty = initial(), state = signed(empty, enroll(empty))!;
+    const candidate = enroll(state, "88".repeat(16));
+    if (candidate.operation !== "enroll-writer") throw new Error("fixture");
+    const replacement = (pub: string, secret: Uint8Array): VaultAuthorityChangeV3 => {
+      const enrollment = {...candidate.enrollment, writerPub: pub};
+      return {...base(state), operation: "replace-compromised-writer", writerPub: hex(writer.publicKey), enrollment, writerProof: signVaultWriterPossessionV3(enrollment, secret)};
+    };
+    expect(signed(state, replacement(hex(writer.publicKey), writer.secretKey))).toBeNull();
+    const reuseEd = hybridSigKeygen(new Uint8Array(32).fill(93), new Uint8Array(32).fill(102));
+    const reuseMl = hybridSigKeygen(new Uint8Array(32).fill(103), new Uint8Array(32).fill(94));
+    for (const k of [reuseEd, reuseMl]) expect(signed(state, replacement(hex(k.publicKey), k.secretKey))).toBeNull();
+    const change = replacement(hex(successor.publicKey), successor.secretKey);
+    expect(applyVaultAuthorityChangeV3(state, change, signVaultAuthorityChangeV3(change, writer.secretKey))).toBeNull();
+    const next = signed(state, change)!;
+    expect(next.grants.map(g => g.retired)).toEqual([true, false]);
+    expect(next.retiredWriterKeys).toEqual([hex(writer.publicKey)]);
+    expect(state.retiredWriterKeys).toEqual([]);
+  });
+
 });

@@ -19,6 +19,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/entitlement-delegation/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts (altered delegation epoch, expired certificate, old epoch and absent independently pinned root refused)",
   "flagship/org-admission-checkpoint/v1": "vectors: protocol tests/orgAdmissionCheckpoint.test.ts and server-daemon tests/orgAuthorityPin.test.ts (altered count, wrong authority head, scoped non-admin, classical signature and wrong issuer trust refused)",
   "flagship/org-admission-roster/v1": "hash: canonical exact-grant roster commitment; protocol tests/orgAdmissionCheckpoint.test.ts rejects duplicate seats, wrong org and substituted roles or roster",
+  "flagship/vault-write/v3": "vectors: protocol tests/vaultAuthorityState.test.ts (G1 revoke/re-admit G2, captured write and enrollment replay, grant/head/target/payload substitution refused); unactivated pending atomic/freshness path",
   "flagship/vault-authority-change/v3": "vectors: protocol tests/vaultAuthorityState.test.ts (owner authorization, writer possession, exact head, replay, retirement and hybrid signature refusal); prototype, not activated",
   "flagship/vault-owner-successor/v3": "vectors: protocol tests/vaultAuthorityState.test.ts (rotation needs current owner and successor, keeps independent recovery authority); prototype, not activated",
   "flagship/vault-genesis/v3": "vectors: protocol tests/vaultAuthority.test.ts (altered Vault ID, recovery key, generation and classical signature refused)",

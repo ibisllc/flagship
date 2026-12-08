@@ -1,6 +1,9 @@
 import { hkdfSync } from "node:crypto";
 import {
   canonicalVaultWriterEnrollmentV3,
+  canonicalVaultWriteV3,
+  TAG_VAULT_WRITE_V3,
+  type VaultWriteV3,
   TAG_VAULT_WRITER_ENROLLMENT_V3,
   accessExecutionBytes,
   accessExecutionVerdict,
@@ -441,7 +444,7 @@ export class KeydService {
       case "vault.public.v3":
       case "vault.sign.v3":
       case "vault.prove.v3": {
-        noExtraArgs(a, req.op === "vault.public.v3" ? ["vaultId"] : req.op === "vault.sign.v3" ? ["vaultId", "op", "slot", "object", "arg", "issuedAt"] : ["vaultId", "genesisDigest", "stateDigest", "grantId", "permissionsDigest", "pairingSession", "challenge"]);
+        noExtraArgs(a, req.op === "vault.public.v3" ? ["vaultId"] : req.op === "vault.sign.v3" ? ["vaultId", "genesisDigest", "grantId", "headDigest", "permissionsDigest", "operationId", "op", "target", "payloadDigest", "issuedAt"] : ["vaultId", "genesisDigest", "stateDigest", "grantId", "permissionsDigest", "pairingSession", "challenge"]);
         const vaultId = toHex(hexArg(a, "vaultId", { exact: 16 }));
         const root = this.#vaultWriterSeed;
         if (!root) throw new KeydError("not-provisioned", "Vault writer key is unavailable");
@@ -458,9 +461,11 @@ export class KeydService {
             const msg = canonicalVaultWriterEnrollmentV3(fields);
             return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_WRITER_ENROLLMENT_V3, msg)) }, purpose: TAG_VAULT_WRITER_ENROLLMENT_V3 };
           }
-          const request = parseVaultRequest({ ...a, signerPub: publicKey });
-          if (!request || request.op === "download" || request.op === "writer-revoke" || [a.slot, a.object, a.arg].some(value => typeof value !== "string")) throw new KeydError("bad-request", "invalid Vault writer request");
-          return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_REQUEST, vaultRequestCanonicalBytes(request))) }, purpose: TAG_VAULT_REQUEST };
+          const request = { ...a, writerPub: publicKey } as unknown as VaultWriteV3;
+          let message: Uint8Array;
+          try { message = canonicalVaultWriteV3(request); }
+          catch { throw new KeydError("bad-request", "invalid Vault writer request"); }
+          return { result: { sig: toHex(hybridSign(key.secretKey, TAG_VAULT_WRITE_V3, message)) }, purpose: TAG_VAULT_WRITE_V3 };
         } finally { key.secretKey.fill(0); }
       }
       case "vault.public":

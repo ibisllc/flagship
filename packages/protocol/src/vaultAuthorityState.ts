@@ -24,6 +24,7 @@ export interface VaultAuthorityStateV3 extends VaultGenesisV3 {
   sequence: number;
   headDigest: string;
   grants: readonly VaultWriterGrantV3[];
+  retiredWriterKeys: readonly string[];
 }
 interface ChangeBase {
   vaultId: string;
@@ -34,6 +35,8 @@ interface ChangeBase {
 export type VaultAuthorityChangeV3 = ChangeBase & (
   { operation: "enroll-writer"; enrollment: VaultWriterEnrollmentV3; writerProof: string; replaces: string } |
   { operation: "retire-writer"; grantId: string } |
+  { operation: "retire-writer-key"; writerPub: string } |
+  { operation: "replace-compromised-writer"; writerPub: string; enrollment: VaultWriterEnrollmentV3; writerProof: string } |
   { operation: "rotate-owner"; ownerPub: string; ownerGeneration: number }
 );
 
@@ -41,7 +44,7 @@ export function initializeVaultAuthorityV3(genesis: VaultGenesisV3, ownerSignatu
   try {
     const digest = vaultGenesisDigestV3(genesis);
     if (digest !== pinnedGenesisDigest || !verifyVaultGenesisV3(genesis, ownerSignature)) return null;
-    return { ...genesis, genesisDigest: digest, sequence: 0, headDigest: digest, grants: [] };
+    return { ...genesis, genesisDigest: digest, sequence: 0, headDigest: digest, grants: [], retiredWriterKeys: [] };
   } catch { return null; }
 }
 
@@ -52,6 +55,13 @@ export function canonicalVaultAuthorityChangeV3(c: VaultAuthorityChangeV3): Byte
   if (c.operation === "enroll-writer") {
     if (!signature(c.writerProof) || (c.replaces !== "" && !HEX16.test(c.replaces))) throw new Error("vault-authority-change: malformed");
     fields.push(new TextDecoder().decode(canonicalVaultWriterEnrollmentV3(c.enrollment)), c.writerProof, c.replaces);
+  } else if (c.operation === "retire-writer-key" || c.operation === "replace-compromised-writer") {
+    if (!key(c.writerPub)) throw new Error("vault-authority-change: malformed");
+    fields.push(c.writerPub);
+    if (c.operation === "replace-compromised-writer") {
+      if (!signature(c.writerProof)) throw new Error("vault-authority-change: malformed");
+      fields.push(new TextDecoder().decode(canonicalVaultWriterEnrollmentV3(c.enrollment)), c.writerProof);
+    }
   } else if (c.operation === "retire-writer") {
     if (typeof c.grantId !== "string" || !HEX16.test(c.grantId)) throw new Error("vault-authority-change: malformed");
     fields.push(c.grantId);
@@ -77,9 +87,10 @@ export function applyVaultAuthorityChangeV3(state: VaultAuthorityStateV3, c: Vau
   try {
     if (!key(state.ownerPub) || !signature(ownerSignature) || c.vaultId !== state.vaultId || c.genesisDigest !== state.genesisDigest ||
         c.previousDigest !== state.headDigest || !Number.isSafeInteger(state.sequence) || state.sequence < 0 || c.sequence !== state.sequence + 1) return null;
+    if (!Array.isArray(state.retiredWriterKeys) || !state.retiredWriterKeys.every(key)) return null;
     const canonical = canonicalVaultAuthorityChangeV3(c);
     hybridVerify(bytes(state.ownerPub), TAG_VAULT_AUTHORITY_CHANGE_V3, canonical, bytes(ownerSignature));
-    const next = { ...state, sequence: c.sequence, headDigest: vaultAuthorityChangeDigestV3(c), grants: state.grants.map(g => ({...g})) };
+    const next = { ...state, sequence: c.sequence, headDigest: vaultAuthorityChangeDigestV3(c), grants: state.grants.map(g => ({...g})), retiredWriterKeys: [...state.retiredWriterKeys] };
     if (c.operation === "rotate-owner") {
       if (c.ownerPub === state.ownerPub || c.ownerGeneration !== state.ownerGeneration + 1 || !successorProof || !signature(successorProof)) return null;
       hybridVerify(bytes(c.ownerPub), TAG_VAULT_OWNER_SUCCESSOR_V3, canonical, bytes(successorProof));
@@ -90,10 +101,16 @@ export function applyVaultAuthorityChangeV3(state: VaultAuthorityStateV3, c: Vau
       if (!grant || grant.retired) return null;
       grant.retired = true;
     } else {
+      if (c.operation === "retire-writer-key" || c.operation === "replace-compromised-writer") {
+        if (state.retiredWriterKeys.includes(c.writerPub)) return null;
+        next.retiredWriterKeys.push(c.writerPub);
+        for (const grant of next.grants) if (vaultWriterKeyRetiredV3(next, grant.writerPub)) grant.retired = true;
+        if (c.operation === "retire-writer-key") return next;
+      }
       const e = c.enrollment;
       if (e.vaultId !== state.vaultId || e.genesisDigest !== state.genesisDigest || e.stateDigest !== state.headDigest ||
-          state.grants.some(g => g.grantId === e.grantId) || !verifyVaultWriterPossessionV3(e, c.writerProof)) return null;
-      if (c.replaces) {
+          state.grants.some(g => g.grantId === e.grantId) || vaultWriterKeyRetiredV3(next, e.writerPub) || !verifyVaultWriterPossessionV3(e, c.writerProof)) return null;
+      if (c.operation === "enroll-writer" && c.replaces) {
         const old = next.grants.find(g => g.grantId === c.replaces);
         if (!old || old.retired) return null;
         old.retired = true;
@@ -107,7 +124,13 @@ export function applyVaultAuthorityChangeV3(state: VaultAuthorityStateV3, c: Vau
 /** Authorization is scoped to one grant at the caller's current, durably pinned head. */
 export function vaultWriterAuthorizedV3(state: VaultAuthorityStateV3, request: { vaultId: string; headDigest: string; grantId: string; writerPub: string; permissionsDigest: string }): boolean {
   try {
-    return request.vaultId === state.vaultId && request.headDigest === state.headDigest &&
+    return !vaultWriterKeyRetiredV3(state, request.writerPub) && request.vaultId === state.vaultId && request.headDigest === state.headDigest &&
       state.grants.some(g => g.retired === false && g.grantId === request.grantId && g.writerPub === request.writerPub && g.permissionsDigest === request.permissionsDigest);
   } catch { return false; }
+}
+
+/** A compromised hybrid writer must not return with either exposed component reused. */
+export function vaultWriterKeyRetiredV3(state: VaultAuthorityStateV3, writerPub: string): boolean {
+  if (!key(writerPub) || !Array.isArray(state.retiredWriterKeys)) return true;
+  return state.retiredWriterKeys.some(retired => !key(retired) || retired.slice(0, 64) === writerPub.slice(0, 64) || retired.slice(64) === writerPub.slice(64));
 }

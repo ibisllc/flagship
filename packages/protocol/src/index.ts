@@ -204,3 +204,5 @@ export * from "./entitlementTrust.js";
 export * from "./issuerFence.js";
 
 export * from "./vaultAuthorityState.js";
+
+export * from "./vaultWrite.js";
