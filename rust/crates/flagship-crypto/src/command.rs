@@ -602,7 +602,7 @@ pub const OPS: &[OpSpec] = &[
         routine_when: None,
         fields: &[
             ("ref", Ref, false),
-            ("target", H32, false),
+            ("target", Str(200), false),
             ("rank", Field::Enum(RANKS_R), false),
         ],
     },

@@ -286,3 +286,20 @@ fn access_execution_receipt_matches_ts_transcript_and_signature() {
         verify_access_execution_receipt(command, &Value::Null, &context, &stk, &ca_pin).is_none()
     );
 }
+
+#[test]
+fn member_rank_targets_match_the_typed_targets_and_byte_bound_in_typescript() {
+    let targets = [
+        format!("device:{}", "ab".repeat(32)),
+        format!("share:{}", "ab".repeat(16)),
+        format!("aid:{}", "ab".repeat(32)),
+        format!("invite:{}", "ab".repeat(16)),
+        format!("grant:{}/{}", "ab".repeat(16), "cd".repeat(32)),
+        "x".repeat(200),
+    ];
+    let command = |target: &str| serde_json::json!({"v": 1, "op": "members.rank", "accountId": "aa".repeat(16), "serverId": "bb".repeat(32), "signer": "cc".repeat(32), "authVersion": 1, "stateHash": "dd".repeat(32), "payload": {"ref": "app", "target": target, "rank": "master", "opId": "00".repeat(16)}, "nonce": "11".repeat(16), "issuedAt": 1, "expiresAt": 600001, "sig": {"cred": "cc".repeat(32)}});
+    for target in targets {
+        assert!(parse_command(&command(&target)).is_ok(), "{target}");
+    }
+    assert!(parse_command(&command(&"x".repeat(201))).is_err());
+}
