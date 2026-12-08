@@ -4622,6 +4622,14 @@ refuses competing changes; cleanup always addresses an exact generation. The sta
 full effect restore and revoked-upload cleanup remain unimplemented. Never dispatch restored intents
 without trusted recovery/fencing or publish capabilities without current authority.
 
+The S3 adapter now supports `createBoundMultipart` with a SigV4-signed
+`x-amz-meta-flagship-v3` digest and authenticated `headBoundObject`. `completeVaultBoundMultipart`
+requires exact expected binding and byte count, before accepting an existing object or after an
+attempted completion. A lost response/NoSuchUpload alone is not success; absent or mismatched metadata
+keeps completion unacknowledged. This helper assumes the protected host has durably selected a unique
+upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch still
+need implementation; do not infer activation or complete recovery from these provider primitives.
+
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
 under every grant ID. Lost freshness or incomplete write recovery holds writes.
