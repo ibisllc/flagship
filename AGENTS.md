@@ -263,7 +263,8 @@ grant-bound writes, committed slot/operation permissions and atomic object inten
 prototype coverage. Final content admission/revocation ordering and SHA-256-bound S3 parts/completion
 are verified locally. Private create recovery, repeated cleanup and frozen finalization now have
 writer-authenticated manifest coverage; production host and activation stay held;
-client enrollment, issuer activation, reviewed freshness and complete restore remain open. Follow the
+Client genesis/enrollment signature primitives now pass shared Swift/Kotlin/browser vectors;
+authenticated enrollment, issuer activation, reviewed freshness and complete restore remain open. Follow the
 [deployment sheet](docs/runbooks/0.5-deploy-sheet.md), security review and native/store gates. Account
 repair confirmation, offline-root/signing ceremonies, relay window and store actions need the owner.
 
