@@ -4610,7 +4610,7 @@ of operation receipts or their SQL/remote effects. Complete operation/effect rep
 isolation/fencing, nonce-bound freshness transport, actual object paths,
 client enrollment/recovery and independent cross-port vectors before activation.
 
-Object intents (`SqliteVaultObjectIntents`) are a private SQL apply callback, not a provider dispatcher.
+Object admission (`SqliteVaultObjectIntents`) is a private SQL apply callback. Its private dispatch coordinators require recovery barriers before provider effects/output; no production host supplies these yet.
 `VaultObjectPayloadV3` is closed and canonical JSON, binding the exact operation and upload-start ID.
 Starts commit padded byte count and part size; parts commit their index, byte count and SHA-256; completion commits the ciphertext length, ordered
 `{etag,bytes,sha256}` manifest and `flagship/vault-ciphertext/v3` content root;
@@ -4621,8 +4621,8 @@ Reservation, queue entry and write receipt share the admission transaction. A ta
 refuses competing changes; cleanup always addresses an exact generation. The stable result is
 `{status:"pending",operationId}`, not a claim of remote completion. Final content admission freezes original grant/head and the exact manifest atomically with its receipt.
 The revocation hook retires unadmitted generations and durably queues cancellation/cleanup; previously
-admitted finalizations survive. G2 cannot revive a retired generation. Provider dispatch/reconciliation,
-full effect restore and execution of revoked-upload cleanup remain unimplemented. Never dispatch restored intents
+admitted finalizations survive. G2 cannot revive a retired generation. Private dispatch/reconciliation and repeated revoked-upload cleanup now exist with local tests. Production dispatch,
+full effect restore and real provider acceptance remain open. Never dispatch restored intents
 without trusted recovery/fencing or publish capabilities without current authority.
 
 The ordering point is final content admission, not upload start or part URL issuance. Residual part PUTs
@@ -4639,8 +4639,7 @@ root, then requires exact binding, byte count and composite SHA-256 from checksu
 accepting an existing object or a completion result. The composite value is SHA-256 over concatenated
 raw part SHA-256 digests, base64 encoded with the part-count suffix. A lost response/NoSuchUpload alone is not success; absent or mismatched metadata
 keeps completion unacknowledged. This helper assumes the protected host has durably selected a unique
-upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch still
-need implementation and a real configured-provider proof; do not infer activation or complete recovery from these provider primitives.
+upload ID at the immutable key. Lost-create reconciliation, orphan cleanup and fenced dispatch now have private coordinators; actual recovery barriers and a real configured-provider proof remain open; do not infer activation or complete recovery from these provider primitives.
 
 The private object store now durably claims each generation’s create exactly once. Only the first
 claim returns `dispatch-once`; all later claims, including after restart, return `recover-only`.
@@ -4648,8 +4647,7 @@ Commit the marker AND pass the independent recovery barrier before sending the P
 POST can leave a generation that must be abandoned rather than retried at the same key. Recover an
 upload ID only from a trusted exact-key listing; never accept a client-provided ID. Selection and the
 start result commit atomically. A revocation winning during the provider call keeps a late discovered
-ID for cleanup and never publishes it as active. Bounded listings, provider dispatcher, abandonment,
-independent recovery acknowledgment and actual output authorization remain open.
+ID for cleanup and never publishes it as active. Bounded listings, private dispatch and abandonment are implemented. Production independent recovery acknowledgment and actual client output authorization remain open.
 
 The current private coordinators now implement bounded exact-key upload-ID recovery, once-only
 create claims, abandonment tombstones, repeated/fair cleanup and frozen-content finalization. Original
@@ -4665,3 +4663,5 @@ part-capability dispatcher and shipping clients are not wired. Do not activate t
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
 under every grant ID. Lost freshness or incomplete write recovery holds writes.
+
+Vault v3 private resource limits (`69c8f4447`) are explicit trusted per-Vault policy, never a client-supplied quota. New starts reserve bytes and upload-generation count in the admission transaction. Count stored/pending objects plus retired physical-byte debt exactly once; abandonment and revocation do not free it. Capability staging atomically reserves count and declared part bytes through its fixed expiry, including unreleased/revoked URLs. Exact retries do not reserve twice. Missing/invalid policy holds new work, while already-admitted finalization and cleanup remain possible. The budget table belongs in full operation/effect recovery. Actual entitlement policy, production limits and provider-proof debt retirement remain open. This bounds simultaneous capabilities/reserved capacity, not repeated PUT bandwidth or the duration of in-flight traffic.
