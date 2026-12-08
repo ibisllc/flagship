@@ -1,4 +1,4 @@
-import { parseVaultObjectPayloadV3, vaultObjectKeyV3, type VaultWriteV3, type VaultObjectPayloadV3 } from "@flagship/protocol";
+import { parseVaultObjectPayloadV3, vaultObjectKeyV3, type VaultWriteV3, type VaultObjectPayloadV3, type VaultAuthorityStateV3 } from "@flagship/protocol";
 import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
 
 interface ObjectRow extends Record<string, unknown> {
@@ -19,6 +19,10 @@ export interface VaultObjectIntentV3 {
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_upload_parts_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, part_number INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(vault_id, upload_operation_id, part_number))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_cancellations_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_cleanup_v3 (provider_key TEXT PRIMARY KEY, vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, grant_id TEXT NOT NULL, reason TEXT NOT NULL)");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_finalizations_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, authority_head TEXT NOT NULL, grant_id TEXT NOT NULL, content_commitment TEXT NOT NULL, ciphertext_bytes INTEGER NOT NULL, payload_json TEXT NOT NULL, provider_key TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_intents_v3 (sequence INTEGER PRIMARY KEY AUTOINCREMENT, vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL, provider_key TEXT NOT NULL, UNIQUE(vault_id, operation_id))");
   }
   /** Pass directly as the authority ledger's SQL apply callback: intent, reservation and receipt share its transaction. */
@@ -40,8 +44,16 @@ export class SqliteVaultObjectIntents {
         if (current.state !== "stored") throw new Error("vault-object-intent: object not stored");
       } else {
         if (current.state !== "uploading") throw new Error("vault-object-intent: no upload");
-        if (payload.op === "upload-part" && payload.partNumber > parts) throw new Error("vault-object-intent: part outside object");
-        if (payload.op === "upload-complete" && payload.etags.length !== parts) throw new Error("vault-object-intent: incomplete parts");
+        if (payload.op === "upload-part" && (payload.partNumber > parts || payload.bytes !== Math.min(current.part_bytes, current.bytes - (payload.partNumber - 1) * current.part_bytes))) throw new Error("vault-object-intent: part outside object");
+        if (payload.op === "upload-complete" && (payload.parts.length !== parts || payload.ciphertextBytes !== current.bytes || payload.parts.some((p, i) => p.bytes !== Math.min(current.part_bytes, current.bytes - i * current.part_bytes)))) throw new Error("vault-object-intent: incomplete parts");
+      }
+      if (payload.op === "upload-part") sql.exec("INSERT INTO vault_upload_parts_v3 (vault_id, upload_operation_id, part_number, bytes, sha256) VALUES (?, ?, ?, ?, ?) ON CONFLICT(vault_id, upload_operation_id, part_number) DO UPDATE SET bytes = excluded.bytes, sha256 = excluded.sha256", request.vaultId, payload.uploadOperationId, payload.partNumber, payload.bytes, payload.sha256);
+      if (payload.op === "upload-complete") {
+        const committed = sql.exec<{part_number: number; bytes: number; sha256: string}>("SELECT part_number, bytes, sha256 FROM vault_upload_parts_v3 WHERE vault_id = ? AND upload_operation_id = ? ORDER BY part_number", request.vaultId, payload.uploadOperationId).toArray();
+        if (committed.length !== payload.parts.length || payload.parts.some((p, i) => committed[i]?.part_number !== i + 1 || committed[i]?.bytes !== p.bytes || committed[i]?.sha256 !== p.sha256)) throw new Error("vault-object-intent: part commitment mismatch");
+        sql.exec("INSERT INTO vault_object_finalizations_v3 (vault_id, operation_id, upload_operation_id, authority_head, grant_id, content_commitment, ciphertext_bytes, payload_json, provider_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          request.vaultId, request.operationId, payload.uploadOperationId, request.headDigest, request.grantId, payload.contentCommitment, payload.ciphertextBytes, text, providerKey);
+        sql.exec("UPDATE vault_objects_v3 SET state = ? WHERE vault_id = ? AND target = ?", "finalizing", request.vaultId, request.target);
       }
       sql.exec("UPDATE vault_objects_v3 SET pending_operation_id = ? WHERE vault_id = ? AND target = ?", request.operationId, request.vaultId, request.target);
     }
@@ -49,10 +61,23 @@ export class SqliteVaultObjectIntents {
       request.vaultId, request.operationId, JSON.stringify(request), text, providerKey);
     return JSON.stringify({status: "pending", operationId: request.operationId});
   }
+  /** Wire into the authority ledger's required transition callback; final admissions survive later revocation. */
+  authorityChangedInTransaction(sql: IssuerSqlite, before: VaultAuthorityStateV3, after: VaultAuthorityStateV3): void {
+    if (sql !== this.sql || before.vaultId !== after.vaultId) throw new Error("vault-object-intent: wrong authority store");
+    for (const grant of before.grants) {
+      if (grant.retired || after.grants.some(g => g.grantId === grant.grantId && !g.retired)) continue;
+      const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
+      for (const row of rows) {
+        sql.exec("INSERT OR IGNORE INTO vault_object_cleanup_v3 (provider_key, vault_id, target, upload_operation_id, grant_id, reason) VALUES (?, ?, ?, ?, ?, ?)", row.provider_key, before.vaultId, row.target, row.upload_operation_id, grant.grantId, "grant-revoked");
+        sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ?", "grant-revoked", before.vaultId, row.provider_key);
+        sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ?", "retired", before.vaultId, row.target);
+      }
+    }
+  }
   pending(limit = 32): VaultObjectIntentV3[] {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) throw new Error("vault-object-intent: invalid limit");
     return this.sql.exec<{sequence: number; request_json: string; payload_json: string; provider_key: string}>(
-      "SELECT sequence, request_json, payload_json, provider_key FROM vault_object_intents_v3 ORDER BY sequence LIMIT ?", limit,
+      "SELECT sequence, request_json, payload_json, provider_key FROM vault_object_intents_v3 AS i WHERE NOT EXISTS (SELECT 1 FROM vault_object_cancellations_v3 AS c WHERE c.vault_id = i.vault_id AND c.operation_id = i.operation_id) ORDER BY sequence LIMIT ?", limit,
     ).toArray().map(row => {
       const request = JSON.parse(row.request_json) as VaultWriteV3;
       return {sequence: row.sequence, request, payload: parseVaultObjectPayloadV3(request.op, row.payload_json), providerKey: row.provider_key};

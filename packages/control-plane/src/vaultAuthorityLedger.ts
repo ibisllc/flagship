@@ -33,6 +33,7 @@ export class SqliteVaultAuthorityLedger {
     trustedHead(vaultId: string): VaultAuthorityCheckpointV3 | null;
     /** Additional provider lifecycle/quota policy. The ledger enforces owner-committed slot/operation scope first. */
     authorize(state: VaultAuthorityStateV3, request: VaultWriteV3, payload: string): boolean;
+    authorityChanged(sql: IssuerSqlite, before: VaultAuthorityStateV3, after: VaultAuthorityStateV3): void;
     /** Synchronous SQL effects only, using this transaction. Remote effects require a durable outbox instead. */
     apply(sql: IssuerSqlite, request: VaultWriteV3, payload: string): string;
   }) {
@@ -93,6 +94,7 @@ export class SqliteVaultAuthorityLedger {
         const next = applyVaultAuthorityChangeV3(state, record.change, record.ownerSignature, record.successorProof);
         if (!next) return false;
         this.record(vaultId, record);
+        this.deps.authorityChanged(this.deps.sql, structuredClone(state), structuredClone(next));
         this.deps.sql.exec("UPDATE vault_authority_v3 SET state_json = ? WHERE vault_id = ?", JSON.stringify(next), vaultId);
         return true;
       });

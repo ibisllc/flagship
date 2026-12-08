@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   hybridSigKeygen, signVaultGenesisV3, vaultGenesisDigestV3, signVaultWriterPossessionV3,
   signVaultAuthorityChangeV3, signVaultOwnerSuccessorV3, signVaultWriteV3, vaultWritePayloadDigestV3,
-  vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
+  vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, vaultCiphertextCommitmentV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
 import { SqliteVaultObjectIntents } from "../src/vaultObjectIntents.js";
@@ -17,7 +17,7 @@ afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const key = (n: number) => hybridSigKeygen(new Uint8Array(32).fill(n), new Uint8Array(32).fill(n + 1));
 const owner = key(101), writer = key(103), successor = key(105);
-const permissions: VaultWriterPermissionsV3 = {version: 3, slot: "aa".repeat(16), operations: ["delete", "upload-start"]};
+const permissions: VaultWriterPermissionsV3 = {version: 3, slot: "aa".repeat(16), operations: ["delete", "upload-start", "upload-complete"]};
 const permissionsDigest = vaultWriterPermissionsDigestV3(permissions);
 const target = permissions.slot + "/" + "bb".repeat(16);
 const genesis = {vaultId: "11".repeat(16), ownerPub: hex(owner.publicKey), ownerGeneration: 0, policyDigest: "22".repeat(32), recoveryPub: hex(key(107).publicKey)};
@@ -39,6 +39,7 @@ function fixture() {
     transactionSync<T>(fn: () => T): T {db.exec("BEGIN IMMEDIATE"); try {const result = fn(); db.exec("COMMIT"); return result;} catch(error) {db.exec("ROLLBACK"); throw error;}},
     trustedHead: () => trusted,
     authorize: () => permit,
+    authorityChanged: (_sql: IssuerSqlite, _before: VaultAuthorityStateV3, _after: VaultAuthorityStateV3) => {},
     apply: (sql: IssuerSqlite, request: VaultWriteV3) => {sql.exec("INSERT INTO effects (operation_id) VALUES (?)", request.operationId); if (failEffect) throw new Error("disk failed"); return "accepted";},
   };
   let ledger = new SqliteVaultAuthorityLedger(deps);
@@ -179,6 +180,74 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.ledger.acceptWrite(next, signVaultWriteV3(next, writer.secretKey), payload).ok).toBe(false);
     expect(intents.pending()).toHaveLength(1);
   });
+  it.each(["revoke-first", "commit-first"])("orders final content admission against revocation: %s", order => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    let payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    // Simulate the unimplemented dispatcher recording a successful provider start/part.
+    x.sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL", "uploading");
+    const parts = [{etag: "exact-etag", bytes: VAULT_PAD_BYTES, sha256: "ab".repeat(32)}];
+    x.sql.exec("INSERT INTO vault_upload_parts_v3 VALUES (?, ?, ?, ?, ?)", genesis.vaultId, start.operationId, 1, VAULT_PAD_BYTES, parts[0]!.sha256);
+    payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-complete", uploadOperationId: start.operationId, ciphertextBytes: VAULT_PAD_BYTES, contentCommitment: vaultCiphertextCommitmentV3(VAULT_PAD_BYTES, parts), parts});
+    const commit = {...write(x, "dd".repeat(16)), op: "upload-complete" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    const signature = signVaultWriteV3(commit, writer.secretKey);
+    const frozenPayload = payload;
+    const changedParts = [{...parts[0]!, sha256: "cd".repeat(32)}];
+    payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-complete", uploadOperationId: start.operationId, ciphertextBytes: VAULT_PAD_BYTES, contentCommitment: vaultCiphertextCommitmentV3(VAULT_PAD_BYTES, changedParts), parts: changedParts});
+    const substituted = {...commit, operationId: "cc".repeat(16), payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(substituted, signVaultWriteV3(substituted, writer.secretKey), payload).ok).toBe(false);
+    expect(x.sql.exec("SELECT * FROM vault_object_finalizations_v3").toArray()).toEqual([]);
+    payload = frozenPayload;
+    if (order === "commit-first") {
+      const execute = x.sql.exec;
+      x.sql.exec = (query, ...values) => {if (query.startsWith("INSERT INTO vault_write_operations_v3")) throw new Error("receipt disk failed"); return execute(query, ...values);};
+      expect(x.ledger.acceptWrite(commit, signature, payload).ok).toBe(false);
+      x.sql.exec = execute;
+      expect(x.sql.exec("SELECT * FROM vault_object_finalizations_v3").toArray()).toEqual([]);
+      expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("uploading");
+      expect(x.ledger.acceptWrite(commit, signature, payload).ok).toBe(true);
+    }
+    retire(x); add(x, "88".repeat(16)); x.reopen();
+    if (order === "revoke-first") {
+      expect(x.ledger.acceptWrite(commit, signature, payload).ok).toBe(false);
+      const g2 = {...commit, grantId: "88".repeat(16), headDigest: x.ledger.state(genesis.vaultId)!.headDigest, operationId: "ee".repeat(16)};
+      expect(x.ledger.acceptWrite(g2, signVaultWriteV3(g2, writer.secretKey), payload).ok).toBe(false);
+      expect(x.sql.exec("SELECT * FROM vault_object_finalizations_v3").toArray()).toEqual([]);
+      expect(x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+      expect(intents.pending()).toEqual([]);
+      expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("retired");
+    } else {
+      const frozen = x.sql.exec("SELECT * FROM vault_object_finalizations_v3").toArray()[0]!;
+      expect(frozen.authority_head).toBe(commit.headDigest);
+      expect(frozen.grant_id).toBe(commit.grantId);
+      expect(frozen.payload_json).toBe(payload);
+      expect(x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toEqual([]);
+      expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("finalizing");
+    }
+  });
+  it("rolls back revocation if its durable upload cleanup cannot be recorded", () => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const state = x.ledger.state(genesis.vaultId)!;
+    const revoke = record({...base(state), operation: "retire-writer", grantId: start.grantId});
+    const execute = x.sql.exec;
+    x.sql.exec = (query, ...values) => {if (query.startsWith("INSERT OR IGNORE INTO vault_object_cleanup_v3")) throw new Error("disk failed"); return execute(query, ...values);};
+    expect(x.ledger.change(genesis.vaultId, revoke)).toBe(false);
+    x.sql.exec = execute; x.reopen();
+    expect(x.ledger.state(genesis.vaultId)?.headDigest).toBe(state.headDigest);
+    expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("starting");
+    expect(x.ledger.change(genesis.vaultId, revoke)).toBe(true);
+    expect(x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+  });
   it("serializes per-object work and rejects stale upload generations and invalid lifecycle operations", () => {
     const x = fixture(); initialize(x); add(x);
     const intents = new SqliteVaultObjectIntents(x.sql);
@@ -186,12 +255,13 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     const startPayload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: 2 * VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
     x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, start, startPayload));
     const run = (op: VaultWriteV3["op"], payload: Parameters<typeof serializeVaultObjectPayloadV3>[0]) => x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, {...start, op, operationId: "ee".repeat(16)}, serializeVaultObjectPayloadV3(payload)));
-    const part = {version: 3 as const, op: "upload-part" as const, uploadOperationId: start.operationId, partNumber: 1};
+    const part = {version: 3 as const, op: "upload-part" as const, uploadOperationId: start.operationId, partNumber: 1, bytes: VAULT_PAD_BYTES, sha256: "ab".repeat(32)};
     expect(() => run("upload-part", part)).toThrow("busy");
     x.sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL", "uploading");
     expect(() => run("upload-part", {...part, uploadOperationId: "ff".repeat(16)})).toThrow("stale");
     expect(() => run("upload-part", {...part, partNumber: 3})).toThrow("outside");
-    expect(() => run("upload-complete", {version: 3, op: "upload-complete", uploadOperationId: start.operationId, etags: ["one"]})).toThrow("incomplete");
+    const one = [{etag: "one", bytes: VAULT_PAD_BYTES, sha256: "ab".repeat(32)}];
+    expect(() => run("upload-complete", {version: 3, op: "upload-complete", uploadOperationId: start.operationId, ciphertextBytes: VAULT_PAD_BYTES, contentCommitment: vaultCiphertextCommitmentV3(VAULT_PAD_BYTES, one), parts: one})).toThrow("incomplete");
     expect(() => run("delete", {version: 3, op: "delete", uploadOperationId: start.operationId})).toThrow("not stored");
     run("upload-part", part);
     expect(() => run("upload-part", part)).toThrow("busy");
@@ -229,7 +299,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.ledger.change(genesis.vaultId, entry!)).toBe(true);
     x.trust(); x.reopen();
     const request = write(x);
-    for (const altered of [{...request, target: "dd".repeat(16) + "/" + "bb".repeat(16)}, {...request, op: "upload-complete" as const}]) {
+    for (const altered of [{...request, target: "dd".repeat(16) + "/" + "bb".repeat(16)}, {...request, op: "upload-part" as const}]) {
       expect(x.ledger.acceptWrite(altered, signVaultWriteV3(altered, writer.secretKey), "payload")).toEqual({ok: false, reason: "permission-refused"});
     }
     expect(x.count()).toBe(0);
