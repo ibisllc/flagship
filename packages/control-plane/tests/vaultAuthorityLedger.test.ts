@@ -85,6 +85,29 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.ledger.acceptWrite(changed, signVaultWriteV3(changed, writer.secretKey), "payload")).toEqual({ok: false, reason: "operation-conflict"});
     expect(x.count()).toBe(1);
   });
+  it("retains exact writer authorization for an admitted operation through later revocation", () => {
+    const x = fixture(); initialize(x); add(x);
+    const request = write(x), signature = signVaultWriteV3(request, writer.secretKey);
+    expect(x.ledger.admittedWrite(request.vaultId, request.operationId)).toBeNull();
+    expect(x.ledger.acceptWrite(request, signature, "payload").ok).toBe(true);
+    retire(x); add(x, "88".repeat(16)); x.reopen();
+    expect(x.ledger.acceptWrite(request, signature, "payload").ok).toBe(false);
+    expect(x.ledger.admittedWrite(request.vaultId, request.operationId)).toEqual({request, signature, payload: "payload"});
+    x.setTrusted(null);
+    expect(x.ledger.admittedWrite(request.vaultId, request.operationId)).toBeNull();
+    x.trust();
+    expect(x.ledger.admittedWrite(request.vaultId, request.operationId)?.signature).toBe(signature);
+  });
+  it.each(["proof", "payload", "receipt", "history"])("rejects corrupted %s when recovering admitted writer authorization", fault => {
+    const x = fixture(); initialize(x); add(x);
+    const request = write(x), signature = signVaultWriteV3(request, writer.secretKey);
+    expect(x.ledger.acceptWrite(request, signature, "payload").ok).toBe(true);
+    if (fault === "proof") x.sql.exec("UPDATE vault_write_proofs_v3 SET signature = ?", "00".repeat(signature.length / 2));
+    if (fault === "payload") x.sql.exec("UPDATE vault_write_proofs_v3 SET payload = ?", "substitution");
+    if (fault === "receipt") x.sql.exec("UPDATE vault_write_operations_v3 SET request_digest = ?", "00".repeat(32));
+    if (fault === "history") x.sql.exec("DELETE FROM vault_authority_history_v3");
+    x.reopen(); expect(x.ledger.admittedWrite(request.vaultId, request.operationId)).toBeNull();
+  });
   it("keeps G1 writes refused forever while fresh same-key G2 writes succeed", () => {
     const x = fixture(); initialize(x); add(x);
     const captured = write(x), signature = signVaultWriteV3(captured, writer.secretKey);
@@ -132,7 +155,8 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     };
     expect(x.ledger.acceptWrite(request, signature, "payload")).toEqual({ok: false, reason: "storage-failed"});
     x.sql.exec = execute;
-    x.reopen(); expect(x.count()).toBe(0); x.setFailEffect(false);
+    x.reopen(); expect(x.count()).toBe(0);
+    expect(x.sql.exec("SELECT * FROM vault_write_proofs_v3").toArray()).toEqual([]); x.setFailEffect(false);
     expect(x.ledger.acceptWrite(request, signature, "payload")).toMatchObject({ok: true, replayed: false});
     expect(x.count()).toBe(1);
   });
