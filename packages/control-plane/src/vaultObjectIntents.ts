@@ -3,6 +3,8 @@ import { canonicalVaultWriteV3, parseVaultObjectPayloadV3, vaultObjectKeyV3, typ
 import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
 
 interface ObjectRow extends Record<string, unknown> {
+  target: string;
+  grant_id: string;
   upload_operation_id: string;
   provider_key: string;
   bytes: number;
@@ -26,6 +28,7 @@ export interface VaultCreateDispatchV3 {
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_retired_uploads_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, reason TEXT NOT NULL, PRIMARY KEY(vault_id, upload_operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_provider_creates_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, binding_digest TEXT NOT NULL, upload_id TEXT, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_results_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, result_json TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_upload_parts_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, part_number INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(vault_id, upload_operation_id, part_number))");
@@ -42,6 +45,7 @@ export class SqliteVaultObjectIntents {
     let providerKey: string;
     if (payload.op === "upload-start") {
       if (current) throw new Error("vault-object-intent: object exists");
+      if (this.retired(request.vaultId, request.operationId)) throw new Error("vault-object-intent: retired generation");
       providerKey = vaultObjectKeyV3(request.vaultId, request.genesisDigest, request.target, request.operationId);
       sql.exec("INSERT INTO vault_objects_v3 (vault_id, target, upload_operation_id, provider_key, bytes, part_bytes, grant_id, state, pending_operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         request.vaultId, request.target, request.operationId, providerKey, payload.bytes, payload.partBytes, request.grantId, "starting", request.operationId);
@@ -73,6 +77,7 @@ export class SqliteVaultObjectIntents {
   /** Commit and pass the independent recovery barrier before a host sends the one allowed create POST. */
   claimCreateInTransaction(sql: IssuerSqlite, vaultId: string, operationId: string): VaultCreateDispatchV3 | null {
     if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    if (this.retired(vaultId, operationId)) return null;
     const row = sql.exec<{request_json: string; payload_json: string; provider_key: string}>("SELECT request_json, payload_json, provider_key FROM vault_object_intents_v3 WHERE vault_id = ? AND operation_id = ?", vaultId, operationId).toArray()[0];
     if (!row) return null;
     const request = JSON.parse(row.request_json) as VaultWriteV3;
@@ -95,15 +100,34 @@ export class SqliteVaultObjectIntents {
     if (!intent || !claim || (claim.upload_id !== null && claim.upload_id !== uploadId)) return false;
     const request = JSON.parse(intent.request_json) as VaultWriteV3;
     const object = sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND target = ?", vaultId, request.target).toArray()[0];
-    if (!object || object.provider_key !== providerKey || object.upload_operation_id !== operationId) return false;
     // Keep the discovered ID for cleanup even when revocation won during the provider call.
     sql.exec("UPDATE vault_provider_creates_v3 SET upload_id = ? WHERE vault_id = ? AND operation_id = ?", uploadId, vaultId, operationId);
-    if (object.state === "retired") return false;
+    if (this.retired(vaultId, operationId) || !object || object.provider_key !== providerKey || object.upload_operation_id !== operationId || object.state === "retired") return false;
     if (object.state === "uploading") return claim.upload_id === uploadId;
     if (object.state !== "starting" || object.pending_operation_id !== operationId) return false;
     sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ?", "uploading", vaultId, request.target);
     sql.exec("INSERT INTO vault_object_results_v3 (vault_id, operation_id, result_json) VALUES (?, ?, ?)", vaultId, operationId,
       JSON.stringify({uploadId, partBytes: object.part_bytes, parts: Math.ceil(object.bytes / object.part_bytes)}));
+    return true;
+  }
+  private retired(vaultId: string, operationId: string): boolean {
+    return this.sql.exec("SELECT 1 FROM vault_retired_uploads_v3 WHERE vault_id = ? AND upload_operation_id = ?", vaultId, operationId).toArray().length > 0;
+  }
+  private retireGeneration(sql: IssuerSqlite, vaultId: string, row: ObjectRow, reason: string): void {
+    sql.exec("INSERT OR IGNORE INTO vault_retired_uploads_v3 (vault_id, upload_operation_id, provider_key, reason) VALUES (?, ?, ?, ?)", vaultId, row.upload_operation_id, row.provider_key, reason);
+    sql.exec("INSERT OR IGNORE INTO vault_object_cleanup_v3 (provider_key, vault_id, target, upload_operation_id, grant_id, reason) VALUES (?, ?, ?, ?, ?, ?)", row.provider_key, vaultId, row.target, row.upload_operation_id, row.grant_id, reason);
+    sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ?", reason, vaultId, row.provider_key);
+    sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ?", "retired", vaultId, row.target);
+  }
+  /** Service-only abandonment of unadmitted staging, after trusted recovery says a fresh generation is needed. */
+  abandonUploadInTransaction(sql: IssuerSqlite, vaultId: string, operationId: string, reason: "create-unrecoverable" | "upload-expired"): boolean {
+    if (sql !== this.sql || !["create-unrecoverable", "upload-expired"].includes(reason)) throw new Error("vault-object-intent: invalid abandonment");
+    const row = sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND upload_operation_id = ?", vaultId, operationId).toArray()[0];
+    if (!row) return this.retired(vaultId, operationId);
+    if (!["starting", "uploading", "retired"].includes(row.state) || sql.exec("SELECT 1 FROM vault_object_finalizations_v3 WHERE provider_key = ?", row.provider_key).toArray().length) return false;
+    this.retireGeneration(sql, vaultId, row, reason);
+    // Cleanup addresses the immutable old key; its tombstone survives reuse of the logical target.
+    sql.exec("DELETE FROM vault_objects_v3 WHERE vault_id = ? AND target = ? AND provider_key = ?", vaultId, row.target, row.provider_key);
     return true;
   }
   /** Wire into the authority ledger's required transition callback; final admissions survive later revocation. */
@@ -112,11 +136,7 @@ export class SqliteVaultObjectIntents {
     for (const grant of before.grants) {
       if (grant.retired || after.grants.some(g => g.grantId === grant.grantId && !g.retired)) continue;
       const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
-      for (const row of rows) {
-        sql.exec("INSERT OR IGNORE INTO vault_object_cleanup_v3 (provider_key, vault_id, target, upload_operation_id, grant_id, reason) VALUES (?, ?, ?, ?, ?, ?)", row.provider_key, before.vaultId, row.target, row.upload_operation_id, grant.grantId, "grant-revoked");
-        sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ?", "grant-revoked", before.vaultId, row.provider_key);
-        sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL WHERE vault_id = ? AND target = ?", "retired", before.vaultId, row.target);
-      }
+      for (const row of rows) this.retireGeneration(sql, before.vaultId, row, "grant-revoked");
     }
   }
   pending(limit = 32): VaultObjectIntentV3[] {

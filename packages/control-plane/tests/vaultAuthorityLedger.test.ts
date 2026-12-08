@@ -224,6 +224,44 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("retired");
     expect(x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, start.vaultId, start.operationId))).toBeNull();
   });
+  it("abandons only the old staging generation and never lets a late ID revive it over a replacement", () => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const once = x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, start.vaultId, start.operationId))!;
+    expect(x.deps.transactionSync(() => intents.abandonUploadInTransaction(x.sql, start.vaultId, start.operationId, "create-unrecoverable"))).toBe(true);
+    x.reopen();
+    const replacement = {...start, operationId: "ac".repeat(16)};
+    expect(x.ledger.acceptWrite(replacement, signVaultWriteV3(replacement, writer.secretKey), payload).ok).toBe(true);
+    const next = x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, start.vaultId, replacement.operationId))!;
+    expect(next.providerKey).not.toBe(once.providerKey);
+    expect(x.deps.transactionSync(() => intents.adoptUploadInTransaction(x.sql, start.vaultId, start.operationId, once.providerKey, "late-old-upload"))).toBe(false);
+    expect(x.sql.exec("SELECT upload_id FROM vault_provider_creates_v3 WHERE operation_id = ?", start.operationId).toArray()[0]!.upload_id).toBe("late-old-upload");
+    expect(x.sql.exec("SELECT upload_operation_id FROM vault_objects_v3").toArray()[0]!.upload_operation_id).toBe(replacement.operationId);
+    expect(x.sql.exec("SELECT provider_key FROM vault_object_cleanup_v3").toArray()[0]!.provider_key).toBe(once.providerKey);
+    expect(x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, start.vaultId, start.operationId))).toBeNull();
+    expect(x.deps.transactionSync(() => intents.abandonUploadInTransaction(x.sql, start.vaultId, start.operationId, "create-unrecoverable"))).toBe(true);
+    expect(x.sql.exec("SELECT upload_operation_id FROM vault_objects_v3").toArray()[0]!.upload_operation_id).toBe(replacement.operationId);
+    expect(() => x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, {...start, target: permissions.slot + "/" + "ad".repeat(16)}, payload))).toThrow("retired generation");
+  });
+  it("rolls back generation abandonment if freeing its reservation fails", () => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const execute = x.sql.exec;
+    x.sql.exec = (query, ...values) => {if (query.startsWith("DELETE FROM vault_objects_v3")) throw new Error("disk failed"); return execute(query, ...values);};
+    expect(() => x.deps.transactionSync(() => intents.abandonUploadInTransaction(x.sql, start.vaultId, start.operationId, "create-unrecoverable"))).toThrow();
+    x.sql.exec = execute; x.reopen();
+    expect(x.sql.exec("SELECT * FROM vault_retired_uploads_v3").toArray()).toEqual([]);
+    expect(x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toEqual([]);
+    expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("starting");
+  });
   it("rolls back an upload selection if its result cannot be persisted", () => {
     const x = fixture(); initialize(x); add(x);
     const intents = new SqliteVaultObjectIntents(x.sql);
@@ -281,6 +319,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
       expect(intents.pending()).toEqual([]);
       expect(x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("retired");
     } else {
+      expect(x.deps.transactionSync(() => intents.abandonUploadInTransaction(x.sql, start.vaultId, start.operationId, "upload-expired"))).toBe(false);
       const frozen = x.sql.exec("SELECT * FROM vault_object_finalizations_v3").toArray()[0]!;
       expect(frozen.authority_head).toBe(commit.headDigest);
       expect(frozen.grant_id).toBe(commit.grantId);
