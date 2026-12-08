@@ -1,7 +1,8 @@
 import { sha256 } from "@noble/hashes/sha256";
 import {
   applyVaultAuthorityChangeV3, canonicalVaultWriteV3, initializeVaultAuthorityV3, verifyVaultWriteV3,
-  vaultWritePayloadDigestV3, VAULT_REQUEST_SKEW_MS,
+  vaultWritePayloadDigestV3, VAULT_REQUEST_SKEW_MS, vaultWriterPermissionsDigestV3, vaultWriterPermissionAllowsV3,
+  type VaultWriterPermissionsV3,
   type VaultAuthorityChangeV3, type VaultAuthorityStateV3, type VaultGenesisV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
@@ -16,6 +17,7 @@ export interface VaultAuthorityRecordV3 {
   change: VaultAuthorityChangeV3;
   ownerSignature: string;
   successorProof?: string;
+  permissions?: VaultWriterPermissionsV3;
 }
 export type VaultWriteResultV3 = {ok: true; result: string; replayed: boolean} | {ok: false; reason: string};
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -29,13 +31,14 @@ export class SqliteVaultAuthorityLedger {
     now(): number;
     /** A current head independently authenticated with a fresh challenge before this transaction. Null holds writes. */
     trustedHead(vaultId: string): VaultAuthorityCheckpointV3 | null;
-    /** Check the actual permissions document against its owner-committed digest and this exact operation/target. */
+    /** Additional provider lifecycle/quota policy. The ledger enforces owner-committed slot/operation scope first. */
     authorize(state: VaultAuthorityStateV3, request: VaultWriteV3, payload: string): boolean;
     /** Synchronous SQL effects only, using this transaction. Remote effects require a durable outbox instead. */
     apply(sql: IssuerSqlite, request: VaultWriteV3, payload: string): string;
   }) {
     deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_authority_v3 (vault_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, genesis_json TEXT NOT NULL, genesis_signature TEXT NOT NULL, history_only_restore INTEGER NOT NULL)");
     deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_authority_history_v3 (vault_id TEXT NOT NULL, sequence INTEGER NOT NULL, record_json TEXT NOT NULL, PRIMARY KEY(vault_id, sequence))");
+    deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_writer_permissions_v3 (vault_id TEXT NOT NULL, grant_id TEXT NOT NULL, document_json TEXT NOT NULL, PRIMARY KEY(vault_id, grant_id))");
     deps.sql.exec("CREATE TABLE IF NOT EXISTS vault_write_operations_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
   }
   state(vaultId: string): VaultAuthorityStateV3 | null {
@@ -58,6 +61,7 @@ export class SqliteVaultAuthorityLedger {
         let state = initializeVaultAuthorityV3(genesis, signature, pinnedGenesisDigest);
         if (!state) return false;
         for (const record of records) {
+          if (!this.validPermissions(record)) return false;
           const next = applyVaultAuthorityChangeV3(state, record.change, record.ownerSignature, record.successorProof);
           if (!next) return false;
           state = next;
@@ -69,14 +73,23 @@ export class SqliteVaultAuthorityLedger {
       });
     } catch { return false; }
   }
+  private validPermissions(record: VaultAuthorityRecordV3): boolean {
+    const change = record.change;
+    const enrollment = change.operation === "enroll-writer" ? change.enrollment :
+      change.operation === "replace-compromised-writer" ? change.replacement : null;
+    return enrollment ? !!record.permissions && vaultWriterPermissionsDigestV3(record.permissions) === enrollment.permissionsDigest : record.permissions === undefined;
+  }
   private record(vaultId: string, record: VaultAuthorityRecordV3): void {
+    const c = record.change;
+    const enrollment = c.operation === "enroll-writer" ? c.enrollment : c.operation === "replace-compromised-writer" ? c.replacement : null;
+    if (enrollment) this.deps.sql.exec("INSERT INTO vault_writer_permissions_v3 (vault_id, grant_id, document_json) VALUES (?, ?, ?)", vaultId, enrollment.grantId, JSON.stringify(record.permissions));
     this.deps.sql.exec("INSERT INTO vault_authority_history_v3 (vault_id, sequence, record_json) VALUES (?, ?, ?)", vaultId, record.change.sequence, JSON.stringify(record));
   }
   change(vaultId: string, record: VaultAuthorityRecordV3): boolean {
     try {
       return this.deps.transactionSync(() => {
         const state = this.state(vaultId);
-        if (!state || !this.current(state)) return false;
+        if (!state || !this.current(state) || !this.validPermissions(record)) return false;
         const next = applyVaultAuthorityChangeV3(state, record.change, record.ownerSignature, record.successorProof);
         if (!next) return false;
         this.record(vaultId, record);
@@ -101,10 +114,13 @@ export class SqliteVaultAuthorityLedger {
         if (restore?.history_only_restore !== 0) return {ok: false, reason: "write-recovery-required"};
         const now = this.deps.now();
         if (!Number.isSafeInteger(now) || now < 0 || Math.abs(now - request.issuedAt) > VAULT_REQUEST_SKEW_MS) return {ok: false, reason: "expired"};
-        if (vaultWritePayloadDigestV3(enc(payload)) !== request.payloadDigest || !this.deps.authorize(structuredClone(state), structuredClone(request), payload)) return {ok: false, reason: "permission-refused"};
+        const permissions = this.deps.sql.exec<{document_json: string}>("SELECT document_json FROM vault_writer_permissions_v3 WHERE vault_id = ? AND grant_id = ?", request.vaultId, request.grantId).toArray()[0];
+        if (!permissions || !vaultWriterPermissionAllowsV3(JSON.parse(permissions.document_json) as VaultWriterPermissionsV3, request)) return {ok: false, reason: "permission-refused"};
+        if (vaultWritePayloadDigestV3(enc(payload)) !== request.payloadDigest) return {ok: false, reason: "permission-refused"};
         const requestDigest = digest(canonicalVaultWriteV3(request));
         const prior = this.deps.sql.exec<{request_digest: string; result: string}>("SELECT request_digest, result FROM vault_write_operations_v3 WHERE vault_id = ? AND operation_id = ?", request.vaultId, request.operationId).toArray()[0];
         if (prior) return prior.request_digest === requestDigest ? {ok: true, result: prior.result, replayed: true} : {ok: false, reason: "operation-conflict"};
+        if (!this.deps.authorize(structuredClone(state), structuredClone(request), payload)) return {ok: false, reason: "permission-refused"};
         const result = this.deps.apply(this.deps.sql, structuredClone(request), payload);
         if (typeof result !== "string" || enc(result).length > 65536) throw new Error("invalid Vault SQL effect result");
         this.deps.sql.exec("INSERT INTO vault_write_operations_v3 (vault_id, operation_id, request_digest, result) VALUES (?, ?, ?, ?)", request.vaultId, request.operationId, requestDigest, result);

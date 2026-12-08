@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   hybridSigKeygen, signVaultGenesisV3, vaultGenesisDigestV3, signVaultWriterPossessionV3,
   signVaultAuthorityChangeV3, signVaultOwnerSuccessorV3, signVaultWriteV3, vaultWritePayloadDigestV3,
-  type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
+  vaultWriterPermissionsDigestV3, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
 import type { IssuerSqlite } from "../src/orgAdmissionSqlite.js";
@@ -16,6 +16,9 @@ afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const key = (n: number) => hybridSigKeygen(new Uint8Array(32).fill(n), new Uint8Array(32).fill(n + 1));
 const owner = key(101), writer = key(103), successor = key(105);
+const permissions: VaultWriterPermissionsV3 = {version: 3, slot: "aa".repeat(16), operations: ["delete"]};
+const permissionsDigest = vaultWriterPermissionsDigestV3(permissions);
+const target = permissions.slot + "/" + "bb".repeat(16);
 const genesis = {vaultId: "11".repeat(16), ownerPub: hex(owner.publicKey), ownerGeneration: 0, policyDigest: "22".repeat(32), recoveryPub: hex(key(107).publicKey)};
 const genesisSignature = signVaultGenesisV3(genesis, owner.secretKey), pin = vaultGenesisDigestV3(genesis);
 const base = (state: VaultAuthorityStateV3) => ({vaultId: state.vaultId, genesisDigest: state.genesisDigest, sequence: state.sequence + 1, previousDigest: state.headDigest});
@@ -47,18 +50,18 @@ function fixture() {
   };
 }
 function initialize(x: ReturnType<typeof fixture>) {expect(x.ledger.initialize(genesis, genesisSignature, pin)).toBe(true);}
-function record(change: VaultAuthorityChangeV3, secret = owner.secretKey): VaultAuthorityRecordV3 {return {change, ownerSignature: signVaultAuthorityChangeV3(change, secret)};}
+function record(change: VaultAuthorityChangeV3, secret = owner.secretKey): VaultAuthorityRecordV3 {return {change, ownerSignature: signVaultAuthorityChangeV3(change, secret), ...(change.operation === "enroll-writer" || change.operation === "replace-compromised-writer" ? {permissions} : {})};}
 function add(x: ReturnType<typeof fixture>, grantId = "33".repeat(16), pub = hex(writer.publicKey), secret = writer.secretKey) {
   const state = x.ledger.state(genesis.vaultId)!;
   const enrollment = {vaultId: state.vaultId, genesisDigest: pin, stateDigest: state.headDigest, grantId, writerPub: pub,
-    permissionsDigest: "44".repeat(32), pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
+    permissionsDigest, pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
   const change: VaultAuthorityChangeV3 = {...base(state), operation: "enroll-writer", enrollment, writerProof: signVaultWriterPossessionV3(enrollment, secret), replaces: ""};
   expect(x.ledger.change(genesis.vaultId, record(change))).toBe(true); x.trust();
 }
 function write(x: ReturnType<typeof fixture>, operationId = "77".repeat(16), grantId = "33".repeat(16)): VaultWriteV3 {
   const state = x.ledger.state(genesis.vaultId)!;
-  return {vaultId: state.vaultId, genesisDigest: pin, headDigest: state.headDigest, grantId, writerPub: hex(writer.publicKey), permissionsDigest: "44".repeat(32),
-    operationId, op: "delete", target: "slot/object", payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode("payload")), issuedAt: 1};
+  return {vaultId: state.vaultId, genesisDigest: pin, headDigest: state.headDigest, grantId, writerPub: hex(writer.publicKey), permissionsDigest,
+    operationId, op: "delete", target, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode("payload")), issuedAt: 1};
 }
 function retire(x: ReturnType<typeof fixture>, key = false) {
   const state = x.ledger.state(genesis.vaultId)!;
@@ -71,10 +74,10 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     const x = fixture(); initialize(x); add(x);
     const request = write(x), signature = signVaultWriteV3(request, writer.secretKey);
     expect(x.ledger.acceptWrite(request, signature, "payload")).toEqual({ok: true, result: "accepted", replayed: false});
-    x.reopen();
+    x.reopen(); x.setPermit(false);
     expect(x.ledger.acceptWrite(request, signature, "payload")).toEqual({ok: true, result: "accepted", replayed: true});
     expect(x.count()).toBe(1);
-    const changed = {...request, target: "another-object"};
+    const changed = {...request, target: permissions.slot + "/" + "cc".repeat(16)};
     expect(x.ledger.acceptWrite(changed, signVaultWriteV3(changed, writer.secretKey), "payload")).toEqual({ok: false, reason: "operation-conflict"});
     expect(x.count()).toBe(1);
   });
@@ -147,12 +150,51 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(recovered.ledger.restoreHistory(genesis, genesisSignature, pin, history)).toBe(true);
     recovered.reopen();
     expect(recovered.ledger.state(genesis.vaultId)?.retiredWriterKeys).toEqual([hex(writer.publicKey)]);
-    const enrollment = {vaultId: final.vaultId, genesisDigest: pin, stateDigest: final.headDigest, grantId: "ff".repeat(16), writerPub: hex(writer.publicKey), permissionsDigest: "44".repeat(32), pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
+    const enrollment = {vaultId: final.vaultId, genesisDigest: pin, stateDigest: final.headDigest, grantId: "ff".repeat(16), writerPub: hex(writer.publicKey), permissionsDigest, pairingSession: "55".repeat(32), challenge: "66".repeat(32)};
     const reentry: VaultAuthorityChangeV3 = {...base(final), operation: "enroll-writer", enrollment, writerProof: signVaultWriterPossessionV3(enrollment, writer.secretKey), replaces: ""};
     expect(recovered.ledger.change(genesis.vaultId, record(reentry, successor.secretKey))).toBe(false);
     expect(recovered.ledger.acceptWrite(write(recovered), signVaultWriteV3(write(recovered), writer.secretKey), "payload").ok).toBe(false);
     const validNewWriter = {...write(recovered, "aa".repeat(16), "88".repeat(16)), writerPub: hex(newWriter.publicKey)};
     expect(recovered.ledger.acceptWrite(validNewWriter, signVaultWriteV3(validNewWriter, newWriter.secretKey), "payload")).toEqual({ok: false, reason: "write-recovery-required"});
+  });
+  it("rejects absent or substituted permission documents without committing a grant", () => {
+    const source = fixture(); initialize(source); add(source);
+    const [entry] = source.ledger.history(genesis.vaultId);
+    const x = fixture(); initialize(x);
+    expect(x.ledger.change(genesis.vaultId, {...entry!, permissions: undefined})).toBe(false);
+    expect(x.ledger.change(genesis.vaultId, {...entry!, permissions: {...permissions, slot: "dd".repeat(16)}})).toBe(false);
+    expect(x.ledger.history(genesis.vaultId)).toEqual([]);
+    expect(x.ledger.change(genesis.vaultId, entry!)).toBe(true);
+    x.trust(); x.reopen();
+    const request = write(x);
+    for (const altered of [{...request, target: "dd".repeat(16) + "/" + "bb".repeat(16)}, {...request, op: "upload-start" as const}]) {
+      expect(x.ledger.acceptWrite(altered, signVaultWriteV3(altered, writer.secretKey), "payload")).toEqual({ok: false, reason: "permission-refused"});
+    }
+    expect(x.count()).toBe(0);
+  });
+  it("refuses altered permission documents during signed-history recovery", () => {
+    const source = fixture(); initialize(source); add(source);
+    const head = source.ledger.state(genesis.vaultId)!;
+    const history = source.ledger.history(genesis.vaultId);
+    const x = fixture(); x.setTrusted(head);
+    expect(x.ledger.restoreHistory(genesis, genesisSignature, pin, [{...history[0]!, permissions: {...permissions, operations: ["upload-start"]}}])).toBe(false);
+    expect(x.ledger.state(genesis.vaultId)).toBeNull();
+    expect(x.ledger.restoreHistory(genesis, genesisSignature, pin, history)).toBe(true);
+    expect(x.ledger.history(genesis.vaultId)[0]?.permissions).toEqual(permissions);
+  });
+  it("rolls back permission persistence with a failed authority history write", () => {
+    const source = fixture(); initialize(source); add(source);
+    const entry = source.ledger.history(genesis.vaultId)[0]!;
+    const x = fixture(); initialize(x);
+    const execute = x.sql.exec;
+    x.sql.exec = (query, ...values) => {
+      if (query.startsWith("INSERT INTO vault_authority_history_v3")) throw new Error("disk failed");
+      return execute(query, ...values);
+    };
+    expect(x.ledger.change(genesis.vaultId, entry)).toBe(false);
+    x.sql.exec = execute; x.reopen();
+    expect(x.sql.exec("SELECT * FROM vault_writer_permissions_v3").toArray()).toEqual([]);
+    expect(x.ledger.change(genesis.vaultId, entry)).toBe(true);
   });
   it("never acknowledges a retirement whose durable state update failed", () => {
     const x = fixture(); initialize(x); add(x);
