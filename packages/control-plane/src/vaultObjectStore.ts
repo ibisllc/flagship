@@ -1,3 +1,4 @@
+import { parseVaultMultipartPage, parseVaultUploadId, readVaultS3Xml } from "./vaultS3Xml.js";
 import { vaultCiphertextCommitmentV3, type VaultCiphertextPartV3 } from "@flagship/protocol";
 // Where Flagship Vault keeps its bytes (docs/plans-and-backup-offer.md §10.4): any S3-compatible bucket (Backblaze B2,
 // Cloudflare R2, Hetzner). `.com` never carries the bytes: it presigns each part's PUT and each download's GET for the
@@ -18,6 +19,7 @@ export interface VaultObjectStore {
 /** V3 uses a private provider namespace and immutable per-upload keys. */
 export interface VaultBoundObjectStore extends VaultObjectStore {
   createBoundMultipart(key: string, bindingDigest: string): Promise<string>;
+  listExactMultipartUploads(key: string): Promise<string[]>;
   presignBoundPart(key: string, uploadId: string, partNumber: number, ttlSec: number, bytes: number, sha256: string): Promise<{url: string; headers: Record<string, string>}>;
   completeBoundMultipart(key: string, uploadId: string, parts: readonly VaultCiphertextPartV3[]): Promise<void>;
   /** 404 alone is absent; missing/invalid binding metadata or denied reads fail closed. */
@@ -179,9 +181,32 @@ export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) =>
     async createBoundMultipart(key, bindingDigest) {
       if (typeof bindingDigest !== "string" || !/^[0-9a-f]{64}$/.test(bindingDigest)) throw new Error("vault store: invalid binding");
       const xml = await call("POST", key, {uploads: ""}, "", bindingDigest, {"x-amz-checksum-algorithm": "SHA256", "x-amz-checksum-type": "COMPOSITE"});
-      const m = /<UploadId>([^<]+)<\/UploadId>/.exec(xml);
-      if (!m) throw new Error("vault store: no upload id");
-      return m[1]!;
+      return parseVaultUploadId(xml);
+    },
+    async listExactMultipartUploads(key) {
+      if (!/^v3\/[0-9a-f]{32}\/[0-9a-f]{64}\/[0-9a-f]{32}\/[0-9a-f]{32}\/[0-9a-f]{32}$/.test(key)) throw new Error("vault store: invalid generation key");
+      let marker: {key: string; uploadId: string} | null = null;
+      const seenMarkers = new Set<string>(), ids = new Set<string>();
+      for (let page = 0; page < 8; page++) {
+        const query = {uploads: "", prefix: key, "encoding-type": "url", "max-uploads": "1000",
+          ...(marker ? {"key-marker": marker.key, "upload-id-marker": marker.uploadId} : {})};
+        const signed = await signS3Request(cfg, "GET", "", query, "");
+        const response = await fetchImpl(signed.url, {method: "GET", headers: signed.headers, redirect: "error", signal: AbortSignal.timeout(10_000)});
+        if (response.status !== 200) {await response.body?.cancel(); throw new Error(`vault store LIST ${response.status}`);}
+        const parsed = parseVaultMultipartPage(await readVaultS3Xml(response));
+        for (const entry of parsed.uploads) {
+          if (!entry.key.startsWith(key)) throw new Error("vault store: upload outside requested prefix");
+          if (entry.key !== key) continue;
+          if (ids.has(entry.uploadId)) throw new Error("vault store: repeated upload ID");
+          ids.add(entry.uploadId);
+          if (ids.size > 4096) throw new Error("vault store: upload recovery limit");
+        }
+        if (!parsed.next) return [...ids].sort();
+        const next = JSON.stringify(parsed.next);
+        if (!parsed.next.key.startsWith(key) || seenMarkers.has(next)) throw new Error("vault store: repeated or foreign upload marker");
+        seenMarkers.add(next); marker = parsed.next;
+      }
+      throw new Error("vault store: upload recovery page limit");
     },
     async presignBoundPart(key, uploadId, partNumber, ttlSec, bytes, sha256) {
       if (typeof uploadId !== "string" || !uploadId.length || uploadId.length > 2048 || !Number.isSafeInteger(partNumber) ||
