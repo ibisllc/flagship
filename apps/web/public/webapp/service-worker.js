@@ -725,7 +725,7 @@
 //  v336: Retain and use the browser's push receive key.
 //  v337: Open the inner seal delivered through browser push providers.
 //  v338: Upgrade existing browser subscriptions after loading the new worker.
-const SHELL_VERSION = "v338";
+const SHELL_VERSION = "v339";
 if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
@@ -902,6 +902,7 @@ const OPTIONAL_SHELL = [
   "/lib/appStorage.js",
   "/lib/backupPolicy.js",
   "/lib/vault.js",
+  "/lib/vaultOwnerV3.js",
   "/lib/peerBackup.js",
   "/lib/serverBackupFormat.js",
   "/lib/appBackup.js",
