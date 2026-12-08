@@ -4610,6 +4610,18 @@ of operation receipts or their SQL/remote effects. Complete operation/effect rep
 isolation/fencing, nonce-bound freshness transport, actual object paths,
 client enrollment/recovery and independent cross-port vectors before activation.
 
+Object intents (`SqliteVaultObjectIntents`) are a private SQL apply callback, not a provider dispatcher.
+`VaultObjectPayloadV3` is closed and canonical JSON, binding the exact operation and upload-start ID.
+Starts commit padded byte count and part size; parts commit their index; completion commits every ETag;
+abort/delete name the exact upload generation. Validate 5 TiB object, 5 GiB part and 10,000-part ceilings,
+with 64 MiB padding and a 1 MiB payload ceiling. Provider keys are immutable:
+`v3/vaultId/genesisDigest/slot/object/uploadStartOperationId`.
+Reservation, queue entry and write receipt share the admission transaction. A target with pending work
+refuses competing changes; cleanup always addresses an exact generation. The stable result is
+`{status:"pending",operationId}`, not a claim of remote completion. Provider dispatch/reconciliation,
+full effect restore and revoked-upload cleanup remain unimplemented. Never dispatch restored intents
+without trusted recovery/fencing or publish capabilities without current authority.
+
 Acceptance: capture G1 write/proof; retire G1; admit K as G2. Captured artifacts fail, freshly signed
 G2 writes within scope succeed. Retire K for compromise, rotate owner and recover: K remains ineligible
 under every grant ID. Lost freshness or incomplete write recovery holds writes.
