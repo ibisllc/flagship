@@ -166,3 +166,4 @@ export * from "./issuerRecoveryController.js";
 
 export * from "./vaultAuthorityLedger.js";
 export * from "./vaultObjectIntents.js";
+export * from "./vaultUploadRecovery.js";

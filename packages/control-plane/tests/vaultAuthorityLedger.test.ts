@@ -9,6 +9,7 @@ import {
   vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, vaultCiphertextCommitmentV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
+import { recoverVaultUploadV3 } from "../src/vaultUploadRecovery.js";
 import { SqliteVaultObjectIntents } from "../src/vaultObjectIntents.js";
 import type { IssuerSqlite } from "../src/orgAdmissionSqlite.js";
 const {DatabaseSync} = createRequire(import.meta.url)("node:sqlite");
@@ -404,4 +405,70 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.ledger.state(genesis.vaultId)?.retiredWriterKeys).toEqual([hex(writer.publicKey)]);
   });
 
+});
+
+
+describe("private provider upload recovery barriers", () => {
+  function setup() {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.authorityChanged = (sql, before, after) => intents.authorityChangedInTransaction(sql, before, after);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const calls: string[] = [];
+    const deps = {sql: x.sql, intents, transactionSync: x.deps.transactionSync,
+      provider: {createBoundMultipart: async (_key: string, _binding: string) => {calls.push("create"); return "upload-1";},
+        listExactMultipartUploads: async (_key: string) => {calls.push("list"); return ["upload-1"]; }},
+      recoveryBarrier: async (stage: "create-claim" | "upload-selection") => {calls.push(stage); return true;},
+    };
+    return {x, deps, calls, start, run: () => recoverVaultUploadV3(deps, start.vaultId, start.operationId)};
+  }
+  it("acknowledges durable claim before create and durable selection before returning it", async () => {
+    const t = setup();
+    expect(await t.run()).toEqual({status: "selected", uploadId: "upload-1"});
+    expect(t.calls).toEqual(["create-claim", "create", "upload-selection"]);
+    t.x.reopen(); t.calls.length = 0;
+    expect(await t.run()).toEqual({status: "selected", uploadId: "upload-1"});
+    expect(t.calls).toEqual(["create-claim", "upload-selection"]);
+  });
+  it("recovers a lost create response by listing, never by repeating the create", async () => {
+    const t = setup();
+    t.deps.provider.createBoundMultipart = async () => {t.calls.push("create-lost"); throw new Error("response lost");};
+    expect(await t.run()).toEqual({status: "recover-only"});
+    t.x.reopen();
+    expect(await t.run()).toEqual({status: "selected", uploadId: "upload-1"});
+    expect(t.calls).toEqual(["create-claim", "create-lost", "create-claim", "list", "upload-selection"]);
+  });
+  it.each(["before", "after"])("holds provider effects or selection publication when the %s barrier fails", async when => {
+    const t = setup();
+    t.deps.recoveryBarrier = async stage => {t.calls.push(stage); return stage !== (when === "before" ? "create-claim" : "upload-selection");};
+    expect(await t.run()).toEqual({status: "held"});
+    expect(t.calls).toEqual(when === "before" ? ["create-claim"] : ["create-claim", "create", "upload-selection"]);
+    t.x.reopen();
+    t.deps.recoveryBarrier = async () => true;
+    expect(await t.run()).toEqual({status: "selected", uploadId: "upload-1"});
+    expect(t.calls.filter(c => c === "create")).toHaveLength(when === "before" ? 0 : 1);
+  });
+  it.each([{ids: [] as string[]}, {ids: ["upload-1", "upload-2"]}])("does not create or adopt from absent/ambiguous recovery evidence", async ({ids}) => {
+    const t = setup();
+    t.x.deps.transactionSync(() => t.deps.intents.claimCreateInTransaction(t.x.sql, t.start.vaultId, t.start.operationId));
+    t.deps.provider.listExactMultipartUploads = async () => {t.calls.push("list"); return ids;};
+    expect(await t.run()).toEqual({status: ids.length ? "ambiguous" : "missing"});
+    expect(t.calls).toEqual(["create-claim", "list"]);
+    expect(t.x.sql.exec("SELECT * FROM vault_object_results_v3").toArray()).toEqual([]);
+  });
+  it.each(["provider", "selection-barrier"])("does not publish a selection if revocation wins during %s", async when => {
+    const t = setup();
+    if (when === "provider") t.deps.provider.createBoundMultipart = async () => {retire(t.x); return "late-upload";};
+    else t.deps.recoveryBarrier = async stage => {if (stage === "upload-selection") retire(t.x); return true;};
+    expect(await t.run()).toEqual({status: "cancelled"});
+    expect(t.x.sql.exec("SELECT state FROM vault_objects_v3").toArray()[0]!.state).toBe("retired");
+    expect(t.x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+  });
+  it("holds when the independent barrier throws and does not create", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async () => {throw new Error("journal unavailable");};
+    expect(await t.run()).toEqual({status: "held"}); expect(t.calls).toEqual([]);
+  });
 });
