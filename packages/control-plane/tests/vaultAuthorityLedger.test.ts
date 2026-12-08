@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   hybridSigKeygen, signVaultGenesisV3, vaultGenesisDigestV3, signVaultWriterPossessionV3,
   signVaultAuthorityChangeV3, signVaultOwnerSuccessorV3, signVaultWriteV3, vaultWritePayloadDigestV3,
-  vaultWriterPermissionsDigestV3, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
+  vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
+import { SqliteVaultObjectIntents } from "../src/vaultObjectIntents.js";
 import type { IssuerSqlite } from "../src/orgAdmissionSqlite.js";
 const {DatabaseSync} = createRequire(import.meta.url)("node:sqlite");
 const cleanup: Array<() => void> = [];
@@ -16,7 +17,7 @@ afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const key = (n: number) => hybridSigKeygen(new Uint8Array(32).fill(n), new Uint8Array(32).fill(n + 1));
 const owner = key(101), writer = key(103), successor = key(105);
-const permissions: VaultWriterPermissionsV3 = {version: 3, slot: "aa".repeat(16), operations: ["delete"]};
+const permissions: VaultWriterPermissionsV3 = {version: 3, slot: "aa".repeat(16), operations: ["delete", "upload-start"]};
 const permissionsDigest = vaultWriterPermissionsDigestV3(permissions);
 const target = permissions.slot + "/" + "bb".repeat(16);
 const genesis = {vaultId: "11".repeat(16), ownerPub: hex(owner.publicKey), ownerGeneration: 0, policyDigest: "22".repeat(32), recoveryPub: hex(key(107).publicKey)};
@@ -157,6 +158,67 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     const validNewWriter = {...write(recovered, "aa".repeat(16), "88".repeat(16)), writerPub: hex(newWriter.publicKey)};
     expect(recovered.ledger.acceptWrite(validNewWriter, signVaultWriteV3(validNewWriter, newWriter.secretKey), "payload")).toEqual({ok: false, reason: "write-recovery-required"});
   });
+  it("persists an immutable provider intent and reservation with the write receipt across restart", () => {
+    const x = fixture(); initialize(x); add(x);
+    let intents = new SqliteVaultObjectIntents(x.sql);
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: 2 * VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    const request = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    const signature = signVaultWriteV3(request, writer.secretKey);
+    expect(x.ledger.acceptWrite(request, signature, payload)).toMatchObject({ok: true, replayed: false});
+    x.reopen(); intents = new SqliteVaultObjectIntents(x.sql);
+    expect(x.ledger.acceptWrite(request, signature, payload)).toMatchObject({ok: true, replayed: true});
+    const [intent] = intents.pending();
+    expect(intents.pending()).toHaveLength(1);
+    expect(intent?.request).toEqual(request);
+    expect(intent?.providerKey).toBe(`v3/${genesis.vaultId}/${pin}/${target}/${request.operationId}`);
+    const reservation = x.sql.exec("SELECT * FROM vault_objects_v3").toArray()[0]!;
+    expect(reservation.bytes).toBe(2 * VAULT_PAD_BYTES);
+    expect(reservation.pending_operation_id).toBe(request.operationId);
+    const next = {...request, operationId: "aa".repeat(16)};
+    expect(x.ledger.acceptWrite(next, signVaultWriteV3(next, writer.secretKey), payload).ok).toBe(false);
+    expect(intents.pending()).toHaveLength(1);
+  });
+  it("serializes per-object work and rejects stale upload generations and invalid lifecycle operations", () => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    const start = {...write(x), op: "upload-start" as const};
+    const startPayload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: 2 * VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, start, startPayload));
+    const run = (op: VaultWriteV3["op"], payload: Parameters<typeof serializeVaultObjectPayloadV3>[0]) => x.deps.transactionSync(() => intents.enqueueInTransaction(x.sql, {...start, op, operationId: "ee".repeat(16)}, serializeVaultObjectPayloadV3(payload)));
+    const part = {version: 3 as const, op: "upload-part" as const, uploadOperationId: start.operationId, partNumber: 1};
+    expect(() => run("upload-part", part)).toThrow("busy");
+    x.sql.exec("UPDATE vault_objects_v3 SET state = ?, pending_operation_id = NULL", "uploading");
+    expect(() => run("upload-part", {...part, uploadOperationId: "ff".repeat(16)})).toThrow("stale");
+    expect(() => run("upload-part", {...part, partNumber: 3})).toThrow("outside");
+    expect(() => run("upload-complete", {version: 3, op: "upload-complete", uploadOperationId: start.operationId, etags: ["one"]})).toThrow("incomplete");
+    expect(() => run("delete", {version: 3, op: "delete", uploadOperationId: start.operationId})).toThrow("not stored");
+    run("upload-part", part);
+    expect(() => run("upload-part", part)).toThrow("busy");
+    expect(intents.pending()).toHaveLength(2);
+    expect(() => intents.pending(129)).toThrow();
+    expect(() => intents.pending(0)).toThrow();
+    x.reopen();
+    expect(new SqliteVaultObjectIntents(x.sql).pending(1)[0]?.request.operationId).toBe(start.operationId);
+  });
+  it.each(["intent", "receipt"])("rolls back a provider reservation after %s persistence failure", failure => {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const request = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    const execute = x.sql.exec;
+    x.sql.exec = (query, ...values) => {
+      if (query.startsWith(failure === "intent" ? "INSERT INTO vault_object_intents_v3" : "INSERT INTO vault_write_operations_v3")) throw new Error("disk failed");
+      return execute(query, ...values);
+    };
+    expect(x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(false);
+    x.sql.exec = execute; x.reopen();
+    expect(intents.pending()).toEqual([]);
+    expect(x.sql.exec("SELECT * FROM vault_objects_v3").toArray()).toEqual([]);
+    expect(x.ledger.acceptWrite(request, signVaultWriteV3(request, writer.secretKey), payload).ok).toBe(true);
+    expect(intents.pending()).toHaveLength(1);
+  });
   it("rejects absent or substituted permission documents without committing a grant", () => {
     const source = fixture(); initialize(source); add(source);
     const [entry] = source.ledger.history(genesis.vaultId);
@@ -167,7 +229,7 @@ describe("private Vault authority SQLite gate (unactivated)", () => {
     expect(x.ledger.change(genesis.vaultId, entry!)).toBe(true);
     x.trust(); x.reopen();
     const request = write(x);
-    for (const altered of [{...request, target: "dd".repeat(16) + "/" + "bb".repeat(16)}, {...request, op: "upload-start" as const}]) {
+    for (const altered of [{...request, target: "dd".repeat(16) + "/" + "bb".repeat(16)}, {...request, op: "upload-complete" as const}]) {
       expect(x.ledger.acceptWrite(altered, signVaultWriteV3(altered, writer.secretKey), "payload")).toEqual({ok: false, reason: "permission-refused"});
     }
     expect(x.count()).toBe(0);

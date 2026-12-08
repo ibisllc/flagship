@@ -1,0 +1,61 @@
+import { parseVaultObjectPayloadV3, vaultObjectKeyV3, type VaultWriteV3, type VaultObjectPayloadV3 } from "@flagship/protocol";
+import type { IssuerSqlite } from "./orgAdmissionSqlite.js";
+
+interface ObjectRow extends Record<string, unknown> {
+  upload_operation_id: string;
+  provider_key: string;
+  bytes: number;
+  part_bytes: number;
+  state: string;
+  pending_operation_id: string | null;
+}
+export interface VaultObjectIntentV3 {
+  sequence: number;
+  request: VaultWriteV3;
+  payload: VaultObjectPayloadV3;
+  providerKey: string;
+}
+/** Private durable intents only. No provider dispatcher or public activation is installed. */
+export class SqliteVaultObjectIntents {
+  constructor(private readonly sql: IssuerSqlite) {
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_object_intents_v3 (sequence INTEGER PRIMARY KEY AUTOINCREMENT, vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_json TEXT NOT NULL, payload_json TEXT NOT NULL, provider_key TEXT NOT NULL, UNIQUE(vault_id, operation_id))");
+  }
+  /** Pass directly as the authority ledger's SQL apply callback: intent, reservation and receipt share its transaction. */
+  enqueueInTransaction(sql: IssuerSqlite, request: VaultWriteV3, text: string): string {
+    if (sql !== this.sql) throw new Error("vault-object-intent: wrong transaction store");
+    const payload = parseVaultObjectPayloadV3(request.op, text);
+    const current = sql.exec<ObjectRow>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND target = ?", request.vaultId, request.target).toArray()[0];
+    let providerKey: string;
+    if (payload.op === "upload-start") {
+      if (current) throw new Error("vault-object-intent: object exists");
+      providerKey = vaultObjectKeyV3(request.vaultId, request.genesisDigest, request.target, request.operationId);
+      sql.exec("INSERT INTO vault_objects_v3 (vault_id, target, upload_operation_id, provider_key, bytes, part_bytes, grant_id, state, pending_operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        request.vaultId, request.target, request.operationId, providerKey, payload.bytes, payload.partBytes, request.grantId, "starting", request.operationId);
+    } else {
+      if (!current || current.upload_operation_id !== payload.uploadOperationId || current.pending_operation_id !== null) throw new Error("vault-object-intent: stale or busy object");
+      providerKey = current.provider_key;
+      const parts = Math.ceil(current.bytes / current.part_bytes);
+      if (payload.op === "delete") {
+        if (current.state !== "stored") throw new Error("vault-object-intent: object not stored");
+      } else {
+        if (current.state !== "uploading") throw new Error("vault-object-intent: no upload");
+        if (payload.op === "upload-part" && payload.partNumber > parts) throw new Error("vault-object-intent: part outside object");
+        if (payload.op === "upload-complete" && payload.etags.length !== parts) throw new Error("vault-object-intent: incomplete parts");
+      }
+      sql.exec("UPDATE vault_objects_v3 SET pending_operation_id = ? WHERE vault_id = ? AND target = ?", request.operationId, request.vaultId, request.target);
+    }
+    sql.exec("INSERT INTO vault_object_intents_v3 (vault_id, operation_id, request_json, payload_json, provider_key) VALUES (?, ?, ?, ?, ?)",
+      request.vaultId, request.operationId, JSON.stringify(request), text, providerKey);
+    return JSON.stringify({status: "pending", operationId: request.operationId});
+  }
+  pending(limit = 32): VaultObjectIntentV3[] {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) throw new Error("vault-object-intent: invalid limit");
+    return this.sql.exec<{sequence: number; request_json: string; payload_json: string; provider_key: string}>(
+      "SELECT sequence, request_json, payload_json, provider_key FROM vault_object_intents_v3 ORDER BY sequence LIMIT ?", limit,
+    ).toArray().map(row => {
+      const request = JSON.parse(row.request_json) as VaultWriteV3;
+      return {sequence: row.sequence, request, payload: parseVaultObjectPayloadV3(request.op, row.payload_json), providerKey: row.provider_key};
+    });
+  }
+}

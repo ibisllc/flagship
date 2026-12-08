@@ -210,3 +210,4 @@ export * from "./vaultWrite.js";
 export * from "./vaultWriterReplacement.js";
 
 export * from "./vaultPermissions.js";
+export * from "./vaultObjectPayload.js";
