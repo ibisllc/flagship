@@ -5,6 +5,8 @@ import {tmpdir} from "node:os";
 import type {AccessExecutionReceipt} from "@flagship/protocol";
 import type {AccessOrderEntry} from "../src/accessJournal.js";
 import {readRecordedOrders, recordedOrdersJson, replicationOrderForMutation, retainRecordedOrder} from "../src/accessOrderRecovery.js";
+import {ServiceAccessStore} from "../src/serviceAccess.js";
+import {ACCESS_ORDERS_ROW} from "../src/accessOrderRecovery.js";
 import {serialFileWriter} from "../src/serialFileWriter.js";
 import {modeCommand, rankCommand, removeCommand} from "./helpers/accessCommands.js";
 
@@ -69,5 +71,52 @@ describe("durable snapshot notification", () => {
     await expect(write()).rejects.toThrow(); expect(committed).toEqual([]);
     rmSync(path, {recursive: true}); await write();
     expect(committed).toEqual(["exact-snapshot"]);
+  });
+});
+
+
+describe("access effects and recovery markers in one durable snapshot", () => {
+  it("restores the exact mode/removal/rank markers and keeps them out of member and app-copy views", async () => {
+    const path = join(temp(), "state.json"), store = new ServiceAccessStore(path);
+    await store.load();
+    const m = mode(); await store.applyModeOrder("app", "restricted", 1, m);
+    const aid = "ab".repeat(32); await store.addAllowed("app", aid);
+    const rank: AccessOrderEntry = {kind: "rank", command: rankCommand("app", "aid:" + aid, "master", 2), receipt};
+    await store.setRole("app", {kind: "aid", aid}, "aid:" + aid, "master", 2, undefined, rank);
+    const remove: AccessOrderEntry = {kind: "remove", command: removeCommand("app", aid, 3), receipt};
+    await store.applyRemoveOrder("app", aid, 3, remove);
+    const account: AccessOrderEntry = {kind: "rank", command: rankCommand("app", "device:" + aid, "refused", 4), receipt};
+    await store.setAccountRank("app", "device:" + aid, "refused", 4, undefined, account);
+    const disk = JSON.parse(readFileSync(path, "utf8"));
+    expect(disk.app.mode).toBe("restricted"); expect(disk.app.allow).not.toContain(aid);
+    expect(disk[ACCESS_ORDERS_ROW].orders.app).toEqual([m, rank, remove, account]);
+    const restarted = new ServiceAccessStore(path); await restarted.load();
+    expect(restarted.recordedAccessOrders().map(x => x.entry)).toEqual([m, rank, remove, account]);
+    expect(restarted.exportEntry("app")).not.toHaveProperty("orders");
+    expect(restarted.roles("app")).not.toHaveProperty("orders");
+    await restarted.forget("app");
+    const afterUninstall = new ServiceAccessStore(path); await afterUninstall.load();
+    expect(afterUninstall.exportEntry("app")).toBeNull();
+    expect(afterUninstall.recordedAccessOrders()).toHaveLength(4);
+  });
+  it("exposes no uncommitted proof after a failed write, then tracks a later actual snapshot exactly", async () => {
+    const path = join(temp(), "state.json"), store = new ServiceAccessStore(path); await store.load();
+    mkdirSync(path); const m = mode();
+    await expect(store.applyModeOrder("app", "restricted", 1, m)).rejects.toThrow();
+    expect(store.recordedAccessOrders()).toEqual([]);
+    rmSync(path, {recursive: true});
+    await store.setMode("other", "open");
+    expect(JSON.parse(readFileSync(path, "utf8")).app.mode).toBe("restricted");
+    expect(store.recordedAccessOrders()).toEqual([{serviceRef: "app", entry: m}]);
+  });
+  it("refuses mismatched evidence before changing the local state or its recorded operation", async () => {
+    const path = join(temp(), "state.json"), store = new ServiceAccessStore(path); await store.load();
+    const first = mode(); await store.applyModeOrder("app", "restricted", 1, first);
+    const conflict = {...mode(), command: modeCommand("app", "open", 1)};
+    expect(await store.applyModeOrder("app", "open", 1, conflict)).toBe("stale");
+    const wrongApp = {...mode(), command: modeCommand("other", "open", 2)};
+    await expect(store.applyModeOrder("app", "open", 2, wrongApp)).rejects.toThrow();
+    expect(store.mode("app")).toBe("restricted");
+    expect(store.recordedAccessOrders()).toEqual([{serviceRef: "app", entry: first}]);
   });
 });

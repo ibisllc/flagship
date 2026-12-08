@@ -79,6 +79,7 @@ import type { Principal, PrincipalResolver } from "./accessPrincipals.js";
 import { entryHash, type AccessEntry, type AccessOrderEntry } from "./accessJournal.js";
 import type { AccessWrites } from "./accessWrites.js";
 import { serialFileWriter } from "./serialFileWriter.js";
+import {ACCESS_ORDERS_ROW, readRecordedOrders, recordedOrdersJson, replicationOrderForMutation, retainRecordedOrder, type RecordedAccessOrders} from "./accessOrderRecovery.js";
 import { keepCorruptAside } from "./durableFile.js";
 import type { RestoredAccessDrafts } from "./restoredAccessDrafts.js";
 
@@ -339,7 +340,7 @@ export function isManagerClass(rank: MemberRole | null): boolean {
   return rank === "manager" || rank === "master";
 }
 
-type PersistShape = Record<string, Omit<ServiceAccessEntry, "roles"> & { roles?: MemberRoles }>;
+type PersistShape = Record<string, Omit<ServiceAccessEntry, "roles"> & { roles?: MemberRoles; orders?: Record<string, AccessOrderEntry[]> }>;
 
 /** Allow-list size cap per service (M5) — bounds a runaway/abusive group link. */
 export const ALLOW_LIST_CAP = 5000;
@@ -361,6 +362,8 @@ const DEFAULT_ROW = "*";
  */
 export class ServiceAccessStore {
   private byService = new Map<string, ServiceAccessEntry>();
+  private recordedOrders: RecordedAccessOrders = new Map();
+  private committedSnapshot = "{}";
   private readonly statePath: string;
   private readonly legacyPath: string | null;
   /** The mode of an app with no row: `restricted` once the state file was lost. */
@@ -406,7 +409,7 @@ export class ServiceAccessStore {
     this.statePath = statePath;
     // Changes land concurrently (requests, peers' hand-overs, the revocation
     // poller); a torn file would leave every app members-only on the next boot.
-    this.persist = serialFileWriter(statePath, () => this.snapshot());
+    this.persist = serialFileWriter(statePath, () => this.snapshot(), 0o600, text => {this.committedSnapshot = text;});
     this.legacyPath = opts.legacyPath ?? null;
     this.onCorrupt = opts.onCorrupt;
     this.ownerAidHex = opts.ownerAidHex?.toLowerCase() ?? null;
@@ -489,6 +492,8 @@ export class ServiceAccessStore {
         fromLegacy = true;
       } else {
         this.byService.clear();
+        this.recordedOrders.clear();
+        this.committedSnapshot = "{}";
         this.defaultMode = "open";
         const c = (e as NodeJS.ErrnoException)?.code;
         // A genuinely-absent file (first boot, no restricted service yet) is
@@ -526,9 +531,10 @@ export class ServiceAccessStore {
   /** The rows of a parsed state file (load, and the Rust authority's answers). */
   private fromRaw(raw: PersistShape): void {
     this.byService.clear();
+    this.recordedOrders = readRecordedOrders(raw[ACCESS_ORDERS_ROW]?.orders);
     this.defaultMode = raw[DEFAULT_ROW]?.mode === "restricted" ? "restricted" : "open";
     for (const [ref, e] of Object.entries(raw)) {
-      if (ref === DEFAULT_ROW) continue;
+      if (ref === DEFAULT_ROW || ref === ACCESS_ORDERS_ROW) continue;
       if (!e || (e.mode !== "open" && e.mode !== "restricted")) continue;
       const allow = Array.isArray(e.allow)
         ? e.allow.filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase())
@@ -543,6 +549,19 @@ export class ServiceAccessStore {
       }
       this.byService.set(ref, { mode: e.mode, allow: [...new Set(allow)], groups, roles: readRoles(e.roles) });
     }
+    this.committedSnapshot = this.snapshot();
+  }
+
+  /** Only the last completed durable replacement, never the current mutable read copy. */
+  recordedAccessOrders(): Array<{serviceRef: string; entry: AccessOrderEntry}> {
+    const snapshot = JSON.parse(this.committedSnapshot) as PersistShape;
+    return [...readRecordedOrders(snapshot[ACCESS_ORDERS_ROW]?.orders)].flatMap(([serviceRef, entries]) =>
+      [...entries.values()].map(entry => ({serviceRef, entry})),
+    );
+  }
+
+  private retainOrder(ref: string, entry?: AccessOrderEntry): void {
+    if (entry) retainRecordedOrder(this.recordedOrders, ref, entry);
   }
 
   /** M4 — true iff the last load found the state file unreadable (every app went members-only). */
@@ -709,10 +728,11 @@ export class ServiceAccessStore {
    * Apply a verified mode order, latest order wins: one no newer than the last
    * applied for this app is refused (`stale`).
    */
-  private async ts_applyModeOrder(serviceRef: string, mode: ServiceAccessMode, issuedAt: number): Promise<"ok" | "stale"> {
+  private async ts_applyModeOrder(serviceRef: string, mode: ServiceAccessMode, issuedAt: number, replication?: AccessOrderEntry): Promise<"ok" | "stale"> {
     const e = this.entry(serviceRef);
     const last = e.roles.seq.mode;
     if (last !== undefined && issuedAt <= last) return "stale";
+    this.retainOrder(serviceRef, replication);
     e.roles.seq.mode = issuedAt;
     e.mode = mode;
     await this.persist();
@@ -720,12 +740,13 @@ export class ServiceAccessStore {
   }
 
   /** Apply a verified removal order (latest order wins per person); true when someone was removed. */
-  private async ts_applyRemoveOrder(serviceRef: string, aidHex: string, issuedAt: number): Promise<"removed" | "absent" | "stale"> {
+  private async ts_applyRemoveOrder(serviceRef: string, aidHex: string, issuedAt: number, replication?: AccessOrderEntry): Promise<"removed" | "absent" | "stale"> {
     const e = this.entry(serviceRef);
     const aid = rolledTo(e.roles, aidHex.toLowerCase());
     const key = `remove:${aid}`;
     const last = e.roles.seq[key];
     if (last !== undefined && issuedAt <= last) return "stale";
+    this.retainOrder(serviceRef, replication);
     e.roles.seq[key] = issuedAt;
     const { removed } = this.dropAllowedMember(e, aid);
     await this.persist();
@@ -1102,10 +1123,12 @@ export class ServiceAccessStore {
     role: MemberRole,
     issuedAt: number,
     evidence?: string,
+    replication?: AccessOrderEntry,
   ): Promise<"ok" | "stale"> {
     const e = this.entry(serviceRef);
     const last = e.roles.seq[targetKey];
     if (last !== undefined && issuedAt <= last) return "stale";
+    this.retainOrder(serviceRef, replication);
     e.roles.seq[targetKey] = issuedAt;
     if (evidence && role === "master") e.roles.evidence[targetKey] = evidence;
     else delete e.roles.evidence[targetKey];
@@ -1200,10 +1223,11 @@ export class ServiceAccessStore {
   }
 
   /** Apply a verified override of an account device (`device:<pub>`) or co-manager (`share:<id>`). */
-  private async ts_setAccountRank(serviceRef: string, targetKey: string, rank: AccountRank, issuedAt: number, evidence?: string): Promise<"ok" | "stale"> {
+  private async ts_setAccountRank(serviceRef: string, targetKey: string, rank: AccountRank, issuedAt: number, evidence?: string, replication?: AccessOrderEntry): Promise<"ok" | "stale"> {
     const e = this.entry(serviceRef);
     const last = e.roles.seq[targetKey];
     if (last !== undefined && issuedAt <= last) return "stale";
+    this.retainOrder(serviceRef, replication);
     e.roles.seq[targetKey] = issuedAt;
     e.roles.ranks[targetKey] = rank;
     if (evidence && rank === "master") e.roles.evidence[targetKey] = evidence;
@@ -1233,12 +1257,13 @@ export class ServiceAccessStore {
     this.fromRaw(state as PersistShape);
   }
 
-  private async write<T>(method: string, args: Record<string, unknown>, ts: () => Promise<T>): Promise<T> {
+  private async write<T>(method: string, args: Record<string, unknown>, ts: (replication?: AccessOrderEntry) => Promise<T>): Promise<T> {
+    const replication = replicationOrderForMutation(method, args) ?? undefined;
     const w = this.writes;
-    if (!w) return ts();
-    if (w.mode === "rust") return (await w.storeMutate(method, args, this)) as T;
+    if (!w) return ts(replication);
+    if (w.mode === "rust") return (await w.storeMutate(method, {...args, ...(replication ? {replication} : {})}, this)) as T;
     const pre = this.snapshot();
-    const r = await ts();
+    const r = await ts(replication);
     w.shadowStore(method, args, pre, r === undefined ? null : r, this.snapshot());
     return r;
   }
@@ -1251,12 +1276,12 @@ export class ServiceAccessStore {
     return this.write("setMode", { serviceRef, mode }, () => this.ts_setMode(serviceRef, mode)) as Promise<void>;
   }
 
-  async applyModeOrder(serviceRef: string, mode: ServiceAccessMode, issuedAt: number): Promise<"ok" | "stale"> {
-    return this.write("applyModeOrder", { serviceRef, mode, issuedAt }, () => this.ts_applyModeOrder(serviceRef, mode, issuedAt)) as Promise<"ok" | "stale">;
+  async applyModeOrder(serviceRef: string, mode: ServiceAccessMode, issuedAt: number, replication?: AccessOrderEntry): Promise<"ok" | "stale"> {
+    return this.write("applyModeOrder", { serviceRef, mode, issuedAt, replication }, order => this.ts_applyModeOrder(serviceRef, mode, issuedAt, order)) as Promise<"ok" | "stale">;
   }
 
-  async applyRemoveOrder(serviceRef: string, aidHex: string, issuedAt: number): Promise<"removed" | "absent" | "stale"> {
-    return this.write("applyRemoveOrder", { serviceRef, aid: aidHex, issuedAt }, () => this.ts_applyRemoveOrder(serviceRef, aidHex, issuedAt)) as Promise<"removed" | "absent" | "stale">;
+  async applyRemoveOrder(serviceRef: string, aidHex: string, issuedAt: number, replication?: AccessOrderEntry): Promise<"removed" | "absent" | "stale"> {
+    return this.write("applyRemoveOrder", { serviceRef, aid: aidHex, issuedAt, replication }, order => this.ts_applyRemoveOrder(serviceRef, aidHex, issuedAt, order)) as Promise<"removed" | "absent" | "stale">;
   }
 
   async addAllowed(serviceRef: string, visitorAidHex: string, inviteId?: string): Promise<boolean> {
@@ -1301,8 +1326,8 @@ export class ServiceAccessStore {
     return this.write("noteCoManager", { serviceRef, shareId, rec }, () => this.ts_noteCoManager(serviceRef, shareId, rec)) as Promise<"applied" | "unchanged" | "stale">;
   }
 
-  async setAccountRank(serviceRef: string, targetKey: string, rank: AccountRank, issuedAt: number, evidence?: string): Promise<"ok" | "stale"> {
-    return this.write("setAccountRank", { serviceRef, targetKey, rank, issuedAt, evidence }, () => this.ts_setAccountRank(serviceRef, targetKey, rank, issuedAt, evidence)) as Promise<"ok" | "stale">;
+  async setAccountRank(serviceRef: string, targetKey: string, rank: AccountRank, issuedAt: number, evidence?: string, replication?: AccessOrderEntry): Promise<"ok" | "stale"> {
+    return this.write("setAccountRank", { serviceRef, targetKey, rank, issuedAt, evidence, replication }, order => this.ts_setAccountRank(serviceRef, targetKey, rank, issuedAt, evidence, order)) as Promise<"ok" | "stale">;
   }
 
   async setRole(
@@ -1312,9 +1337,10 @@ export class ServiceAccessStore {
     role: MemberRole,
     issuedAt: number,
     evidence?: string,
+    replication?: AccessOrderEntry,
   ): Promise<"ok" | "stale"> {
-    return this.write("setRole", { serviceRef, target, targetKey, role, issuedAt, evidence }, () =>
-      this.ts_setRole(serviceRef, target, targetKey, role, issuedAt, evidence),
+    return this.write("setRole", { serviceRef, target, targetKey, role, issuedAt, evidence, replication }, order =>
+      this.ts_setRole(serviceRef, target, targetKey, role, issuedAt, evidence, order),
     ) as Promise<"ok" | "stale">;
   }
 
@@ -1331,6 +1357,7 @@ export class ServiceAccessStore {
     for (const [ref, e] of this.byService) {
       out[ref] = { mode: e.mode, allow: e.allow, groups: e.groups, roles: e.roles };
     }
+    if (this.recordedOrders.size) out[ACCESS_ORDERS_ROW] = {mode: "open", allow: [], groups: {}, orders: recordedOrdersJson(this.recordedOrders)};
     return JSON.stringify(out);
   }
 }
@@ -1349,6 +1376,7 @@ function laterRedemption(a: { at: number; hash: string }, b: { at: number; hash:
 function parseAccessState(text: string): PersistShape {
   const v = JSON.parse(text) as unknown;
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not an access-state object");
+  readRecordedOrders((v as PersistShape)[ACCESS_ORDERS_ROW]?.orders);
   return v as PersistShape;
 }
 
