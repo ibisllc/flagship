@@ -18,6 +18,12 @@ export interface VaultObjectIntentV3 {
   payload: VaultObjectPayloadV3;
   providerKey: string;
 }
+export interface VaultCleanupGenerationV3 {
+  vaultId: string;
+  uploadOperationId: string;
+  providerKey: string;
+  bytes: number;
+}
 export interface VaultCreateDispatchV3 {
   kind: "dispatch-once" | "recover-only";
   providerKey: string;
@@ -28,6 +34,8 @@ export interface VaultCreateDispatchV3 {
 export class SqliteVaultObjectIntents {
   constructor(private readonly sql: IssuerSqlite) {
     sql.exec("CREATE TABLE IF NOT EXISTS vault_objects_v3 (vault_id TEXT NOT NULL, target TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, bytes INTEGER NOT NULL, part_bytes INTEGER NOT NULL, grant_id TEXT NOT NULL, state TEXT NOT NULL, pending_operation_id TEXT, PRIMARY KEY(vault_id, target))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_cleanup_uploads_v3 (provider_key TEXT NOT NULL, upload_id TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(provider_key, upload_id))");
+    sql.exec("CREATE TABLE IF NOT EXISTS vault_retired_upload_sizes_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(vault_id, upload_operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_retired_uploads_v3 (vault_id TEXT NOT NULL, upload_operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, reason TEXT NOT NULL, PRIMARY KEY(vault_id, upload_operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_provider_creates_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, provider_key TEXT NOT NULL UNIQUE, binding_digest TEXT NOT NULL, upload_id TEXT, PRIMARY KEY(vault_id, operation_id))");
     sql.exec("CREATE TABLE IF NOT EXISTS vault_object_results_v3 (vault_id TEXT NOT NULL, operation_id TEXT NOT NULL, result_json TEXT NOT NULL, PRIMARY KEY(vault_id, operation_id))");
@@ -114,6 +122,7 @@ export class SqliteVaultObjectIntents {
     return this.sql.exec("SELECT 1 FROM vault_retired_uploads_v3 WHERE vault_id = ? AND upload_operation_id = ?", vaultId, operationId).toArray().length > 0;
   }
   private retireGeneration(sql: IssuerSqlite, vaultId: string, row: ObjectRow, reason: string): void {
+    sql.exec("INSERT OR IGNORE INTO vault_retired_upload_sizes_v3 (vault_id, upload_operation_id, bytes) VALUES (?, ?, ?)", vaultId, row.upload_operation_id, row.bytes);
     sql.exec("INSERT OR IGNORE INTO vault_retired_uploads_v3 (vault_id, upload_operation_id, provider_key, reason) VALUES (?, ?, ?, ?)", vaultId, row.upload_operation_id, row.provider_key, reason);
     sql.exec("INSERT OR IGNORE INTO vault_object_cleanup_v3 (provider_key, vault_id, target, upload_operation_id, grant_id, reason) VALUES (?, ?, ?, ?, ?, ?)", row.provider_key, vaultId, row.target, row.upload_operation_id, row.grant_id, reason);
     sql.exec("INSERT OR IGNORE INTO vault_object_cancellations_v3 (vault_id, operation_id, reason) SELECT vault_id, operation_id, ? FROM vault_object_intents_v3 WHERE vault_id = ? AND provider_key = ?", reason, vaultId, row.provider_key);
@@ -138,6 +147,28 @@ export class SqliteVaultObjectIntents {
       const rows = sql.exec<ObjectRow & {target: string}>("SELECT * FROM vault_objects_v3 WHERE vault_id = ? AND grant_id = ? AND state IN ('starting', 'uploading')", before.vaultId, grant.grantId).toArray();
       for (const row of rows) this.retireGeneration(sql, before.vaultId, row, "grant-revoked");
     }
+  }
+  /** Cleanup debt is retained separately from logical reservations, including after abandonment. */
+  cleanupGeneration(providerKey: string): VaultCleanupGenerationV3 | null {
+    const row = this.sql.exec<{vault_id: string; upload_operation_id: string; bytes: number}>(
+      "SELECT c.vault_id, c.upload_operation_id, s.bytes FROM vault_object_cleanup_v3 AS c JOIN vault_retired_uploads_v3 AS r ON r.provider_key = c.provider_key AND r.vault_id = c.vault_id AND r.upload_operation_id = c.upload_operation_id JOIN vault_retired_upload_sizes_v3 AS s ON s.vault_id = c.vault_id AND s.upload_operation_id = c.upload_operation_id WHERE c.provider_key = ? AND NOT EXISTS (SELECT 1 FROM vault_object_finalizations_v3 AS f WHERE f.provider_key = c.provider_key) AND NOT EXISTS (SELECT 1 FROM vault_objects_v3 AS o WHERE o.provider_key = c.provider_key AND o.state <> 'retired')", providerKey,
+    ).toArray()[0];
+    return row ? {vaultId: row.vault_id, uploadOperationId: row.upload_operation_id, providerKey, bytes: row.bytes} : null;
+  }
+  observeCleanupUploadsInTransaction(sql: IssuerSqlite, providerKey: string, ids: readonly string[]): boolean {
+    if (sql !== this.sql || !Array.isArray(ids) || ids.length > 4096 || Array.from(ids).some(id => typeof id !== "string" || !id.length || id.length > 2048 || /[\x00-\x1f\x7f]/.test(id))) throw new Error("vault-object-intent: invalid cleanup IDs");
+    if (!this.cleanupGeneration(providerKey)) return false;
+    const known = sql.exec<{upload_id: string | null}>("SELECT upload_id FROM vault_provider_creates_v3 WHERE provider_key = ?", providerKey).toArray()[0]?.upload_id;
+    for (const id of new Set([...ids, ...(known ? [known] : [])])) sql.exec("INSERT OR IGNORE INTO vault_cleanup_uploads_v3 (provider_key, upload_id, attempts) VALUES (?, ?, 0)", providerKey, id);
+    if (sql.exec<{n: number}>("SELECT COUNT(*) AS n FROM vault_cleanup_uploads_v3 WHERE provider_key = ?", providerKey).toArray()[0]!.n > 4096) throw new Error("vault-object-intent: cleanup inventory limit");
+    return true;
+  }
+  claimCleanupBatchInTransaction(sql: IssuerSqlite, providerKey: string, limit = 8): string[] | null {
+    if (sql !== this.sql || !Number.isSafeInteger(limit) || limit < 1 || limit > 8) throw new Error("vault-object-intent: invalid cleanup batch");
+    if (!this.cleanupGeneration(providerKey)) return null;
+    const ids = sql.exec<{upload_id: string}>("SELECT upload_id FROM vault_cleanup_uploads_v3 WHERE provider_key = ? ORDER BY attempts, upload_id LIMIT ?", providerKey, limit).toArray().map(row => row.upload_id);
+    for (const id of ids) sql.exec("UPDATE vault_cleanup_uploads_v3 SET attempts = attempts + 1 WHERE provider_key = ? AND upload_id = ?", providerKey, id);
+    return ids;
   }
   pending(limit = 32): VaultObjectIntentV3[] {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) throw new Error("vault-object-intent: invalid limit");

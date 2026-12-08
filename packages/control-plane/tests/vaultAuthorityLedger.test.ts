@@ -9,6 +9,7 @@ import {
   vaultWriterPermissionsDigestV3, serializeVaultObjectPayloadV3, vaultCiphertextCommitmentV3, VAULT_PAD_BYTES, type VaultWriterPermissionsV3, type VaultAuthorityStateV3, type VaultAuthorityChangeV3, type VaultWriteV3,
 } from "@flagship/protocol";
 import { SqliteVaultAuthorityLedger, type VaultAuthorityCheckpointV3, type VaultAuthorityRecordV3 } from "../src/vaultAuthorityLedger.js";
+import { cleanupVaultUploadV3 } from "../src/vaultUploadCleanup.js";
 import { recoverVaultUploadV3 } from "../src/vaultUploadRecovery.js";
 import { SqliteVaultObjectIntents } from "../src/vaultObjectIntents.js";
 import type { IssuerSqlite } from "../src/orgAdmissionSqlite.js";
@@ -509,5 +510,76 @@ describe("private provider upload recovery barriers", () => {
   it("holds when the independent barrier throws and does not create", async () => {
     const t = setup(); t.deps.recoveryBarrier = async () => {throw new Error("journal unavailable");};
     expect(await t.run()).toEqual({status: "held"}); expect(t.calls).toEqual([]);
+  });
+});
+
+
+describe("bounded retired upload cleanup", () => {
+  function setup() {
+    const x = fixture(); initialize(x); add(x);
+    const intents = new SqliteVaultObjectIntents(x.sql);
+    const payload = serializeVaultObjectPayloadV3({version: 3, op: "upload-start", bytes: VAULT_PAD_BYTES, partBytes: VAULT_PAD_BYTES});
+    x.deps.apply = (sql, request) => intents.enqueueInTransaction(sql, request, payload);
+    const start = {...write(x), op: "upload-start" as const, payloadDigest: vaultWritePayloadDigestV3(new TextEncoder().encode(payload))};
+    expect(x.ledger.acceptWrite(start, signVaultWriteV3(start, writer.secretKey), payload).ok).toBe(true);
+    const claim = x.deps.transactionSync(() => intents.claimCreateInTransaction(x.sql, start.vaultId, start.operationId))!;
+    expect(x.deps.transactionSync(() => intents.adoptUploadInTransaction(x.sql, start.vaultId, start.operationId, claim.providerKey, "known-upload"))).toBe(true);
+    expect(x.deps.transactionSync(() => intents.abandonUploadInTransaction(x.sql, start.vaultId, start.operationId, "upload-expired"))).toBe(true);
+    const replacement = {...start, operationId: "bc".repeat(16)};
+    expect(x.ledger.acceptWrite(replacement, signVaultWriteV3(replacement, writer.secretKey), payload).ok).toBe(true);
+    const calls: string[] = [];
+    const deps = {sql: x.sql, intents, transactionSync: x.deps.transactionSync,
+      provider: {listExactMultipartUploads: async (key: string) => {expect(key).toBe(claim.providerKey); calls.push("list"); return ["found-upload"];},
+        abort: async (key: string, id: string) => {expect(key).toBe(claim.providerKey); calls.push("abort:" + id);},
+        delete: async (key: string) => {expect(key).toBe(claim.providerKey); calls.push("delete");}},
+      recoveryBarrier: async (_context: {effect: string}) => true,
+    };
+    return {x, intents, calls, claim, replacement, deps, run: () => cleanupVaultUploadV3(deps, claim.providerKey)};
+  }
+  it("cleans only the retired key and repeats known aborts after an empty listing across restart", async () => {
+    const t = setup();
+    expect(await t.run()).toEqual({status: "retry", aborted: 2, deleted: true});
+    expect(t.calls).toEqual(["list", "abort:found-upload", "abort:known-upload", "delete"]);
+    t.x.reopen(); t.calls.length = 0;
+    t.deps.provider.listExactMultipartUploads = async () => [];
+    expect(await t.run()).toEqual({status: "retry", aborted: 2, deleted: true});
+    expect(t.calls).toEqual(["abort:found-upload", "abort:known-upload", "delete"]);
+    expect(t.x.sql.exec("SELECT upload_operation_id FROM vault_objects_v3").toArray()[0]!.upload_operation_id).toBe(t.replacement.operationId);
+    expect(t.intents.cleanupGeneration(t.claim.providerKey)?.bytes).toBe(VAULT_PAD_BYTES);
+  });
+  it("caps aborts and rotates fairly through a durable inventory", async () => {
+    const t = setup();
+    t.deps.provider.listExactMultipartUploads = async () => Array.from({length: 20}, (_, i) => "upload-" + String(i).padStart(2, "0"));
+    expect((await t.run()).aborted).toBe(8);
+    const first = t.calls.filter(c => c.startsWith("abort:")); t.calls.length = 0; t.x.reopen();
+    expect((await t.run()).aborted).toBe(8);
+    expect(t.calls.filter(c => c.startsWith("abort:")).every(c => !first.includes(c))).toBe(true);
+  });
+  it("holds destructive effects when the acknowledgment/fence fails", async () => {
+    const t = setup(); t.deps.recoveryBarrier = async context => context.effect === "inventory";
+    expect(await t.run()).toEqual({status: "held", aborted: 0, deleted: false});
+    expect(t.calls).toEqual(["list"]);
+    expect(t.x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+  });
+  it("stops a bounded pass immediately when the deployment fence closes between aborts", async () => {
+    const t = setup(); let effects = 0;
+    t.deps.recoveryBarrier = async context => context.effect === "inventory" || ++effects === 1;
+    expect(await t.run()).toEqual({status: "held", aborted: 1, deleted: false});
+    expect(t.calls).toEqual(["list", "abort:found-upload"]);
+    expect(t.x.sql.exec("SELECT * FROM vault_object_cleanup_v3").toArray()).toHaveLength(1);
+  });
+  it("never cleans a generation with final admission, even if cleanup state was mistakenly present", async () => {
+    const t = setup();
+    t.x.sql.exec("INSERT INTO vault_object_finalizations_v3 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", t.claim.providerKey, "op", "upload", "head", "grant", "commit", 1, "payload", t.claim.providerKey);
+    expect(await t.run()).toEqual({status: "held", aborted: 0, deleted: false});
+    expect(t.calls).toEqual([]);
+  });
+  it("retains retry work after abort/delete failures", async () => {
+    const t = setup(); t.deps.provider.abort = async () => {throw new Error("provider unavailable");};
+    t.deps.provider.delete = async () => {throw new Error("provider unavailable");};
+    expect(await t.run()).toEqual({status: "retry", aborted: 0, deleted: false});
+    t.x.reopen();
+    expect(t.x.sql.exec("SELECT * FROM vault_cleanup_uploads_v3").toArray()).toHaveLength(2);
+    expect(t.x.sql.exec("SELECT * FROM vault_retired_uploads_v3").toArray()).toHaveLength(1);
   });
 });
