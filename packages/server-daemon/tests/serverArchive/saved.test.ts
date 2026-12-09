@@ -143,7 +143,7 @@ const toHttp = async (p: Promise<{ status: number; body?: unknown }>) => {
   return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
 };
 
-async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody; denyRewrap?: boolean } = {}) {
+async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody; denyRewrap?: boolean; rewrapCallback?: () => void } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
   const src = platformFor(srcBox, "s".repeat(40));
@@ -174,7 +174,7 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
       ...(over.migrate ? { migrate: over.migrate } : {}),
       ...(over.keys ? { keys: over.keys } : {}),
       ...v3(restoreAuth, SRC_SID),
-      exposure: { signAsBox: (m) => srcBox.signAsBox(m), authorizeRewrap: () => !over.denyRewrap, onRewrapped: (mig, id) => void rewrapped.push(`${mig}:${id}`) },
+      exposure: { signAsBox: (m) => srcBox.signAsBox(m), authorizeRewrap: () => !over.denyRewrap, onRewrapped: (mig, id) => { over.rewrapCallback?.(); rewrapped.push(`${mig}:${id}`); } },
       now: () => clock.t,
     });
   const svc = make();
@@ -570,6 +570,23 @@ describe("saved backups", () => {
     expect(w.rewrapped).toEqual([]);
   });
 
+  it("resumes the exact rewrap after its durable file write when the journal callback fails", async () => {
+    let fail = true;
+    const w = await world({rewrapCallback: () => {if (fail) throw new Error("journal unavailable");}});
+    const id = await runNow(w), ids = {accountId: ACCOUNT_ID, serverId: SRC_SID};
+    const before = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const recipient = accountBackupRecipient(new Uint8Array(32).fill(0x52));
+    const wrap = rewrapAccountWrap({...ids, archiveId: id, file: before, oldUmk: UMK, newRecipient: {keyId: recipient.keyId, xwingPub: recipient.xwingPub}, issuedAt: w.clock.t});
+    const body = {migrationId: "ee".repeat(16), wrap};
+    await expect(call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, body)).rejects.toThrow("journal unavailable");
+    expect(w.rewrapped).toEqual([]);
+    fail = false;
+    const retry = await call(w.make(), "POST", `${SAVED_PATH}/${id}/rewrap`, body);
+    expect(retry.status).toBe(200); expect(w.rewrapped).toEqual([`${body.migrationId}:${id}`]);
+    const recovered = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    expect(openBackupWithUmk(recovered, new Uint8Array(32).fill(0x52), ids).contentKey).toHaveLength(32);
+  });
+
   it("an admin device makes the account wrap again after a rotation: the box swaps it in, signs it, and the other wraps stay", async () => {
     const w = await world();
     const id = await runNow(w);
@@ -599,8 +616,12 @@ describe("saved backups", () => {
     expect(Number(whole.headers["x-flagship-bundle-bytes"])).toBe(listed.bundleBytes);
     expect(whole.headers["x-flagship-bundle-sha256"]).toBe(listed.bundleSha256);
     expect(listed.bundleSha256).not.toBe(link0.bundleSha256);
-    // Again with the same wrap, a wrap from another server, a credential wrap, and an unknown backup are refused.
-    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap })).json().code).toBe("already-current");
+    // An exact retry completes safely after a lost response; a different wrap cannot replace it.
+    const retry = await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap });
+    expect(retry.status).toBe(200);
+    expect(retry.json().statement).toBe(statement);
+    const changed = rewrapAccountWrap({ ...ids, archiveId: id, file: before, oldUmk: UMK, newRecipient: { keyId: rec2.keyId, xwingPub: rec2.xwingPub }, issuedAt: w.clock.t });
+    expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: changed })).json().code).toBe("already-current");
     const foreign = rewrapAccountWrap({ ...ids, archiveId: id, file: after, oldUmk: UMK2, newRecipient: { keyId: accountBackupRecipient(new Uint8Array(32).fill(0x53)).keyId, xwingPub: accountBackupRecipient(new Uint8Array(32).fill(0x53)).xwingPub }, issuedAt: w.clock.t });
     expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: { ...foreign, sealedHex: foreign.sealedHex.slice(0, -2) } })).status).toBe(400);
     expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: after.slots[1] })).status).toBe(400);

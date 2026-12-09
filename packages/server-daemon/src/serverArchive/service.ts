@@ -51,6 +51,7 @@ import {
   type BackupSlotV3,
 } from "@flagship/protocol";
 import { renderDownloadPage } from "./downloadPage.js";
+import { withFileLock } from "../durableFile.js";
 import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -1128,28 +1129,34 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       return err(409, "the backup migration is not ready", { code: "migration-not-ready" });
     }
     const backupPath = join(store!.entryDir(id), SAVED_BACKUP_FILE);
-    let file;
-    try {
-      file = parseBackupFileV3(await readFile(backupPath, "utf8"));
-    } catch {
-      return err(409, "this backup file can't be read", { code: "damaged" });
-    }
-    if (file.accountId !== me.accountId || file.serverId !== me.serverId || file.archiveId !== id) return err(409, "this backup isn't this account's", { code: "wrong-account" });
-    if (file.slots.some((s) => s.kind === "account" && s.recipientKeyId === wrap.recipientKeyId)) return err(409, "this backup already has that wrap", { code: "already-current" });
-    const text = serializeBackupFileV3(replaceAccountWrap(file, wrap));
-    const bytes = Buffer.byteLength(text);
-    const dataPath = join(store!.entryDir(id), SAVED_DATA_FILE);
-    const tmp = `${backupPath}.tmp`;
-    await writeFile(tmp, text, { mode: 0o600 });
-    await rename(tmp, backupPath);
-    const bundleSha256 = await bundleDigest(backupPath, bytes, dataPath);
-    await store!.writeMeta({ ...meta, backupBytes: bytes, bundleBytes: BACKUP_BUNDLE_HEADER_BYTES + bytes + meta.bytes, bundleSha256, rewrappedAt: now() });
-    links.delete(id);
-    const statement = archiveRewrapStatement({ accountId: me.accountId, serverId: me.serverId, migrationId: b.migrationId, archiveId: id, newRecipientKeyId: wrap.recipientKeyId, wrapDigest: backupWrapDigest(wrap) });
-    const signature = await opts.exposure.signAsBox(new TextEncoder().encode(statement));
-    await opts.exposure.onRewrapped?.(b.migrationId, id);
-    note("server.backup.rewrapped", "A saved backup's account wrap was made again for the account's new key.");
-    return json(200, { archiveId: id, statement, signatureHex: Buffer.from(signature).toString("hex") });
+    return withFileLock(backupPath, async (write) => {
+      if (!opts.exposure?.authorizeRewrap || !await opts.exposure.authorizeRewrap(b.migrationId as string, id, wrap.recipientKeyId)) {
+        return err(409, "the backup migration is not ready", { code: "migration-not-ready" });
+      }
+      let file;
+      try {
+        file = parseBackupFileV3(await readFile(backupPath, "utf8"));
+      } catch {
+        return err(409, "this backup file can't be read", { code: "damaged" });
+      }
+      if (file.accountId !== me.accountId || file.serverId !== me.serverId || file.archiveId !== id) return err(409, "this backup isn't this account's", { code: "wrong-account" });
+      const existing = file.slots.find((s) => s.kind === "account" && s.recipientKeyId === wrap.recipientKeyId);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(wrap)) return err(409, "this backup already has another wrap for that recipient", { code: "already-current" });
+      const text = serializeBackupFileV3(existing ? file : replaceAccountWrap(file, wrap));
+      const bytes = Buffer.byteLength(text);
+      const dataPath = join(store!.entryDir(id), SAVED_DATA_FILE);
+      if (!existing) await write(text, 0o600);
+      const bundleSha256 = await bundleDigest(backupPath, bytes, dataPath);
+      const currentMeta = (await store!.list()).find((x) => x.archiveId === id);
+      if (!currentMeta) return err(404, "that backup isn't on this server");
+      await store!.writeMeta({ ...currentMeta, backupBytes: bytes, bundleBytes: BACKUP_BUNDLE_HEADER_BYTES + bytes + currentMeta.bytes, bundleSha256, rewrappedAt: now() });
+      links.delete(id);
+      const statement = archiveRewrapStatement({ accountId: me.accountId, serverId: me.serverId, migrationId: b.migrationId as string, archiveId: id, newRecipientKeyId: wrap.recipientKeyId, wrapDigest: backupWrapDigest(wrap) });
+      const signature = await opts.exposure.signAsBox(new TextEncoder().encode(statement));
+      await opts.exposure.onRewrapped?.(b.migrationId as string, id);
+      if (!existing) note("server.backup.rewrapped", "A saved backup's account wrap was made again for the account's new key.");
+      return json(200, { archiveId: id, statement, signatureHex: Buffer.from(signature).toString("hex") });
+    });
   }
 
   function backupView() {
