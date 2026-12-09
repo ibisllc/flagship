@@ -1651,7 +1651,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     },
     /** The ids of the saved backups, for the migration journal's per-archive list. */
     async savedArchiveIds(): Promise<string[]> {
-      return store ? (await store.list()).map((m) => m.archiveId) : [];
+      if (!store) throw new Error("saved backup inventory is unavailable");
+      return (await store.list(true)).map((m) => m.archiveId);
     },
     setSavedHooks(h: SavedHooks): void {
       hookList = [h, ...hookList.slice(1)];

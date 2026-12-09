@@ -557,6 +557,15 @@ describe("saved backups", () => {
     expect(process.memoryUsage().rss - before).toBeLessThan(256 * 1024 * 1024);
   });
 
+  it("holds migration inventory when a saved archive cannot be read", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    expect(await w.svc.savedArchiveIds()).toEqual([id]);
+    await writeFile(join(w.dir, "server-backups", id, "meta.json"), "invalid");
+    await expect(w.svc.savedArchiveIds()).rejects.toThrow();
+    expect((await call(w.svc, "GET", SAVED_PATH)).json().backups).toEqual([]);
+  });
+
   it("holds a rewrap when the active migration has not authorized its recipient", async () => {
     const w = await world({denyRewrap: true});
     const id = await runNow(w);

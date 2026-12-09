@@ -1,3 +1,4 @@
+import { writeFileDurable } from "../durableFile.js";
 /**
  * The server's saved backups on its own disk (docs/server-backup-and-clone.md,
  * "Scheduled backups"): `<dir>/<archiveId>/` holds the two files and a
@@ -61,12 +62,6 @@ export function freshState(): SavedState {
   return { schedule: { ...DEFAULT_SCHEDULE }, history: { ...EMPTY_HISTORY }, lastRun: null, usedIds: [], compromiseAt: [] };
 }
 
-async function writeAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.tmp`;
-  await writeFile(tmp, text, { mode: 0o600 });
-  await rename(tmp, path);
-}
-
 export class SavedBackups {
   constructor(readonly dir: string) {}
 
@@ -107,16 +102,17 @@ export class SavedBackups {
 
   async saveState(s: SavedState): Promise<void> {
     if (s.usedIds.length > USED_IDS_MAX) s.usedIds = s.usedIds.slice(-USED_IDS_MAX);
-    await writeAtomic(this.statePath(), JSON.stringify(s));
+    await writeFileDurable(this.statePath(), JSON.stringify(s));
   }
 
   /** Every complete saved backup, newest first. */
-  async list(): Promise<SavedBackupMeta[]> {
+  async list(strict = false): Promise<SavedBackupMeta[]> {
     const out: SavedBackupMeta[] = [];
     let names: string[] = [];
     try {
       names = await readdir(this.dir);
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       return [];
     }
     for (const name of names) {
@@ -124,8 +120,12 @@ export class SavedBackups {
       try {
         const meta = JSON.parse(await readFile(join(this.dir, name, "meta.json"), "utf8")) as SavedBackupMeta;
         await stat(join(this.dir, name, SAVED_DATA_FILE));
+        if (strict && (meta?.archiveId !== name || !(await stat(join(this.dir, name, SAVED_BACKUP_FILE))).isFile())) {
+          throw new Error("saved backup inventory is invalid");
+        }
         out.push(meta);
-      } catch {
+      } catch (error) {
+        if (strict) throw error;
         /* a half-written entry is not a backup */
       }
     }
@@ -142,7 +142,7 @@ export class SavedBackups {
   /** Rewrite one backup's `meta.json` (its backup file changed). */
   async writeMeta(meta: SavedBackupMeta): Promise<void> {
     const to = join(this.entryDir(meta.archiveId), "meta.json");
-    await writeAtomic(to, JSON.stringify(meta));
+    await writeFileDurable(to, JSON.stringify(meta));
   }
 
   async remove(archiveId: string): Promise<void> {
