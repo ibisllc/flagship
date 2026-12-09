@@ -143,7 +143,7 @@ const toHttp = async (p: Promise<{ status: number; body?: unknown }>) => {
   return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
 };
 
-async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody } = {}) {
+async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody; denyRewrap?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
   const src = platformFor(srcBox, "s".repeat(40));
@@ -174,7 +174,7 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
       ...(over.migrate ? { migrate: over.migrate } : {}),
       ...(over.keys ? { keys: over.keys } : {}),
       ...v3(restoreAuth, SRC_SID),
-      exposure: { signAsBox: (m) => srcBox.signAsBox(m), onRewrapped: (mig, id) => void rewrapped.push(`${mig}:${id}`) },
+      exposure: { signAsBox: (m) => srcBox.signAsBox(m), authorizeRewrap: () => !over.denyRewrap, onRewrapped: (mig, id) => void rewrapped.push(`${mig}:${id}`) },
       now: () => clock.t,
     });
   const svc = make();
@@ -555,6 +555,19 @@ describe("saved backups", () => {
     expect((tail.body as Buffer).length).toBe(1000);
     expect((tail.body as Buffer).subarray(996).toString()).toBe("TAIL");
     expect(process.memoryUsage().rss - before).toBeLessThan(256 * 1024 * 1024);
+  });
+
+  it("holds a rewrap when the active migration has not authorized its recipient", async () => {
+    const w = await world({denyRewrap: true});
+    const id = await runNow(w);
+    const ids = {accountId: ACCOUNT_ID, serverId: SRC_SID};
+    const beforeText = String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body);
+    const before = parseBackupFileV3(beforeText), recipient = accountBackupRecipient(new Uint8Array(32).fill(0x52));
+    const wrap = rewrapAccountWrap({...ids, archiveId: id, file: before, oldUmk: UMK, newRecipient: {keyId: recipient.keyId, xwingPub: recipient.xwingPub}, issuedAt: w.clock.t});
+    const response = await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, {migrationId: "ee".repeat(16), wrap});
+    expect(response.status).toBe(409); expect(response.json().code).toBe("migration-not-ready");
+    expect(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body)).toBe(beforeText);
+    expect(w.rewrapped).toEqual([]);
   });
 
   it("an admin device makes the account wrap again after a rotation: the box swaps it in, signs it, and the other wraps stay", async () => {

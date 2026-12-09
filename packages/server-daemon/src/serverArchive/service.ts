@@ -148,6 +148,8 @@ export interface ServerArchiveServiceOptions {
    */
   exposure?: {
     signAsBox: (message: Uint8Array) => Promise<Uint8Array> | Uint8Array;
+    /** The active migration and independently verified account head must authorize this exact recipient. */
+    authorizeRewrap?: (migrationId: string, archiveId: string, recipientKeyId: string) => Promise<boolean> | boolean;
     onRewrapped?: (migrationId: string, archiveId: string) => Promise<void> | void;
   };
   /** Whether an import of `bytes` may come onto this server (the backup policy's limit): null, or why not. */
@@ -1121,6 +1123,10 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       return err(400, "that is not a backup wrap from this server", { code: "bad-wrap" });
     }
     if (wrap.kind !== "account") return err(400, "only the account wrap is made again", { code: "bad-wrap" });
+    // Never replace the only account wrap until a verified migration authorizes this exact recipient.
+    if (!opts.exposure.authorizeRewrap || !await opts.exposure.authorizeRewrap(b.migrationId, id, wrap.recipientKeyId)) {
+      return err(409, "the backup migration is not ready", { code: "migration-not-ready" });
+    }
     const backupPath = join(store!.entryDir(id), SAVED_BACKUP_FILE);
     let file;
     try {
