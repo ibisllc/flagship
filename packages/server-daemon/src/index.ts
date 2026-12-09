@@ -5114,7 +5114,7 @@ async function wireRuntimeSurfaces(deps: {
       // Q01 P27 (pq-suites.md §33.2 step 4): a rotation's per-archive rewrap, answered with the box's STK-signed statement.
       exposure: {
         signAsBox: (m) => custodian.signAsBox(m),
-        onRewrapped: (migrationId, archiveId) => umkMigrationRef.current?.archiveRewrapped(migrationId, archiveId),
+        onRewrapped: (migrationId, archiveId, recipientKeyId) => umkMigrationRef.current?.archiveRewrapped(migrationId, archiveId, recipientKeyId),
       },
       filesThroughBroker: brokerFilesActive,
       dir: join(dataDir, "archives"),

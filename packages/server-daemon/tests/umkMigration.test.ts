@@ -86,6 +86,25 @@ const start = (d: UmkMigrationDriver, compromise: boolean) =>
 const digest = (m: unknown) => createHash("sha256").update(canonicalJson(m)).digest("hex");
 
 describe("UMK migration on the box", () => {
+  it("binds archive rewrap to the inventoried archive and exact verified recipient epoch", async () => {
+    const archive = "ab".repeat(16);
+    const h = harness({ archiveIds: async () => [archive] });
+    await start(h.driver, false);
+    const next = headAt(2, seed(0x52));
+    const recipient = next.body.accountBackupRecipient.keyId;
+    const allowed = () => h.driver.authorizesArchiveRecipient(MIGRATION, archive, recipient);
+    expect(await allowed()).toBe(false);
+    h.world.head = next;
+    expect(await allowed()).toBe(true);
+    expect(await h.driver.authorizesArchiveRecipient(MIGRATION, archive, "00".repeat(32))).toBe(false);
+    expect(await h.driver.authorizesArchiveRecipient(MIGRATION, "00".repeat(16), recipient)).toBe(false);
+    expect(await h.driver.authorizesArchiveRecipient("00".repeat(16), archive, recipient)).toBe(false);
+    h.world.head = { ...next, body: { ...next.body, servers: [] } };
+    expect(await allowed()).toBe(false);
+    h.world.head = headAt(3, seed(0x52));
+    expect(await allowed()).toBe(false);
+  });
+
   it("holds migration when saved-backup inventory is missing or malformed", async () => {
     for (const archiveIds of [undefined, async () => ["invalid"]]) {
       const h = harness({archiveIds});
@@ -96,9 +115,11 @@ describe("UMK migration on the box", () => {
   it("never inserts an unknown archive into the migration checklist", async () => {
     const id = "ab".repeat(16), h = harness({archiveIds: async () => [id]});
     await start(h.driver, false);
-    await h.driver.archiveRewrapped(MIGRATION, "cd".repeat(16));
+    h.world.head = headAt(2, seed(0x52));
+    const recipient = h.world.head.body.accountBackupRecipient.keyId;
+    await expect(h.driver.archiveRewrapped(MIGRATION, "cd".repeat(16), recipient)).rejects.toThrow(/committed migration/);
     expect((await h.driver.read())?.record.archives).toEqual({[id]: "pending"});
-    await h.driver.archiveRewrapped(MIGRATION, id);
+    await h.driver.archiveRewrapped(MIGRATION, id, recipient);
     expect((await h.driver.read())?.record.archives).toEqual({[id]: "rewrapped"});
   });
   it("waits for the committed state, then stages and verifies the new keyslot before any backup", async () => {

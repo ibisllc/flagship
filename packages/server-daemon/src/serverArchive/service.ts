@@ -151,7 +151,7 @@ export interface ServerArchiveServiceOptions {
     signAsBox: (message: Uint8Array) => Promise<Uint8Array> | Uint8Array;
     /** The active migration and independently verified account head must authorize this exact recipient. */
     authorizeRewrap?: (migrationId: string, archiveId: string, recipientKeyId: string) => Promise<boolean> | boolean;
-    onRewrapped?: (migrationId: string, archiveId: string) => Promise<void> | void;
+    onRewrapped?: (migrationId: string, archiveId: string, recipientKeyId: string) => Promise<void> | void;
   };
   /** Whether an import of `bytes` may come onto this server (the backup policy's limit): null, or why not. */
   admitIncoming?: (bytes: number) => string | null;
@@ -1153,7 +1153,7 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       links.delete(id);
       const statement = archiveRewrapStatement({ accountId: me.accountId, serverId: me.serverId, migrationId: b.migrationId as string, archiveId: id, newRecipientKeyId: wrap.recipientKeyId, wrapDigest: backupWrapDigest(wrap) });
       const signature = await opts.exposure.signAsBox(new TextEncoder().encode(statement));
-      await opts.exposure.onRewrapped?.(b.migrationId as string, id);
+      await opts.exposure.onRewrapped?.(b.migrationId as string, id, wrap.recipientKeyId);
       if (!existing) note("server.backup.rewrapped", "A saved backup's account wrap was made again for the account's new key.");
       return json(200, { archiveId: id, statement, signatureHex: Buffer.from(signature).toString("hex") });
     });

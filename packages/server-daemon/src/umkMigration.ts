@@ -197,10 +197,27 @@ export class UmkMigrationDriver {
     return record;
   }
 
+  async authorizesArchiveRecipient(migrationId: string, archiveId: string, recipientKeyId: string): Promise<boolean> {
+    const journal = await this.read();
+    return !!journal && this.matchesArchiveRecipient(journal, migrationId, archiveId, recipientKeyId);
+  }
+
+  private matchesArchiveRecipient(journal: Journal, migrationId: string, archiveId: string, recipientKeyId: string): boolean {
+    const head = this.o.head();
+    if (!head) return false;
+    const record = journal.record;
+    return record.migrationId === migrationId
+      && Object.hasOwn(record.archives, archiveId)
+      && head.body.accountId === record.accountId
+      && head.body.umkEpoch === record.toEpoch
+      && head.body.accountBackupRecipient.keyId === recipientKeyId
+      && head.body.servers.some(server => server.serverId === record.serverId && server.domain === this.o.serverFqdn);
+  }
+
   /** An admin device made saved backup `archiveId`'s account wrap again (the box signed its statement). */
-  async archiveRewrapped(migrationId: string, archiveId: string): Promise<void> {
+  async archiveRewrapped(migrationId: string, archiveId: string, recipientKeyId: string): Promise<void> {
     const j = await this.read();
-    if (!j || j.record.migrationId !== migrationId || !Object.hasOwn(j.record.archives, archiveId)) return;
+    if (!j || !this.matchesArchiveRecipient(j, migrationId, archiveId, recipientKeyId)) throw new UmkMigrationError("migration-mismatch", "archive rewrap no longer matches the committed migration");
     await this.write({ ...j, record: { ...j.record, archives: { ...j.record.archives, [archiveId]: "rewrapped" }, updatedAt: this.now() } });
   }
 
