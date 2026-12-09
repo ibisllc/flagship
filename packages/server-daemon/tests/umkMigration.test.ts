@@ -86,6 +86,16 @@ const start = (d: UmkMigrationDriver, compromise: boolean) =>
 const digest = (m: unknown) => createHash("sha256").update(canonicalJson(m)).digest("hex");
 
 describe("UMK migration on the box", () => {
+  it("preserves both archive acknowledgements when they arrive concurrently", async () => {
+    const first = "ab".repeat(16), second = "cd".repeat(16);
+    const h = harness({ archiveIds: async () => [first, second] });
+    await start(h.driver, false);
+    h.world.head = headAt(2, seed(0x52));
+    const recipient = h.world.head.body.accountBackupRecipient.keyId;
+    await Promise.all([first, second].map(id => h.driver.archiveRewrapped(MIGRATION, id, recipient)));
+    expect((await h.driver.read())?.record.archives).toEqual({ [first]: "rewrapped", [second]: "rewrapped" });
+  });
+
   it("binds archive rewrap to the inventoried archive and exact verified recipient epoch", async () => {
     const archive = "ab".repeat(16);
     const h = harness({ archiveIds: async () => [archive] });

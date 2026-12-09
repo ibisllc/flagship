@@ -104,6 +104,14 @@ export function defaultUmkMigrationJournalPath(dataDir: string): string {
 }
 
 export class UmkMigrationDriver {
+  #mutationTail: Promise<void> = Promise.resolve();
+
+  private mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#mutationTail.then(operation);
+    this.#mutationTail = result.then(() => {}, () => {});
+    return result;
+  }
+
   #running: Promise<UmkMigrationRecord | null> | null = null;
   #view: Record<string, unknown> | null = null;
   constructor(private readonly o: UmkMigrationOptions) {}
@@ -149,6 +157,10 @@ export class UmkMigrationDriver {
    * now, opened by keyd from the sealed attachment the command's `keyDigest` names.
    */
   async start(req: { accountId: string; serverId: string; migrationId: string; toEpoch: number; compromise: boolean; currentKey: Uint8Array }): Promise<UmkMigrationRecord> {
+    return this.mutate(() => this.startLocked(req));
+  }
+
+  private async startLocked(req: { accountId: string; serverId: string; migrationId: string; toEpoch: number; compromise: boolean; currentKey: Uint8Array }): Promise<UmkMigrationRecord> {
     if (req.currentKey.length !== 64) throw new UmkMigrationError("migration-mismatch", "the disk passphrase must be 64 bytes");
     const j = await this.read();
     if (j && j.record.migrationId === req.migrationId) {
@@ -216,6 +228,10 @@ export class UmkMigrationDriver {
 
   /** An admin device made saved backup `archiveId`'s account wrap again (the box signed its statement). */
   async archiveRewrapped(migrationId: string, archiveId: string, recipientKeyId: string): Promise<void> {
+    return this.mutate(() => this.archiveRewrappedLocked(migrationId, archiveId, recipientKeyId));
+  }
+
+  private async archiveRewrappedLocked(migrationId: string, archiveId: string, recipientKeyId: string): Promise<void> {
     const j = await this.read();
     if (!j || !this.matchesArchiveRecipient(j, migrationId, archiveId, recipientKeyId)) throw new UmkMigrationError("migration-mismatch", "archive rewrap no longer matches the committed migration");
     await this.write({ ...j, record: { ...j.record, archives: { ...j.record.archives, [archiveId]: "rewrapped" }, updatedAt: this.now() } });
@@ -223,6 +239,10 @@ export class UmkMigrationDriver {
 
   /** `server.disk-backup-verified`: true when it names the backup the journal waits for. */
   async backupVerified(keyslotGen: number, manifestDigest: string): Promise<boolean> {
+    return this.mutate(() => this.backupVerifiedLocked(keyslotGen, manifestDigest));
+  }
+
+  private async backupVerifiedLocked(keyslotGen: number, manifestDigest: string): Promise<boolean> {
     const j = await this.read();
     if (!j || j.record.step !== "backup-sealed" || j.manifestDigest !== manifestDigest || j.record.keyslotGen !== keyslotGen) return false;
     await this.write({ ...j, verified: true });
@@ -231,6 +251,10 @@ export class UmkMigrationDriver {
 
   /** `server.reencrypt` (O-3). */
   async reencrypt(migrationId: string, action: "start" | "decline"): Promise<UmkMigrationRecord> {
+    return this.mutate(() => this.reencryptLocked(migrationId, action));
+  }
+
+  private async reencryptLocked(migrationId: string, action: "start" | "decline"): Promise<UmkMigrationRecord> {
     const j = await this.read();
     if (!j || j.record.migrationId !== migrationId) throw new UmkMigrationError("migration-mismatch", "no such migration");
     let next: UmkMigrationRecord;
@@ -247,7 +271,7 @@ export class UmkMigrationDriver {
   /** Runs as many steps as their preconditions allow; one run at a time. Returns the record, or null with none. */
   async step(): Promise<UmkMigrationRecord | null> {
     if (this.#running) return this.#running;
-    this.#running = this.run().finally(() => {
+    this.#running = this.mutate(() => this.run()).finally(() => {
       this.#running = null;
     });
     return this.#running;
