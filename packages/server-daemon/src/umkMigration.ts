@@ -87,6 +87,8 @@ interface Journal {
   manifestDigest?: string;
   /** Set by `server.disk-backup-verified` for exactly that manifest. */
   verified?: boolean;
+  /** Keep the exact exposure cutoff until the archive store has committed it. */
+  pendingCompromiseAt?: number;
 }
 
 export class UmkMigrationError extends Error {
@@ -133,6 +135,7 @@ export class UmkMigrationDriver {
       j.record = parseMigrationRecord(j.record);
       if (j.oldKeyHex !== undefined && !HEX64.test(j.oldKeyHex)) return null;
       if (j.newKeyHex !== undefined && !HEX64.test(j.newKeyHex)) return null;
+      if (j.pendingCompromiseAt !== undefined && (!j.record.compromise || !Number.isSafeInteger(j.pendingCompromiseAt) || j.pendingCompromiseAt < 0)) return null;
       return j;
     } catch {
       return null;
@@ -162,7 +165,8 @@ export class UmkMigrationDriver {
 
   private async startLocked(req: { accountId: string; serverId: string; migrationId: string; toEpoch: number; compromise: boolean; currentKey: Uint8Array }): Promise<UmkMigrationRecord> {
     if (req.currentKey.length !== 64) throw new UmkMigrationError("migration-mismatch", "the disk passphrase must be 64 bytes");
-    const j = await this.read();
+    const previous = await this.read();
+    const j = previous && await this.commitCompromiseExposure(previous);
     if (j && j.record.migrationId === req.migrationId) {
       if (j.record.step !== "done" && j.oldKeyHex && j.oldKeyHex !== Buffer.from(req.currentKey).toString("hex") && j.newKeyHex !== Buffer.from(req.currentKey).toString("hex")) {
         throw new UmkMigrationError("migration-mismatch", "the passphrase sent is neither of this migration's");
@@ -202,11 +206,21 @@ export class UmkMigrationDriver {
       record,
       oldKeyHex: Buffer.from(req.currentKey).toString("hex"),
       ...(req.compromise ? { newKeyHex: Buffer.from((this.o.randomKey ?? (() => randomBytes(64)))()).toString("hex") } : {}),
+      ...(req.compromise && this.o.onCompromise ? { pendingCompromiseAt: record.updatedAt } : {}),
     };
     await this.write(fresh);
-    if (req.compromise) await this.o.onCompromise?.(this.now());
+    await this.commitCompromiseExposure(fresh);
     this.o.log?.(`[umk-migration] ${req.migrationId} to epoch ${req.toEpoch}${req.compromise ? " (compromise)" : ""} started`);
     return record;
+  }
+
+  private async commitCompromiseExposure(journal: Journal): Promise<Journal> {
+    const { pendingCompromiseAt, ...committed } = journal;
+    if (pendingCompromiseAt === undefined) return journal;
+    if (!this.o.onCompromise) throw new UmkMigrationError("migration-failed", "saved backup exposure tracking is unavailable");
+    await this.o.onCompromise(pendingCompromiseAt);
+    await this.write(committed);
+    return committed;
   }
 
   async authorizesArchiveRecipient(migrationId: string, archiveId: string, recipientKeyId: string): Promise<boolean> {
@@ -218,7 +232,8 @@ export class UmkMigrationDriver {
     const head = this.o.head();
     if (!head) return false;
     const record = journal.record;
-    return record.migrationId === migrationId
+    return journal.pendingCompromiseAt === undefined
+      && record.migrationId === migrationId
       && Object.hasOwn(record.archives, archiveId)
       && head.body.accountId === record.accountId
       && head.body.umkEpoch === record.toEpoch
@@ -280,6 +295,7 @@ export class UmkMigrationDriver {
   private async run(): Promise<UmkMigrationRecord | null> {
     let j = await this.read();
     if (!j) return null;
+    j = await this.commitCompromiseExposure(j);
     const keyDir = this.o.keyDir ?? DISK_REKEY_DIR;
     const scrub = () => rm(keyDir, { recursive: true, force: true }).catch(() => {});
     try {

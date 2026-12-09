@@ -6266,7 +6266,10 @@ async function wireRuntimeSurfaces(deps: {
             if (!serverArchiveService) throw new Error("saved backup inventory is unavailable");
             return serverArchiveService.savedArchiveIds();
           },
-          onCompromise: async (at) => void (await serverArchiveService?.markCompromise(at)),
+          onCompromise: async (at) => {
+            if (!serverArchiveService) throw new Error("saved backup exposure tracking is unavailable");
+            await serverArchiveService.markCompromise(at);
+          },
           log: (m) => console.log(m),
         });
         umkMigrationRef.current = umkMigration;

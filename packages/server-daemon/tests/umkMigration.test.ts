@@ -86,6 +86,37 @@ const start = (d: UmkMigrationDriver, compromise: boolean) =>
 const digest = (m: unknown) => createHash("sha256").update(canonicalJson(m)).digest("hex");
 
 describe("UMK migration on the box", () => {
+  it("replays the original compromise cutoff after restart before advancing the disk migration", async () => {
+    let now = 5_000, fail = true;
+    const cutoffs: number[] = [];
+    const archive = "ab".repeat(16);
+    const h = harness({
+      archiveIds: async () => [archive],
+      now: () => now,
+      onCompromise: async (at) => {
+        cutoffs.push(at);
+        if (fail) throw new Error("archive state unavailable");
+      },
+    });
+    await expect(start(h.driver, true)).rejects.toThrow("archive state unavailable");
+    expect((await h.driver.read())?.pendingCompromiseAt).toBe(5_000);
+    h.world.head = headAt(2, seed(0x52));
+    const recipient = h.world.head.body.accountBackupRecipient.keyId;
+    const restarted = new UmkMigrationDriver(h.o);
+    expect(await restarted.authorizesArchiveRecipient(MIGRATION, archive, recipient)).toBe(false);
+    await expect(restarted.step()).rejects.toThrow("archive state unavailable");
+    expect(h.steps).toEqual([]);
+
+    now = 9_000;
+    fail = false;
+    expect((await restarted.step())?.step).toBe("backup-sealed");
+    expect((await restarted.read())?.pendingCompromiseAt).toBeUndefined();
+    expect(await restarted.authorizesArchiveRecipient(MIGRATION, archive, recipient)).toBe(true);
+    expect(cutoffs).toEqual([5_000, 5_000, 5_000]);
+    await start(restarted, true);
+    expect(cutoffs).toHaveLength(3);
+  });
+
   it("preserves both archive acknowledgements when they arrive concurrently", async () => {
     const first = "ab".repeat(16), second = "cd".repeat(16);
     const h = harness({ archiveIds: async () => [first, second] });

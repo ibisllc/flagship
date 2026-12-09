@@ -5,7 +5,7 @@
  * schedule's retention, and restorable onto a new server like any backup.
  */
 import { mkdtempSync as makeTempDir, rmSync } from "node:fs";
-import { mkdir, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -676,6 +676,27 @@ describe("saved backups", () => {
     expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId, wrap: after.slots[1] })).status).toBe(400);
     expect((await call(w.svc, "POST", `${SAVED_PATH}/${"00".repeat(16)}/rewrap`, { migrationId, wrap })).status).toBe(404);
     expect((await call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, { migrationId: "zz", wrap })).status).toBe(400);
+  });
+
+  it("retries a compromise mark after a failed durable state write", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const statePath = join(w.dir, "server-backups", "state.json");
+    const original = statePath + ".original";
+    await rename(statePath, original);
+    await mkdir(statePath);
+    const cutoff = w.clock.t + 1;
+    try {
+      await expect(w.svc.markCompromise(cutoff)).rejects.toThrow();
+    } finally {
+      await rm(statePath, {recursive: true});
+      await rename(original, statePath);
+    }
+    await w.svc.markCompromise(cutoff);
+    const restarted = w.make();
+    await restarted.init();
+    const {backups} = (await call(restarted, "GET", SAVED_PATH)).json();
+    expect(backups[0]).toMatchObject({archiveId: id, contentKeyExposed: true});
   });
 
   it("marks every backup made before a compromise rotation as content-key-exposed, and a rewrap does not clear it", async () => {

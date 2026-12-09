@@ -1642,11 +1642,17 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     /** The peer engine plugs in here: told of each saved backup, and asked which it still needs. */
     /** A UMK compromise rotation committed at `at`: every backup made before it is marked content-key-exposed (§33.4). */
     async markCompromise(at: number): Promise<void> {
-      if (!store) return;
+      if (!store) throw new Error("saved backup exposure tracking is unavailable");
       const s = await state();
       if (s.compromiseAt.includes(at)) return;
-      s.compromiseAt = [...s.compromiseAt, at].slice(-64);
-      await store.saveState(s);
+      const previous = s.compromiseAt;
+      s.compromiseAt = [...previous, at].slice(-64);
+      try {
+        await store.saveState(s);
+      } catch (error) {
+        s.compromiseAt = previous;
+        throw error;
+      }
       note("server.backup.exposed", "The account's key was changed after a compromise: older backups are marked.");
     },
     /** The ids of the saved backups, for the migration journal's per-archive list. */
