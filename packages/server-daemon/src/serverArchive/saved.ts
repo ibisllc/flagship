@@ -1,4 +1,4 @@
-import { writeFileDurable } from "../durableFile.js";
+import { withFileLock, writeFileDurable } from "../durableFile.js";
 /**
  * The server's saved backups on its own disk (docs/server-backup-and-clone.md,
  * "Scheduled backups"): `<dir>/<archiveId>/` holds the two files and a
@@ -119,8 +119,8 @@ export class SavedBackups {
       if (!/^[0-9a-f]{32}$/.test(name)) continue;
       try {
         const meta = JSON.parse(await readFile(join(this.dir, name, "meta.json"), "utf8")) as SavedBackupMeta;
-        await stat(join(this.dir, name, SAVED_DATA_FILE));
-        if (strict && (meta?.archiveId !== name || !(await stat(join(this.dir, name, SAVED_BACKUP_FILE))).isFile())) {
+        const data = await stat(join(this.dir, name, SAVED_DATA_FILE));
+        if (strict && (meta?.archiveId !== name || !data.isFile() || !(await stat(join(this.dir, name, SAVED_BACKUP_FILE))).isFile())) {
           throw new Error("saved backup inventory is invalid");
         }
         out.push(meta);
@@ -146,6 +146,9 @@ export class SavedBackups {
   }
 
   async remove(archiveId: string): Promise<void> {
-    await rm(this.entryDir(archiveId), { recursive: true, force: true });
+    // Retention and owner deletion must wait for in-flight rewrap and journal acknowledgement.
+    await withFileLock(join(this.entryDir(archiveId), SAVED_BACKUP_FILE), () =>
+      rm(this.entryDir(archiveId), { recursive: true, force: true }),
+    );
   }
 }

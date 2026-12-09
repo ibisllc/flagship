@@ -5,9 +5,10 @@
  * schedule's retention, and restorable onto a new server like any backup.
  */
 import { mkdtempSync as makeTempDir, rmSync } from "node:fs";
-import { mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,6 +32,7 @@ import {
   verifyInstallService,
   type Command,
 } from "@flagship/protocol";
+import { SAVED_DATA_FILE } from "../../src/serverArchive/saved.js";
 import { RestoreAuthorizations } from "../../src/serverArchive/restoreAuth.js";
 import { buildRestoreWait } from "../../src/serverArchive/restoreWait.js";
 import { buildMigratePause, movingPage, type MigratePause } from "../../src/serverArchive/migratePause.js";
@@ -143,7 +145,7 @@ const toHttp = async (p: Promise<{ status: number; body?: unknown }>) => {
   return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
 };
 
-async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody; denyRewrap?: boolean; rewrapCallback?: () => void } = {}) {
+async function world(over: { free?: () => number; disk?: number; sized?: number; scheduleActive?: () => boolean; migrate?: { pause: MigratePause }; keys?: ArchiveKeyCustody; denyRewrap?: boolean; rewrapCallback?: () => void | Promise<void> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "saved-backups-"));
   const clock = { t: Date.UTC(2026, 9, 14, 12) };
   const src = platformFor(srcBox, "s".repeat(40));
@@ -174,7 +176,7 @@ async function world(over: { free?: () => number; disk?: number; sized?: number;
       ...(over.migrate ? { migrate: over.migrate } : {}),
       ...(over.keys ? { keys: over.keys } : {}),
       ...v3(restoreAuth, SRC_SID),
-      exposure: { signAsBox: (m) => srcBox.signAsBox(m), authorizeRewrap: () => !over.denyRewrap, onRewrapped: (mig, id) => { over.rewrapCallback?.(); rewrapped.push(`${mig}:${id}`); } },
+      exposure: { signAsBox: (m) => srcBox.signAsBox(m), authorizeRewrap: () => !over.denyRewrap, onRewrapped: async (mig, id) => { await over.rewrapCallback?.(); rewrapped.push(`${mig}:${id}`); } },
       now: () => clock.t,
     });
   const svc = make();
@@ -564,6 +566,44 @@ describe("saved backups", () => {
     await writeFile(join(w.dir, "server-backups", id, "meta.json"), "invalid");
     await expect(w.svc.savedArchiveIds()).rejects.toThrow();
     expect((await call(w.svc, "GET", SAVED_PATH)).json().backups).toEqual([]);
+  });
+
+  it("refuses migration inventory when a directory replaces the archive data file", async () => {
+    const w = await world();
+    const id = await runNow(w);
+    const data = join(w.dir, "server-backups", id, SAVED_DATA_FILE);
+    await rm(data);
+    await mkdir(data);
+    await expect(w.svc.savedArchiveIds()).rejects.toThrow("saved backup inventory is invalid");
+  });
+
+  it("waits for the rewrap acknowledgement before deleting the same archive", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const w = await world({rewrapCallback: async () => {
+      entered.resolve();
+      await release.promise;
+    }});
+    const id = await runNow(w);
+    const ids = {accountId: ACCOUNT_ID, serverId: SRC_SID};
+    const file = parseBackupFileV3(String((await call(w.svc, "GET", `${SAVED_PATH}/${id}/backup-file`)).body));
+    const recipient = accountBackupRecipient(new Uint8Array(32).fill(0x52));
+    const wrap = rewrapAccountWrap({...ids, archiveId: id, file, oldUmk: UMK, newRecipient: {keyId: recipient.keyId, xwingPub: recipient.xwingPub}, issuedAt: w.clock.t});
+    const migrationId = "ee".repeat(16);
+    const rewrap = call(w.svc, "POST", `${SAVED_PATH}/${id}/rewrap`, {migrationId, wrap});
+    await entered.promise;
+    const deletion = call(w.svc, "DELETE", `${SAVED_PATH}/${id}`);
+    try {
+      expect(await Promise.race([deletion.then(() => "deleted"), delay(75, "waiting")])).toBe("waiting");
+      expect(await w.svc.savedArchiveIds()).toEqual([id]);
+    } finally {
+      release.resolve();
+      await Promise.all([rewrap, deletion]);
+    }
+    expect((await rewrap).status).toBe(200);
+    expect((await deletion).status).toBe(200);
+    expect(w.rewrapped).toEqual([`${migrationId}:${id}`]);
+    expect(await w.svc.savedArchiveIds()).toEqual([]);
   });
 
   it("holds a rewrap when the active migration has not authorized its recipient", async () => {

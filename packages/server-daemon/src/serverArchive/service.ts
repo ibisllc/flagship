@@ -1133,6 +1133,8 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       if (!opts.exposure?.authorizeRewrap || !await opts.exposure.authorizeRewrap(b.migrationId as string, id, wrap.recipientKeyId)) {
         return err(409, "the backup migration is not ready", { code: "migration-not-ready" });
       }
+      const currentMeta = (await store!.list()).find((x) => x.archiveId === id);
+      if (!currentMeta) return err(404, "that backup isn't on this server");
       let file;
       try {
         file = parseBackupFileV3(await readFile(backupPath, "utf8"));
@@ -1147,8 +1149,6 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       const dataPath = join(store!.entryDir(id), SAVED_DATA_FILE);
       if (!existing) await write(text, 0o600);
       const bundleSha256 = await bundleDigest(backupPath, bytes, dataPath);
-      const currentMeta = (await store!.list()).find((x) => x.archiveId === id);
-      if (!currentMeta) return err(404, "that backup isn't on this server");
       await store!.writeMeta({ ...currentMeta, backupBytes: bytes, bundleBytes: BACKUP_BUNDLE_HEADER_BYTES + bytes + currentMeta.bytes, bundleSha256, rewrappedAt: now() });
       links.delete(id);
       const statement = archiveRewrapStatement({ accountId: me.accountId, serverId: me.serverId, migrationId: b.migrationId as string, archiveId: id, newRecipientKeyId: wrap.recipientKeyId, wrapDigest: backupWrapDigest(wrap) });
