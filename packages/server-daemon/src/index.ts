@@ -6262,7 +6262,10 @@ async function wireRuntimeSurfaces(deps: {
             }
           },
           keyslotGen: async () => custodian.bootShareStatus().keyslotGen ?? 1,
-          archiveIds: async () => (await serverArchiveService?.savedArchiveIds()) ?? [],
+          archiveIds: async () => {
+            if (!serverArchiveService) throw new Error("saved backup inventory is unavailable");
+            return serverArchiveService.savedArchiveIds();
+          },
           onCompromise: async (at) => void (await serverArchiveService?.markCompromise(at)),
           log: (m) => console.log(m),
         });

@@ -166,8 +166,11 @@ export class UmkMigrationDriver {
     }
     const head = this.o.head();
     const gen = await this.o.keyslotGen();
+    if (!this.o.archiveIds) throw new UmkMigrationError("migration-failed", "saved backup inventory is unavailable");
+    const ids = await this.o.archiveIds();
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id))) throw new UmkMigrationError("migration-failed", "saved backup inventory is invalid");
     const archives: Record<string, "pending" | "rewrapped"> = {};
-    for (const id of (await this.o.archiveIds?.()) ?? []) archives[id] = "pending";
+    for (const id of ids) archives[id] = "pending";
     const record: UmkMigrationRecord = {
       v: 1,
       accountId: req.accountId,
@@ -197,7 +200,7 @@ export class UmkMigrationDriver {
   /** An admin device made saved backup `archiveId`'s account wrap again (the box signed its statement). */
   async archiveRewrapped(migrationId: string, archiveId: string): Promise<void> {
     const j = await this.read();
-    if (!j || j.record.migrationId !== migrationId) return;
+    if (!j || j.record.migrationId !== migrationId || !Object.hasOwn(j.record.archives, archiveId)) return;
     await this.write({ ...j, record: { ...j.record, archives: { ...j.record.archives, [archiveId]: "rewrapped" }, updatedAt: this.now() } });
   }
 

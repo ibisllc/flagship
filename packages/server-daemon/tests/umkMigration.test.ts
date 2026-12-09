@@ -74,6 +74,7 @@ function harness(over: Partial<UmkMigrationOptions> = {}) {
     },
     wrapsCommitted: async () => world.wrapsAcked,
     keyslotGen: async () => world.keydGen,
+    archiveIds: async () => [],
     randomKey: () => NEW_P,
     now: () => 5_000,
     ...over,
@@ -85,6 +86,21 @@ const start = (d: UmkMigrationDriver, compromise: boolean) =>
 const digest = (m: unknown) => createHash("sha256").update(canonicalJson(m)).digest("hex");
 
 describe("UMK migration on the box", () => {
+  it("holds migration when saved-backup inventory is missing or malformed", async () => {
+    for (const archiveIds of [undefined, async () => ["invalid"]]) {
+      const h = harness({archiveIds});
+      await expect(start(h.driver, true)).rejects.toThrow(/inventory/);
+      expect(await h.driver.read()).toBeNull();
+    }
+  });
+  it("never inserts an unknown archive into the migration checklist", async () => {
+    const id = "ab".repeat(16), h = harness({archiveIds: async () => [id]});
+    await start(h.driver, false);
+    await h.driver.archiveRewrapped(MIGRATION, "cd".repeat(16));
+    expect((await h.driver.read())?.record.archives).toEqual({[id]: "pending"});
+    await h.driver.archiveRewrapped(MIGRATION, id);
+    expect((await h.driver.read())?.record.archives).toEqual({[id]: "rewrapped"});
+  });
   it("waits for the committed state, then stages and verifies the new keyslot before any backup", async () => {
     const h = harness();
     await start(h.driver, true);
