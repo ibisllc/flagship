@@ -261,7 +261,7 @@ and uninstall handoff policy remain open. The latest two-box gym passed
 fleet 9/9 and one-list 4 checks; legacy invite withdrawal failed, leaving leader failover untested.
 Per-Vault keyd operations, native push profile-switch fixes and the protected issuer's
 storage/journal/replay controller are locally verified. Issuer result release now rechecks the
-independent journal prefix and deployment epoch/key; production binding and client witness remain open. Vault grant/key retirement and
+independent journal prefix and deployment epoch/key; production binding and client witness remain open. Archive rewrap is held pending verified migration-recipient binding and crash-safe recovery. Vault grant/key retirement and
 grant-bound writes, committed slot/operation permissions and atomic object intents have private
 prototype coverage. Final content admission/revocation ordering and SHA-256-bound S3 parts/completion
 are verified locally. Private create recovery, repeated cleanup and frozen finalization now have
