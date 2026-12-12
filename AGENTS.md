@@ -232,18 +232,14 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 
 ### Resume 0.5
 
-0.5 is in progress, with the latest implementation checkpoint published at **`origin/resume-0.5`**
-(updated 2026-12-08). When the owner says "resume 0.5" (or "continue 0.5", "release 0.5"), fetch origin
-and use `/private/tmp/flagship-05-codex` on `codex/release-05`, or create an isolated writable worktree
-at `origin/resume-0.5` with its own `node_modules`. Read `docs/runbooks/0.5-WORK-IN-FLIGHT.md` first,
-then `docs/runbooks/0.5-RESUME.md` and its current Q01 package plan. Update those existing records as
-implementation and verification land. A started test still needs a completed candidate-specific receipt.
+0.5 integration moves to the owner's laptop (2026-12-12). Fetch and branch from
+**`origin/resume-0.5`**. Start with [0.5 work in flight](docs/runbooks/0.5-WORK-IN-FLIGHT.md)
+for the bootstrap, credentials and Apple handoff, then use [the journal](docs/runbooks/0.5-RESUME.md)
+and the Q01 plan. Keep the checkpoint and receipts current as work lands.
 
-`origin/release/0.5` is the older official baseline, not the current implementation checkpoint. Preserve
-`/Users/harrywinner/flagship-0.5` and `mac/q01-p30b@6995407a1`, plus the original handoff worktree.
-The candidate is not live. Integrated checkpoint `f39a324cd` passed 21,751 tests (148 skipped),
-parity and localization. Deploy only from main after release gates and the owner-coordinated actions.
-
+`origin/release/0.5@ea57369ea` is the older official baseline. Preserve the Mac checkout at
+`mac/q01-p30b@6995407a1`. Use the Mac for Apple-specific builds, devices and signing. The candidate
+has not been deployed. Deploy only from main after release gates and owner-coordinated actions.
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
