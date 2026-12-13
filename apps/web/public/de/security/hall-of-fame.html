@@ -57,6 +57,11 @@
       <p class="muted">Forschende, die uns eine Sicherheitslücke gemeldet haben, mit den Commits, die sie geschlossen haben. Genannt in der Form, die sich jede meldende Person wünscht: Name, Handle oder anonym, auf Wunsch mit Link. Ohne Namensnennung aufgeführt, bis sie uns ihre Wahl mitgeteilt haben; wir veröffentlichen nie einen Namen, den wir nicht bekommen haben.</p>
   
       <div>
+      <h2>Die Browser-Passphrase akzeptierte offensichtlich erratbare Werte wie acht Einsen</h2>
+      <p class="hof-meta">Niedrig · gemeldet im Dezember 2026 · Fix mit Release 0.5 · Dank an: <a href="https://linkedin.com/in/avadhut-kulkarni-5a5b22404" rel="noopener noreferrer nofollow" target="_blank">Avadhut S. Kulkarni</a></p>
+      <p>Die installierbare Web-App bewahrt ihre Schlüssel im Browser auf, gesperrt durch eine Passphrase, die die Person selbst wählt – und die einzige Regel waren acht Zeichen. Wer eine Kopie der gespeicherten Daten dieses Browsers hatte, konnte Passphrasen wie <code>11111111</code> offline ausprobieren, und eine so kurze, einfache Passphrase fällt schnell.</p>
+      <p>Die Web-App und beide Telefon-Apps warnen jetzt, wenn eine Passphrase leicht zu erraten ist. Die Prüfung läuft auf dem Gerät, und nichts über die Passphrase wird irgendwohin gesendet. Es ist ein Hinweis, keine Regel: Wer seine Wahl behalten möchte, kann das. Außerdem versiegelt die Web-App ihren Schlüssel jetzt mit Argon2id, einer speicherharten Funktion, statt mit PBKDF2, und stellt bestehende Browser beim nächsten Entsperren um.</p>
+
       <h2>Die Freigabe der Browser-Fernbedienung nahm eine Sitzung an, bevor ihr 6-stelliger Code bestätigt war</h2>
       <p class="hof-meta">Niedrig · gemeldet und behoben im November 2026 · Fix <a href="https://github.com/ibisllc/flagship/commit/1b123ed0">1b123ed0</a> · Dank an: <a href="https://www.linkedin.com/in/atharva-lokhande-49396041b" rel="noopener noreferrer nofollow" target="_blank">Atharva Savji Lokhande</a></p>
       <p>Das QR-Relay gab den Platz des Telefons dem ersten Gerät, das sich verband, und die Fernbedienungsseite nahm die erste Freigabe an, die sie erhielt. Wer den QR-Link innerhalb seiner fünf Minuten hatte, konnte den wartenden Browser mit seinem eigenen Server verbinden. Das Konto der Person war nie erreichbar.</p>

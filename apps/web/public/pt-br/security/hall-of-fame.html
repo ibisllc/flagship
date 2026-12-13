@@ -57,6 +57,11 @@
       <p class="muted">Pesquisadores que nos relataram uma vulnerabilidade, com os commits que a corrigiram. Cada um recebe o crédito da forma que pedir: nome, apelido ou anônimo, com um link se quiser. Aparecem sem atribuição até nos dizerem sua preferência; nunca publicamos um nome que não recebemos.</p>
   
       <div>
+      <h2>A frase secreta do navegador aceitava valores obviamente adivinháveis, como oito números 1</h2>
+      <p class="hof-meta">Baixa · relatado em dezembro de 2026 · correção na versão 0.5 · crédito: <a href="https://linkedin.com/in/avadhut-kulkarni-5a5b22404" rel="noopener noreferrer nofollow" target="_blank">Avadhut S. Kulkarni</a></p>
+      <p>O app web instalável guarda suas chaves no navegador, protegidas por uma frase secreta que a pessoa escolhe, e a única regra era ter oito caracteres. Quem tivesse uma cópia dos dados armazenados desse navegador podia tentar offline frases como <code>11111111</code>, e uma frase tão curta e simples cai rápido.</p>
+      <p>O app web e os dois apps de celular agora avisam quando uma frase secreta é fácil de adivinhar. A verificação roda no dispositivo e nada sobre a frase é enviado a lugar nenhum. É um aviso, não uma regra: quem quiser manter a escolha pode. O app web também protege sua chave com Argon2id, uma função que exige muita memória, no lugar de PBKDF2, e converte os navegadores existentes no próximo desbloqueio.</p>
+
       <h2>A aprovação do controle remoto do navegador aceitava uma sessão antes de o código de 6 dígitos ser confirmado</h2>
       <p class="hof-meta">Baixa · relatada e corrigida em novembro de 2026 · correção <a href="https://github.com/ibisllc/flagship/commit/1b123ed0">1b123ed0</a> · crédito: <a href="https://www.linkedin.com/in/atharva-lokhande-49396041b" rel="noopener noreferrer nofollow" target="_blank">Atharva Savji Lokhande</a></p>
       <p>O relay do QR dava o lugar do telefone ao primeiro dispositivo que se conectasse, e a página do controle remoto aceitava a primeira aprovação que recebesse. Quem tivesse o link do QR dentro dos seus cinco minutos podia conectar o navegador em espera ao próprio servidor. A conta da pessoa nunca ficou ao alcance.</p>

@@ -1022,5 +1022,9 @@
   "s799cf94f74": "<1>20 $, einmalig.</1> Einen reservierten Namen zu sichern kostet 20 $ (jeder andere eigene Name 10 $), bezahlt per Karte, mit Gutscheinen oder mit einem Gutscheincode.",
   "sb079a5e83c": "<1>Nur beim Erstellen.</1> Der Name eines Kontos wird gewählt, wenn es erstellt wird. Wenn du schon ein Konto hast, erstelle ein neues mit diesem Namen.",
   "see1ad5c96d": "<1>Erstelle dein Konto in der Webapp</1> oder in der Flagship-App für iPhone, iPad oder Android.",
-  "s947c88635d": "Beim Erstellen deines Kontos kannst du jeden freien Namen nehmen, der nicht für den Inhaber einer <1>.com</1> reserviert ist, auch während des Zeitfensters. Wenn das Jahr endet, stehen reservierte Namen allen offen: Wer zuerst kommt, mahlt zuerst."
+  "s947c88635d": "Beim Erstellen deines Kontos kannst du jeden freien Namen nehmen, der nicht für den Inhaber einer <1>.com</1> reserviert ist, auch während des Zeitfensters. Wenn das Jahr endet, stehen reservierte Namen allen offen: Wer zuerst kommt, mahlt zuerst.",
+  "s019512e31f": "Die Browser-Passphrase akzeptierte offensichtlich erratbare Werte wie acht Einsen",
+  "s469de51a71": "Niedrig · gemeldet im Dezember 2026 · Fix mit Release 0.5 · Dank an: <1>Avadhut S. Kulkarni</1>",
+  "s64e57868ac": "Die installierbare Web-App bewahrt ihre Schlüssel im Browser auf, gesperrt durch eine Passphrase, die die Person selbst wählt – und die einzige Regel waren acht Zeichen. Wer eine Kopie der gespeicherten Daten dieses Browsers hatte, konnte Passphrasen wie <1>11111111</1> offline ausprobieren, und eine so kurze, einfache Passphrase fällt schnell.",
+  "se2e85e49e7": "Die Web-App und beide Telefon-Apps warnen jetzt, wenn eine Passphrase leicht zu erraten ist. Die Prüfung läuft auf dem Gerät, und nichts über die Passphrase wird irgendwohin gesendet. Es ist ein Hinweis, keine Regel: Wer seine Wahl behalten möchte, kann das. Außerdem versiegelt die Web-App ihren Schlüssel jetzt mit Argon2id, einer speicherharten Funktion, statt mit PBKDF2, und stellt bestehende Browser beim nächsten Entsperren um."
 }

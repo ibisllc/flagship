@@ -6870,6 +6870,41 @@
       "security/hall-of-fame.html"
     ]
   },
+  "s019512e31f": {
+    "en": "The browser passphrase accepted obviously guessable values such as eight 1s",
+    "kind": "text",
+    "ctx": "h2",
+    "pages": [
+      "security/hall-of-fame.html"
+    ]
+  },
+  "s469de51a71": {
+    "en": "Low · reported December 2026 · fix ships in release 0.5 · credit: <1>Avadhut S. Kulkarni</1>",
+    "kind": "text",
+    "ctx": "p",
+    "pages": [
+      "security/hall-of-fame.html"
+    ]
+  },
+  "s64e57868ac": {
+    "en": "The installable web app keeps its keys in the browser, locked by a passphrase the person chooses, and the only rule was eight characters. Someone who had copied that browser’s stored data could try passphrases like <1>11111111</1> offline, and a passphrase that short and simple falls quickly.",
+    "kind": "text",
+    "ctx": "p",
+    "verbatim": [
+      "11111111"
+    ],
+    "pages": [
+      "security/hall-of-fame.html"
+    ]
+  },
+  "se2e85e49e7": {
+    "en": "The web app and both phone apps now warn when a passphrase is easy to guess. The check runs on the device and nothing about the passphrase is sent anywhere. It is advice, not a rule: people who want to keep their choice can. The web app also seals its key with Argon2id, a memory-hard function, in place of PBKDF2, and moves existing browsers over the next time they unlock.",
+    "kind": "text",
+    "ctx": "p",
+    "pages": [
+      "security/hall-of-fame.html"
+    ]
+  },
   "s9262191c24": {
     "en": "The browser-remote approval accepted a session before its 6-digit code was confirmed",
     "kind": "text",

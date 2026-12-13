@@ -1022,5 +1022,9 @@
   "s799cf94f74": "<1>US$ 20, uma vez.</1> Reivindicar um nome reservado custa US$ 20 (qualquer outro nome seu custa US$ 10), pago com cartão, com vales ou com um código de vale.",
   "sb079a5e83c": "<1>Só no cadastro.</1> O nome de uma conta é escolhido quando ela é criada. Se você já tem uma conta, crie uma nova com esse nome.",
   "see1ad5c96d": "<1>Crie sua conta no webapp</1>, ou no app Flagship para iPhone, iPad ou Android.",
-  "s947c88635d": "Ao criar sua conta, você pode ficar com qualquer nome livre que não esteja reservado para quem tem um <1>.com</1>, inclusive durante o período. Quando o ano termina, os nomes reservados ficam abertos a todos, por ordem de chegada."
+  "s947c88635d": "Ao criar sua conta, você pode ficar com qualquer nome livre que não esteja reservado para quem tem um <1>.com</1>, inclusive durante o período. Quando o ano termina, os nomes reservados ficam abertos a todos, por ordem de chegada.",
+  "s019512e31f": "A frase secreta do navegador aceitava valores obviamente adivinháveis, como oito números 1",
+  "s469de51a71": "Baixa · relatado em dezembro de 2026 · correção na versão 0.5 · crédito: <1>Avadhut S. Kulkarni</1>",
+  "s64e57868ac": "O app web instalável guarda suas chaves no navegador, protegidas por uma frase secreta que a pessoa escolhe, e a única regra era ter oito caracteres. Quem tivesse uma cópia dos dados armazenados desse navegador podia tentar offline frases como <1>11111111</1>, e uma frase tão curta e simples cai rápido.",
+  "se2e85e49e7": "O app web e os dois apps de celular agora avisam quando uma frase secreta é fácil de adivinhar. A verificação roda no dispositivo e nada sobre a frase é enviado a lugar nenhum. É um aviso, não uma regra: quem quiser manter a escolha pode. O app web também protege sua chave com Argon2id, uma função que exige muita memória, no lugar de PBKDF2, e converte os navegadores existentes no próximo desbloqueio."
 }

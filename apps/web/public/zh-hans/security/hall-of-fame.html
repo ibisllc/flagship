@@ -57,6 +57,11 @@
       <p class="muted">向我们报告漏洞的研究人员，以及修复漏洞的提交。按每位报告者希望的方式致谢：真名、昵称或匿名，如有需要可附链接。在他们告诉我们偏好之前，条目不署名；我们从不公开未获提供的名字。</p>
   
       <div>
+      <h2>浏览器口令曾接受八个 1 这类明显可猜的值</h2>
+      <p class="hof-meta">低 · 2026 年 12 月报告 · 修复随 0.5 版本发布 · 致谢：<a href="https://linkedin.com/in/avadhut-kulkarni-5a5b22404" rel="noopener noreferrer nofollow" target="_blank">Avadhut S. Kulkarni</a></p>
+      <p>可安装的网页应用把密钥保存在浏览器中，并用用户自己选择的口令加锁，当时唯一的规则是至少八个字符。拿到该浏览器存储数据副本的人，可以离线尝试 <code>11111111</code> 这样的口令，而这么短又简单的口令很快就会被破解。</p>
+      <p>网页应用和两个手机应用现在会在口令容易被猜到时发出提醒。检查在设备上进行，关于口令的任何信息都不会发送到任何地方。这只是建议，不是规则：想保留自己选择的人可以保留。网页应用还改用占用大量内存的 Argon2id 取代 PBKDF2 来封存密钥，现有浏览器会在下次解锁时迁移。</p>
+
       <h2>浏览器远程的批准在 6 位代码确认之前就接受了会话</h2>
       <p class="hof-meta">低 · 2026 年 11 月报告并修复 · 修复 <a href="https://github.com/ibisllc/flagship/commit/1b123ed0">1b123ed0</a> · 致谢：<a href="https://www.linkedin.com/in/atharva-lokhande-49396041b" rel="noopener noreferrer nofollow" target="_blank">Atharva Savji Lokhande</a></p>
       <p>二维码中继把手机的位置交给最先连接的设备，远程页面则接受它收到的第一个批准。在五分钟有效期内拿到二维码链接的人，可以让等待中的浏览器连接到自己的服务器。此人的账户始终无法被触及。</p>

@@ -1022,5 +1022,9 @@
   "s799cf94f74": "<1>20 $, une fois.</1> Réclamer un nom réservé coûte 20 $ (tout autre nom de votre choix coûte 10 $), payé par carte, avec des bons ou avec un code de bon.",
   "sb079a5e83c": "<1>Seulement à l’inscription.</1> Le nom d’un compte se choisit à sa création. Si vous avez déjà un compte, créez-en un nouveau avec ce nom.",
   "see1ad5c96d": "<1>Créez votre compte dans la webapp</1>, ou dans l’app Flagship pour iPhone, iPad ou Android.",
-  "s947c88635d": "En créant votre compte, vous pouvez prendre tout nom libre qui n’est pas réservé au détenteur d’un <1>.com</1>, y compris pendant la période. À la fin de l’année, les noms réservés s’ouvrent à tous : premier arrivé, premier servi."
+  "s947c88635d": "En créant votre compte, vous pouvez prendre tout nom libre qui n’est pas réservé au détenteur d’un <1>.com</1>, y compris pendant la période. À la fin de l’année, les noms réservés s’ouvrent à tous : premier arrivé, premier servi.",
+  "s019512e31f": "La phrase secrète du navigateur acceptait des valeurs manifestement devinables, comme huit « 1 »",
+  "s469de51a71": "Faible · signalé en décembre 2026 · correctif avec la version 0.5 · crédit : <1>Avadhut S. Kulkarni</1>",
+  "s64e57868ac": "L'application web installable conserve ses clés dans le navigateur, verrouillées par une phrase secrète que la personne choisit, et la seule règle était huit caractères. Quiconque avait copié les données stockées de ce navigateur pouvait essayer hors ligne des phrases comme <1>11111111</1>, et une phrase aussi courte et simple tombe vite.",
+  "se2e85e49e7": "L'application web et les deux applications mobiles avertissent désormais lorsqu'une phrase secrète est facile à deviner. La vérification s'effectue sur l'appareil et rien sur la phrase n'est envoyé nulle part. C'est un conseil, pas une règle : celles et ceux qui veulent garder leur choix le peuvent. L'application web scelle aussi sa clé avec Argon2id, une fonction gourmande en mémoire, à la place de PBKDF2, et fait passer les navigateurs existants au prochain déverrouillage."
 }

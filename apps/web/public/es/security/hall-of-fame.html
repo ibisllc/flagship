@@ -57,6 +57,11 @@
       <p class="muted">Investigadores que nos informaron de una vulnerabilidad, con los commits que la cerraron. Se les reconoce de la forma que cada uno pida: nombre, alias o anónimo, con un enlace si lo desean. Aparecen sin atribución hasta que nos indiquen su preferencia; nunca publicamos un nombre que no nos hayan dado.</p>
   
       <div>
+      <h2>La frase de contraseña del navegador aceptaba valores evidentemente adivinables, como ocho unos</h2>
+      <p class="hof-meta">Baja · notificado en diciembre de 2026 · la corrección llega con la versión 0.5 · crédito: <a href="https://linkedin.com/in/avadhut-kulkarni-5a5b22404" rel="noopener noreferrer nofollow" target="_blank">Avadhut S. Kulkarni</a></p>
+      <p>La aplicación web instalable guarda sus claves en el navegador, protegidas por una frase de contraseña que elige la persona, y la única regla eran ocho caracteres. Quien tuviera una copia de los datos guardados de ese navegador podía probar sin conexión frases como <code>11111111</code>, y una frase tan corta y sencilla cae enseguida.</p>
+      <p>La aplicación web y las dos aplicaciones móviles ahora avisan cuando una frase de contraseña es fácil de adivinar. La comprobación se hace en el dispositivo y no se envía nada sobre la frase a ningún sitio. Es un consejo, no una norma: quien quiera conservar su elección puede hacerlo. Además, la aplicación web ahora protege su clave con Argon2id, una función que exige mucha memoria, en lugar de PBKDF2, y pasa los navegadores existentes la próxima vez que se desbloqueen.</p>
+
       <h2>La aprobación del control remoto del navegador aceptaba una sesión antes de confirmar su código de 6 dígitos</h2>
       <p class="hof-meta">Baja · reportada y corregida en noviembre de 2026 · corrección <a href="https://github.com/ibisllc/flagship/commit/1b123ed0">1b123ed0</a> · crédito: <a href="https://www.linkedin.com/in/atharva-lokhande-49396041b" rel="noopener noreferrer nofollow" target="_blank">Atharva Savji Lokhande</a></p>
       <p>El relé del QR daba el lugar del teléfono al primer dispositivo que se conectaba, y la página del control remoto aceptaba la primera aprobación que recibía. Quien tuviera el enlace del QR dentro de sus cinco minutos podía conectar el navegador en espera a su propio servidor. La cuenta de la persona nunca quedó a su alcance.</p>

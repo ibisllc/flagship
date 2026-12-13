@@ -71,6 +71,28 @@
       </p>
   
       <div>
+      <h2>The browser passphrase accepted obviously guessable values such as eight 1s</h2>
+      <p class="hof-meta">
+        Low &middot; reported December 2026 &middot; fix ships in release 0.5
+        &middot; credit:
+        <a href="https://linkedin.com/in/avadhut-kulkarni-5a5b22404" rel="noopener noreferrer nofollow" target="_blank">Avadhut S. Kulkarni</a>
+      </p>
+      <p>
+        The installable web app keeps its keys in the browser, locked by a
+        passphrase the person chooses, and the only rule was eight characters.
+        Someone who had copied that browser&rsquo;s stored data could try
+        passphrases like <code>11111111</code> offline, and a passphrase that
+        short and simple falls quickly.
+      </p>
+      <p>
+        The web app and both phone apps now warn when a passphrase is easy to
+        guess. The check runs on the device and nothing about the passphrase
+        is sent anywhere. It is advice, not a rule: people who want to keep
+        their choice can. The web app also seals its key with Argon2id, a
+        memory-hard function, in place of PBKDF2, and moves existing browsers
+        over the next time they unlock.
+      </p>
+
       <h2>The browser-remote approval accepted a session before its 6-digit code was confirmed</h2>
       <p class="hof-meta">
         Low &middot; reported and fixed November 2026 &middot; fix

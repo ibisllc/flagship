@@ -1022,5 +1022,9 @@
   "s799cf94f74": "<1>$20, una vez.</1> Reclamar un nombre reservado cuesta $20 (cualquier otro nombre propio cuesta $10); se paga con tarjeta, con vales o con un código de vale.",
   "sb079a5e83c": "<1>Solo al registrarte.</1> El nombre de una cuenta se elige al crearla. Si ya tienes una cuenta, crea una nueva con ese nombre.",
   "see1ad5c96d": "<1>Crea tu cuenta en la webapp</1>, o en la app de Flagship para iPhone, iPad o Android.",
-  "s947c88635d": "Al crear tu cuenta, puedes tomar cualquier nombre libre que no esté reservado para quien tiene un <1>.com</1>, también durante el periodo de prioridad. Cuando termina el año, los nombres reservados quedan abiertos a todos: el primero que llega se lo queda."
+  "s947c88635d": "Al crear tu cuenta, puedes tomar cualquier nombre libre que no esté reservado para quien tiene un <1>.com</1>, también durante el periodo de prioridad. Cuando termina el año, los nombres reservados quedan abiertos a todos: el primero que llega se lo queda.",
+  "s019512e31f": "La frase de contraseña del navegador aceptaba valores evidentemente adivinables, como ocho unos",
+  "s469de51a71": "Baja · notificado en diciembre de 2026 · la corrección llega con la versión 0.5 · crédito: <1>Avadhut S. Kulkarni</1>",
+  "s64e57868ac": "La aplicación web instalable guarda sus claves en el navegador, protegidas por una frase de contraseña que elige la persona, y la única regla eran ocho caracteres. Quien tuviera una copia de los datos guardados de ese navegador podía probar sin conexión frases como <1>11111111</1>, y una frase tan corta y sencilla cae enseguida.",
+  "se2e85e49e7": "La aplicación web y las dos aplicaciones móviles ahora avisan cuando una frase de contraseña es fácil de adivinar. La comprobación se hace en el dispositivo y no se envía nada sobre la frase a ningún sitio. Es un consejo, no una norma: quien quiera conservar su elección puede hacerlo. Además, la aplicación web ahora protege su clave con Argon2id, una función que exige mucha memoria, en lugar de PBKDF2, y pasa los navegadores existentes la próxima vez que se desbloqueen."
 }
