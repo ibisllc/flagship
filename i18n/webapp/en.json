@@ -18632,5 +18632,21 @@
   "One passkey confirmation signs all of this. The webapp receives only the public results.": {
     "en": "One passkey confirmation signs all of this. The webapp receives only the public results.",
     "ctx": "recovery/recovery.js"
+  },
+  "This passphrase is easy to guess": {
+    "en": "This passphrase is easy to guess",
+    "ctx": "webapp/lib/localPassphrase.js"
+  },
+  "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": {
+    "en": "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.",
+    "ctx": "webapp/lib/localPassphrase.js"
+  },
+  "Use it anyway": {
+    "en": "Use it anyway",
+    "ctx": "webapp/lib/localPassphrase.js"
+  },
+  "Choose another": {
+    "en": "Choose another",
+    "ctx": "webapp/lib/localPassphrase.js"
   }
 }

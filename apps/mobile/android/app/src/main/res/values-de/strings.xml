@@ -4890,4 +4890,5 @@
     <string name="unlock_v3_share_stale">Der Startschlüssel dieses Servers hat sich geändert. Warte einen Moment und versuche es erneut.</string>
     <string name="unlock_v3_no_start_key">Dieser Server hat seinen Startschlüssel noch nicht veröffentlicht.</string>
     <string name="unlock_v3_wrong_server">Das ist keiner deiner Server.</string>
+    <string name="passphrase_easy_to_guess">Diese Passphrase ist leicht zu erraten. Du kannst sie trotzdem verwenden, aber ein paar zufällige Wörter sind sicherer. Diese Prüfung lief nur auf diesem Gerät.</string>
 </resources>

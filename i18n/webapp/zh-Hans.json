@@ -4584,5 +4584,9 @@
   "It asks your phone to approve each start-up.": "每次启动都会请求你的手机批准。",
   "It starts on its own when it restarts.": "重启时会自动启动。",
   "Registers its name and its routing key.": "注册其名称和路由密钥。",
-  "One passkey confirmation signs all of this. The webapp receives only the public results.": "一次通行密钥确认即可签署以上全部内容。网页应用只会收到公开结果。"
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "一次通行密钥确认即可签署以上全部内容。网页应用只会收到公开结果。",
+  "This passphrase is easy to guess": "这个口令很容易被猜到",
+  "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "任何拿到此浏览器数据副本的人都可能很快试出它。随机的几个词要安全得多。此检查仅在这台设备上进行。",
+  "Use it anyway": "仍然使用",
+  "Choose another": "换一个"
 }

@@ -4557,5 +4557,6 @@
   "This isn't one of your servers.": "Este no es uno de tus servidores.",
   "This server's start-up key changed. Wait a moment and try again.": "La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo.",
   "This server hasn't published its start-up key yet.": "Este servidor aún no ha publicado su clave de arranque.",
-  "Approve this start-up from the server's page. It uses this phone's own key.": "Aprueba este arranque desde la página del servidor. Usa la clave propia de este teléfono."
+  "Approve this start-up from the server's page. It uses this phone's own key.": "Aprueba este arranque desde la página del servidor. Usa la clave propia de este teléfono.",
+  "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "Esta frase de contraseña es fácil de adivinar. Aun así puedes usarla, pero unas cuantas palabras al azar son más seguras. Esta comprobación se hizo solo en este dispositivo."
 }

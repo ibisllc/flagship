@@ -4889,4 +4889,5 @@
     <string name="unlock_v3_share_stale">该服务器的启动密钥已更改。请稍候再试。</string>
     <string name="unlock_v3_no_start_key">该服务器尚未发布其启动密钥。</string>
     <string name="unlock_v3_wrong_server">这不是你的服务器。</string>
+    <string name="passphrase_easy_to_guess">这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。</string>
 </resources>

@@ -4887,5 +4887,6 @@
   "update_release_not_listed": "Este servidor não listou essa versão. Atualize a lista de versões e tente de novo.",
   "unlock_v3_share_stale": "A chave de inicialização deste servidor mudou. Aguarde um momento e tente novamente.",
   "unlock_v3_no_start_key": "Este servidor ainda não publicou sua chave de inicialização.",
-  "unlock_v3_wrong_server": "Este não é um dos seus servidores."
+  "unlock_v3_wrong_server": "Este não é um dos seus servidores.",
+  "passphrase_easy_to_guess": "Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo."
 }

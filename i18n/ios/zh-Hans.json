@@ -4555,5 +4555,6 @@
   "This isn't one of your servers.": "这不是你的服务器。",
   "This server's start-up key changed. Wait a moment and try again.": "该服务器的启动密钥已更改。请稍候再试。",
   "This server hasn't published its start-up key yet.": "该服务器尚未发布其启动密钥。",
-  "Approve this start-up from the server's page. It uses this phone's own key.": "请在服务器页面批准此次启动。它使用这部手机自己的密钥。"
+  "Approve this start-up from the server's page. It uses this phone's own key.": "请在服务器页面批准此次启动。它使用这部手机自己的密钥。",
+  "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。"
 }

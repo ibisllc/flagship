@@ -102,14 +102,12 @@ export async function runResetAccountKeys({ progress = () => {} } = {}) {
   if (!confirmed) return { done: false };
 
   // The new account key is kept in this browser under a new passphrase.
-  const { inlinePrompt } = await import("./modal.js");
-  const newLocalPass = await inlinePrompt({
+  const { inlinePrompt, inlineConfirm } = await import("./modal.js");
+  const { askLocalPassphrase } = await import("./localPassphrase.js");
+  const newLocalPass = await askLocalPassphrase(inlinePrompt, inlineConfirm, {
     title: tr("Set a new browser passphrase"),
     message: tr("After the reset, this browser will unlock with a new passphrase. Use 8+ characters."),
     placeholder: tr("New browser passphrase"),
-    type: "password",
-    okLabel: tr("Continue"),
-    validate: (v) => (v && v.length >= 8 ? null : tr("Use at least 8 characters")),
   });
   if (!newLocalPass) return { done: false };
 

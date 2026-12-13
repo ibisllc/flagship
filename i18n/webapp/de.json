@@ -4584,5 +4584,9 @@
   "It asks your phone to approve each start-up.": "Es bittet dein Telefon, jeden Start zu genehmigen.",
   "It starts on its own when it restarts.": "Es startet von selbst, wenn es neu startet.",
   "Registers its name and its routing key.": "Registriert seinen Namen und seinen Routing-Schlüssel.",
-  "One passkey confirmation signs all of this. The webapp receives only the public results.": "Eine einzige Bestätigung mit deinem Passkey signiert all das. Die Web-App erhält nur die öffentlichen Ergebnisse."
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "Eine einzige Bestätigung mit deinem Passkey signiert all das. Die Web-App erhält nur die öffentlichen Ergebnisse.",
+  "This passphrase is easy to guess": "Diese Passphrase ist leicht zu erraten",
+  "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "Wer eine Kopie der Daten dieses Browsers erhält, könnte sie schnell ausprobieren. Ein paar zufällige Wörter sind viel sicherer. Diese Prüfung lief nur auf diesem Gerät.",
+  "Use it anyway": "Trotzdem verwenden",
+  "Choose another": "Andere wählen"
 }

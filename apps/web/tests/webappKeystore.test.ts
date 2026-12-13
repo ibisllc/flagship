@@ -60,7 +60,7 @@ describe("webapp keystore — pure crypto interop with @flagship/protocol", () =
     );
   });
 
-  it("wrap → unwrap returns the original UMK seed (PBKDF2 + AES-GCM)", async () => {
+  it("wrap → unwrap returns the original UMK seed (Argon2id + AES-GCM)", async () => {
     const k = await loadKeystore();
     const seed = new Uint8Array(32).fill(0x42);
     const wrapped = await k._internal.wrapUmk("correct-horse-battery-staple", seed);
@@ -73,6 +73,73 @@ describe("webapp keystore — pure crypto interop with @flagship/protocol", () =
     const seed = new Uint8Array(32).fill(0x42);
     const wrapped = await k._internal.wrapUmk("right-pass", seed);
     await expect(k._internal.unwrapUmk("wrong-pass", wrapped)).rejects.toBeDefined();
+  });
+
+  it("new wraps are Argon2id (version 2) and open with the passphrase only", async () => {
+    const k = await loadKeystore();
+    const seed = new Uint8Array(32).fill(5);
+    const wrapped = await k._internal.wrapUmk("correct-horse-battery-staple", seed);
+    expect(wrapped.version).toBe(2);
+    expect(wrapped.kdf.algo).toBe("argon2id");
+    expect(wrapped.kdf.m).toBeGreaterThanOrEqual(32_768);
+    expect(Array.from(await k._internal.unwrapUmk("correct-horse-battery-staple", wrapped))).toEqual(Array.from(seed));
+    await expect(k._internal.unwrapUmk("wrong-pass-123", wrapped)).rejects.toBeDefined();
+  });
+
+  it("a pre-0.5 PBKDF2 record (version 1) still opens", async () => {
+    const k = await loadKeystore();
+    const seed = new Uint8Array(32).fill(9);
+    const legacy = await k._internal.wrapUmkPbkdf2("old-record-pass", seed);
+    expect(legacy.version).toBe(1);
+    expect(Array.from(await k._internal.unwrapUmk("old-record-pass", legacy))).toEqual(Array.from(seed));
+  });
+
+  it("refuses a record whose Argon2id parameters are out of range", async () => {
+    const k = await loadKeystore();
+    const wrapped = await k._internal.wrapUmk("some-passphrase", new Uint8Array(32));
+    for (const kdf of [{ ...wrapped.kdf, m: 4_000_000 }, { ...wrapped.kdf, t: 0 }, { ...wrapped.kdf, algo: "pbkdf2" }, undefined]) {
+      await expect(k._internal.unwrapUmk("some-passphrase", { ...wrapped, kdf })).rejects.toThrow(/parameters/);
+    }
+  });
+
+  it("unlocking a pre-0.5 PBKDF2 record moves it to Argon2id and it still unlocks", async () => {
+    const stores = new Map<string, unknown>();
+    const fakeDb = {
+      objectStoreNames: { contains: () => false },
+      createObjectStore: () => ({}),
+      transaction: () => {
+        const tx: any = { oncomplete: null, onerror: null };
+        tx.objectStore = () => ({
+          get: (key: string) => {
+            const r: any = {};
+            queueMicrotask(() => { r.result = stores.get(key); r.onsuccess?.(); });
+            return r;
+          },
+          put: (value: unknown, key: string) => { stores.set(key, value); queueMicrotask(() => tx.oncomplete?.()); },
+          delete: (key: string) => { stores.delete(key); queueMicrotask(() => tx.oncomplete?.()); },
+        });
+        return tx;
+      },
+    };
+    (globalThis as any).indexedDB = {
+      open: () => {
+        const r: any = { result: fakeDb };
+        queueMicrotask(() => { r.onupgradeneeded?.(); r.onsuccess?.(); });
+        return r;
+      },
+    };
+    try {
+      const k = await loadKeystore();
+      const seed = new Uint8Array(32).fill(3);
+      const recordKey = k.wrappedUmkRecordKey();
+      stores.set(recordKey, await k._internal.wrapUmkPbkdf2("old-record-pass", seed));
+      const umk = await k.unlockUmk("old-record-pass");
+      expect(Array.from(umk)).toEqual(Array.from(seed));
+      expect((stores.get(recordKey) as { version: number }).version).toBe(2);
+      expect(Array.from(await k.unlockUmk("old-record-pass"))).toEqual(Array.from(seed));
+    } finally {
+      delete (globalThis as any).indexedDB;
+    }
   });
 
   it("PBKDF2 iteration count is at least 600k (defense against offline brute force)", async () => {

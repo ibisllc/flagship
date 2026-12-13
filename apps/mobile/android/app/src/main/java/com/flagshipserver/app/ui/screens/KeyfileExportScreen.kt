@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.flagshipserver.app.core.LocalAppState
+import com.flagshipserver.app.ui.components.PassphraseStrengthNote
 import com.flagshipserver.app.ui.components.FSCard
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.FSPrimaryButton
@@ -142,6 +143,7 @@ fun KeyfileExportScreen(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.semantics { contentDescription = "keyfile-export-passphrase" },
                 )
+                PassphraseStrengthNote(passphrase)
                 FSField(
                     value = confirm,
                     onValueChange = vm::setConfirmPassphrase,

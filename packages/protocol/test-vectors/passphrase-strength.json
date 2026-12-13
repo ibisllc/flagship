@@ -1,0 +1,168 @@
+{
+  "_comment": "flagship/passphrase-strength/v1: advice only, never a gate. Runs on the device; the passphrase never leaves it. Reason codes are not user text. TS: apps/web/public/webapp/lib/passphraseStrength.js; Swift: PassphraseStrength; Kotlin: PassphraseStrength.",
+  "cases": [
+    {
+      "passphrase": "11111111",
+      "weak": true,
+      "reasons": [
+        "repeated"
+      ]
+    },
+    {
+      "passphrase": "12345678",
+      "weak": true,
+      "reasons": [
+        "sequence",
+        "keyboard"
+      ]
+    },
+    {
+      "passphrase": "87654321",
+      "weak": true,
+      "reasons": [
+        "sequence",
+        "keyboard"
+      ]
+    },
+    {
+      "passphrase": "abcdefgh",
+      "weak": true,
+      "reasons": [
+        "sequence",
+        "common"
+      ]
+    },
+    {
+      "passphrase": "qwertyui",
+      "weak": true,
+      "reasons": [
+        "keyboard"
+      ]
+    },
+    {
+      "passphrase": "password",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "Password1",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "P@ssw0rd123!",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "abababab",
+      "weak": true,
+      "reasons": [
+        "repeated",
+        "sequence"
+      ]
+    },
+    {
+      "passphrase": "elephant",
+      "weak": true,
+      "reasons": [
+        "short-and-simple"
+      ]
+    },
+    {
+      "passphrase": "flagship2026",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "19841984",
+      "weak": true,
+      "reasons": [
+        "repeated"
+      ]
+    },
+    {
+      "passphrase": "aaaaaaaabbbb",
+      "weak": true,
+      "reasons": [
+        "few-characters"
+      ]
+    },
+    {
+      "passphrase": "hello-hello",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "correct horse battery staple",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "k3#Zq9!vLm2x",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "MyDog Rex 2019",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "jdhf8s7dhf",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "Tr0ub4dor&3",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "1qaz2wsx",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "zxcvbnm,./",
+      "weak": false,
+      "reasons": []
+    },
+    {
+      "passphrase": "00000000",
+      "weak": true,
+      "reasons": [
+        "repeated"
+      ]
+    },
+    {
+      "passphrase": "letmein!!",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "summer2024",
+      "weak": true,
+      "reasons": [
+        "common"
+      ]
+    },
+    {
+      "passphrase": "blue-tractor-moon-47",
+      "weak": false,
+      "reasons": []
+    }
+  ]
+}

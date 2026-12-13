@@ -44,6 +44,7 @@ import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.keystore.KeystoreIrkAccess
 import com.flagshipserver.app.keystore.PasskeyCeremonyAdapter
 import com.flagshipserver.app.keystore.PasskeyRecoveryManager
+import com.flagshipserver.app.ui.components.PassphraseStrengthNote
 import com.flagshipserver.app.ui.components.AlertDialog
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.TextButton
@@ -152,6 +153,7 @@ fun RecoveryUpdateDialog(
                     enabled = !working,
                     modifier = Modifier.testTag("recovery-update-passphrase"),
                 )
+                PassphraseStrengthNote(passphrase)
                 FSField(
                     value = confirm,
                     onValueChange = { confirm = it; error = null },

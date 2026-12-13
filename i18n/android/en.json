@@ -20040,5 +20040,9 @@
   "unlock_v3_wrong_server": {
     "en": "This isn't one of your servers.",
     "ctx": "Q01 P20 unlock v3 (from the webapp wording)"
+  },
+  "passphrase_easy_to_guess": {
+    "en": "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.",
+    "ctx": "PassphraseStrengthNote (ui/components)"
   }
 }

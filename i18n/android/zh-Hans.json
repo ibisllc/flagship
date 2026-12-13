@@ -4886,5 +4886,6 @@
   "update_release_not_listed": "此服务器未列出该版本。请更新版本列表后重试。",
   "unlock_v3_share_stale": "该服务器的启动密钥已更改。请稍候再试。",
   "unlock_v3_no_start_key": "该服务器尚未发布其启动密钥。",
-  "unlock_v3_wrong_server": "这不是你的服务器。"
+  "unlock_v3_wrong_server": "这不是你的服务器。",
+  "passphrase_easy_to_guess": "这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。"
 }

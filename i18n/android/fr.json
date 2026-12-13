@@ -4887,5 +4887,6 @@
   "update_release_not_listed": "Ce serveur n’a pas listé cette version. Mets à jour la liste des versions et réessaie.",
   "unlock_v3_share_stale": "La clé de démarrage de ce serveur a changé. Patientez un instant et réessayez.",
   "unlock_v3_no_start_key": "Ce serveur n’a pas encore publié sa clé de démarrage.",
-  "unlock_v3_wrong_server": "Ce n’est pas l’un de vos serveurs."
+  "unlock_v3_wrong_server": "Ce n’est pas l’un de vos serveurs.",
+  "passphrase_easy_to_guess": "Cette phrase secrète est facile à deviner. Vous pouvez quand même l'utiliser, mais quelques mots au hasard sont plus sûrs. Cette vérification a eu lieu uniquement sur cet appareil."
 }

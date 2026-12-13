@@ -54,6 +54,7 @@ import com.flagshipserver.app.core.LocalScreensClient
 import com.flagshipserver.app.core.LocalToastCenter
 import com.flagshipserver.app.core.NetworkErrorHumanizer
 import com.flagshipserver.app.keystore.CloudRecoveryEnrollment
+import com.flagshipserver.app.ui.components.PassphraseStrengthNote
 import com.flagshipserver.app.ui.components.FSCard
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.FSGroup
@@ -332,6 +333,7 @@ private fun SetupCard(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.semantics { testTag = "recovery-passphrase" },
             )
+            PassphraseStrengthNote(passphrase)
             FSField(
                 value = passphraseConfirm,
                 onValueChange = onPassphraseConfirm,

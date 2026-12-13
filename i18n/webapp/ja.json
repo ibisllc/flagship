@@ -4584,5 +4584,9 @@
   "It asks your phone to approve each start-up.": "起動のたびに、スマートフォンに承認を求めます。",
   "It starts on its own when it restarts.": "再起動時に自動で起動します。",
   "Registers its name and its routing key.": "名前とルーティングキーを登録します。",
-  "One passkey confirmation signs all of this. The webapp receives only the public results.": "パスキーでの1回の確認で、これらすべてに署名します。Webアプリは公開された結果だけを受け取ります。"
+  "One passkey confirmation signs all of this. The webapp receives only the public results.": "パスキーでの1回の確認で、これらすべてに署名します。Webアプリは公開された結果だけを受け取ります。",
+  "This passphrase is easy to guess": "このパスフレーズは推測されやすいです",
+  "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "このブラウザーのデータのコピーを入手した人は、すぐに試せてしまいます。ランダムな数語の組み合わせのほうがはるかに安全です。この確認はこの端末の中だけで行われました。",
+  "Use it anyway": "このまま使う",
+  "Choose another": "別のものを選ぶ"
 }

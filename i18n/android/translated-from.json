@@ -4800,5 +4800,6 @@
   "update_release_not_listed": "96a51ad5976b",
   "unlock_v3_share_stale": "524649f5b786",
   "unlock_v3_no_start_key": "c63429784541",
-  "unlock_v3_wrong_server": "0c3dc211fad6"
+  "unlock_v3_wrong_server": "0c3dc211fad6",
+  "passphrase_easy_to_guess": "0f2193660778"
 }

@@ -4890,4 +4890,5 @@
     <string name="unlock_v3_share_stale">La clave de arranque de este servidor cambió. Espera un momento e inténtalo de nuevo.</string>
     <string name="unlock_v3_no_start_key">Este servidor aún no ha publicado su clave de arranque.</string>
     <string name="unlock_v3_wrong_server">Este no es uno de tus servidores.</string>
+    <string name="passphrase_easy_to_guess">Esta frase de contraseña es fácil de adivinar. Aun así puedes usarla, pero unas cuantas palabras al azar son más seguras. Esta comprobación se hizo solo en este dispositivo.</string>
 </resources>

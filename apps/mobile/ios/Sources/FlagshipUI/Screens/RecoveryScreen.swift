@@ -80,6 +80,7 @@ public struct RecoveryScreen: View {
                                 .textInputAutocapitalization(.never)
                                 .fsInputBox()
                                 .accessibilityIdentifier("recovery-enroll-passphrase")
+                            PassphraseStrengthNote(passphrase: enrollPassphrase)
                             SecureField("Re-enter passphrase", text: $enrollPassphrase2)
                                 .textContentType(.newPassword)
                                 .autocorrectionDisabled(true)

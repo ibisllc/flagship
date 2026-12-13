@@ -4555,5 +4555,6 @@
   "This isn't one of your servers.": "これはあなたのサーバーではありません。",
   "This server's start-up key changed. Wait a moment and try again.": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。",
   "This server hasn't published its start-up key yet.": "このサーバーはまだ起動キーを公開していません。",
-  "Approve this start-up from the server's page. It uses this phone's own key.": "この起動はサーバーのページから承認してください。このスマートフォン自身のキーを使います。"
+  "Approve this start-up from the server's page. It uses this phone's own key.": "この起動はサーバーのページから承認してください。このスマートフォン自身のキーを使います。",
+  "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "このパスフレーズは推測されやすいです。そのまま使うこともできますが、ランダムな数語の組み合わせのほうが安全です。この確認はこの端末の中だけで行われました。"
 }

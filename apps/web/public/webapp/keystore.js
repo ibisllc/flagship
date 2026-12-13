@@ -27,6 +27,7 @@ import * as profilesStore from "./lib/profilesStore.js";
 import { verifyEd25519 } from "./lib/edKey.js";
 
 import { tr } from "./lib/i18n.js";
+import { argon2idAsync } from "./vendor/noble-hashes/argon2.js";
 const DB_NAME = "flagship-webapp";
 const DB_STORE = "keystore";
 const RECORD_KEY = "wrappedUmk";
@@ -61,6 +62,11 @@ export const DEFAULT_PROFILE_ID = "__default__";
 // per session and we want to make a brute-force on the IndexedDB blob expensive.
 const PBKDF2_ITERS = 600_000;
 const PBKDF2_SALT_BYTES = 16;
+// The passphrase wrap is Argon2id (memory-hard, so a stolen copy of this browser's data cannot be guessed at
+// on GPUs the way PBKDF2 can). Records written before 0.5 are PBKDF2 (version 1); they are read as before and
+// moved to Argon2id the next time the passphrase unlocks them. m is in KiB.
+const WRAP_ARGON2 = { m: 32_768, t: 3, p: 1 };
+const WRAP_ARGON2_LIMITS = { mMin: 8_192, mMax: 262_144, tMin: 1, tMax: 10, pMin: 1, pMax: 4 };
 const AES_NONCE_BYTES = 12;
 
 /* ---------- IndexedDB helpers ---------- */
@@ -234,7 +240,38 @@ async function deriveKek(passphrase, salt) {
   );
 }
 
+function validWrapArgon2(k) {
+  const L = WRAP_ARGON2_LIMITS;
+  return !!k && k.algo === "argon2id"
+    && Number.isInteger(k.m) && k.m >= L.mMin && k.m <= L.mMax
+    && Number.isInteger(k.t) && k.t >= L.tMin && k.t <= L.tMax
+    && Number.isInteger(k.p) && k.p >= L.pMin && k.p <= L.pMax;
+}
+
+async function deriveKekArgon2(passphrase, salt, kdf) {
+  const raw = await argon2idAsync(new TextEncoder().encode(passphrase), salt, { m: kdf.m, t: kdf.t, p: kdf.p, dkLen: 32 });
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
 async function wrapUmk(passphrase, umkSeed) {
+  const salt = randomBytes(PBKDF2_SALT_BYTES);
+  const nonce = randomBytes(AES_NONCE_BYTES);
+  const kdf = { algo: "argon2id", ...WRAP_ARGON2 };
+  const kek = await deriveKekArgon2(passphrase, salt, kdf);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, kek, umkSeed),
+  );
+  return {
+    version: 2,
+    kdf,
+    salt: bytesToHex(salt),
+    nonce: bytesToHex(nonce),
+    ciphertext: bytesToHex(ciphertext),
+  };
+}
+
+/** The pre-0.5 wrap (PBKDF2), kept so old records and their tests still open. */
+async function wrapUmkPbkdf2(passphrase, umkSeed) {
   const salt = randomBytes(PBKDF2_SALT_BYTES);
   const nonce = randomBytes(AES_NONCE_BYTES);
   const kek = await deriveKek(passphrase, salt);
@@ -253,7 +290,13 @@ async function unwrapUmk(passphrase, blob) {
   const salt = hexToBytes(blob.salt);
   const nonce = hexToBytes(blob.nonce);
   const ciphertext = hexToBytes(blob.ciphertext);
-  const kek = await deriveKek(passphrase, salt);
+  let kek;
+  if (blob.version === 2) {
+    if (!validWrapArgon2(blob.kdf)) throw new Error("unsupported key-derivation parameters");
+    kek = await deriveKekArgon2(passphrase, salt, blob.kdf);
+  } else {
+    kek = await deriveKek(passphrase, salt);
+  }
   return new Uint8Array(
     await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce }, kek, ciphertext),
   );
@@ -1232,7 +1275,13 @@ export async function unlockUmk(passphrase, profileId = activeProfileId()) {
   if (!blob) throw new Error("no identity on this device");
   // The passphrase (and a PIN) wrap the key this browser first held; an account key change since then is a
   // link from it to its successor (resolveUmkChain), so every way of unlocking ends at the current key.
-  return (await resolveUmkChain(await unwrapUmk(passphrase, blob), profileId)).umk;
+  const wrappedSeed = await unwrapUmk(passphrase, blob);
+  if (blob.version !== 2) {
+    // A pre-0.5 PBKDF2 record: the passphrase just opened it, so seal the same key under Argon2id. Best effort;
+    // the old record stays (and keeps working) if this fails.
+    try { await dbPut(wrappedUmkRecordKey(profileId), await wrapUmk(passphrase, wrappedSeed)); } catch { /* keep the old record */ }
+  }
+  return (await resolveUmkChain(wrappedSeed, profileId)).umk;
 }
 
 export async function resetDevice(profileId = activeProfileId()) {
@@ -1375,7 +1424,9 @@ export const _internal = {
   pkcs8FromSeed,
   hkdf32,
   wrapUmk,
+  wrapUmkPbkdf2,
   unwrapUmk,
+  WRAP_ARGON2,
   bytesToHex,
   hexToBytes,
   RECORD_KEY,

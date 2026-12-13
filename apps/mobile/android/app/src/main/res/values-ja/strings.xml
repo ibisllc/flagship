@@ -4889,4 +4889,5 @@
     <string name="unlock_v3_share_stale">このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。</string>
     <string name="unlock_v3_no_start_key">このサーバーはまだ起動キーを公開していません。</string>
     <string name="unlock_v3_wrong_server">これはあなたのサーバーではありません。</string>
+    <string name="passphrase_easy_to_guess">このパスフレーズは推測されやすいです。そのまま使うこともできますが、ランダムな数語の組み合わせのほうが安全です。この確認はこの端末の中だけで行われました。</string>
 </resources>

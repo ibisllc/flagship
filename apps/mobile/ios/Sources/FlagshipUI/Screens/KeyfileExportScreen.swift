@@ -112,6 +112,7 @@ public struct KeyfileExportScreen: View {
                     secure: true
                 )
                 .accessibilityIdentifier("keyfile-export-passphrase")
+                PassphraseStrengthNote(passphrase: vm.passphrase)
                 FSField(
                     value: $vm.confirmPassphrase,
                     label: String(localized: "Confirm Passphrase"),

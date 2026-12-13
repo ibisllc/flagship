@@ -527,7 +527,7 @@ export async function loginRealAccount(resolution, deps) {
   // The passphrase that locks the recovered key in this browser, chosen by
   // the owner (the lock screen asks for it after a reload).
   const localPassphrase =
-    deps.takeoverDeps?.localPassphrase ?? (await askLocalPassphrase(deps.prompt));
+    deps.takeoverDeps?.localPassphrase ?? (await askLocalPassphrase(deps.prompt, deps.confirm));
   if (!localPassphrase) return { outcome: "cancelled" };
 
   // #52 — SINGLE accounts with an enrolled second factor are told so

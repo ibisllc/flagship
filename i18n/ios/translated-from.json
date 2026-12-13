@@ -4551,5 +4551,6 @@
   "This isn't one of your servers.": "0c3dc211fad6",
   "This server's start-up key changed. Wait a moment and try again.": "524649f5b786",
   "This server hasn't published its start-up key yet.": "c63429784541",
-  "Approve this start-up from the server's page. It uses this phone's own key.": "d9275e09f9e3"
+  "Approve this start-up from the server's page. It uses this phone's own key.": "d9275e09f9e3",
+  "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "0f2193660778"
 }

@@ -19281,5 +19281,9 @@
   "Approve this start-up from the server's page. It uses this phone's own key.": {
     "en": "Approve this start-up from the server's page. It uses this phone's own key.",
     "ctx": "apps/mobile/shared/Sources/FlagshipCore/SecretRequestCoordinator.swift"
+  },
+  "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": {
+    "en": "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Components/PassphraseStrengthNote.swift:12"
   }
 }

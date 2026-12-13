@@ -137,6 +137,7 @@ public struct RecoveryUpdateSheet: View {
                     .textInputAutocapitalization(.never)
                     .fsInputBox()
                     .accessibilityIdentifier("recovery-update-passphrase")
+                PassphraseStrengthNote(passphrase: vm.passphrase)
                 SecureField(String(localized: "Re-enter passphrase"), text: $vm.passphrase2)
                     .textContentType(.newPassword)
                     .autocorrectionDisabled(true)

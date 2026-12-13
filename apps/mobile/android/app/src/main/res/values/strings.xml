@@ -4897,4 +4897,5 @@
     <string name="unlock_v3_share_stale">This server\'s start-up key changed. Wait a moment and try again.</string>
     <string name="unlock_v3_no_start_key">This server hasn\'t published its start-up key yet.</string>
     <string name="unlock_v3_wrong_server">This isn\'t one of your servers.</string>
+    <string name="passphrase_easy_to_guess">This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.</string>
 </resources>

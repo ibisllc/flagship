@@ -186824,6 +186824,47 @@
           }
         }
       }
+    },
+    "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta frase de contraseña es fácil de adivinar. Aun así puedes usarla, pero unas cuantas palabras al azar son más seguras. Esta comprobación se hizo solo en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette phrase secrète est facile à deviner. Vous pouvez quand même l'utiliser, mais quelques mots au hasard sont plus sûrs. Cette vérification a eu lieu uniquement sur cet appareil."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Passphrase ist leicht zu erraten. Du kannst sie trotzdem verwenden, aber ein paar zufällige Wörter sind sicherer. Diese Prüfung lief nur auf diesem Gerät."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このパスフレーズは推測されやすいです。そのまま使うこともできますが、ランダムな数語の組み合わせのほうが安全です。この確認はこの端末の中だけで行われました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
