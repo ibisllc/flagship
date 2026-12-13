@@ -20,7 +20,7 @@ async function stop(child: ChildProcess) {
 describe.skipIf(!binary)("access recovery markers through the actual Rust socket", () => {
   it("matches TypeScript across effect, restart, uninstall and exact cleanup", async () => {
     // Opaque receipt stand-ins test storage parity only; cryptographic journal admission is a separate gate.
-    const dir = mkdtempSync("/private/tmp/a05-"), socket = join(dir, "a.sock"), rustPath = join(dir, "rust.json");
+    const dir = mkdtempSync("/tmp/a05-"), socket = join(dir, "a.sock"), rustPath = join(dir, "rust.json");
     let child: ChildProcess | undefined;
     const launch = async (allowedUid = process.getuid!()) => {
       rmSync(socket, {force: true});
