@@ -572,7 +572,7 @@ final class WizardModel: ObservableObject {
     /// Recipes (by digest) whose account the person has already confirmed this session.
     private var confirmedRecipes = Set<String>()
 
-    /// A browser-made recipe is applied only after the person says the account it names is theirs.
+    /// A recipe is applied only after the person says the account it names is theirs.
     private func confirmAccount(for recipe: Recipe, data: Data) -> Bool {
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         if confirmedRecipes.contains(digest) { return true }
@@ -592,7 +592,7 @@ final class WizardModel: ObservableObject {
             let data = try Data(contentsOf: recipe)
             // The chain's hybrid signatures take seconds: off the main thread.
             let r = try await Task.detached(priority: .userInitiated) { try RecipeLoader.load(data: data) }.value
-            if r.needsAccountConfirmation, !confirmAccount(for: r, data: data) {
+            if !confirmAccount(for: r, data: data) {
                 verified = nil
                 recipeError = String(localized: "The recipe wasn’t used because it’s for another account.")
                 return
@@ -624,7 +624,7 @@ final class WizardModel: ObservableObject {
         let parsed = try RecipeLoader.load(data: data)
         // Only a recipe whose account the person confirmed (runVerify / the hosting start keep it) may be applied.
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        if parsed.needsAccountConfirmation, !confirmedRecipes.contains(digest) {
+        if !confirmedRecipes.contains(digest) {
             throw RecipeError.chainRefused("account-not-confirmed")
         }
         // Disk encryption follows the phone-signed recipe: an explicit "none"
@@ -923,7 +923,7 @@ final class WizardModel: ObservableObject {
             reportOperationFailure(error)
             return
         }
-        if parsed.needsAccountConfirmation, !confirmAccount(for: parsed, data: recipeData) {
+        if !confirmAccount(for: parsed, data: recipeData) {
             reportOperationFailure(String(localized: "The recipe wasn’t used because it’s for another account."))
             return
         }

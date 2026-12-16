@@ -35,13 +35,40 @@ final class RecipeTests: XCTestCase {
 
     private func data(_ s: String) -> Data { Data(s.utf8) }
 
+    /// Resources/recipe-chain.json "phone": the chain siblings (authPin, recipeTrust) for each golden above, under test
+    /// roots (packages/flagship-builder/tests/loadBlobChain.test.ts writes them from this file).
+    private func vouched(_ obj: [String: Any]) throws -> (data: Data, pins: String, now: Date) {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "recipe-chain", withExtension: "json"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let domain = (obj["serverDomain"] as? String) ?? ((obj["blob"] as? [String: Any])?["serverDomain"] as? String) ?? ""
+        let sib = try XCTUnwrap((root["phone"] as? [String: Any])?[domain] as? [String: Any], domain)
+        var o = obj
+        for (k, v) in sib { o[k] = v }
+        let pins = String(decoding: try JSONSerialization.data(withJSONObject: try XCTUnwrap(root["pins"])), as: UTF8.self)
+        return (try JSONSerialization.data(withJSONObject: o), pins, Date(timeIntervalSince1970: ((root["now"] as! NSNumber).doubleValue) / 1000))
+    }
+
+    private func loadVouched(_ golden: String) throws -> Recipe {
+        let v = try vouched(try XCTUnwrap(JSONSerialization.jsonObject(with: data(golden)) as? [String: Any]))
+        return try RecipeLoader.load(data: v.data, now: v.now, trustPins: v.pins)
+    }
+
+    func testASignedRecipeWithoutAChainIsRefused() {
+        XCTAssertThrowsError(try RecipeLoader.load(data: data(Self.goldenJSON))) { err in
+            if case .chainRefused = err as! RecipeError {} else { XCTFail("\(err)") }
+        }
+    }
+
     /// .com and the website hand out the issued envelope { blob, blobSignature };
     /// the builder must accept it, not only the flattened form.
     func testAcceptsIssuedEnvelopeForm() throws {
         var blob = try JSONSerialization.jsonObject(with: data(Self.goldenJSON)) as! [String: Any]
         let sig = blob.removeValue(forKey: "blobSignatureHex") as! String
         let envelope: [String: Any] = ["blob": blob, "blobSignature": sig]
-        let r = try RecipeLoader.load(data: try JSONSerialization.data(withJSONObject: envelope))
+        let v = try vouched(envelope.merging(["serverDomain": "home.golden.flagship.services"]) { a, _ in a })
+        var wrapped = try XCTUnwrap(JSONSerialization.jsonObject(with: v.data) as? [String: Any])
+        wrapped.removeValue(forKey: "serverDomain")
+        let r = try RecipeLoader.load(data: try JSONSerialization.data(withJSONObject: wrapped), now: v.now, trustPins: v.pins)
         XCTAssertEqual(r.serverDomain, "home.golden.flagship.services")
         XCTAssertEqual(r.authCode.serial, "01GOLDENTEST")
     }
@@ -95,7 +122,7 @@ final class RecipeTests: XCTestCase {
     }
 
     func testAcceptsGoldenRecipe() throws {
-        let r = try RecipeLoader.load(data: data(Self.goldenJSON))
+        let r = try loadVouched(Self.goldenJSON)
         XCTAssertEqual(r.serverDomain, "home.golden.flagship.services")
         XCTAssertEqual(r.username, "golden")
         XCTAssertEqual(r.serverName, "home")
@@ -148,7 +175,7 @@ final class RecipeTests: XCTestCase {
     static let approveGoldenJSON = #"{"version":2,"serverDomain":"home.demoalice.flagship.services","username":"demoalice","serverName":"home","phoneDelegatedPubKey":"1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca","registrationUrl":"https://flagshipserver.com/api/server/register","authCode":{"version":1,"serial":"01TESTAPPROV","username":"demoalice","serverName":"home","serverDomain":"home.demoalice.flagship.services","delegatedPubKey":"1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca","userPubKey":"ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c","issuedAt":1000,"expiresAt":99999999999999},"authCodeUserSignature":"d696674534e72422b93ae38f52d4ebb6777ccf4c562ed0e346bf059dced2585eb41409cb14dcc6ab3b56442d5af1cbbc1d4fcf060f5fde91b33d8d7b470e9f06","installerGitRef":"main","rckPubKey":"fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618","blobSignatureHex":"f29ad6f68c8f72c99f25b158373689724a9bc67ea8a38abd1dc97f81f5d843a9d948885b23facd65ccf99cc6edc4b7bb814f5085a796fce66251bfad583ce500","bootUnlockMode":"approve"}"#
 
     func testAcceptsApproveModeRecipe() throws {
-        let r = try RecipeLoader.load(data: data(Self.approveGoldenJSON))
+        let r = try loadVouched(Self.approveGoldenJSON)
         XCTAssertEqual(r.bootUnlockMode, "approve")
         XCTAssertEqual(r.effectiveBootUnlockMode, "approve")
     }
@@ -172,7 +199,7 @@ final class RecipeTests: XCTestCase {
     static let diskEncryptionNoneGoldenJSON = #"{"version":2,"serverDomain":"home.denone.flagship.services","username":"denone","serverName":"home","phoneDelegatedPubKey":"c86d01ad8b2fb694b22ff60e3c9d9e7ed90db5604772b74450d40913b9a9cbaf","registrationUrl":"https://flagshipserver.com/api/server/register","authCode":{"version":1,"serial":"01DENONE0001","username":"denone","serverName":"home","serverDomain":"home.denone.flagship.services","delegatedPubKey":"c86d01ad8b2fb694b22ff60e3c9d9e7ed90db5604772b74450d40913b9a9cbaf","userPubKey":"8146640f02493af4fbc54fe33388e75dc2c937ae0b7727cc2b2afb1b75199a3e","issuedAt":1000,"expiresAt":99999999999999},"authCodeUserSignature":"55555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555","installerGitRef":"main","rckPubKey":"ba42458e83ba7926ba8b8f3e9ab9caaf0f1c4918dda8c551084f7aeb1065b74b","diskEncryption":"none","blobSignatureHex":"31da15400225ae17acde21eb50bbe51f0b939754283c231e99c9edf307731d48899f5bf314278a5c58d81b093d550b53fd05c8917cb0b28481cf78f18759d002"}"#
 
     func testAcceptsDiskEncryptionNoneRecipe() throws {
-        let r = try RecipeLoader.load(data: data(Self.diskEncryptionNoneGoldenJSON))
+        let r = try loadVouched(Self.diskEncryptionNoneGoldenJSON)
         XCTAssertEqual(r.serverDomain, "home.denone.flagship.services")
         XCTAssertEqual(r.diskEncryption, "none")
         // The builder consumes this: "none" ⇒ skip LUKS.
@@ -200,7 +227,7 @@ final class RecipeTests: XCTestCase {
     func testAbsentDiskEncryptionDefaultsToEncrypted() throws {
         // The original golden recipe carries no diskEncryption ⇒ nil ⇒ the box
         // encrypts (encryptsDisk == true). Backward compatibility.
-        let r = try RecipeLoader.load(data: data(Self.goldenJSON))
+        let r = try loadVouched(Self.goldenJSON)
         XCTAssertNil(r.diskEncryption)
         XCTAssertTrue(r.encryptsDisk)
     }

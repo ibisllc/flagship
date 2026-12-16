@@ -14,7 +14,7 @@ final class RecipeChainTests: XCTestCase {
     func testABrowserRecipeLoadsThroughItsChainAndAsksForTheAccount() throws {
         let f = try fixture()
         let r = try RecipeLoader.load(data: Data(f.json.utf8), now: Date(timeIntervalSince1970: Double(f.now) / 1000), trustPins: f.pins)
-        XCTAssertTrue(r.needsAccountConfirmation)
+        XCTAssertFalse(r.hasAccountSignature)
         XCTAssertEqual(r.username, "alice")
     }
 

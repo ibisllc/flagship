@@ -40,10 +40,9 @@ public struct Recipe: Sendable, Equatable {
     /// "luks" (the box encrypts unless the recipe explicitly says "none").
     public let diskEncryption: String?
 
-    /// A browser-made recipe carries no account-key signature (all zeros): it is verified through its chain to the
-    /// pinned root (pq-suites.md §31.9), and the person confirms the account it names before it is applied.
-    public var needsAccountConfirmation: Bool {
-        blobSignatureHex.count == 128 && blobSignatureHex.allSatisfy { $0 == "0" }
+    /// A browser holds no account key, so its recipe carries an all-zero signature.
+    public var hasAccountSignature: Bool {
+        !(blobSignatureHex.count == 128 && blobSignatureHex.allSatisfy { $0 == "0" })
     }
 
     /// The effective mode the box bakes/dispatches on (absence ⇒ "auto").
@@ -101,12 +100,12 @@ public enum RecipeLoader {
         if nowMs > recipe.authCode.expiresAt {
             throw RecipeError.expired(recipe.expiresAtDate)
         }
-        if recipe.needsAccountConfirmation {
-            if let refusal = RecipeChain.verify(recipeJSON: String(decoding: data, as: UTF8.self), nowMs: nowMs, trustPins: trustPins) {
-                throw RecipeError.chainRefused(refusal)
-            }
-        } else {
-            guard verifySignature(recipe) else { throw RecipeError.badSignature }
+        // A phone also signs the blob with the account key; that is cheap, so it goes first.
+        if recipe.hasAccountSignature { guard verifySignature(recipe) else { throw RecipeError.badSignature } }
+        // Every recipe needs the chain to the pinned root (pq-suites.md §31.9); the person confirms its account
+        // before it is applied.
+        if let refusal = RecipeChain.verify(recipeJSON: String(decoding: data, as: UTF8.self), nowMs: nowMs, trustPins: trustPins) {
+            throw RecipeError.chainRefused(refusal)
         }
         return recipe
     }
