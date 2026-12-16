@@ -90,26 +90,6 @@ final class AddServerVectorTests: XCTestCase {
         }
     }
 
-    func testTheRestoreOrderVerifiesOnlyUnderTheAdminRoot() throws {
-        let v = try vectors()
-        let r = try XCTUnwrap(v["restore"] as? [String: Any])
-        let o = try XCTUnwrap(r["order"] as? [String: Any])
-        let order = ServerBackupFormat.RestoreOrder(
-            serverDomain: o["serverDomain"] as! String,
-            archiveId: o["archiveId"] as! String,
-            bytes: (o["bytes"] as! NSNumber).int64Value,
-            sha256: o["sha256"] as! String,
-            issuedAt: (o["issuedAt"] as! NSNumber).int64Value
-        )
-        let bytes = try order.canonicalBytes()
-        XCTAssertEqual(String(decoding: bytes, as: UTF8.self), r["canonical"] as? String)
-        let admin = try pub(v, "adminRootPubHex")
-        XCTAssertTrue(admin.isValidSignature(try hex(r["adminSignatureHex"]), for: bytes))
-        for x in try XCTUnwrap(r["reject"] as? [[String: Any]]) {
-            XCTAssertFalse(admin.isValidSignature(try hex(x["signatureHex"]), for: bytes), x["why"] as? String ?? "")
-        }
-    }
-
     func testTheAdminOnlyRefusalMapsToTheAppsSentence() {
         let body = #"{"error":"Only an admin device of this account can add servers.","code":"add-server-admin-only"}"#
         XCTAssertEqual(ScreensClientError.http(status: 403, message: body).errorDescription, AddServerRefusal.message)

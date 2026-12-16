@@ -14,10 +14,9 @@ public struct OfflineControlEnvironment: Sendable {
     public var pinnedMldsa: @Sendable (String) -> String?
     /// Whether this device holds the server's installation policy as strict.
     public var strict: @Sendable (String) -> Bool
-    /// The sensitive-order key: the admin root where this device holds it, else the account key (IRK).
-    public var orderKey: @Sendable (_ reason: String) async throws -> (key: Curve25519.Signing.PrivateKey, role: PqBindingRole)
-    /// The hybrid half by the same key, where this device holds its ML-DSA key.
-    public var pqSignature: @Sendable (_ canonical: Data, _ key: Curve25519.Signing.PrivateKey, _ role: PqBindingRole) async -> PqSignatureWire?
+    /// Signs a `server.rescue` or `server.offline-control` command with this phone's credential, on the last head it
+    /// confirmed (it needs no `.com`); the box's gate checks it.
+    public var signCommand: @Sendable (_ request: BoxCommandRequest) async throws -> JSONValue
     /// The account slot's key for a backup (opens it in this account without the passcode).
     public var accountKek: @Sendable (_ archiveId: String) async throws -> Data
     public var passcodeSlot: @Sendable (_ archiveId: String, _ contentKey: Data, _ passcode: String) async throws -> ServerBackupSlot
@@ -28,20 +27,19 @@ public struct OfflineControlEnvironment: Sendable {
 
     public init(servers: @escaping @Sendable () -> [(domain: String, stkHex: String?, lan: [String])],
                 pinnedMldsa: @escaping @Sendable (String) -> String?, strict: @escaping @Sendable (String) -> Bool,
-                orderKey: @escaping @Sendable (String) async throws -> (key: Curve25519.Signing.PrivateKey, role: PqBindingRole),
-                pqSignature: @escaping @Sendable (Data, Curve25519.Signing.PrivateKey, PqBindingRole) async -> PqSignatureWire?,
+                signCommand: @escaping @Sendable (BoxCommandRequest) async throws -> JSONValue,
                 accountKek: @escaping @Sendable (String) async throws -> Data,
                 passcodeSlot: @escaping @Sendable (String, Data, String) async throws -> ServerBackupSlot,
                 connector: RescueConnector, discovery: @escaping @Sendable () -> RescueDiscovery, book: RescueServerBook,
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
-        self.servers = servers; self.pinnedMldsa = pinnedMldsa; self.strict = strict; self.orderKey = orderKey
-        self.pqSignature = pqSignature; self.accountKek = accountKek; self.passcodeSlot = passcodeSlot
+        self.servers = servers; self.pinnedMldsa = pinnedMldsa; self.strict = strict; self.signCommand = signCommand
+        self.accountKek = accountKek; self.passcodeSlot = passcodeSlot
         self.connector = connector; self.discovery = discovery; self.book = book; self.now = now
     }
 
     /// The device's own keys, pins and network.
     @MainActor
-    public static func live(username: String) -> OfflineControlEnvironment {
+    public static func live(username: String, commander: any BoxCommanding) -> OfflineControlEnvironment {
         #if DEBUG
         if let gym = GymRescue.environment(username: username) { return gym }
         #endif
@@ -55,13 +53,7 @@ public struct OfflineControlEnvironment: Sendable {
             },
             pinnedMldsa: { ServerKeyPins().record($0)?.mldsa },
             strict: { QuantumSafetyService.isStrict(username: user, serverDomain: $0) },
-            orderKey: { reason in
-                if Keystore.hasAdminRoot { return (try await Keystore.adminRootKey(reason: reason), .adminRoot) }
-                return (try await Keystore.deriveIRK(reason: reason), .accountIrk)
-            },
-            pqSignature: { canonical, key, role in
-                await QuantumSafetyService.pqSignature(canonical: canonical, edKey: key, role: role, username: user)
-            },
+            signCommand: { try await commander.sign($0) },
             accountKek: { id in try await Keystore.deriveServerArchiveKey(archiveId: id, reason: String(localized: "Protect this backup with your account key")) },
             passcodeSlot: { id, key, passcode in
                 try await Task.detached(priority: .userInitiated) { try ServerBackupPasscode.slot(archiveId: id, contentKey: key, passcode: passcode) }.value
@@ -132,6 +124,8 @@ public final class OfflineControlViewModel {
 
     private let username: String
     private let env: OfflineControlEnvironment
+    /// The digest of the hello the open session answered (what each offline command is bound to).
+    private var helloDigest: String?
     private let focus: String?
     private var connection: RescueConnection?
     private var discovery: RescueDiscovery?
@@ -241,13 +235,13 @@ public final class OfflineControlViewModel {
         }
         // From here on, only a connection that presents this very certificate is accepted.
         conn.pin(certSha256: reply.seenCertSha256)
-        let order = Rescue.Exchange(serverDomain: reply.hello.serverDomain, clientNonce: clientNonce, boxNonce: reply.hello.boxNonce,
-                                    certSha256: reply.hello.certSha256, issuedAt: env.now())
-        let canonical = try order.sessionCanonical()
-        let (key, role) = try await env.orderKey(String(localized: "Connect to \(domain) on this network"))
-        let sig = try key.signature(for: canonical)
-        let pq = await env.pqSignature(canonical, key, role)
-        _ = try await conn.openSession(order: order, signatureHex: HexUtil.encode(sig), pqSignature: pq)
+        // The command names this hello by its digest; the box rebuilds the hello from the exchange and its own certificate.
+        let digest = try reply.hello.helloDigest()
+        let command = try await env.signCommand(BoxCommandRequest(
+            op: "server.rescue", serverDomain: domain, payload: ["helloDigest": .string(digest)], delivery: .box,
+            reason: String(localized: "Connect to \(domain) on this network")))
+        _ = try await conn.openSession(command: command, exchange: reply.hello)
+        helloDigest = digest
         let s = try await conn.server()
         connection = conn
         snapshot = s
@@ -261,6 +255,7 @@ public final class OfflineControlViewModel {
     public func disconnect() {
         connection?.close()
         connection = nil
+        helloDigest = nil
         snapshot = nil
         serverDomain = nil
         backup = .idle
@@ -277,8 +272,8 @@ public final class OfflineControlViewModel {
     public var offersControls: Bool { !(snapshot?.controls ?? []).isEmpty }
 
     /// Sign and send one offline action. `serviceId` for an app action.
-    public func perform(_ action: OfflineControlOrder.Action, serviceId: String? = nil) async {
-        guard let conn = connection, let domain = serverDomain, let sessionNonce = snapshot?.sessionNonce else { return }
+    public func perform(_ action: OfflineControlAction, serviceId: String? = nil) async {
+        guard let conn = connection, let domain = serverDomain, let digest = helloDigest else { return }
         actionError = nil
         notice = nil
         let target = action.isServerAction ? domain : (serviceId ?? "")
@@ -286,12 +281,11 @@ public final class OfflineControlViewModel {
         busy = target + "|" + action.rawValue
         defer { busy = nil }
         do {
-            let order = OfflineControlOrder(serverDomain: domain, sessionNonce: sessionNonce, action: action, target: target, issuedAt: env.now())
-            let canonical = try order.canonicalBytes()
-            let (key, role) = try await env.orderKey(Self.reason(action, name: name, server: domain))
-            let sig = try key.signature(for: canonical)
-            let pq = await env.pqSignature(canonical, key, role)
-            try await conn.control(order: order, signatureHex: HexUtil.encode(sig), pqSignature: pq)
+            let command = try await env.signCommand(BoxCommandRequest(
+                op: "server.offline-control", serverDomain: domain,
+                payload: ["helloDigest": .string(digest), "action": .string(action.rawValue), "target": .string(target)],
+                delivery: .box, reason: Self.reason(action, name: name, server: domain)))
+            try await conn.control(command: command)
             notice = Self.done(action, name: name)
             if action.isServerAction {
                 // The server goes down a moment after it answers: this session ends with it.
@@ -442,7 +436,7 @@ public final class OfflineControlViewModel {
         }
     }
 
-    static func reason(_ a: OfflineControlOrder.Action, name: String, server: String) -> String {
+    static func reason(_ a: OfflineControlAction, name: String, server: String) -> String {
         switch a {
         case .appStart: return String(localized: "Start \(name)")
         case .appStop: return String(localized: "Stop \(name)")
@@ -452,7 +446,7 @@ public final class OfflineControlViewModel {
         }
     }
 
-    static func done(_ a: OfflineControlOrder.Action, name: String) -> String {
+    static func done(_ a: OfflineControlAction, name: String) -> String {
         switch a {
         case .appStart: return String(localized: "\(name) was started.")
         case .appStop: return String(localized: "\(name) was stopped. It starts again when you start it here, or when the server restarts.")

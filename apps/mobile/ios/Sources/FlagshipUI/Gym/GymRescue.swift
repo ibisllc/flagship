@@ -25,8 +25,6 @@ public enum GymRescue {
 
     static let stkSeed = Data(repeating: 0x5a, count: 32)
     static let mitmSeed = Data(repeating: 0x6b, count: 32)
-    static let ownerSeed = Data(repeating: 9, count: 32)
-    static let strangerSeed = Data(repeating: 0x7c, count: 32)
 
     static func server(_ user: String) -> String { "home.\(user.lowercased()).flagship.services" }
 
@@ -35,17 +33,18 @@ public enum GymRescue {
         guard let s = scenario() else { return nil }
         let domain = server(username)
         let stk = try! Curve25519.Signing.PrivateKey(rawRepresentation: stkSeed)
-        let owner = try! Curve25519.Signing.PrivateKey(rawRepresentation: ownerSeed)
-        let signer = s == "stranger" ? try! Curve25519.Signing.PrivateKey(rawRepresentation: strangerSeed) : owner
-        let box = MockRescueBox(serverDomain: domain, scenario: s, ownerPub: owner.publicKey)
+        let signer = s == "stranger" ? "stranger" : "owner"
+        let box = MockRescueBox(serverDomain: domain, scenario: s)
         let stkHex = HexUtil.encode(stk.publicKey.rawRepresentation)
         let book = RescueServerBook.volatile()
         return OfflineControlEnvironment(
             servers: { [(domain, stkHex, [])] },
             pinnedMldsa: { _ in nil },
             strict: { _ in false },
-            orderKey: { _ in (signer, .adminRoot) },
-            pqSignature: { _, _, _ in nil },
+            signCommand: { req in
+                .object(["op": .string(req.op), "payload": .object(req.payload), "signer": .string(signer),
+                         "opId": .string(Rescue.newNonce())])
+            },
             accountKek: { _ in Data(repeating: 0x33, count: 32) },
             passcodeSlot: { _, _, _ in
                 ServerBackupSlot(kind: "passcode", kdf: ServerBackupKdf(m: 64, t: 1, p: 1, saltHex: String(repeating: "01", count: 16)),
@@ -74,11 +73,10 @@ final class MockRescueDiscovery: RescueDiscovery, @unchecked Sendable {
 final class MockRescueBox: @unchecked Sendable {
     let serverDomain: String
     let scenario: String
-    let ownerPub: Curve25519.Signing.PublicKey
     let certSha = String(repeating: "ab", count: 32)
     private let lock = NSLock()
     private var nonces: [String: String] = [:]
-    private var sessionNonce: String?
+    private var sessionDigest: String?
     private var token: String?
     private var spent = Set<String>()
     var apps: [(id: String, name: String, state: String)]
@@ -87,10 +85,9 @@ final class MockRescueBox: @unchecked Sendable {
     private var bundleFailures = 0
     let bundleBytes: Data
 
-    init(serverDomain: String, scenario: String, ownerPub: Curve25519.Signing.PublicKey) {
+    init(serverDomain: String, scenario: String) {
         self.serverDomain = serverDomain
         self.scenario = scenario
-        self.ownerPub = ownerPub
         let user = serverDomain.split(separator: ".")[1]
         apps = [("\(user)--notes", "Notes", "running"), ("\(user)--chess", "Chess club", "stopped")]
         // Two and a half parts of the downloader's 4 MiB, so the download takes more than one part.
@@ -108,15 +105,15 @@ final class MockRescueBox: @unchecked Sendable {
         return (h, try! key.signature(for: try! h.helloCanonical()))
     }
 
-    func session(order: Rescue.Exchange, signatureHex: String) throws -> String {
+    func session(command: JSONValue, exchange order: Rescue.Exchange) throws -> String {
         let issued = lock.withLock { nonces.removeValue(forKey: order.boxNonce) }
-        guard issued == order.clientNonce, order.certSha256 == certSha,
-              let sig = HexUtil.decode(signatureHex), ownerPub.isValidSignature(sig, for: try order.sessionCanonical())
+        guard issued == order.clientNonce, order.certSha256 == certSha, command["op"]?.string == "server.rescue",
+              command["signer"]?.string == "owner", command["payload"]?["helloDigest"]?.string == (try? order.helloDigest())
         else {
-            throw RescueTransportError.box(status: 403, message: "the rescue session was refused: not signed by this server's owner key, or not with the post-quantum signature this server requires", code: "rescue-refused")
+            throw RescueTransportError.box(status: 403, message: "the rescue session was refused: not signed by a credential of this account that holds admin", code: "rescue-refused")
         }
         let t = Rescue.newNonce() + Rescue.newNonce()
-        lock.withLock { token = t; sessionNonce = order.boxNonce }
+        lock.withLock { token = t; sessionDigest = try? order.helloDigest() }
         return t
     }
 
@@ -126,23 +123,24 @@ final class MockRescueBox: @unchecked Sendable {
                                  status: RescueServerStatus(version: "0.3.0", startedAt: Int64(Date().timeIntervalSince1970 * 1000) - 3 * 86_400_000,
                                                             certValidUntil: scenario == "expired-cert" ? Int64(Date().timeIntervalSince1970 * 1000) - 86_400_000 : nil,
                                                             diskUsedBytes: 41 * 1_073_741_824, diskTotalBytes: 256 * 1_073_741_824),
-                                 controls: OfflineControlOrder.Action.allCases.map(\.rawValue),
-                                 sessionNonce: sessionNonce, sessionEndsAt: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000)
+                                 controls: OfflineControlAction.allCases.map(\.rawValue),
+                                 sessionNonce: nil, sessionEndsAt: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000)
         }
     }
 
-    func control(order: OfflineControlOrder, signatureHex: String) throws {
-        guard order.sessionNonce == lock.withLock({ sessionNonce }) else {
+    func control(command: JSONValue) throws {
+        guard command["payload"]?["helloDigest"]?.string == lock.withLock({ sessionDigest }) else {
             throw RescueTransportError.box(status: 403, message: "the order was refused: signed for another session", code: "offline-order-refused")
         }
-        let fresh = lock.withLock { spent.insert(order.nonce).inserted }
+        let fresh = lock.withLock { spent.insert(command["opId"]?.string ?? "").inserted }
         guard fresh else { throw RescueTransportError.box(status: 403, message: "the order was refused: already used", code: "offline-order-refused") }
-        guard let sig = HexUtil.decode(signatureHex), ownerPub.isValidSignature(sig, for: try order.canonicalBytes()) else {
+        guard command["op"]?.string == "server.offline-control", command["signer"]?.string == "owner" else {
             throw RescueTransportError.box(status: 403, message: "the order was refused: not signed by this server's owner key", code: "offline-order-refused")
         }
+        let target = command["payload"]?["target"]?.string ?? ""
         lock.withLock {
-            guard let i = apps.firstIndex(where: { $0.id == order.target }) else { return }
-            switch order.action {
+            guard let i = apps.firstIndex(where: { $0.id == target }) else { return }
+            switch command["payload"]?["action"]?.string {
             case "app-stop": apps[i].state = "stopped"
             case "app-start", "app-restart": apps[i].state = "running"
             default: break
@@ -187,15 +185,15 @@ final class MockRescueConnection: RescueConnection, @unchecked Sendable {
         return RescueHelloReply(hello: h, signature: sig, pqSignature: nil, seenCertSha256: box.certSha, certificateTrusted: box.scenario != "expired-cert")
     }
     func pin(certSha256: String) {}
-    func openSession(order: Rescue.Exchange, signatureHex: String, pqSignature: PqSignatureWire?) async throws -> Int64 {
+    func openSession(command: JSONValue, exchange: Rescue.Exchange) async throws -> Int64 {
         await pause()
-        _ = try box.session(order: order, signatureHex: signatureHex)
+        _ = try box.session(command: command, exchange: exchange)
         return 0
     }
     func server() async throws -> RescueServerSnapshot { box.snapshot() }
-    func control(order: OfflineControlOrder, signatureHex: String, pqSignature: PqSignatureWire?) async throws {
+    func control(command: JSONValue) async throws {
         await pause()
-        try box.control(order: order, signatureHex: signatureHex)
+        try box.control(command: command)
     }
     func archiveStart(_ req: ServerArchiveStartRequest) async throws { box.archiveStart() }
     func archiveStatus() async throws -> ServerArchiveStatus? { await pause(); return box.archiveStatus() }

@@ -13,7 +13,7 @@ struct OfflineControlScreen: View {
     @State private var copied = false
 
     struct Pending: Identifiable {
-        let action: OfflineControlOrder.Action
+        let action: OfflineControlAction
         let serviceId: String?
         let name: String
         var id: String { action.rawValue + (serviceId ?? "") }
@@ -399,13 +399,14 @@ struct OfflineControlContainer: View {
     let username: String
     let focus: String?
     @State private var vm: OfflineControlViewModel?
+    @Environment(\.boxCommander) private var commander
 
     var body: some View {
         Group {
             if let vm { OfflineControlScreen(vm: vm) } else { ProgressView() }
         }
         .task {
-            if vm == nil { vm = OfflineControlViewModel(username: username, focus: focus, env: .live(username: username)) }
+            if vm == nil { vm = OfflineControlViewModel(username: username, focus: focus, env: .live(username: username, commander: commander)) }
         }
     }
 }

@@ -101,9 +101,11 @@ public protocol RescueConnection: AnyObject, Sendable {
     func hello(clientNonce: String) async throws -> RescueHelloReply
     /// After a good hello: only connections that present this certificate are accepted.
     func pin(certSha256: String)
-    func openSession(order: Rescue.Exchange, signatureHex: String, pqSignature: PqSignatureWire?) async throws -> Int64
+    /// `command`: the signed `server.rescue` command that answers `exchange`'s hello.
+    func openSession(command: JSONValue, exchange: Rescue.Exchange) async throws -> Int64
     func server() async throws -> RescueServerSnapshot
-    func control(order: OfflineControlOrder, signatureHex: String, pqSignature: PqSignatureWire?) async throws
+    /// `command`: a signed `server.offline-control` command bound to this session's hello.
+    func control(command: JSONValue) async throws
     func archiveStart(_ req: ServerArchiveStartRequest) async throws
     func archiveStatus() async throws -> ServerArchiveStatus?
     func bundle(offset: Int64) async throws -> Data
@@ -223,13 +225,15 @@ public final class LiveRescueConnection: RescueConnection, @unchecked Sendable {
         return (hello, sig, w.pqSignature)
     }
 
-    public func openSession(order: Rescue.Exchange, signatureHex: String, pqSignature: PqSignatureWire?) async throws -> Int64 {
-        var body: [String: Any] = [
-            "order": ["serverDomain": order.serverDomain, "clientNonce": order.clientNonce, "boxNonce": order.boxNonce,
-                      "certSha256": order.certSha256, "issuedAt": order.issuedAt],
-            "signatureHex": signatureHex,
+    private static func json(_ v: JSONValue) throws -> Any {
+        try JSONSerialization.jsonObject(with: Data(try CanonicalJson.canonicalJsonBytes(v)))
+    }
+
+    public func openSession(command: JSONValue, exchange: Rescue.Exchange) async throws -> Int64 {
+        let body: [String: Any] = [
+            "command": try Self.json(command),
+            "exchange": ["clientNonce": exchange.clientNonce, "boxNonce": exchange.boxNonce, "issuedAt": exchange.issuedAt],
         ]
-        if let pq = pqSignature { body["pqSignature"] = ["suite": pq.suite, "signature": pq.signature] }
         let (data, _) = try await request("/api/rescue/session", method: "POST", json: body)
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let t = o["token"] as? String else { throw RescueTransportError.malformed }
         lock.withLock { token = t }
@@ -242,14 +246,8 @@ public final class LiveRescueConnection: RescueConnection, @unchecked Sendable {
         return s
     }
 
-    public func control(order: OfflineControlOrder, signatureHex: String, pqSignature: PqSignatureWire?) async throws {
-        var body: [String: Any] = [
-            "order": ["serverDomain": order.serverDomain, "sessionNonce": order.sessionNonce, "action": order.action,
-                      "target": order.target, "nonce": order.nonce, "issuedAt": order.issuedAt],
-            "signatureHex": signatureHex,
-        ]
-        if let pq = pqSignature { body["pqSignature"] = ["suite": pq.suite, "signature": pq.signature] }
-        _ = try await request("/api/rescue/control", method: "POST", json: body, timeout: 120)
+    public func control(command: JSONValue) async throws {
+        _ = try await request("/api/rescue/control", method: "POST", json: ["command": try Self.json(command)], timeout: 120)
     }
 
     public func archiveStart(_ req: ServerArchiveStartRequest) async throws {

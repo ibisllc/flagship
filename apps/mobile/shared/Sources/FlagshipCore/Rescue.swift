@@ -7,16 +7,18 @@ import FlagshipAPI
 /// packages/protocol/src/rescue.ts; pinned by packages/protocol/test-vectors/rescue/*.json.
 ///
 ///   flagship/rescue-hello/v1|<serverDomain>|<clientNonce>|<boxNonce>|<certSha256>|<issuedAt>      (box STK)
-///   flagship/rescue-session/v1|<serverDomain>|<clientNonce>|<boxNonce>|<certSha256>|<issuedAt>    (owner)
-///   flagship/offline-control/v1|<serverDomain>|<sessionNonce>|<action>|<target>|<nonce>|<issuedAt> (owner)
+///
+/// The owner's answers are commands, not orders of their own: a `server.rescue` command opens the session and a
+/// `server.offline-control` command runs one action, each naming the hello it answers by `helloDigest` (the SHA-256
+/// of the hello's canonical bytes). A phone's credential also signs `flagship/rescue-history/v1|<helloDigest>|<after>`
+/// to ask for the account history it lacks.
 ///
 /// The phone trusts the box by its PINNED key (ServerKeyPins), never by DNS or a certificate
 /// authority: the hello names the leaf certificate the connection presented, so a machine in the
 /// middle (which must present another one) is caught before the phone signs anything.
 public enum Rescue {
     public static let helloTag = "flagship/rescue-hello/v1"
-    public static let sessionTag = "flagship/rescue-session/v1"
-    public static let controlTag = "flagship/offline-control/v1"
+    public static let historyTag = "flagship/rescue-history/v1"
     static let discoveryTag = "flagship/lan-discovery/v1"
     /// A hello and the order that answers it are good for this long.
     public static let helloTtlMs: Int64 = 2 * 60_000
@@ -49,7 +51,10 @@ public enum Rescue {
         }
 
         public func helloCanonical() throws -> Data { try canonical(Rescue.helloTag) }
-        public func sessionCanonical() throws -> Data { try canonical(Rescue.sessionTag) }
+        /// SHA-256 of the hello's canonical bytes, lowercase hex: what a command names to answer this hello.
+        public func helloDigest() throws -> String {
+            SHA256.hash(data: try helloCanonical()).map { String(format: "%02x", $0) }.joined()
+        }
     }
 
     /// What the phone checks before it signs anything: the hello is signed by the server's pinned
@@ -94,6 +99,11 @@ public enum Rescue {
         return Data(mac).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// What a credential signs to ask for the account history after `after`, bound to one hello.
+    public static func historyBytes(helloDigest: String, after: Int) -> Data {
+        Data("\(historyTag)|\(helloDigest)|\(after)".utf8)
+    }
+
     public static func newNonce() -> String {
         (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     }
@@ -119,49 +129,13 @@ public enum Rescue {
     }
 }
 
-/// One offline action, signed by the owner (the admin root where the box pins one), bound to the
-/// rescue session it is sent on, fresh and spent once by the box.
-public struct OfflineControlOrder: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, CaseIterable, Sendable {
-        case appStart = "app-start"
-        case appStop = "app-stop"
-        case appRestart = "app-restart"
-        case serverRestart = "server-restart"
-        case serverShutdown = "server-shutdown"
+/// The actions of a `server.offline-control` command (docs/data-sovereignty.md "Offline control").
+public enum OfflineControlAction: String, Codable, CaseIterable, Sendable {
+    case appStart = "app-start"
+    case appStop = "app-stop"
+    case appRestart = "app-restart"
+    case serverRestart = "server-restart"
+    case serverShutdown = "server-shutdown"
 
-        public var isServerAction: Bool { self == .serverRestart || self == .serverShutdown }
-    }
-
-    public var serverDomain: String
-    /// The box nonce of the hello this session answered (`GET /api/rescue/server` names it).
-    public var sessionNonce: String
-    public var action: String
-    /// The app's service id, or the server's own name for a server action.
-    public var target: String
-    public var nonce: String
-    public var issuedAt: Int64
-
-    public init(serverDomain: String, sessionNonce: String, action: Action, target: String, nonce: String = Rescue.newNonce(), issuedAt: Int64) {
-        self.serverDomain = serverDomain; self.sessionNonce = sessionNonce; self.action = action.rawValue
-        self.target = target; self.nonce = nonce; self.issuedAt = issuedAt
-    }
-
-    public init(serverDomain: String, sessionNonce: String, actionName: String, target: String, nonce: String, issuedAt: Int64) {
-        self.serverDomain = serverDomain; self.sessionNonce = sessionNonce; self.action = actionName
-        self.target = target; self.nonce = nonce; self.issuedAt = issuedAt
-    }
-
-    public func canonicalBytes() throws -> Data {
-        guard !serverDomain.isEmpty, serverDomain == serverDomain.lowercased(), Rescue.clean(serverDomain) else { throw Rescue.Invalid(reason: "serverDomain") }
-        guard Rescue.isHex(sessionNonce, 32) else { throw Rescue.Invalid(reason: "sessionNonce") }
-        guard let a = Action(rawValue: action) else { throw Rescue.Invalid(reason: "action") }
-        if a.isServerAction {
-            guard target == serverDomain else { throw Rescue.Invalid(reason: "target") }
-        } else {
-            guard Rescue.isServiceId(target) else { throw Rescue.Invalid(reason: "target") }
-        }
-        guard Rescue.isHex(nonce, 32) else { throw Rescue.Invalid(reason: "nonce") }
-        guard issuedAt >= 0, issuedAt <= (1 << 53) - 1 else { throw Rescue.Invalid(reason: "issuedAt") }
-        return Data([Rescue.controlTag, serverDomain, sessionNonce, action, target, nonce, String(issuedAt)].joined(separator: "|").utf8)
-    }
+    public var isServerAction: Bool { self == .serverRestart || self == .serverShutdown }
 }

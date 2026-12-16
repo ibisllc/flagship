@@ -11,19 +11,19 @@ final class OfflineControlViewModelTests: XCTestCase {
     private let user = "bright-maple"
     private var domain: String { "home.\(user).flagship.services" }
 
-    private func env(_ scenario: String, signer seed: Data = GymRescue.ownerSeed, pinned: Bool = true, found: Bool = true,
+    private func env(_ scenario: String, signer: String = "owner", pinned: Bool = true, found: Bool = true,
                      lan: [String] = [], book: RescueServerBook = .volatile()) -> (OfflineControlEnvironment, MockRescueBox) {
         let stk = try! Curve25519.Signing.PrivateKey(rawRepresentation: GymRescue.stkSeed)
-        let owner = try! Curve25519.Signing.PrivateKey(rawRepresentation: GymRescue.ownerSeed)
-        let signer = try! Curve25519.Signing.PrivateKey(rawRepresentation: seed)
-        let box = MockRescueBox(serverDomain: domain, scenario: scenario, ownerPub: owner.publicKey)
+        let box = MockRescueBox(serverDomain: domain, scenario: scenario)
         let d = domain
         let stkHex = HexUtil.encode(stk.publicKey.rawRepresentation)
         let id = Rescue.discoveryId(stkPub: stk.publicKey.rawRepresentation, serverDomain: d)!
         let e = OfflineControlEnvironment(
             servers: { [(d, pinned ? stkHex : nil, lan)] },
             pinnedMldsa: { _ in nil }, strict: { _ in false },
-            orderKey: { _ in (signer, .adminRoot) }, pqSignature: { _, _, _ in nil },
+            signCommand: { req in
+                .object(["op": .string(req.op), "payload": .object(req.payload), "signer": .string(signer), "opId": .string(Rescue.newNonce())])
+            },
             accountKek: { _ in Data(repeating: 0x33, count: 32) },
             passcodeSlot: { _, _, _ in ServerBackupSlot(kind: "passcode", kdf: ServerBackupKdf(m: 64, t: 1, p: 1, saltHex: String(repeating: "01", count: 16)),
                                                         nonceHex: String(repeating: "02", count: 12), wrappedHex: String(repeating: "03", count: 48)) },
@@ -65,12 +65,12 @@ final class OfflineControlViewModelTests: XCTestCase {
     }
 
     func testTheBoxRefusesAStrangersSessionInItsOwnWords() async {
-        let m = vm(env("stranger", signer: GymRescue.strangerSeed).0)
+        let m = vm(env("stranger", signer: "stranger").0)
         m.start()
         await waitFound(m)
         await m.connect(domain)
         guard case .failed(let msg) = m.phase else { return XCTFail("refused") }
-        XCTAssertTrue(msg.hasPrefix("The rescue session was refused: not signed by this server's owner key"), msg)
+        XCTAssertTrue(msg.hasPrefix("The rescue session was refused: not signed by a credential of this account that holds admin"), msg)
     }
 
     func testAnExpiredCertificateStillWorksByKey() async {
