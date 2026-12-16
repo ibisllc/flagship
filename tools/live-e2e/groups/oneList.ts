@@ -18,7 +18,6 @@ import {
   signCreateServiceInvite,
   signKnockAuthorization,
   signRedeemServiceInvite,
-  signRevokeServiceInvite,
   type CreateServiceInvite,
   type Keypair,
   type KnockAuthorization,
@@ -163,9 +162,7 @@ export const oneList: Group = {
       const p = await sendCommand(A, b2, "server.power", { action: "power-off" });
       assert(p.status === 200, `power off home2 ${p.status}: ${short(p.text)}`);
       await until("home2 is down", async () => (await tryHttp(`https://${b2.fqdn}/api/front-page`, {}, 8_000)).status !== 200, 3 * 60_000, 3_000);
-      const revoke = { inviteId, issuedAt: Date.now() };
-      const signature = bytesToHex(signRevokeServiceInvite(revoke, A.keys.adminRoot));
-      const w = await postJson(`https://${b1.fqdn}/api/service-access/invite-withdraw`, { revoke, signature });
+      const w = await sendCommand(A, b1, "members.invite-withdraw", { ref: serviceRef, inviteId });
       assert(w.status === 200, `withdraw on home ${w.status}: ${short(w.text)}`);
       assert((await knock(b1, friend)) === 401, "the friend still gets in on home");
       // The VM may still be shutting down ("already running"): press the button once it has really stopped.
