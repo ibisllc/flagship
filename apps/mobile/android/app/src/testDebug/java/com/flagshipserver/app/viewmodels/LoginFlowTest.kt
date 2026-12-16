@@ -583,6 +583,8 @@ class LoginFlowTest {
 
         m.begin()
         m.submitPassphrase(gatedPassphrase)
+        // The server no longer takes the recovery proof (spent or expired), so only the code will do.
+        server.gatedProofsMinted.clear()
         m.confirmTakeover()
 
         assertEquals(
@@ -624,6 +626,8 @@ class LoginFlowTest {
 
         m.begin()
         m.submitPassphrase(gatedPassphrase)
+        // The server no longer takes the recovery proof (spent or expired), so only the code will do.
+        server.gatedProofsMinted.clear()
         m.confirmTakeover()
         assertEquals(LoginPhase.AwaitingSecondFactor, m.phase.first())
 
