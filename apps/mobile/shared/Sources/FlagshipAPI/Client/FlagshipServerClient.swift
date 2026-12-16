@@ -19,7 +19,9 @@ import CryptoKit
 public protocol FlagshipServerClient: Sendable {
     func bootstrapAccount(_ req: AccountBootstrapRequest) async throws -> AccountBootstrapResponse
     func claimUsername(_ req: UsernameClaimRequest) async throws
-    func issueAuthCode(_ req: AuthCodeIssueRequest) async throws
+    /// Returns `.com`'s `recipeAccount` (pq-suites.md §31.9) as JSON bytes; nil while it has no holder-signed CA hybrid key.
+    @discardableResult
+    func issueAuthCode(_ req: AuthCodeIssueRequest) async throws -> Data?
     func registerRck(_ req: RckRegisterRequest) async throws
     /// Revoke an outstanding auth-code so a server that hasn't phoned
     /// home yet can't register with this serial. User-facing this is
@@ -2745,10 +2747,15 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         if boxClaimKeys[req.key.serial] == nil { boxClaimKeys[req.key.serial] = req }
     }
 
-    public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws {
+    /// The `recipeAccount` the next issue answers with (nil: `.com` has no CA hybrid key yet).
+    public var recipeAccountReply: Data?
+
+    @discardableResult
+    public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws -> Data? {
         try await tick()
         issuedAuthCodes[req.code.serial] = req.code
         if let commandJson = req.commandJson { issuedCommands[req.code.serial] = commandJson }
+        return recipeAccountReply
     }
 
     public func registerRck(_ req: RckRegisterRequest) async throws {
@@ -4131,11 +4138,23 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
         return try await postJsonReturning("/api/accounts", body: body)
     }
 
-    public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws {
+    @discardableResult
+    public func issueAuthCode(_ req: AuthCodeIssueRequest) async throws -> Data? {
         var object: [String: Any] = ["code": try Self.jsonObject(JSONEncoder().encode(req.code))]
         if let commandJson = req.commandJson { object["command"] = try Self.jsonObject(Data(commandJson.utf8)) }
         if let signature = req.signature { object["signature"] = signature }
-        try await postJson("/api/auth-code/issue", body: try JSONSerialization.data(withJSONObject: object))
+        var request = URLRequest(url: baseUrl.appendingPathComponent("/api/auth-code/issue"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: object)
+        let (data, resp) = try await send(request)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        guard let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let account = reply["recipeAccount"] as? [String: Any]
+        else { return nil }
+        return try? JSONSerialization.data(withJSONObject: account)
     }
 
     public func registerRck(_ req: RckRegisterRequest) async throws {

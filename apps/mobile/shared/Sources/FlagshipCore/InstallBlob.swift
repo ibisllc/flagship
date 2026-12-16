@@ -75,6 +75,18 @@ public struct InstallBlob: Equatable, Sendable {
     /// signature domain (the inner `version` field discriminates v1
     /// vs v2 inputs by byte difference). MUST match the TS
     /// `canonicalInstallBlob` byte-for-byte.
+    /// The whole install blob as one value: these canonical bytes and the AuthCode's own, each length-prefixed
+    /// (`<byte count>|<bytes>`). What a recipe pin signs (packages/protocol `installBlobDigest`); vectors:
+    /// test-vectors/recipe-producer/.
+    public func digestHex() -> String {
+        var h = SHA256()
+        for part in [canonicalBytes(), authCode.canonicalBytes()] {
+            h.update(data: Data("\(part.count)|".utf8))
+            h.update(data: part)
+        }
+        return HexUtil.encode(Data(h.finalize()))
+    }
+
     public func canonicalBytes() -> Data {
         var parts: [String] = [
             InstallBlob.canonicalTag,

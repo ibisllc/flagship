@@ -179,7 +179,7 @@ final class RevokeServerTests: XCTestCase {
         var error: any Error
         init(error: any Error) { self.error = error }
         func claimUsername(_ req: UsernameClaimRequest) async throws { throw error }
-        func issueAuthCode(_ req: AuthCodeIssueRequest) async throws { throw error }
+        func issueAuthCode(_ req: AuthCodeIssueRequest) async throws -> Data? { throw error }
         func registerRck(_ req: RckRegisterRequest) async throws { throw error }
         func revokeAuthCode(_ req: AuthCodeRevokeRequest) async throws { throw error }
         func releaseServerName(_ req: ReleaseServerNameRequest) async throws { throw error }

@@ -468,7 +468,7 @@ public final class CreateServerViewModel {
     /// Reserves the new server's slot in the account history and signs the recipe's account pin over the head that
     /// holds it (pq-suites §28.12, §31.6), in the create's one unlock. Nil on a profile with no credential, whose box
     /// then cannot join the account.
-    var authPinFor: (_ serverDomain: String, _ serial: String, _ join: ServerJoinRequest) async throws -> RecipeAuthPin? = { serverDomain, serial, join in
+    var authPinFor: (_ serverDomain: String, _ serial: String, _ join: ServerJoinRequest, _ blobDigest: String) async throws -> RecipeAuthPin? = { serverDomain, serial, join, blobDigest in
         guard let session = try PhoneCredentialStore.shared.session() else { return nil }
         let name = String(serverDomain.prefix { $0 != "." })
         let reason = String(localized: "Mint installer for \(name)")
@@ -478,7 +478,16 @@ public final class CreateServerViewModel {
             now: { Int64(Date().timeIntervalSince1970 * 1000) },
             persist: { chain in try? PhoneCredentialStore.shared.saveChain(chain) })
         let signer = try await PhoneCredentialStore.shared.signer(reason: reason)
-        return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial, joinKeyId: keyId)
+        return try RecipeAuthPin.make(session: session, signer: signer, serverDomain: serverDomain, serial: serial, joinKeyId: keyId, blobDigest: blobDigest)
+    }
+
+    /// This credential's account-key delegation (pq-suites.md §31.9), carried into the recipe's `recipeTrust` once `.com`
+    /// answers; made while the account key is open. Nil on a profile with no credential.
+    var recipeSignerFor: () async throws -> RecipeSigner? = {
+        guard let current = PhoneCredentialStore.shared.current(), let session = try PhoneCredentialStore.shared.session() else { return nil }
+        let umk = try await Keystore.currentUMK(reason: String(localized: "Authorize Flagship")).withUnsafeBytes { [UInt8]($0) }
+        return try RecipeSigner.make(umk: umk, accountId: session.accountId, headKeyId: session.state.body["umkProofKey"]?["id"]?.string,
+                                     credId: current.credId, record: current.record)
     }
 
     /// The two commands that create a server, signed by this phone's own credential (nil on a phone with none).
@@ -593,6 +602,7 @@ public final class CreateServerViewModel {
             adminRootPubKey: authCode.adminRootPubKey.map { HexUtil.encode($0) }
         )
         let acSig: Data
+        var recipeAccountData: Data?
         if isDemoAccount {
             acSig = try irk.signature(for: authCode.canonicalBytes())
             try await server.issueAuthCode(.init(code: codeWire, signature: HexUtil.encode(acSig)))
@@ -606,7 +616,7 @@ public final class CreateServerViewModel {
             guard let commands = try await serverCommandsFor(authCode, serverDomain, rckPubHex,
                                                              String(localized: "Add \(name) to your account")) else { throw AddServerRefused() }
             acSig = ServerCreateCommands.authCodeMarker
-            try await server.issueAuthCode(.init(code: codeWire, commandJson: try CanonicalJson.canonicalJson(commands.create)))
+            recipeAccountData = try await server.issueAuthCode(.init(code: codeWire, commandJson: try CanonicalJson.canonicalJson(commands.create)))
             try await server.registerRck(.init(
                 request: .init(username: username, subdomain: serverDomain, rckPubKey: rckPubHex, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)),
                 signature: "", commandJson: try CanonicalJson.canonicalJson(commands.rck)))
@@ -748,6 +758,16 @@ public final class CreateServerViewModel {
             proxyCredentialsSibling = creds
         }
 
+        // The pin names this very blob, and `.com`'s attestation plus this phone's delegation form the chain an
+        // installer checks from the pinned offline root (§31.9).
+        let authPin = try await authPinFor(serverDomain, blob.authCode.serial, ServerJoinRequest(
+            enrolmentSecret: [UInt8](enrollmentKey), expiresAt: blob.authCode.expiresAt,
+            unlockMode: bootUnlockMode == .approve ? "approve" : "lease"), blob.digestHex())
+        var recipeTrust: JSONValue?
+        if authPin != nil, let account = recipeAccountData.flatMap({ JSONValue.parse(utf8: [UInt8]($0)) }),
+           let signer = try await recipeSignerFor() {
+            recipeTrust = signer.trust(account)
+        }
         return SignedInstallBlob(
             blob: blob,
             signatureHex: HexUtil.encode(blobSig),
@@ -758,9 +778,8 @@ public final class CreateServerViewModel {
             enrollmentKeyHex: enrollmentKeyHex,
             outboundProxy: proxySibling,
             outboundProxyCredentials: proxyCredentialsSibling,
-            authPin: try await authPinFor(serverDomain, blob.authCode.serial, ServerJoinRequest(
-                enrolmentSecret: [UInt8](enrollmentKey), expiresAt: blob.authCode.expiresAt,
-                unlockMode: bootUnlockMode == .approve ? "approve" : "lease"))
+            authPin: authPin,
+            recipeTrust: recipeTrust
         )
     }
 
@@ -812,6 +831,9 @@ public struct SignedInstallBlob: Sendable {
     public let enrollmentKeyHex: String?
     /// The account pin this phone's admin credential signed for this order (pq-suites.md §31.6), a recipe sibling.
     public let authPin: RecipeAuthPin?
+    /// The chain an installer checks from the pinned offline root to this blob (pq-suites.md §31.9): `.com`'s
+    /// `recipeAccount` plus this phone's delegation. Nil while `.com` has no holder-signed CA hybrid key.
+    public let recipeTrust: JSONValue?
     /// The owner-signed outbound proxy order (docs/outbound-proxy.md). An
     /// UNSIGNED recipe sibling carrying its own signature, which the box
     /// verifies; nil when the owner set no proxy.
@@ -821,8 +843,9 @@ public struct SignedInstallBlob: Sendable {
 
     public init(blob: InstallBlob, signatureHex: String, pairingOrder: String? = nil, swkHex: String? = nil, offlineSecrets: OfflineSecretsCommitment? = nil, debugGrant: String? = nil, enrollmentKeyHex: String? = nil,
                 outboundProxy: SignedBoxProxyWire? = nil, outboundProxyCredentials: BoxProxyCredentials? = nil,
-                authPin: RecipeAuthPin? = nil) {
+                authPin: RecipeAuthPin? = nil, recipeTrust: JSONValue? = nil) {
         self.authPin = authPin
+        self.recipeTrust = recipeTrust
         self.enrollmentKeyHex = enrollmentKeyHex
         self.blob = blob
         self.signatureHex = signatureHex
@@ -856,6 +879,8 @@ public struct SignedInstallBlob: Sendable {
         public let enrollmentKeyHex: String?
         /// Top-level recipe sibling: the signed account pin; omitted when nil.
         public var authPin: RecipeAuthPin? = nil
+        /// Top-level recipe sibling: `.com`'s attestation and the phone's delegation; omitted when nil.
+        public var recipeTrust: JSONValue? = nil
         /// Top-level recipe siblings for the outbound proxy; omitted when nil.
         public var outboundProxy: SignedBoxProxyWire? = nil
         public var outboundProxyCredentials: BoxProxyCredentials? = nil
@@ -934,6 +959,7 @@ public struct SignedInstallBlob: Sendable {
             debugGrant: debugGrant,
             enrollmentKeyHex: enrollmentKeyHex,
             authPin: authPin,
+            recipeTrust: recipeTrust,
             outboundProxy: outboundProxy,
             outboundProxyCredentials: outboundProxy == nil ? nil : outboundProxyCredentials
         )
