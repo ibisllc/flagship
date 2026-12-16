@@ -1065,5 +1065,25 @@
   "Flagship couldn't start pairing. The details are in the log.": {
     "en": "Flagship couldn't start pairing. The details are in the log.",
     "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardModel.swift (pairing refused)"
+  },
+  "This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.": {
+    "en": "This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.",
+    "ctx": "apps/builder-mac/Sources/FlagshipBuilderCore/Recipe.swift"
+  },
+  "This recipe sets up a server for the account “%@”. Is that your account?": {
+    "en": "This recipe sets up a server for the account “%@”. Is that your account?",
+    "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardModel.swift"
+  },
+  "The recipe wasn’t used because it’s for another account.": {
+    "en": "The recipe wasn’t used because it’s for another account.",
+    "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardModel.swift"
+  },
+  "Yes": {
+    "en": "Yes",
+    "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardModel.swift"
+  },
+  "No": {
+    "en": "No",
+    "ctx": "apps/builder-mac/Sources/FlagshipBuilder/WizardModel.swift"
   }
 }

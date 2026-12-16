@@ -232,5 +232,10 @@
   "Start with by-id:, serial: or size:, followed by the disk's name, serial number or size in bytes, with no spaces.": "by-id:、serial:、size: のいずれかで始め、続けてディスクの名前、シリアル番号、またはバイト単位のサイズを空白なしで入力してください。",
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "このバージョンの Flagship Studio は古くなっています。flagshipserver.com/studio から新しいバージョンをダウンロードして、もう一度ペアリングしてください。",
   "Download the new Studio": "新しい Studio をダウンロード",
-  "Flagship couldn't start pairing. The details are in the log.": "Flagship はペアリングを開始できませんでした。詳細はログにあります。"
+  "Flagship couldn't start pairing. The details are in the log.": "Flagship はペアリングを開始できませんでした。詳細はログにあります。",
+  "This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.": "このレシピは確認できなかったため、使用されませんでした。新しいレシピを作成して、もう一度お試しください。",
+  "This recipe sets up a server for the account “%@”. Is that your account?": "このレシピはアカウント「%@」のサーバーを設定します。これはあなたのアカウントですか？",
+  "The recipe wasn’t used because it’s for another account.": "別のアカウント用のレシピのため、使用されませんでした。",
+  "Yes": "はい",
+  "No": "いいえ"
 }

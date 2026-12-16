@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import CryptoKit
 import SwiftUI
 import Combine
 import Network
@@ -567,10 +569,34 @@ final class WizardModel: ObservableObject {
 
     // MARK: - Step 4 (verify + prepare)
 
+    /// Recipes (by digest) whose account the person has already confirmed this session.
+    private var confirmedRecipes = Set<String>()
+
+    /// A browser-made recipe is applied only after the person says the account it names is theirs.
+    private func confirmAccount(for recipe: Recipe, data: Data) -> Bool {
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        if confirmedRecipes.contains(digest) { return true }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "This recipe sets up a server for the account “\(recipe.username)”. Is that your account?")
+        alert.addButton(withTitle: String(localized: "Yes"))
+        alert.addButton(withTitle: String(localized: "No"))
+        alert.alertStyle = .informational
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        confirmedRecipes.insert(digest)
+        return true
+    }
+
     func runVerify() async {
         guard let recipe = recipe else { return }
         do {
-            let r = try RecipeLoader.load(contentsOf: recipe)
+            let data = try Data(contentsOf: recipe)
+            // The chain's hybrid signatures take seconds: off the main thread.
+            let r = try await Task.detached(priority: .userInitiated) { try RecipeLoader.load(data: data) }.value
+            if r.needsAccountConfirmation, !confirmAccount(for: r, data: data) {
+                verified = nil
+                recipeError = String(localized: "The recipe wasn’t used because it’s for another account.")
+                return
+            }
             if let refusal = OlderAppRecipe.refusal(for: r) {
                 verified = nil
                 recipeError = refusal
@@ -596,6 +622,11 @@ final class WizardModel: ObservableObject {
         // in `data` (debugGrant included). The builder makes no security choices.
         let data = try Data(contentsOf: recipe)
         let parsed = try RecipeLoader.load(data: data)
+        // Only a recipe whose account the person confirmed (runVerify / the hosting start keep it) may be applied.
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        if parsed.needsAccountConfirmation, !confirmedRecipes.contains(digest) {
+            throw RecipeError.chainRefused("account-not-confirmed")
+        }
         // Disk encryption follows the phone-signed recipe: an explicit "none"
         // (the Wi-Fi-only fallback) leaves the root unencrypted; otherwise the
         // box LUKS-encrypts. The choice is in the signed canonical bytes, so a
@@ -887,9 +918,13 @@ final class WizardModel: ObservableObject {
         let recipeData: Data
         do {
             recipeData = try Data(contentsOf: recipe)
-            parsed = try RecipeLoader.load(data: recipeData)
+            parsed = try await Task.detached(priority: .userInitiated) { [recipeData] in try RecipeLoader.load(data: recipeData) }.value
         } catch {
             reportOperationFailure(error)
+            return
+        }
+        if parsed.needsAccountConfirmation, !confirmAccount(for: parsed, data: recipeData) {
+            reportOperationFailure(String(localized: "The recipe wasn’t used because it’s for another account."))
             return
         }
         if let refusal = OlderAppRecipe.refusal(for: parsed) {

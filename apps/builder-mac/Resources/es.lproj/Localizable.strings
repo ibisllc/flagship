@@ -233,3 +233,8 @@
 "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again." = "Esta versión de Flagship Studio está desactualizada. Descarga la nueva desde flagshipserver.com/studio y vuelve a vincular.";
 "Download the new Studio" = "Descargar el nuevo Studio";
 "Flagship couldn't start pairing. The details are in the log." = "Flagship no pudo iniciar la vinculación. Los detalles están en el registro.";
+"This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again." = "No se pudo comprobar esta receta, así que no se ha usado. Crea una nueva e inténtalo otra vez.";
+"This recipe sets up a server for the account “%@”. Is that your account?" = "Esta receta configura un servidor para la cuenta «%@». ¿Es tu cuenta?";
+"The recipe wasn’t used because it’s for another account." = "La receta no se ha usado porque es de otra cuenta.";
+"Yes" = "Sí";
+"No" = "No";

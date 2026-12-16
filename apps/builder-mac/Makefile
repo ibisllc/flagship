@@ -32,6 +32,7 @@ APP_BUNDLE = $(BUILD_DIR)/$(APP_NAME).app
 # Recursive `=` so the wildcard runs after build-release, not when make parses this.
 CORE_BUNDLE = $(BUILD_DIR)/FlagshipBuilder_FlagshipBuilderCore.bundle
 PRESEED_ENGINE = $(firstword $(wildcard $(CORE_BUNDLE)/Contents/Resources/preseed-engine.js $(CORE_BUNDLE)/preseed-engine.js))
+RECIPE_VERIFY = $(firstword $(wildcard $(CORE_BUNDLE)/Contents/Resources/recipe-verify.js $(CORE_BUNDLE)/recipe-verify.js))
 # The Studio release number comes from release/version.json (the one product
 # version; scripts/check-versions.mjs fails on drift). The committed Info.plist
 # carries it too, and package-app re-stamps it so a release can never ship stale.
@@ -82,6 +83,10 @@ package-app: build-release
 	cp "$(PRESEED_ENGINE)" "$(APP_BUNDLE)/Contents/Resources/preseed-engine.js"
 	cmp -s "$(APP_BUNDLE)/Contents/Resources/preseed-engine.js" Sources/FlagshipBuilderCore/Resources/preseed-engine.js \
 	    || (echo "✗ packaged preseed-engine.js differs from Sources/FlagshipBuilderCore/Resources/preseed-engine.js"; exit 1)
+	@test -n "$(RECIPE_VERIFY)" || (echo "✗ recipe-verify.js not found in $(CORE_BUNDLE)"; exit 1)
+	cp "$(RECIPE_VERIFY)" "$(APP_BUNDLE)/Contents/Resources/recipe-verify.js"
+	cmp -s "$(APP_BUNDLE)/Contents/Resources/recipe-verify.js" Sources/FlagshipBuilderCore/Resources/recipe-verify.js \
+	    || (echo "✗ packaged recipe-verify.js differs from Sources/FlagshipBuilderCore/Resources/recipe-verify.js"; exit 1)
 	cp Info.plist "$(APP_BUNDLE)/Contents/Info.plist"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(STUDIO_VERSION)" "$(APP_BUNDLE)/Contents/Info.plist"
 	cp HelperDaemon.plist "$(APP_BUNDLE)/Contents/Library/LaunchDaemons/com.flagshipserver.Builder.helper.plist"

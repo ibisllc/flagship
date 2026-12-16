@@ -40,6 +40,12 @@ public struct Recipe: Sendable, Equatable {
     /// "luks" (the box encrypts unless the recipe explicitly says "none").
     public let diskEncryption: String?
 
+    /// A browser-made recipe carries no account-key signature (all zeros): it is verified through its chain to the
+    /// pinned root (pq-suites.md §31.9), and the person confirms the account it names before it is applied.
+    public var needsAccountConfirmation: Bool {
+        blobSignatureHex.count == 128 && blobSignatureHex.allSatisfy { $0 == "0" }
+    }
+
     /// The effective mode the box bakes/dispatches on (absence ⇒ "auto").
     public var effectiveBootUnlockMode: String {
         bootUnlockMode == "approve" ? "approve" : "auto"
@@ -61,6 +67,8 @@ public enum RecipeError: LocalizedError, Equatable {
     case wrongVersion(Int)
     case expired(Date)
     case badSignature
+    /// A browser-made recipe whose chain to the pinned root didn't hold; the code is for the log.
+    case chainRefused(String)
 
     public var errorDescription: String? {
         switch self {
@@ -68,6 +76,8 @@ public enum RecipeError: LocalizedError, Equatable {
         case .wrongVersion(let v): return "Unsupported recipe version \(v) (expected 2)."
         case .expired(let when):
             return String(localized: "This recipe expired \(when.formatted(date: .abbreviated, time: .shortened)).")
+        case .chainRefused:
+            return String(localized: "This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.")
         case .badSignature:
             return String(localized: "The recipe's signature doesn't verify — it may be tampered or corrupt.")
         }
@@ -82,7 +92,8 @@ public enum RecipeLoader {
         return try load(data: data, now: now)
     }
 
-    public static func load(data: Data, now: Date = Date()) throws -> Recipe {
+    /// `trustPins` is for tests; the app verifies a browser-made recipe against the roots baked into the verifier.
+    public static func load(data: Data, now: Date = Date(), trustPins: String? = nil) throws -> Recipe {
         let recipe = try parse(data)
         if recipe.version != 2 { throw RecipeError.wrongVersion(recipe.version) }
         // v2: the auth-code expiry is the recipe expiry. Refuse before any work.
@@ -90,7 +101,13 @@ public enum RecipeLoader {
         if nowMs > recipe.authCode.expiresAt {
             throw RecipeError.expired(recipe.expiresAtDate)
         }
-        guard verifySignature(recipe) else { throw RecipeError.badSignature }
+        if recipe.needsAccountConfirmation {
+            if let refusal = RecipeChain.verify(recipeJSON: String(decoding: data, as: UTF8.self), nowMs: nowMs, trustPins: trustPins) {
+                throw RecipeError.chainRefused(refusal)
+            }
+        } else {
+            guard verifySignature(recipe) else { throw RecipeError.badSignature }
+        }
         return recipe
     }
 

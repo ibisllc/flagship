@@ -23,6 +23,8 @@ export function regenerateBoxRelease() {
   for (const d of ["apps/builder-mac/Sources/FlagshipBuilderCore/Resources", "apps/mobile/android/app/src/main/assets"]) {
     copyFileSync(bundle, join(REPO, d, "preseed-engine.js"));
   }
+  const verifier = join(REPO, "packages/flagship-builder/engine/recipe-verify.js");
+  copyFileSync(verifier, join(REPO, "apps/builder-mac/Sources/FlagshipBuilderCore/Resources/recipe-verify.js"));
   const ctx = {};
   vm.createContext(ctx);
   vm.runInContext(readFileSync(bundle, "utf8"), ctx);
