@@ -276,7 +276,7 @@ class GymOctoberTest : GymBase() {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         gymShot("access-control-members-only")
-        assertSigned("access-mode", "admin")
+        assertSigned("members.access-mode", "credential")
     }
 
     private fun openAccessControl(adminRoot: Boolean = false, deviceRank: String? = null, waitFor: String = "service-access-add-person") {
@@ -307,7 +307,7 @@ class GymOctoberTest : GymBase() {
             composeRule.onAllNodesWithContentDescription("Rank: Refused").fetchSemanticsNodes().isNotEmpty()
         }
         gymShot("access-account-refused")
-        assertSigned("app-rank", "admin")
+        assertSigned("members.rank", "credential")
     }
 
     /** A non-admin device at Manager (the default): its rank shows read-only, it invites at Member. */

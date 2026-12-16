@@ -18,7 +18,7 @@ import java.net.URLEncoder
 
 /**
  * Mock-mode box + `.com` for Access control (iOS MockServiceAccessClient's
- * twin): each app starts open to all with no invites; a signed mode change,
+ * twin): each app starts open to all with no invites; a mode command,
  * create or revoke takes effect in memory (a create is member-tier unless the
  * gym seeds an admin device). Never touches the network, so a demo or gym session
  * doesn't call a real box with a made-up name.
@@ -50,33 +50,22 @@ class MockServiceAccessClient : ServiceAccessClient() {
         withdrawals.clear()
     }
 
-    override suspend fun setAccessMode(serverDomain: String, request: JsonObject, signatureHex: String): String {
-        val ref = request["serviceRef"]?.jsonPrimitive?.contentOrNull
-            ?: request["serviceId"]?.jsonPrimitive?.contentOrNull ?: ""
-        val mode = request["mode"]?.jsonPrimitive?.contentOrNull ?: "open"
-        val at = request["issuedAt"]?.jsonPrimitive?.longOrNull ?: 0L
-        // The v2 mode order needs the admin key on an admin-pinned box.
-        MockSignatures.requireAdmin(
-            "access-mode",
-            com.flagshipserver.app.core.AppAccessOrders.canonicalBytes(com.flagshipserver.app.core.AppAccessOrders.Mode(ref, mode, at)),
-            signatureHex,
-        )
-        modes[ref] = mode
-        modeOrders += ref to mode
-        return mode
-    }
-
-    override suspend fun removeServiceAllow(serverDomain: String, request: JsonObject, signatureHex: String): Boolean {
-        val ref = request["serviceRef"]?.jsonPrimitive?.contentOrNull ?: ""
-        val aid = request["aid"]?.jsonPrimitive?.contentOrNull ?: ""
-        val at = request["issuedAt"]?.jsonPrimitive?.longOrNull ?: 0L
-        MockSignatures.requireAdmin(
-            "access-remove",
-            com.flagshipserver.app.core.AppAccessOrders.canonicalBytes(com.flagshipserver.app.core.AppAccessOrders.Remove(ref, aid, at)),
-            signatureHex,
-        )
-        removals += aid
-        return true
+    /** The box's `members.access-mode`, `members.remove` and `members.invite-withdraw` executors. */
+    fun applyCommand(op: String, payload: JsonObject, at: Long) {
+        fun str(k: String) = payload[k]?.jsonPrimitive?.contentOrNull.orEmpty()
+        when (op) {
+            "members.access-mode" -> {
+                val mode = if (str("mode") == "members") "restricted" else "open"
+                modes[str("ref")] = mode
+                modeOrders += str("ref") to mode
+            }
+            "members.remove" -> removals += str("target")
+            "members.invite-withdraw" -> {
+                val id = str("inviteId")
+                withdrawals += id
+                invites.replaceAll { if (it.inviteId.lowercase() == id) it.copy(revokedAt = at) else it }
+            }
+        }
     }
 
     override suspend fun withdrawInvite(serverDomain: String, revoke: JsonObject, signatureHex: String): Int {

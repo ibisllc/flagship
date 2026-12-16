@@ -200,11 +200,6 @@ interface ScreensClient {
     suspend fun appMembers(serviceId: String): AppMembersResponse =
         throw ScreensError.NotImplemented("app members")
 
-    /** `POST …/members/rank`: an admin's signed `flagship/app-rank/v1` order
-     *  (409: a newer order won, sign again; 403: not an admin). */
-    suspend fun setAppRank(serviceId: String, req: AppRankRequest): AppRankResponse =
-        throw ScreensError.NotImplemented("app members")
-
     /** `GET /api/screens/services/:serviceId/list-scope`: whether the app keeps
      *  a separate access list on each server (a Pro option). */
     suspend fun appListScope(serviceId: String): AppListScopeState =

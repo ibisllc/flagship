@@ -389,11 +389,6 @@ class LiveScreensClient(
     override suspend fun appMembers(serviceId: String): AppMembersResponse =
         request("${servicePath(serviceId)}/members", AppMembersResponse.serializer())
 
-    override suspend fun setAppRank(serviceId: String, req: AppRankRequest): AppRankResponse {
-        val body = json.encodeToString(AppRankRequest.serializer(), req).toByteArray()
-        return request("${servicePath(serviceId)}/members/rank", AppRankResponse.serializer(), "POST", body)
-    }
-
     override suspend fun appListScope(serviceId: String): AppListScopeState =
         request("${servicePath(serviceId)}/list-scope", AppListScopeState.serializer())
 

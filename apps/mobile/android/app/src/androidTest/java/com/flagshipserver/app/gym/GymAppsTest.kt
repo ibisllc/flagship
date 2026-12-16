@@ -226,7 +226,7 @@ class GymAppsTest : GymBase() {
         waitUntilExists("service-access-account-members-title", 15_000)
     }
 
-    /** Members only, then back to Open to all: two admin-signed mode orders. */
+    /** Members only, then back to Open to all: two mode commands. */
     @Test
     fun accessModeBackToOpen() {
         openAccessControl()
@@ -237,7 +237,7 @@ class GymAppsTest : GymBase() {
         waitText("Anyone can open it", 15_000)
         assertEquals(listOf("bright-maple--plants" to "restricted", "bright-maple--plants" to "open").map { it.second },
             com.flagshipserver.app.core.GymProbe.access!!.modeOrders.map { it.second })
-        assertEquals(2, signedChecks().count { it == "access-mode:admin" })
+        assertEquals(2, signedChecks().count { it == "members.access-mode:credential" })
         gymShot("open-again")
     }
 
@@ -268,8 +268,10 @@ class GymAppsTest : GymBase() {
         val inviteId = role.removePrefix("service-access-role-")
         composeRule.onNodeWithTag(role).scrollIfNeeded().performClick()
         tap("$role-manager")
-        assertSigned("app-rank", "admin")
-        eventually(what = "the rank order") { screensMock.setAppRankCalls.any { it.second.order.target == "invite:$inviteId" && it.second.order.rank == "manager" } }
+        assertSigned("members.rank", "credential")
+        eventually(what = "the rank order") {
+            commander.sent.any { it.op == "members.rank" && it.payload["target"].toString() == "\"invite:$inviteId\"" && it.payload["rank"].toString() == "\"manager\"" }
+        }
         tap("service-access-remove-$inviteId")
         tap("service-access-remove-confirm")
         composeRule.waitUntil(15_000) { tagCount("service-access-remove-$inviteId") == 0 }

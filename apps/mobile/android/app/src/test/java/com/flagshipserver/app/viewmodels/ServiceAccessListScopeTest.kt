@@ -10,6 +10,7 @@ import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.api.ScreensClient
 import com.flagshipserver.app.api.ServiceAccessClient
 import com.flagshipserver.app.core.AppListScope
+import com.flagshipserver.app.core.MockBoxCommander
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpResponse
 import com.flagshipserver.app.core.JsonHttpTransport
@@ -61,6 +62,7 @@ class ServiceAccessListScopeTest {
         transport: Recorder = Recorder(),
         now: () -> Long = { 1700 },
         others: Map<String, ScreensClient> = emptyMap(),
+        commander: MockBoxCommander = MockBoxCommander(),
     ) = ServiceAccessViewModel(
         serverDomain = home, serviceRef = serviceRef, username = "bright-maple",
         client = ServiceAccessClient(boxTransport = transport, comTransport = transport),
@@ -75,6 +77,7 @@ class ServiceAccessListScopeTest {
         deviceSigner = { Ed25519Sign(deviceKp.privateKey) },
         ownDevicePubHex = { HexUtil.encode(deviceKp.publicKey) },
         screensFor = { others[it] },
+        commander = commander,
         serverName = { names[it] ?: AppListScope.firstLabel(it) },
     )
 
@@ -176,7 +179,8 @@ class ServiceAccessListScopeTest {
         val homeBox = box(scope = "server")
         val officeBox = box(context = "office", scope = "server")
         val rec = Recorder()
-        val v = vm(homeBox, transport = rec, others = mapOf(office to officeBox))
+        val commander = MockBoxCommander()
+        val v = vm(homeBox, transport = rec, others = mapOf(office to officeBox), commander = commander)
         v.load()
         assertTrue(rec.calls.any { it.second == "https://$home/api/service-access/$serviceRef" })
 
@@ -188,12 +192,11 @@ class ServiceAccessListScopeTest {
         assertFalse(rec.calls.any { it.second.startsWith("https://$home/") })
 
         assertTrue(v.setMode(restricted = true))
-        assertEquals("POST" to "https://$office/api/service-access", rec.calls.last())
+        assertEquals("members.access-mode" to office, commander.sent.last().let { it.op to it.serverDomain })
 
         val other = v.members.value!!.accountMembers.first { it.deviceId == MockScreensClient.OTHER_DEVICE_ID }
         assertTrue(v.setAccountRank(other, com.flagshipserver.app.core.AppMemberRole.MANAGER))
-        assertEquals(1, officeBox.setAppRankCalls.size)
-        assertTrue(homeBox.setAppRankCalls.isEmpty())
+        assertEquals("members.rank" to office, commander.sent.last().let { it.op to it.serverDomain })
 
         assertTrue(v.setListScope(false))
         assertEquals("the order goes to the shown server", 1, officeBox.setListScopeCalls.size)

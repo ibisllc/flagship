@@ -3,16 +3,16 @@
 //
 // BOX (pod-direct):
 //   GET  https://<pod>/api/service-access/<serviceRef>   → { mode, allowCount }
-//   POST https://<pod>/api/service-access                ({ request, signature })  (admin root: service-access-mode/v2)
-//   POST https://<pod>/api/service-access/allow-remove   ({ request, signature })  (admin root: service-allow-remove/v2)
-//   POST https://<pod>/api/service-access/invite-withdraw ({ revoke, signature })  (admin root, or the invite's creator device key)
+//   POST https://<pod>/api/service-access/invite-withdraw ({ revoke, signature })  (the invite's creator device key)
 //   POST https://<pod>/api/service-invites/redeem        ({ secret, visitorAID, aidSig, redeemedAt })  (per-app id)
 //   POST https://<pod>/api/service-access/accept         ({ accept, acceptSig, create, createSig })  (manual-approve finalize)
+//
+// An admin's mode, removal, rank and withdrawal are `members.*` commands (core/BoxCommand.kt).
 //
 // `.com` (public CA), signed create/revoke + SIGNED metadata list:
 //   POST https://<control>/api/users/<u>/service-invites          ({ request{…, deviceId}, signature })  (admin root; a non-admin device's account device key = Member tier)
 //   GET  https://<control>/api/users/<u>/service-invites?authorAID=…&scope=list&cursor=0&issuedAt=…&sig=…  (v2: owner-signed)
-//   POST https://<control>/api/users/<u>/service-invites/revoke    ({ request, signature })  (admin root, or the key that created a member invite)
+//   POST https://<control>/api/users/<u>/service-invites/revoke    ({ request, signature })  (the key that created a member invite)
 
 package com.flagshipserver.app.api
 
@@ -128,46 +128,9 @@ open class ServiceAccessClient(
         return ServiceAccessState(mode, count)
     }
 
-    /** POST a signed set-service-access-mode envelope (IRK). Returns the box's mode. */
-    open suspend fun setAccessMode(serverDomain: String, request: JsonObject, signatureHex: String): String {
-        val body = buildJsonObject {
-            put("request", request)
-            put("signature", JsonPrimitive(signatureHex))
-        }
-        val resp = boxTransport.execute(
-            "POST", "${podBaseUrl(serverDomain)}/api/service-access",
-            body = body.toString().toByteArray(Charsets.UTF_8),
-            contentType = "application/json",
-            accept = setOf(200),
-        )
-        val obj = json.parseToJsonElement(String(resp.body, Charsets.UTF_8)).jsonObject
-        return obj["mode"]?.jsonPrimitive?.contentOrNull
-            ?: request["mode"]?.jsonPrimitive?.contentOrNull ?: "open"
-    }
-
-    /** POST a signed owner-IRK remove-from-allow-list envelope to the BOX (the
-     *  pinned pipe — `.com` is never in this path). Prunes ONE bound AID from the
-     *  service's allow-list so a revoked friend is denied on their next request.
-     *  Returns the box's `removed` flag (idempotent: a no-op prune still 200s).
-     *  The OkHttp transport runs the call on Dispatchers.IO. */
-    open suspend fun removeServiceAllow(serverDomain: String, request: JsonObject, signatureHex: String): Boolean {
-        val body = buildJsonObject {
-            put("request", request)
-            put("signature", JsonPrimitive(signatureHex))
-        }
-        val resp = boxTransport.execute(
-            "POST", "${podBaseUrl(serverDomain)}/api/service-access/allow-remove",
-            body = body.toString().toByteArray(Charsets.UTF_8),
-            contentType = "application/json",
-            accept = setOf(200),
-        )
-        val obj = json.parseToJsonElement(String(resp.body, Charsets.UTF_8)).jsonObject
-        return obj["removed"]?.jsonPrimitive?.contentOrNull == "true"
-    }
-
     /** POST the same signed invite revoke `.com` got straight to the BOX, which
-     *  verifies it itself (an admin, or the device that made the invite while
-     *  it may still invite there) and removes the people who joined through
+     *  verifies it itself (the device that made the invite, while it may still
+     *  invite there) and removes the people who joined through
      *  it at once. Returns how many it removed. */
     open suspend fun withdrawInvite(serverDomain: String, revoke: JsonObject, signatureHex: String): Int {
         val body = buildJsonObject {

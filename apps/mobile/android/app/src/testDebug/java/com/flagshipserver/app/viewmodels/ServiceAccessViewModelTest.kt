@@ -1,9 +1,9 @@
 // ServiceAccessViewModel — loads the true mode, toggles open/restricted (an
-// admin's signed service-access-mode/v2), mints invites across the 3 tiers
+// admin's members.access-mode command), mints invites across the 3 tiers
 // (admin root on an admin device, the account device key elsewhere), lists
-// (OWNER-SIGNED) + decrypts + folds groups, withdraws (the same signed revoke
-// to .com and to the box), reads the account members and this device's own
-// rank, changes ranks (app-rank/v1, Refuse for devices and co-managers), and
+// (OWNER-SIGNED) + decrypts + folds groups, withdraws (an admin by command, the
+// creating device by a signed revoke to .com and to the box), reads the account members and this device's own
+// rank, changes ranks (members.rank, Refuse for devices and co-managers), and
 // finalizes a manual-approve acceptance. Pins the wire shapes + endpoints.
 
 package com.flagshipserver.app.viewmodels
@@ -12,12 +12,15 @@ import com.flagshipserver.app.api.AppAccountMember
 import com.flagshipserver.app.api.AppMembersResponse
 import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.api.ServiceAccessClient
-import com.flagshipserver.app.core.AppAccessOrders
 import com.flagshipserver.app.core.AppMemberRole
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.BoxCommandRefusal
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpResponse
 import com.flagshipserver.app.core.InviteLink
 import com.flagshipserver.app.core.JsonHttpTransport
+import com.flagshipserver.app.core.MockBoxCommander
+import com.flagshipserver.app.core.attach
 import com.flagshipserver.app.core.ServerKeys
 import com.flagshipserver.app.core.ServiceInvite
 import com.google.crypto.tink.subtle.Ed25519Sign
@@ -60,6 +63,7 @@ class ServiceAccessViewModelTest {
         screens: com.flagshipserver.app.api.ScreensClient? = null,
         deviceNames: suspend () -> Map<String, String>? = { null },
         deviceId: String? = thisDevice,
+        commander: MockBoxCommander = commanderFor(screens),
     ) =
         ServiceAccessViewModel(
             serverDomain = server, serviceRef = serviceRef, username = username, client = client,
@@ -74,7 +78,23 @@ class ServiceAccessViewModelTest {
             deviceSigner = { if (deviceId == null) null else Ed25519Sign(deviceKp.privateKey) },
             ownDevicePubHex = { selfPub },
             deviceNames = deviceNames,
+            commander = commander,
         )
+
+    private fun commanderFor(screens: com.flagshipserver.app.api.ScreensClient?) =
+        MockBoxCommander().apply { if (screens is MockScreensClient) attach(screens) }
+
+    private fun MockBoxCommander.ranks() = sent.filter { it.op == "members.rank" }
+
+    private fun MockBoxCommander.Sent.field(name: String) = payload[name]!!.jsonPrimitive.content
+
+    /** The command that went to the shown box, directly, about this app. */
+    private fun MockBoxCommander.Sent.assertIs(op: String, vararg fields: Pair<String, String>) {
+        assertEquals(op, this.op)
+        assertEquals(server, serverDomain)
+        assertEquals(BoxCommandDelivery.BOX, delivery)
+        assertEquals(mapOf("ref" to serviceRef) + fields, payload.keys.associateWith { field(it) })
+    }
 
     /** A mock box whose device book lists this device at [rank] (null = refused). */
     private fun boxWithSelf(rank: String?, tier: String = "member") = MockScreensClient(simulatedLatencyMs = 0).apply {
@@ -107,28 +127,27 @@ class ServiceAccessViewModelTest {
         assertEquals(3, vm.allowCount.value)
     }
 
-    @Test fun setMode_onAnAdminDevice_signsTheV2OrderWithTheAdminRoot() = runTest {
+    @Test fun setMode_onAnAdminDevice_sendsTheAccessModeCommand() = runTest {
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1700 }, admin = true)
+        val commander = MockBoxCommander()
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, commander = commander)
         assertTrue(vm.setMode(restricted = true))
         assertTrue(vm.restricted.value)
-        assertEquals("https://$server/api/service-access", t.lastPostUrl)
-        val env = t.lastBodyJson()!!
-        val req = env["request"]!!.jsonObject
-        assertEquals(serviceRef, req["serviceRef"]!!.jsonPrimitive.content)
-        assertEquals("restricted", req["mode"]!!.jsonPrimitive.content)
-        assertNull("v2 names no server", req["serverId"])
-        val bytes = AppAccessOrders.canonicalBytes(AppAccessOrders.Mode(serviceRef, "restricted", 1700))
-        assertEquals("flagship/service-access-mode/v2|$serviceRef|restricted|1700", String(bytes))
-        assertTrue(ServiceInvite.verify(sigOf(env), bytes, adminKp.publicKey))
+        assertTrue(vm.setMode(restricted = false))
+        assertFalse(vm.restricted.value)
+        commander.sent[0].assertIs("members.access-mode", "mode" to "members")
+        commander.sent[1].assertIs("members.access-mode", "mode" to "open")
+        assertTrue(t.posts.isEmpty())
     }
 
     @Test fun setMode_onANonAdminDevice_sendsNothing() = runTest {
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t))
+        val commander = MockBoxCommander()
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), commander = commander)
         assertFalse(vm.setMode(restricted = true))
         assertFalse(vm.restricted.value)
         assertTrue(t.posts.isEmpty())
+        assertTrue(commander.sent.isEmpty())
     }
 
     @Test fun addPerson_auto_sealsSignsWithTheDeviceKeyAndReturnsLinkWithAuthor() = runTest {
@@ -221,24 +240,31 @@ class ServiceAccessViewModelTest {
         assertEquals(listOf("aa11", "bb22"), g.memberAids)
     }
 
-    @Test fun remove_onAnAdminDevice_sendsOneSignedRevokeToComAndTheBox() = runTest {
+    @Test fun remove_onAnAdminDevice_sendsOnlyTheWithdrawCommand() = runTest {
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1700 }, admin = true)
+        val commander = MockBoxCommander()
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, commander = commander)
         assertTrue(vm.remove("deadbeef"))
-        val com = t.bodyJsonFor("/api/users/$username/service-invites/revoke")!!
-        assertEquals("deadbeef", com["request"]!!.jsonObject["inviteId"]!!.jsonPrimitive.content)
-        assertTrue(ServiceInvite.verify(sigOf(com), ServiceInvite.canonicalRevoke("deadbeef", 1700), adminKp.publicKey))
-        val box = t.bodyJsonFor("https://$server/api/service-access/invite-withdraw")!!
-        assertEquals("deadbeef", box["revoke"]!!.jsonObject["inviteId"]!!.jsonPrimitive.content)
-        assertEquals(1700L, box["revoke"]!!.jsonObject["issuedAt"]!!.jsonPrimitive.content.toLong())
-        assertEquals(com["signature"], box["signature"])
-        assertNull("no per-person prune any more", t.bodyJsonFor("/api/service-access/allow-remove"))
+        commander.sent.single().assertIs("members.invite-withdraw", "inviteId" to "deadbeef")
+        assertTrue("the box tells .com itself", t.posts.isEmpty())
     }
 
-    @Test fun remove_whenTheBoxCantBeReached_saysSoButComKeepsIt() = runTest {
-        val t = FakeTransport(failPostFor = "invite-withdraw")
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true)
+    @Test fun remove_whenTheCommandFails_saysSo() = runTest {
+        val t = FakeTransport()
+        val commander = MockBoxCommander().apply { nextError = BoxCommandRefusal("permission-denied") }
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, commander = commander)
         assertFalse(vm.remove("deadbeef"))
+        assertTrue(vm.phase.value is ServiceAccessPhase.Failed)
+        assertTrue(t.posts.isEmpty())
+    }
+
+    @Test fun remove_byTheCreatingDevice_whenTheBoxCantBeReached_saysSoButComKeepsIt() = runTest {
+        val sealed = ServiceInvite.sealBundle(ServiceInvite.Bundle("Jo"), household, "jo")
+        val list = """{"invites":[{"inviteId":"jo","serviceRef":"$serviceRef","encryptedBundle":"$sealed","creatorTier":"member","creatorDeviceId":"$thisDevice"}]}"""
+        val t = FakeTransport(getJsonByUrl = mapOf("service-invites" to list), failPostFor = "invite-withdraw")
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), screens = boxWithSelf("manager"))
+        vm.load()
+        assertFalse(vm.remove("jo"))
         assertNotNull(t.bodyJsonFor("/service-invites/revoke"))
         assertEquals(
             "Removed them, but the server is still catching up. Try again in a moment.",
@@ -246,25 +272,23 @@ class ServiceAccessViewModelTest {
         )
     }
 
-    @Test fun removeGroupMember_onAnAdminDevice_signsTheV2Removal() = runTest {
+    @Test fun removeGroupMember_onAnAdminDevice_sendsTheRemoveCommand() = runTest {
         val t = FakeTransport()
         val aid = "c4".repeat(32)
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1700 }, admin = true)
+        val commander = MockBoxCommander()
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, commander = commander)
         assertTrue(vm.removeGroupMember(aid.uppercase()))
-        assertNull(t.bodyJsonFor("/api/users/$username/service-invites/revoke"))
-        val env = t.bodyJsonFor("/api/service-access/allow-remove")!!
-        val req = env["request"]!!.jsonObject
-        assertEquals(aid, req["aid"]!!.jsonPrimitive.content)
-        assertNull(req["serverId"])
-        val bytes = AppAccessOrders.canonicalBytes(AppAccessOrders.Remove(serviceRef, aid, 1700))
-        assertTrue(ServiceInvite.verify(sigOf(env), bytes, adminKp.publicKey))
+        commander.sent.single().assertIs("members.remove", "target" to aid)
+        assertTrue(t.posts.isEmpty())
     }
 
     @Test fun removeGroupMember_onANonAdminDevice_sendsNothing() = runTest {
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t))
+        val commander = MockBoxCommander()
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), commander = commander)
         assertFalse(vm.removeGroupMember("c4".repeat(32)))
         assertTrue(t.posts.isEmpty())
+        assertTrue(commander.sent.isEmpty())
     }
 
     @Test fun setMode_keepsTheMembersList() = runTest {
@@ -280,24 +304,19 @@ class ServiceAccessViewModelTest {
         assertEquals("the toggle never changes the list", before, vm.people.value)
     }
 
-    @Test fun ranks_newInviteSendsSignedAppRankUnlessDefault_andRefusalRollsBack() = runTest {
+    @Test fun ranks_newInviteSendsARankCommandUnlessDefault_andRefusalRollsBack() = runTest {
         val t = FakeTransport()
         val screens = MockScreensClient(simulatedLatencyMs = 0)
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1_700_000_000_000 }, admin = true, screens = screens)
+        val commander = commanderFor(screens)
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1_700_000_000_000 }, admin = true, screens = screens, commander = commander)
         vm.load()
         assertNotNull(vm.members.value)
         vm.addPerson("Alex", null, role = AppMemberRole.MEMBER)
-        assertTrue("the app's default role needs no order", screens.setAppRankCalls.isEmpty())
+        assertTrue("the app's default role needs no order", commander.ranks().isEmpty())
         vm.addPerson("Club", null, InviteTier.GROUP, 5, null, AppMemberRole.MANAGER)
-        assertEquals(1, screens.setAppRankCalls.size)
-        val (svc, req) = screens.setAppRankCalls[0]
-        assertEquals(serviceRef, svc)
-        assertEquals(serviceRef, req.order.serviceRef)
-        assertTrue(req.order.target.startsWith("invite:"))
-        assertEquals("manager", req.order.rank)
-        val bytes = AppAccessOrders.canonicalBytes(AppAccessOrders.Rank(req.order.serviceRef, req.order.target, req.order.rank, req.order.issuedAt))
-        assertTrue(String(bytes).startsWith("flagship/app-rank/v1|$serviceRef|invite:"))
-        assertTrue(ServiceInvite.verify(HexUtil.decode(req.signature)!!, bytes, adminKp.publicKey))
+        val order = commander.ranks().single()
+        assertTrue(order.field("target").startsWith("invite:"))
+        order.assertIs("members.rank", "target" to order.field("target"), "rank" to "manager")
 
         val p = AccessPerson(inviteId = "inv-9", name = "Sam", photo = null, bound = false)
         assertEquals(AppMemberRole.MEMBER, vm.roleFor(p))
@@ -309,15 +328,19 @@ class ServiceAccessViewModelTest {
         assertEquals(AppMemberRole.MASTER, vm.roleFor(p))
     }
 
-    @Test fun ranks_aStaleOrderIsSignedOnceMoreAndNewer() = runTest {
+    @Test fun ranks_aStaleOrderIsSentOnceMore() = runTest {
         val screens = MockScreensClient(simulatedLatencyMs = 0)
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1_700_000_000_000 }, admin = true, screens = screens)
+        val commander = commanderFor(screens)
+        val box = commander.handler!!
+        var attempts = 0
+        commander.handler = { attempts += 1; box(it) }
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, screens = screens, commander = commander)
         vm.load()
         screens.memberRoleStatus = 409
         assertTrue(vm.setRole(AppMemberRole.MANAGER, AccessPerson("inv-1", "Sam", null, false)))
-        assertEquals(2, screens.setAppRankCalls.size)
-        assertTrue(screens.setAppRankCalls[1].second.order.issuedAt > screens.setAppRankCalls[0].second.order.issuedAt)
+        assertEquals(2, attempts)
+        assertEquals(1, commander.ranks().size)
     }
 
     // ── Account members (owner, 2026-10-15) ──────────────────────────────
@@ -325,23 +348,18 @@ class ServiceAccessViewModelTest {
     @Test fun accountMembers_adminRanksAndRefusesDevicesAndCoManagers() = runTest {
         val screens = boxWithSelf("manager")
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), now = { 1_700_000_000_000 }, admin = true, screens = screens)
+        val commander = commanderFor(screens)
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, screens = screens, commander = commander)
         vm.load()
         val members = vm.members.value!!.accountMembers
         assertEquals(3, members.size)
         val other = members[1]
         assertTrue(vm.setAccountRank(other, AppMemberRole.MANAGER))
-        val (_, rank) = screens.setAppRankCalls.last()
-        assertEquals("device:${"b2".repeat(32)}", rank.order.target)
-        assertEquals("manager", rank.order.rank)
-        val bytes = AppAccessOrders.canonicalBytes(AppAccessOrders.Rank(serviceRef, rank.order.target, "manager", rank.order.issuedAt))
-        assertTrue(ServiceInvite.verify(HexUtil.decode(rank.signature)!!, bytes, adminKp.publicKey))
+        commander.ranks().last().assertIs("members.rank", "target" to "device:${"b2".repeat(32)}", "rank" to "manager")
         assertEquals(AppMemberRole.MANAGER, vm.members.value!!.accountMembers[1].appRank)
 
         assertTrue(vm.setAccountRank(members[2], null))
-        val (_, refuse) = screens.setAppRankCalls.last()
-        assertEquals("share:${MockScreensClient.CO_MANAGER_SHARE_ID}", refuse.order.target)
-        assertEquals("refused", refuse.order.rank)
+        commander.ranks().last().assertIs("members.rank", "target" to "share:${MockScreensClient.CO_MANAGER_SHARE_ID}", "rank" to "refused")
         assertTrue(vm.members.value!!.accountMembers[2].isRefused)
 
         assertTrue("un-refuse = pick a rank", vm.setAccountRank(vm.members.value!!.accountMembers[2], AppMemberRole.MEMBER))
@@ -351,11 +369,12 @@ class ServiceAccessViewModelTest {
     @Test fun accountMembers_aNonAdminDeviceChangesNoRank() = runTest {
         val screens = boxWithSelf("master")
         val t = FakeTransport()
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), screens = screens)
+        val commander = commanderFor(screens)
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), screens = screens, commander = commander)
         vm.load()
         assertFalse(vm.setAccountRank(vm.members.value!!.accountMembers[1], AppMemberRole.MEMBER))
         assertFalse(vm.setRole(AppMemberRole.MANAGER, AccessPerson("inv-9", "Sam", null, false)))
-        assertTrue(screens.setAppRankCalls.isEmpty())
+        assertTrue(commander.sent.isEmpty())
     }
 
     @Test fun accountMembers_namesResolveOnThePhone_andThisDeviceIsMarked() = runTest {
@@ -377,7 +396,8 @@ class ServiceAccessViewModelTest {
         for (rank in listOf("manager", "master")) {
             val t = FakeTransport()
             val screens = boxWithSelf(rank)
-            val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), screens = screens)
+            val commander = commanderFor(screens)
+            val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), screens = screens, commander = commander)
             vm.load()
             assertTrue(vm.canInvite)
             assertNull(vm.inviteBlockedLine)
@@ -385,7 +405,7 @@ class ServiceAccessViewModelTest {
             val env = t.bodyJsonFor("/service-invites")!!
             assertEquals(thisDevice, env["request"]!!.jsonObject["deviceId"]!!.jsonPrimitive.content)
             assertTrue(ServiceInvite.verify(sigOf(env), createBytes(env, 5, null), deviceKp.publicKey))
-            assertTrue("a member invite needs no rank order", screens.setAppRankCalls.isEmpty())
+            assertTrue("a member invite needs no rank order", commander.sent.isEmpty())
         }
     }
 
@@ -588,8 +608,9 @@ class ServiceAccessViewModelTest {
     }
 
     @Test fun setMode_failureSurfaces() = runTest {
-        val t = FakeTransport(failPost = RuntimeException("403"))
-        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true)
+        val t = FakeTransport()
+        val commander = MockBoxCommander().apply { nextError = BoxCommandRefusal("permission-denied") }
+        val vm = makeVM(ServiceAccessClient(boxTransport = t, comTransport = t), admin = true, commander = commander)
         assertFalse(vm.setMode(restricted = true))
         assertTrue(vm.phase.value is ServiceAccessPhase.Failed)
     }

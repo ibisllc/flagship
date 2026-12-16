@@ -82,6 +82,7 @@ fun MockBoxCommander.attach(
     screens: com.flagshipserver.app.api.MockScreensClient,
     perServer: (String) -> com.flagshipserver.app.api.MockScreensClient? = { null },
     clock: () -> Long = { System.currentTimeMillis() },
+    access: com.flagshipserver.app.api.MockServiceAccessClient? = null,
 ) {
     handler = { req ->
         val box = req.serverDomain?.let(perServer) ?: screens
@@ -103,6 +104,14 @@ fun MockBoxCommander.attach(
                 "server.backup-now" -> {
                     box.applyBackupNow()
                     JsonObject(mapOf("started" to JsonPrimitive(true)))
+                }
+                "members.rank" -> {
+                    box.applyRank(str("ref"), str("target"), str("rank"))
+                    null
+                }
+                "members.access-mode", "members.remove", "members.invite-withdraw" -> {
+                    access?.applyCommand(req.op, req.payload, clock())
+                    null
                 }
                 else -> null
             }

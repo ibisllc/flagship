@@ -2097,21 +2097,6 @@ data class AppMembersResponse(
     }
 }
 
-@Serializable
-data class AppRankOrderBody(
-    val serviceRef: String,
-    val target: String,
-    val rank: String,
-    val issuedAt: Long,
-)
-
-/** `POST /api/screens/services/:id/members/rank` body (flagship/app-rank/v1). */
-@Serializable
-data class AppRankRequest(val order: AppRankOrderBody, val signature: String)
-
-@Serializable
-data class AppRankResponse(val ok: Boolean, val target: String, val rank: String)
-
 // ---------- AI model menus (packages/protocol/src/aiModels.ts) ----------
 
 /** One Flagship Inference model, as `.com` serves it. */

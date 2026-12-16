@@ -851,7 +851,6 @@ class MockScreensClient(
     /** Per-service members the box would list (absent: no people, the default
      *  account members). */
     val membersFixture: MutableMap<String, AppMembersResponse> = mutableMapOf()
-    val setAppRankCalls: MutableList<Pair<String, AppRankRequest>> = mutableListOf()
     /** Status to refuse the next rank change with (e.g. 403), once. */
     var memberRoleStatus: Int? = null
 
@@ -880,21 +879,14 @@ class MockScreensClient(
             ?: AppMembersResponse(serviceId = serviceId, mode = "open", defaultRole = "member", accountMembers = defaultAccountMembers())
     }
 
-    /** Mirrors the box: records the order and updates the listed rank. */
-    override suspend fun setAppRank(serviceId: String, req: AppRankRequest): AppRankResponse {
+    /** The box's `members.rank` executor: updates the listed rank. */
+    suspend fun applyRank(serviceId: String, t: String, role: String) {
         tick()
-        setAppRankCalls.add(serviceId to req)
-        memberRoleStatus?.let { memberRoleStatus = null; throw ScreensError.Http(it, """{"error":"refused"}""") }
-        MockSignatures.requireAdmin(
-            "app-rank",
-            com.flagshipserver.app.core.AppAccessOrders.canonicalBytes(
-                com.flagshipserver.app.core.AppAccessOrders.Rank(req.order.serviceRef, req.order.target, req.order.rank, req.order.issuedAt),
-            ),
-            req.signature,
-        )
+        memberRoleStatus?.let {
+            memberRoleStatus = null
+            throw ScreensError.Http(it, if (it == 409) """{"error":"refused","code":"stale"}""" else """{"error":"refused"}""")
+        }
         val cur = appMembers(serviceId)
-        val t = req.order.target
-        val role = req.order.rank
         val next = when {
             t.startsWith("device:") || t.startsWith("share:") -> {
                 val key = t.substringAfter(':')
@@ -922,7 +914,6 @@ class MockScreensClient(
             else -> cur
         }
         membersFixture[serviceId] = next
-        return AppRankResponse(ok = true, target = t, rank = role)
     }
 
     // ---------- Access control — a separate list on each server (Pro) ----

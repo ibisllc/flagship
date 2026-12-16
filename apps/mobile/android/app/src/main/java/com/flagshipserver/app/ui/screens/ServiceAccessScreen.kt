@@ -130,6 +130,7 @@ fun ServiceAccessScreen(nav: NavController, serviceId: String) {
 
     val server = com.flagshipserver.app.core.LocalFlagshipServerClient.current
     val podClients = com.flagshipserver.app.core.LocalPodClients.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val vm = remember(serviceId, serverDomain, screens) {
         val mockBox = com.flagshipserver.app.core.Variant.usesMockClients
         // A server of the account by fqdn; the mock box names the demo's
@@ -152,6 +153,7 @@ fun ServiceAccessScreen(nav: NavController, serviceId: String) {
             ServiceAccessViewModel(
                 serverDomain = serverDomain, serviceRef = serviceId, username = username, screens = screens,
                 client = fixture.client,
+                commander = commander,
                 deviceId = deviceId,
                 deviceSigner = { _ -> Keystore.accountDeviceSigner(Keystore.currentUmkSeed(), username, deviceId()) },
                 ownDevicePubHex = { fixture.selfDevicePub },
@@ -164,6 +166,7 @@ fun ServiceAccessScreen(nav: NavController, serviceId: String) {
             ServiceAccessViewModel(
                 serverDomain = serverDomain, serviceRef = serviceId, username = username, screens = screens,
                 client = com.flagshipserver.app.api.ServiceAccessClient(),
+                commander = commander,
                 deviceId = profileDevice,
                 deviceNames = {
                     val id = profileDevice()

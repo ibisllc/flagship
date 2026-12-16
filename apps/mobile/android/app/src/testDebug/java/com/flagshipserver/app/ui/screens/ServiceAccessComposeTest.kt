@@ -5,6 +5,10 @@
 
 package com.flagshipserver.app.ui.screens
 
+import com.flagshipserver.app.core.MockBoxCommander
+import org.junit.Assert.assertEquals
+import com.flagshipserver.app.core.attach
+import kotlinx.serialization.json.jsonPrimitive
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -77,6 +81,8 @@ class ServiceAccessComposeTest {
     private val selfPub = "a1".repeat(32)
     private lateinit var screens: MockScreensClient
 
+    private val commander = MockBoxCommander()
+
     private fun vm(admin: Boolean = true, selfRank: String? = "manager"): Pair<ServiceAccessViewModel, FakeTransport> {
         val list = "{\"invites\":[" + listOf(
             row("sam", "Sam", bound = sam, tier = "admin", by = kitchen),
@@ -125,6 +131,7 @@ class ServiceAccessComposeTest {
             deviceSigner = { Ed25519Sign(irk.privateKey) },
             ownDevicePubHex = { selfPub },
             deviceNames = { mapOf(kitchen to "Kitchen iPad", thisDevice to "Pixel 9") },
+            commander = commander.apply { attach(screens) },
         ) to t
     }
 
@@ -182,7 +189,7 @@ class ServiceAccessComposeTest {
         composeRule.waitUntil(10_000) { vm.members.value?.accountMembers?.get(2)?.isRefused == true }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(share).assertContentDescriptionEquals("Rank: Refused")
-        assertTrue(screens.setAppRankCalls.last().second.order.rank == "refused")
+        assertEquals("refused", commander.sent.last().payload["rank"]!!.jsonPrimitive.content)
 
         composeRule.onNodeWithTag("service-access-mode-members").performClick()
         composeRule.onNodeWithText("Only these 3 people will be able to open it.").assertIsDisplayed()
@@ -190,7 +197,8 @@ class ServiceAccessComposeTest {
         composeRule.onNodeWithTag("service-access-members-only-confirm").performClick()
         composeRule.waitUntil(10_000) { vm.restricted.value }
         composeRule.waitForIdle()
-        assertTrue(t.lastPostUrl!!.endsWith("/api/service-access"))
+        assertEquals("members.access-mode", commander.sent.last().op)
+        assertTrue(t.posts.isEmpty())
         // The members list never changes with the mode.
         composeRule.onNodeWithText("Members (4)").assertIsDisplayed()
         composeRule.onNodeWithText("Only members and you can open it. Anyone else is asked to sign in.").assertIsDisplayed()

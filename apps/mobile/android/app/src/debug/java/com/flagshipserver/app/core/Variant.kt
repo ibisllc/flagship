@@ -185,7 +185,7 @@ object Variant : AppVariant {
         GymProbe.boxDirect = boxDirect
         val commander = MockBoxCommander()
         GymProbe.commander = commander
-        commander.attach(screens)
+        commander.attach(screens, access = MockServiceAccessClient.shared)
         PodDirect.transport = { boxDirect }
         GymVoici.reset(appState.currentUser.value ?: cfg.username, appState.activeProfile?.deviceId)
         store?.seedMessages(GymVoici.client, storeLang, now)

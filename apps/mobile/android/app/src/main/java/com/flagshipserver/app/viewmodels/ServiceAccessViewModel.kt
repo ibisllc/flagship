@@ -10,16 +10,16 @@
 //     invites are gone until an author-signed finalize exists, security report F4) -> seal {name,photo?} under the
 //     household key -> sign the create -> POST .com -> return the share-link,
 //   - LIST (owner-signed; decrypt bundle locally; a group is ONE "label — k/N"
-//     entry, with "Invited by <device>"), WITHDRAW (.com revoke + the same
-//     signed revoke to the box, which removes who joined through it).
+//     entry, with "Invited by <device>"), WITHDRAW (see below).
 //
 // Who may do what (owner, 2026-10-15; the box enforces it): an admin device
-// (it holds the admin root) signs every order with it: mode, removals, ranks
-// (flagship/app-rank/v1, also Refuse for a device or co-manager), invites at
-// any rank and withdrawing any invite. Any other device finds its own rank in
+// (it holds the admin root) sends mode, removals, ranks (also Refuse for a
+// device or co-manager) and invite withdrawals as `members.*` commands to the
+// box, which tells `.com` of a withdrawal itself; it invites at any rank with
+// the admin root. Any other device finds its own rank in
 // the account members by its account device key: at Manager or Master it
 // invites at Member and withdraws the invites it made, signing both with that
-// key; below Manager, or refused, it can't invite. The .com list query stays
+// key (a withdrawal goes to `.com` and to the box); below Manager, or refused, it can't invite. The .com list query stays
 // AID-signed.
 
 package com.flagshipserver.app.viewmodels
@@ -33,8 +33,6 @@ import com.flagshipserver.app.api.AppListScopeOrderBody
 import com.flagshipserver.app.api.AppListScopeRequest
 import com.flagshipserver.app.api.AppListScopeState
 import com.flagshipserver.app.api.AppMembersResponse
-import com.flagshipserver.app.api.AppRankOrderBody
-import com.flagshipserver.app.api.AppRankRequest
 import com.flagshipserver.app.api.ScreensClient
 import com.flagshipserver.app.api.ScreensError
 import com.flagshipserver.app.api.ServiceAccessClient
@@ -42,6 +40,11 @@ import com.flagshipserver.app.api.ServiceInviteRow
 import com.flagshipserver.app.core.AppAccessOrders
 import com.flagshipserver.app.core.AppListScope
 import com.flagshipserver.app.core.AppMemberRole
+import com.flagshipserver.app.core.BoxCommandDelivery
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.BoxCommandRequest
+import com.flagshipserver.app.core.BoxCommanding
+import com.flagshipserver.app.core.UnavailableBoxCommander
 import com.flagshipserver.app.core.Variant
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.InviteLink
@@ -108,8 +111,10 @@ class ServiceAccessViewModel(
     screens: ScreensClient? = null,
     /** True when this device holds the account's admin root. */
     private val isAdminDevice: () -> Boolean = { Variant.forceAdminRoot || Keystore.isAdminDevice() },
-    /** The admin root: every admin-only order, and an admin's invites and withdrawals. */
+    /** The admin root: an admin's invites and the separate-list order. */
     private val adminSigner: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
+    /** Signs and delivers the admin's `members.*` commands to the box. */
+    private val commander: BoxCommanding = UnavailableBoxCommander,
     /** This device's account device id (32 hex). */
     private val deviceId: () -> String? = { null },
     /** This device's account device key: a non-admin device's invites and withdrawals. */
@@ -328,11 +333,10 @@ class ServiceAccessViewModel(
 
     private suspend fun changeRank(busyKey: String, target: String, rank: String, reason: String, failure: String): Boolean {
         if (!isAdmin) return false
-        val s = box ?: return false
         if (busyKey in _busyRoles.value) return false
         _busyRoles.value = _busyRoles.value + busyKey
         return try {
-            sendRank(s, target, rank, reason)
+            sendRank(target, rank, reason)
             refreshMembers()
             true
         } catch (e: Throwable) {
@@ -343,20 +347,24 @@ class ServiceAccessViewModel(
         }
     }
 
-    /** One admin-root signature per order; a 409 (a newer order won) is signed once more, newer. */
-    private suspend fun sendRank(s: ScreensClient, target: String, rank: String, reason: String) {
-        val key = adminSigner(reason)
-        suspend fun send(at: Long) {
-            val o = AppAccessOrders.Rank(serviceRef, target, rank, at)
-            s.setAppRank(serviceRef, AppRankRequest(AppRankOrderBody(o.serviceRef, o.target, o.rank, o.issuedAt), AppAccessOrders.signHex(key, o)))
-        }
-        val first = now()
+    /** A `stale` answer (a newer change already landed) is signed once more, newer. */
+    private suspend fun sendRank(target: String, rank: String, reason: String) {
+        suspend fun send() = command("members.rank", reason, "target" to target, "rank" to rank)
         try {
-            send(first)
-        } catch (e: ScreensError.Http) {
-            if (e.status != 409) throw e
-            send(maxOf(now(), first + 1))
+            send()
+        } catch (e: BoxCommandRefusal) {
+            if (e.code != "stale") throw e
+            send()
         }
+    }
+
+    /** One `members.*` command about this app, to the box whose list is shown. */
+    private suspend fun command(op: String, reason: String, vararg fields: Pair<String, String>) {
+        val payload = buildJsonObject {
+            put("ref", JsonPrimitive(serviceRef))
+            for ((k, v) in fields) put(k, JsonPrimitive(v))
+        }
+        commander.send(BoxCommandRequest(op, domain, payload, BoxCommandDelivery.BOX, reason))
     }
 
     suspend fun load() {
@@ -530,20 +538,13 @@ class ServiceAccessViewModel(
         return true
     }
 
-    /** Admin only: sign (admin root) + POST the v2 mode order. Returns success. */
+    /** Admin only: `members.access-mode`. Returns success. */
     suspend fun setMode(restricted: Boolean): Boolean {
         if (!isAdmin || _busyMode.value) return false
         _busyMode.value = true
-        val mode = if (restricted) "restricted" else "open"
         return try {
-            val key = adminSigner(if (restricted) FSStrings.get(R.string.make_members_only, serviceRef) else FSStrings.get(R.string.open_to_all_2, serviceRef))
-            val order = AppAccessOrders.Mode(serviceRef, mode, now())
-            val request: JsonObject = buildJsonObject {
-                put("serviceRef", JsonPrimitive(order.serviceRef))
-                put("mode", JsonPrimitive(order.mode))
-                put("issuedAt", JsonPrimitive(order.issuedAt))
-            }
-            client.setAccessMode(domain, request, AppAccessOrders.signHex(key, order))
+            val reason = if (restricted) FSStrings.get(R.string.make_members_only, serviceRef) else FSStrings.get(R.string.open_to_all_2, serviceRef)
+            command("members.access-mode", reason, "mode" to if (restricted) "members" else "open")
             _restricted.value = restricted
             _phase.value = ServiceAccessPhase.Ready
             true
@@ -613,10 +614,9 @@ class ServiceAccessViewModel(
             val link = InviteLink.shareLink(domain, HexUtil.encode(secret), HexUtil.encode(aid), null, serviceRef)
             _lastLink.value = link
             _roleNotice.value = null
-            val s = box
-            if (admin && role != null && s != null && role.wire != _members.value?.defaultRole) {
+            if (admin && role != null && box != null && role.wire != _members.value?.defaultRole) {
                 try {
-                    sendRank(s, AppAccessOrders.inviteTarget(inviteId), role.wire, FSStrings.get(R.string.give_a_rank, trimmed))
+                    sendRank(AppAccessOrders.inviteTarget(inviteId), role.wire, FSStrings.get(R.string.give_a_rank, trimmed))
                 } catch (e: Throwable) {
                     _roleNotice.value = FSStrings.get(R.string.created_but_couldnt_set_the_rank)
                 }
@@ -633,24 +633,36 @@ class ServiceAccessViewModel(
     }
 
     /**
-     * Withdraw an invite (a person, or a whole group). One signed
-     * `flagship/service-invite/revoke/v1` (the admin root on an admin device,
-     * else this device's account device key for an invite it made) goes to
-     * `.com`, which records it, and to the box, which verifies it itself and
-     * removes everyone who joined only through it. Both legs run; a box failure
-     * surfaces (its revocation poll is the backstop).
+     * Withdraw an invite (a person, or a whole group). An admin device sends
+     * `members.invite-withdraw`: the box removes everyone who joined only
+     * through it, hands the change to the app's other boxes and tells `.com`
+     * itself. Any other device signs a `flagship/service-invite/revoke/v1` with
+     * its account device key for an invite it made; it goes to `.com`, which
+     * records it, and to the box, which verifies it itself. Both legs run; a box
+     * failure surfaces (its revocation poll is the backstop).
      */
     suspend fun remove(inviteId: String): Boolean {
         val person = _people.value.firstOrNull { it.inviteId == inviteId }
         if (if (person != null) !canRemove(person) else !isAdmin) return false
-        val ts = now()
         val reason = FSStrings.get(R.string.remove_this_person_from, serviceRef)
+        if (isAdmin) {
+            return try {
+                command("members.invite-withdraw", reason, "inviteId" to inviteId.lowercase())
+                refreshPeople()
+                refreshMembers()
+                true
+            } catch (e: Throwable) {
+                _phase.value = ServiceAccessPhase.Failed(FSStrings.get(R.string.couldnt_remove_them_try_again_in))
+                false
+            }
+        }
+        val ts = now()
         val revoke: JsonObject = buildJsonObject {
             put("inviteId", JsonPrimitive(inviteId))
             put("issuedAt", JsonPrimitive(ts))
         }
         val sigHex = try {
-            val key = if (isAdmin) adminSigner(reason) else deviceSigner(reason) ?: error("no account device key")
+            val key = deviceSigner(reason) ?: error("no account device key")
             HexUtil.encode(key.sign(ServiceInvite.canonicalRevoke(inviteId, ts)))
         } catch (e: Throwable) {
             _phase.value = ServiceAccessPhase.Failed(FSStrings.get(R.string.couldnt_remove_them_try_again_in))
@@ -678,19 +690,12 @@ class ServiceAccessViewModel(
     }
 
     /** Admin only: remove ONE person who joined through a group (the group
-     *  stays), with a signed `flagship/service-allow-remove/v2`. */
+     *  stays), with `members.remove`. */
     suspend fun removeGroupMember(aidHex: String): Boolean {
         val aid = aidHex.lowercase()
         if (!isAdmin || aid.isEmpty()) return false
         return try {
-            val key = adminSigner(FSStrings.get(R.string.remove_from_3, serviceRef))
-            val order = AppAccessOrders.Remove(serviceRef, aid, now())
-            val request: JsonObject = buildJsonObject {
-                put("serviceRef", JsonPrimitive(order.serviceRef))
-                put("aid", JsonPrimitive(order.aid))
-                put("issuedAt", JsonPrimitive(order.issuedAt))
-            }
-            client.removeServiceAllow(domain, request, AppAccessOrders.signHex(key, order))
+            command("members.remove", FSStrings.get(R.string.remove_from_3, serviceRef), "target" to aid)
             refreshPeople()
             refreshMembers()
             true
