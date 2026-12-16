@@ -559,6 +559,10 @@ one-line why; one below manager sees why it can't invite. The rank picker
 offers only member, manager and master. Admin devices keep one biometric per
 invite.
 
+**Uninstall with a change nobody else has yet (owner, 2026-12-16).** Uninstall finishes at once. The box keeps the
+exact admin command and its keyd receipt (`retired-orders.json`) and offers them to the app's other servers until one
+takes them. Each receiver verifies them like any relayed command. An offline server never blocks the uninstall.
+
 ## One list per app (owner decision, 2026-10-15)
 
 An app that runs on several of the account's servers has **one** access list:

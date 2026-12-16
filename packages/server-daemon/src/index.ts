@@ -1,3 +1,4 @@
+import { RetiredAccessOrders } from "./accessRetired.js";
 import { buildInviteRevokeRelay } from "./inviteRevokeRelay.js";
 import { languageFor } from "./i18n/index.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -6967,6 +6968,7 @@ async function wireOwnerHandlers(deps: {
       selfFqdn: env.serverFqdn,
       journal,
       store: accessStore,
+      retired: new RetiredAccessOrders(`${accessDataDir}/data/flagship-access/retired-orders.json`),
       verifyRecordedOrder: (ref, entry) => {
         const command = verifyBoxCommandEntry(entry.command, entry.receipt);
         return !!command && command.payload.ref === ref;

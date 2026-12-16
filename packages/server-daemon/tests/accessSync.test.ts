@@ -28,6 +28,7 @@ import {
 import { AccessPrincipals, AccountDeviceBook } from "../src/accessPrincipals.js";
 import { AccessJournal } from "../src/accessJournal.js";
 import { accessSyncMac, buildAccessSync, deriveAccessSyncKey, type AccessSync } from "../src/accessSync.js";
+import { RetiredAccessOrders } from "../src/accessRetired.js";
 import { buildMemberRolesHttp, buildRankEntryApplier, rankCommandExecutor } from "../src/memberRoles.js";
 import { ADMIN, fakeCommand, modeCommand, rankCommand, run } from "./helpers/accessCommands.js";
 
@@ -143,6 +144,7 @@ async function fleet(names: string[]) {
       fetchImpl: fetchBetween,
       now: () => clock,
       aloneAfterMs: 60_000,
+      retired: new RetiredAccessOrders(join(dir, "data/flagship-access/retired-orders.json")),
     });
     ref.sync = sync;
     const b: Box = { fqdn, store, access, sync, journal, roles: (req) => roleHandler(req.path, req.method, req), rankExec, dir };
@@ -182,6 +184,29 @@ async function fleet(names: string[]) {
 }
 
 describe("one access list per app", () => {
+  it("an uninstall keeps a change no sibling has taken, and hands it over later", async () => {
+    const f = await fleet(["home", "home2"]);
+    const home = f.box("home");
+    f.up.delete("home2.alice.flagship.services");
+    // The follower is remembered from before it went away.
+    await home.journal.notePeers(SERVICE, ["home2.alice.flagship.services"]);
+    await home.sync.recordDurable(SERVICE, { kind: "mode", command: modeCommand(SERVICE, "members", NOW), receipt: {} as never });
+    await f.settle();
+    await home.sync.forget(SERVICE);
+    await f.settle();
+    expect(home.journal.entries(SERVICE)).toEqual([]);
+    const file = join(home.dir, "data/flagship-access/retired-orders.json");
+    expect((await new RetiredAccessOrders(file).list()).map(([ref]) => ref)).toEqual([SERVICE]);
+    expect(f.box("home2").store.mode(SERVICE)).toBe("open");
+
+    f.up.add("home2.alice.flagship.services");
+    await home.sync.flushOnce();
+    await f.settle();
+    expect(f.box("home2").store.mode(SERVICE)).toBe("restricted");
+    expect(await new RetiredAccessOrders(file).list()).toEqual([]);
+    expect(home.journal.entries(SERVICE)).toEqual([]);
+  });
+
   it("an order on a follower reaches the leader and the other box", async () => {
     const f = await fleet(["home", "home2", "home3"]);
     expect(f.leader()).toBe("home.alice.flagship.services");

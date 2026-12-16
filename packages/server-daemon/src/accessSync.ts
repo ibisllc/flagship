@@ -41,6 +41,7 @@ import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { ServiceAccessStore, EntryResult } from "./serviceAccess.js";
+import type { RetiredAccessOrders } from "./accessRetired.js";
 import { isOrderEntry, entryHash, entryKey, parseEntry, type AccessEntry, type AccessOrderEntry, type AccessJournal } from "./accessJournal.js";
 import { parseAppListScopeOrder, type AppListScopeOrder } from "@flagship/protocol";
 
@@ -141,6 +142,8 @@ export interface AccessSyncOptions {
   /** How long a box with no other live server for an app waits before serving its own list. */
   aloneAfterMs?: number;
   log?: (m: string) => void;
+  /** Where an uninstalled app's unreplicated admin commands wait for a sibling (accessRetired.ts). */
+  retired?: RetiredAccessOrders;
 }
 
 export interface AccessSync {
@@ -218,10 +221,11 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
     if (!queuedSince.has(`${peer}\n${ref}`)) queuedSince.set(`${peer}\n${ref}`, now());
   }
 
-  async function post(op: AccessSyncOp, to: string, ref: string, payload: Record<string, unknown>): Promise<Response | null> {
+  async function post(op: AccessSyncOp, to: string, ref: string, payload: Record<string, unknown>, epoch?: string): Promise<Response | null> {
     if (!opts.key) return null;
     const issuedAt = now();
-    const body = JSON.stringify(op === "scopes" || op === "shares" ? payload : withScope(ref, payload));
+    const scoped = op === "scopes" || op === "shares" || epoch !== undefined;
+    const body = JSON.stringify(scoped ? { ...payload, ...(epoch !== undefined ? { epoch } : {}) } : withScope(ref, payload));
     const mac = accessSyncMac(opts.key, { op, from: self, to, serviceRef: ref, issuedAt, body });
     try {
       const r = await fetchImpl(`${baseUrl(to)}/api/access-sync/${op}`, {
@@ -327,9 +331,14 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
       for (let i = 0; i < count; i++) {
         const {serviceRef, entry} = entries[(start + i) % entries.length]!;
         try {
-          // Uninstall handoff policy is still under review. No installed-app bypass is implied by stored evidence.
-          if (!opts.installed(serviceRef) || !opts.verifyRecordedOrder(serviceRef, entry)) {held++; continue;}
-          await recordDurable(serviceRef, entry); offered++;
+          if (!opts.verifyRecordedOrder(serviceRef, entry)) {held++; continue;}
+          if (!opts.installed(serviceRef)) {
+            // Uninstalled before the command reached the journal: it waits for a sibling like the others.
+            if (!opts.retired) {held++; continue;}
+            await opts.retired.add(serviceRef, {epoch: epochOf(serviceRef), peers: [], entries: [entry]});
+            await opts.store.acknowledgeRecordedOrder(serviceRef, entry);
+          } else await recordDurable(serviceRef, entry);
+          offered++;
         } catch {held++;}
       }
       return {offered, held};
@@ -546,6 +555,24 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
       }
       if (byRef.size === 0) outbox.delete(peer);
     }
+    await publishRetired();
+  }
+
+  /** Offer each uninstalled app's kept commands until one of its servers takes them. */
+  async function publishRetired(): Promise<void> {
+    if (!opts.retired) return;
+    for (const [ref, app] of await opts.retired.list()) {
+      const targets = new Set(
+        [...app.peers, ...(opts.peers()?.runners(ref) ?? []), ...(opts.peers()?.servers?.() ?? [])].map((p) => p.toLowerCase()),
+      );
+      targets.delete(self);
+      for (const to of targets) {
+        const batch = app.entries.slice(0, MAX_ENTRIES_PER_PUSH);
+        if (!(await post("push", to, ref, { entries: batch }, app.epoch))?.ok) continue;
+        await opts.retired.taken(ref, batch);
+        break;
+      }
+    }
   }
 
   function pending(): Array<{ peer: string; serviceRef: string; entries: number; since: number }> {
@@ -635,6 +662,13 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
       return true;
     },
     async forget(ref) {
+      // Keep first: nothing is dropped until what a sibling may lack is on disk.
+      const peers = [...new Set([...opts.journal.peers(ref), ...(opts.peers()?.runners(ref) ?? [])])];
+      const kept = opts.journal.entries(ref).filter((e): e is AccessOrderEntry => isOrderEntry(e) && !!e.receipt);
+      if (opts.retired && shared(ref) && kept.length && peers.length) {
+        await opts.retired.add(ref, { epoch: epochOf(ref), peers, entries: kept });
+        background(publishRetired().catch(failed(ref)));
+      }
       lastSyncAt.delete(ref);
       opts.store.setCatchingUp(ref, false);
       for (const byRef of outbox.values()) byRef.delete(ref);
