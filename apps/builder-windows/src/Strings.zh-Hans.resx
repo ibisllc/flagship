@@ -748,4 +748,13 @@ https://flagshipserver.com</value>
   <data name="thisIsntAFlagshipRecipe" xml:space="preserve">
     <value>这不是 Flagship 配方。</value>
   </data>
+  <data name="thisRecipeCouldntBeChecked" xml:space="preserve">
+    <value>无法核实此配方，因此未予使用。请创建一个新配方后重试。</value>
+  </data>
+  <data name="isThisRecipeForYourAccount" xml:space="preserve">
+    <value>此配方将为账户“{0}”设置服务器。这是你的账户吗？</value>
+  </data>
+  <data name="theRecipeWasntUsedOtherAccount" xml:space="preserve">
+    <value>该配方属于另一个账户，因此未予使用。</value>
+  </data>
 </root>

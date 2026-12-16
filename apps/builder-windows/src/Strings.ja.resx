@@ -748,4 +748,13 @@ VM と暗号化されたディスクイメージはこの PC から削除され�
   <data name="thisIsntAFlagshipRecipe" xml:space="preserve">
     <value>これは Flagship のレシピではありません。</value>
   </data>
+  <data name="thisRecipeCouldntBeChecked" xml:space="preserve">
+    <value>このレシピは確認できなかったため、使用されませんでした。新しいレシピを作成して、もう一度お試しください。</value>
+  </data>
+  <data name="isThisRecipeForYourAccount" xml:space="preserve">
+    <value>このレシピはアカウント「{0}」のサーバーを設定します。これはあなたのアカウントですか？</value>
+  </data>
+  <data name="theRecipeWasntUsedOtherAccount" xml:space="preserve">
+    <value>別のアカウント用のレシピのため、使用されませんでした。</value>
+  </data>
 </root>

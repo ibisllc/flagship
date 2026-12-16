@@ -8145,14 +8145,18 @@
   }
 
   // src/recipeVerifyEngine.ts
-  function verifyRecipeChain(recipeJson, now, account) {
-    const parsed2 = JSON.parse(recipeJson);
-    const nested = parsed2.blob && typeof parsed2.blob === "object" ? parsed2.blob : parsed2;
-    const blob = parseInstallBlob(nested);
-    if (!blob) return JSON.stringify({
+  function verifyRecipeChain(recipeJson, now, account, pins) {
+    const refused = JSON.stringify({
       ok: false,
       reason: "bad-encoding"
     });
+    const parsed2 = JSON.parse(recipeJson);
+    const envelope = parsed2.blob !== void 0;
+    if (envelope && (!parsed2.blob || typeof parsed2.blob !== "object" || typeof parsed2.blobSignature !== "string")) return refused;
+    const nested = envelope ? parsed2.blob : parsed2;
+    if (nested.kind === "org") return refused;
+    const blob = parseInstallBlob(nested);
+    if (!blob) return refused;
     return JSON.stringify(verifyRecipeTrust({
       trust: parsed2.recipeTrust,
       authPin: parsed2.authPin,
@@ -8162,6 +8166,9 @@
         expected: {
           username: account
         }
+      } : {}),
+      ...(pins ? {
+        pins
       } : {})
     }));
   }

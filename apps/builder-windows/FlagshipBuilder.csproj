@@ -33,6 +33,7 @@
     <Compile Include="src\App.xaml.cs" />
     <Compile Include="src\MainWindow.xaml.cs" />
     <!-- Translations: src\Strings.resx + src\Strings.<culture>.resx are embedded by the SDK's default globbing. -->
+    <Compile Include="src\RecipeChain.cs" />
     <Compile Include="src\Strings.cs" />
     <Compile Include="src\StrExtension.cs" />
     <Compile Include="src\TrayIcon.cs" />
@@ -91,6 +92,7 @@
     <Resource Include="assets\Flagship.ico" />
     <None Include="README.md" />
     <EmbeddedResource Include="..\..\packages\flagship-builder\engine\preseed-engine.js" LogicalName="Flagship.Builder.Resources.preseed-engine.js" />
+    <EmbeddedResource Include="..\..\packages\flagship-builder\engine\recipe-verify.js" LogicalName="Flagship.Builder.Resources.recipe-verify.js" />
   </ItemGroup>
 
   <ItemGroup>

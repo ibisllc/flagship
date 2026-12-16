@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "下载新版 Studio",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship 无法开始配对。详细信息见日志。",
   "tryAgain": "重试",
-  "thisIsntAFlagshipRecipe": "这不是 Flagship 配方。"
+  "thisIsntAFlagshipRecipe": "这不是 Flagship 配方。",
+  "thisRecipeCouldntBeChecked": "无法核实此配方，因此未予使用。请创建一个新配方后重试。",
+  "isThisRecipeForYourAccount": "此配方将为账户“{0}”设置服务器。这是你的账户吗？",
+  "theRecipeWasntUsedOtherAccount": "该配方属于另一个账户，因此未予使用。"
 }

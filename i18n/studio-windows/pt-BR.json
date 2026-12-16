@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "Baixar o novo Studio",
   "flagshipCouldntStartPairingDetailsInLog": "O Flagship não conseguiu iniciar o pareamento. Os detalhes estão no registro.",
   "tryAgain": "Tentar de novo",
-  "thisIsntAFlagshipRecipe": "Isto não é uma receita do Flagship."
+  "thisIsntAFlagshipRecipe": "Isto não é uma receita do Flagship.",
+  "thisRecipeCouldntBeChecked": "Não foi possível verificar esta receita, por isso ela não foi usada. Crie uma nova e tente novamente.",
+  "isThisRecipeForYourAccount": "Esta receita configura um servidor para a conta “{0}”. Essa conta é sua?",
+  "theRecipeWasntUsedOtherAccount": "A receita não foi usada porque é de outra conta."
 }

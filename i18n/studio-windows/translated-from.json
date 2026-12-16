@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "f3455d74cb2a",
   "flagshipCouldntStartPairingDetailsInLog": "eb7857cbd354",
   "tryAgain": "514c63428de2",
-  "thisIsntAFlagshipRecipe": "db54f8d1c6ad"
+  "thisIsntAFlagshipRecipe": "db54f8d1c6ad",
+  "thisRecipeCouldntBeChecked": "ff2aaaf45b88",
+  "isThisRecipeForYourAccount": "56a241f24fed",
+  "theRecipeWasntUsedOtherAccount": "3b934afc2bb2"
 }

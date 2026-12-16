@@ -1070,7 +1070,13 @@ public sealed class Wizard : INotifyPropertyChanged
             }
             catch (Exception e) { return (null, e.Message); }
         });
-        if (result.recipe is Recipe old && OlderAppRecipe.Refusal(old) is string refusal)
+        if (result.recipe is { NeedsAccountConfirmation: true } chain && !ConfirmRecipeAccount(chain.Username))
+        {
+            _parsedRecipe = null;
+            Verified = null;
+            RecipeError = Strings.T("theRecipeWasntUsedOtherAccount");
+        }
+        else if (result.recipe is Recipe old && OlderAppRecipe.Refusal(old) is string refusal)
         {
             _parsedRecipe = null;
             Verified = null;
@@ -1098,6 +1104,11 @@ public sealed class Wizard : INotifyPropertyChanged
             RecipeError = result.error;
         }
     }
+
+    private static bool ConfirmRecipeAccount(string username) =>
+        Application.Current is null || MessageBox.Show(
+            Strings.F("isThisRecipeForYourAccount", username), "Flagship Studio",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     /// <summary>
     /// One-click "Bake".
@@ -1248,6 +1259,8 @@ public sealed class Wizard : INotifyPropertyChanged
                 return false;
             }
         }
+        // Only a recipe whose account the person confirmed (RunVerifyAsync keeps it) may be applied.
+        if (_parsedRecipe is null && recipe.NeedsAccountConfirmation) return false;
         if (OlderAppRecipe.Refusal(recipe) is string olderApp)
         {
             AppendLog(LogStream.Stderr, olderApp);

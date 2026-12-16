@@ -6,13 +6,22 @@
 import { verifyRecipeTrust } from "@flagship/protocol";
 import { parseInstallBlob } from "./installBlobParse.js";
 
-export function verifyRecipeChain(recipeJson: string, now: number, account?: string): string {
+/** `pins` is for tests; the Studios never pass it, so their installer's own roots apply. */
+export function verifyRecipeChain(recipeJson: string, now: number, account?: string, pins?: Parameters<typeof verifyRecipeTrust>[0]["pins"]): string {
+  const refused = JSON.stringify({ ok: false, reason: "bad-encoding" });
   const parsed = JSON.parse(recipeJson) as Record<string, unknown>;
-  const nested = parsed.blob && typeof parsed.blob === "object" ? (parsed.blob as Record<string, unknown>) : parsed;
+  // One blob only: the envelope or the flat form, never a `blob` member beside the fields another reader would apply.
+  const envelope = parsed.blob !== undefined;
+  if (envelope && (!parsed.blob || typeof parsed.blob !== "object" || typeof parsed.blobSignature !== "string")) return refused;
+  const nested = envelope ? (parsed.blob as Record<string, unknown>) : parsed;
+  if (nested.kind === "org") return refused;
   const blob = parseInstallBlob(nested);
-  if (!blob) return JSON.stringify({ ok: false, reason: "bad-encoding" });
+  if (!blob) return refused;
   return JSON.stringify(
-    verifyRecipeTrust({ trust: parsed.recipeTrust, authPin: parsed.authPin, blob, now, ...(account ? { expected: { username: account } } : {}) }),
+    verifyRecipeTrust({
+      trust: parsed.recipeTrust, authPin: parsed.authPin, blob, now,
+      ...(account ? { expected: { username: account } } : {}), ...(pins ? { pins } : {}),
+    }),
   );
 }
 

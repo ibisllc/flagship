@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "Télécharger le nouveau Studio",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship n’a pas pu démarrer l’association. Les détails sont dans le journal.",
   "tryAgain": "Réessayer",
-  "thisIsntAFlagshipRecipe": "Ce n’est pas une recette Flagship."
+  "thisIsntAFlagshipRecipe": "Ce n’est pas une recette Flagship.",
+  "thisRecipeCouldntBeChecked": "Cette recette n’a pas pu être vérifiée et n’a donc pas été utilisée. Créez-en une nouvelle et réessayez.",
+  "isThisRecipeForYourAccount": "Cette recette configure un serveur pour le compte « {0} ». Est-ce votre compte ?",
+  "theRecipeWasntUsedOtherAccount": "La recette n’a pas été utilisée, car elle concerne un autre compte."
 }

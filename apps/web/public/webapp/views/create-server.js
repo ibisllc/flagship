@@ -510,6 +510,9 @@ export function downloadRecipe(blobBundle) {
   if (blobBundle.debugGrant) recipe.debugGrant = blobBundle.debugGrant;
   // First contact: the one-time enrollment secret, an unsigned sibling like `swkHex`.
   if (blobBundle.enrollmentKeyHex) recipe.enrollmentKeyHex = blobBundle.enrollmentKeyHex;
+  // The pinned account state, and for a browser-made recipe the chain Studio verifies it by (pq-suites.md §31.9).
+  if (blobBundle.authPin) recipe.authPin = blobBundle.authPin;
+  if (blobBundle.recipeTrust) recipe.recipeTrust = blobBundle.recipeTrust;
   // Outbound proxy: the owner-signed order (and the credentials only when the
   // owner typed them) as unsigned siblings; the box verifies the order.
   if (blobBundle.outboundProxy) recipe.outboundProxy = blobBundle.outboundProxy;

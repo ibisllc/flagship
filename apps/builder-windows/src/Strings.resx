@@ -994,4 +994,16 @@ The VM and its encrypted disk image are removed from this PC. </value>
     <value>This isn't a Flagship recipe.</value>
     <comment>Recipe.cs Parse (prose; the JSON parser's detail goes to the log)</comment>
   </data>
+  <data name="thisRecipeCouldntBeChecked" xml:space="preserve">
+    <value>This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.</value>
+    <comment>Recipe.cs (prose)</comment>
+  </data>
+  <data name="isThisRecipeForYourAccount" xml:space="preserve">
+    <value>This recipe sets up a server for the account “{0}”. Is that your account?</value>
+    <comment>Wizard.cs (dialog)</comment>
+  </data>
+  <data name="theRecipeWasntUsedOtherAccount" xml:space="preserve">
+    <value>The recipe wasn’t used because it’s for another account.</value>
+    <comment>Wizard.cs (prose)</comment>
+  </data>
 </root>

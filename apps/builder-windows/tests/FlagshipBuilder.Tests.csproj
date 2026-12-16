@@ -33,6 +33,7 @@
     <Compile Include="..\src\StudioVersion.cs" />
     <Compile Include="..\src\Recipe.cs" />
     <Compile Include="..\src\Ed25519Verify.cs" />
+    <Compile Include="..\src\RecipeChain.cs" />
     <Compile Include="..\src\DiskWrite.cs" />
     <!-- Manifest client + manifest-driven base-ISO cache are WPF-free. -->
     <Compile Include="..\src\IsoManifestClient.cs" />
@@ -85,6 +86,7 @@
     <Compile Include="WizardStateMachineTests.cs" />
     <Compile Include="Ed25519VerifyTests.cs" />
     <Compile Include="RecipeTests.cs" />
+    <Compile Include="RecipeChainTests.cs" />
     <Compile Include="StudioVersionTests.cs" />
     <Compile Include="DiskWriteTests.cs" />
     <Compile Include="IsoManifestClientTests.cs" />
@@ -119,6 +121,8 @@
     <!-- The shared VM-core contract (apps/desktop-shared/golden) — the Mac
          suite must consume the SAME file so the two cores cannot drift. -->
     <EmbeddedResource Include="..\..\..\packages\flagship-builder\engine\preseed-engine.js" LogicalName="Flagship.Builder.Resources.preseed-engine.js" />
+    <EmbeddedResource Include="..\..\..\packages\flagship-builder\engine\recipe-verify.js" LogicalName="Flagship.Builder.Resources.recipe-verify.js" />
+    <Content Include="fixtures\recipe-chain.json" Link="Resources\recipe-chain.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\..\packages\flagship-builder\engine\golden\preseed-vectors.json" LogicalName="Flagship.Builder.Tests.Resources.preseed-vectors.json" />
     <Content Include="..\..\desktop-shared\golden\vm-core-vectors.json" Link="Resources\vm-core-vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\packages\protocol\test-vectors\enrollment\vectors.json" Link="Resources\enrollment-vectors.json" CopyToOutputDirectory="PreserveNewest" />

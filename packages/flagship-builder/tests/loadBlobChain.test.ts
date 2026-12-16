@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   credentialFromSecrets,
@@ -15,8 +16,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (n: number) => new Uint8Array(32).fill(n);
 
 /** A browser-made recipe: no account-key signature, the chain beside it. */
-async function chainRecipe() {
-  const now = Date.now();
+async function chainRecipe(now = Date.now()) {
   const { ca, pins } = await testRecipeCa(now);
   const accountKey = generateCredentialSecrets("phone");
   const key = credentialFromSecrets(accountKey, "phone", "software", now);
@@ -53,7 +53,7 @@ async function chainRecipe() {
     authPin,
     recipeTrust: { ...part, delegation, credential: cred.record },
   });
-  return { json, pins };
+  return { json, pins, now };
 }
 
 const code = (f: () => unknown) => {
@@ -85,3 +85,12 @@ describe("a recipe verified by its chain", () => {
     expect(code(() => loadBlobFromString(JSON.stringify(changed), source, { trustPins: pins, account: "alice" })).message).toContain("blob-mismatch");
   }, 60_000);
 });
+
+it("writes the Windows Studio's fixture when asked to", async () => {
+  if (!process.env.FLAGSHIP_WRITE_FIXTURES) return;
+  const r = await chainRecipe(1_800_000_000_000);
+  writeFileSync(
+    new URL("../../../apps/builder-windows/tests/fixtures/recipe-chain.json", import.meta.url),
+    JSON.stringify({ recipe: r.json, pins: r.pins, now: r.now }, null, 2) + "\n",
+  );
+}, 60_000);

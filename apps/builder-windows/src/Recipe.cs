@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using System.Text;
@@ -62,6 +63,12 @@ public sealed record Recipe
     /// </summary>
     public bool EncryptsDisk => DiskEncryption != "none";
 
+    /// <summary>
+    /// A browser-made recipe carries no account-key signature: it is verified through its chain to the pinned root
+    /// (pq-suites.md §31.9), and the person confirms the account it names before it is applied.
+    /// </summary>
+    public bool NeedsAccountConfirmation => BlobSignatureHex.Length == 128 && BlobSignatureHex.All(c => c == '0');
+
     public DateTimeOffset ExpiresAtDate =>
         DateTimeOffset.FromUnixTimeMilliseconds(AuthCode.ExpiresAt);
 }
@@ -87,7 +94,8 @@ public static class RecipeLoader
         return Load(data, now);
     }
 
-    public static Recipe Load(byte[] data, DateTimeOffset? now = null)
+    /// <summary><paramref name="trustPins"/> is for tests; the app verifies against its baked-in roots.</summary>
+    public static Recipe Load(byte[] data, DateTimeOffset? now = null, string? trustPins = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         var recipe = Parse(data);
@@ -97,7 +105,12 @@ public static class RecipeLoader
         long nowMs = at.ToUnixTimeMilliseconds();
         if (nowMs > recipe.AuthCode.ExpiresAt)
             throw new RecipeException(Strings.F("thisRecipeExpired", recipe.ExpiresAtDate.LocalDateTime));
-        if (!VerifySignature(recipe))
+        if (recipe.NeedsAccountConfirmation)
+        {
+            if (RecipeChain.Verify(Encoding.UTF8.GetString(data), nowMs, trustPins) is string refusal)
+                throw new RecipeException(Strings.T("thisRecipeCouldntBeChecked"), $"recipe chain: {refusal}");
+        }
+        else if (!VerifySignature(recipe))
             throw new RecipeException(Strings.T("theRecipesSignatureDoesntVerifyIt"));
         return recipe;
     }

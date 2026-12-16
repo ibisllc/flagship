@@ -748,4 +748,13 @@ Die VM und ihr verschlüsseltes Datenträger-Image werden von diesem PC entfernt
   <data name="thisIsntAFlagshipRecipe" xml:space="preserve">
     <value>Das ist kein Flagship-Rezept.</value>
   </data>
+  <data name="thisRecipeCouldntBeChecked" xml:space="preserve">
+    <value>Dieses Rezept konnte nicht geprüft werden und wurde deshalb nicht verwendet. Erstellen Sie ein neues und versuchen Sie es erneut.</value>
+  </data>
+  <data name="isThisRecipeForYourAccount" xml:space="preserve">
+    <value>Dieses Rezept richtet einen Server für das Konto „{0}“ ein. Ist das Ihr Konto?</value>
+  </data>
+  <data name="theRecipeWasntUsedOtherAccount" xml:space="preserve">
+    <value>Das Rezept wurde nicht verwendet, weil es für ein anderes Konto ist.</value>
+  </data>
 </root>

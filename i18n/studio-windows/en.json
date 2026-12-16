@@ -987,5 +987,17 @@
   "thisIsntAFlagshipRecipe": {
     "en": "This isn't a Flagship recipe.",
     "ctx": "Recipe.cs Parse (prose; the JSON parser's detail goes to the log)"
+  },
+  "thisRecipeCouldntBeChecked": {
+    "en": "This recipe couldn’t be checked, so it wasn’t used. Create a new one and try again.",
+    "ctx": "Recipe.cs (prose)"
+  },
+  "isThisRecipeForYourAccount": {
+    "en": "This recipe sets up a server for the account “{0}”. Is that your account?",
+    "ctx": "Wizard.cs (dialog)"
+  },
+  "theRecipeWasntUsedOtherAccount": {
+    "en": "The recipe wasn’t used because it’s for another account.",
+    "ctx": "Wizard.cs (prose)"
   }
 }
