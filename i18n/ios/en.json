@@ -19269,5 +19269,9 @@
   "Authorize Flagship": {
     "en": "Authorize Flagship",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CreateServerViewModel.swift"
+  },
+  "Your setup file couldn’t be signed yet. Try again later.": {
+    "en": "Your setup file couldn’t be signed yet. Try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/AddServerGate.swift"
   }
 }

@@ -119,6 +119,12 @@ public struct AdminOrderRefused: LocalizedError, Equatable {
     public var errorDescription: String? { AdminOrderGate.server }
 }
 
+/// `.com` attested nothing for the recipe (it holds no CA hybrid key yet), so no installer would take it.
+public struct RecipeNotSigned: LocalizedError, Equatable {
+    public init() {}
+    public var errorDescription: String? { String(localized: "Your setup file couldn’t be signed yet. Try again later.") }
+}
+
 public struct AddServerRefused: LocalizedError, Equatable {
     public init() {}
     public var errorDescription: String? { AddServerGate.adminOnlyMessage }

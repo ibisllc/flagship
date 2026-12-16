@@ -186701,6 +186701,47 @@
           }
         }
       }
+    },
+    "Your setup file couldn’t be signed yet. Try again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu archivo de configuración aún no se pudo firmar. Inténtalo más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre fichier d’installation n’a pas encore pu être signé. Réessayez plus tard."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Einrichtungsdatei konnte noch nicht signiert werden. Versuch es später erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não foi possível assinar seu arquivo de configuração. Tente novamente mais tarde."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップファイルにまだ署名できませんでした。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法为你的设置文件签名。请稍后再试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

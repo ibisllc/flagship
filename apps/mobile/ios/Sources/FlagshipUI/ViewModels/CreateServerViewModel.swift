@@ -741,6 +741,9 @@ public final class CreateServerViewModel {
            let signer = try await recipeSignerFor() {
             recipeTrust = signer.trust(account)
         }
+        // Every recipe leaves this phone for a computer or a box that refuses one without the chain (§31.9): say so
+        // here rather than hand over a file that will be refused.
+        if authPin != nil, recipeTrust == nil { throw RecipeNotSigned() }
         return SignedInstallBlob(
             blob: blob,
             signatureHex: HexUtil.encode(blobSig),

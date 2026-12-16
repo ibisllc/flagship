@@ -57,12 +57,15 @@ final class CreateServerRecipeTrustTests: XCTestCase {
         XCTAssertNotNil(trust["credential"])
     }
 
-    func test_withoutAnAttestationFromComThereIsNoChain() async throws {
+    func test_withoutAnAttestationFromComTheRecipeIsNotHandedOver() async throws {
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        let signed = try await makeVM(server, seen: Seen()).mintInstallBlob()
-        XCTAssertNotNil(signed.authPin)
-        XCTAssertNil(signed.recipeTrust)
+        do {
+            _ = try await makeVM(server, seen: Seen()).mintInstallBlob()
+            XCTFail("a recipe without its chain would be refused by every installer")
+        } catch {
+            XCTAssertEqual(error as? RecipeNotSigned, RecipeNotSigned())
+        }
     }
 
     func test_theChainRidesTheRecipeJsonAsAnIntegerNotAFloat() throws {

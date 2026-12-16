@@ -4554,5 +4554,6 @@
   "Approve this start-up from the server's page. It uses this phone's own key.": "Aprove esta inicialização na página do servidor. Ela usa a chave própria deste telefone.",
   "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo.",
   "Restore a backup on %@": "Restaurar um backup em %@",
-  "Authorize Flagship": "Autorizar o Flagship"
+  "Authorize Flagship": "Autorizar o Flagship",
+  "Your setup file couldn’t be signed yet. Try again later.": "Ainda não foi possível assinar seu arquivo de configuração. Tente novamente mais tarde."
 }

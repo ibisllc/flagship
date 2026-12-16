@@ -4552,5 +4552,6 @@
   "Approve this start-up from the server's page. It uses this phone's own key.": "请在服务器页面批准此次启动。它使用这部手机自己的密钥。",
   "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。",
   "Restore a backup on %@": "在 %@ 上恢复备份",
-  "Authorize Flagship": "授权 Flagship"
+  "Authorize Flagship": "授权 Flagship",
+  "Your setup file couldn’t be signed yet. Try again later.": "暂时无法为你的设置文件签名。请稍后再试。"
 }

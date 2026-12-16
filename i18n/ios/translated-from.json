@@ -4548,5 +4548,6 @@
   "Approve this start-up from the server's page. It uses this phone's own key.": "d9275e09f9e3",
   "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": "0f2193660778",
   "Restore a backup on %@": "8399958d15a8",
-  "Authorize Flagship": "6f92d5d2ae42"
+  "Authorize Flagship": "6f92d5d2ae42",
+  "Your setup file couldn’t be signed yet. Try again later.": "afdc8913473d"
 }
