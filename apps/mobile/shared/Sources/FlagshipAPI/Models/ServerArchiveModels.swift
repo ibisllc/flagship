@@ -81,8 +81,7 @@ public struct ServerArchiveStatusResponse: Codable, Equatable, Sendable {
     public init(archive: ServerArchiveStatus?) { self.archive = archive }
 }
 
-/// One key slot of a backup file: the content key wrapped under a passcode
-/// (Argon2id) or under the account's archive key (packages/protocol/src/serverBackup.ts).
+/// The Argon2id parameters of a backup file's passcode slot (pq-suites.md §31.3).
 public struct ServerBackupKdf: Codable, Equatable, Sendable {
     public var algo: String = "argon2id"
     public let m: Int
@@ -97,30 +96,14 @@ public struct ServerBackupKdf: Codable, Equatable, Sendable {
     }
 }
 
-public struct ServerBackupSlot: Codable, Equatable, Sendable {
-    /// `passcode` | `account`
-    public let kind: String
-    public let kdf: ServerBackupKdf?
-    public let nonceHex: String
-    public let wrappedHex: String
-    public init(kind: String, kdf: ServerBackupKdf? = nil, nonceHex: String, wrappedHex: String) {
-        self.kind = kind
-        self.kdf = kdf
-        self.nonceHex = nonceHex
-        self.wrappedHex = wrappedHex
-    }
-}
-
+/// The box makes the content key, the key slots and the file; the phone only names the archive and the passcode
+/// (pq-suites.md §31.3).
 public struct ServerArchiveStartRequest: Codable, Equatable, Sendable {
     public let archiveId: String
-    /// The random content key this device made for the backup, lowercase hex.
-    public let key: String
-    /// The key slots the box writes into the backup file.
-    public let slots: [ServerBackupSlot]
-    public init(archiveId: String, key: String, slots: [ServerBackupSlot]) {
+    public let passcode: String
+    public init(archiveId: String, passcode: String) {
         self.archiveId = archiveId
-        self.key = key
-        self.slots = slots
+        self.passcode = passcode
     }
 }
 
@@ -139,9 +122,10 @@ public struct ServerRestoreStartResponse: Codable, Equatable, Sendable {
     public init(received: Int64) { self.received = received }
 }
 
+/// `server.restore`'s answer's other half: the content key sealed to this box's receive key (pq-suites.md §31.4), hex.
 public struct ServerRestoreCommitRequest: Codable, Equatable, Sendable {
-    public let key: String
-    public init(key: String) { self.key = key }
+    public let envelope: String
+    public init(envelope: String) { self.envelope = envelope }
 }
 
 /// What a restored app still needs from the owner (N09): permissions held for an admin, settings and keys

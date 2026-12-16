@@ -166,6 +166,7 @@ struct ImportBackupContainer: View {
     @Environment(\.qrRelayClient) private var qrRelay
     @Environment(\.secretMailboxClient) private var mailbox
     @Environment(\.sessionStore) private var sessionStore
+    @Environment(\.boxCommander) private var commander
     @Environment(\.podScreensClients) private var clients
     @Environment(AppState.self) private var app
     @State private var vm: ImportBackupViewModel?
@@ -211,7 +212,6 @@ struct ImportBackupContainer: View {
             m.name = target.name
             m.bootUnlockMode = target.bootUnlockMode == "approve" ? .approve : .auto
             m.encryptDisk = target.diskEncryption != "none"
-            m.restore = target.restore
             m.proceedToDelivery()
             createVM = m
         }
@@ -221,7 +221,9 @@ struct ImportBackupContainer: View {
                     let label = pod.fqdn.split(separator: ".").first.map(String.init) ?? pod.name
                     return label.isEmpty ? nil : label.lowercased()
                 })
-                var waiting: [String: String] = [:]
+                // A server is told to wait only once it has joined, so this phone remembers which one it made.
+                let store = RestoreTargetStore()
+                var waiting = store.targets(among: app.pods.map(\.fqdn))
                 for (fqdn, w) in app.podsAwaitingBackup { waiting[w.archiveId] = fqdn }
                 vm = ImportBackupViewModel(
                     username: app.currentUser ?? "you",
@@ -231,6 +233,8 @@ struct ImportBackupContainer: View {
                     fromPeers: fromPeers,
                     helperServers: app.pods.filter { $0.status == .online }.map(\.fqdn),
                     clients: clients,
+                    authorizer: restoreAuthorizer(commander: commander, mailbox: mailbox),
+                    rememberTarget: { id, fqdn in store.remember(archiveId: id, fqdn: fqdn) },
                     onRestored: { fqdn in app.podsAwaitingBackup[fqdn.lowercased()] = nil }
                 )
                 // Gym-only: the file a `-smoke-restore-*` launch prepared (the

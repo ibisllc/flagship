@@ -38,7 +38,6 @@ public final class ServerBackupsViewModel {
     public private(set) var actionError: String?
     public private(set) var policyError: String?
     public private(set) var scheduleError: String?
-    public private(set) var approving = false
     public private(set) var startingRun = false
     public private(set) var savingSchedule = false
     public private(set) var savingPolicy = false
@@ -55,8 +54,6 @@ public final class ServerBackupsViewModel {
     }
 
     private let clients: PodScreensClientFactory
-    private let mintKeys: @Sendable (Int, String) async throws -> ([ArchiveKey], Curve25519.Signing.PrivateKey)
-    private let canMintSilently: @Sendable () -> Bool
     private let commander: any BoxCommanding
     private let now: () -> Int64
     /// The account's plan and whether `.com` has Flagship Vault open: `(pro, vaultOpen)`, nil when it can't be read.
@@ -71,8 +68,6 @@ public final class ServerBackupsViewModel {
     private let directory: URL
     private let phoneStore: PhoneBackupStore
     private var pollTask: Task<Void, Never>?
-    /// One silent deposit attempt per page open.
-    private var triedSilentDeposit = false
 
     public static let adminOnly = AdminOrderGate.server
     public static let oneFileNote =
@@ -83,8 +78,6 @@ public final class ServerBackupsViewModel {
         isAdminDevice: Bool,
         clients: PodScreensClientFactory,
         commander: any BoxCommanding,
-        mintKeys: (@Sendable (Int, String) async throws -> ([ArchiveKey], Curve25519.Signing.PrivateKey))? = nil,
-        canMintSilently: (@Sendable () -> Bool)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         planInfo: (@Sendable () async -> (pro: Bool, vaultOpen: Bool)?)? = nil,
         openVault: (@Sendable (_ writerPub: String) async throws -> (vaultId: String, slot: String))? = nil,
@@ -96,11 +89,6 @@ public final class ServerBackupsViewModel {
         self.serverFqdn = serverFqdn.lowercased()
         self.isAdminDevice = isAdminDevice
         self.clients = clients
-        self.mintKeys = mintKeys ?? { count, reason in
-            let r = try await Keystore.mintServerArchiveKeys(count: count, reason: reason)
-            return (r.keys, r.signer)
-        }
-        self.canMintSilently = canMintSilently ?? { Keystore.canMintServerArchiveKeysSilently }
         self.commander = commander
         self.now = now
         self.planInfo = planInfo ?? { nil }
@@ -115,11 +103,6 @@ public final class ServerBackupsViewModel {
 
     public func start() async {
         await reload()
-        if isAdminDevice, !triedSilentDeposit, let s = saved, ArchiveKeys.shouldDeposit(isAdminDevice: true, keysWanted: s.keysWanted),
-           canMintSilently() {
-            triedSilentDeposit = true
-            await depositKeys()
-        }
     }
 
     public func stop() {
@@ -173,33 +156,6 @@ public final class ServerBackupsViewModel {
         }
     }
 
-    // MARK: Keys
-
-    /// The box wants keys and this device must ask for Face ID first: show the button.
-    public var needsApproval: Bool {
-        guard isAdminDevice, let s = saved else { return false }
-        return ArchiveKeys.shouldDeposit(isAdminDevice: true, keysWanted: s.keysWanted)
-    }
-
-    /// Top the box's pool up: one approval for the whole batch.
-    public func depositKeys() async {
-        guard isAdminDevice, let s = saved, s.keysWanted > 0, !approving else { return }
-        approving = true
-        defer { approving = false }
-        actionError = nil
-        do {
-            let count = ArchiveKeys.count(wanted: s.keysWanted)
-            let (keys, signer) = try await mintKeys(count, String(localized: "Approve backups for \(serverFqdn)"))
-            let deposit = try ArchiveKeys.deposit(serverDomain: serverFqdn, keys: keys, issuedAt: now())
-            let sig = try signer.signature(for: try deposit.canonicalBytes())
-            let c = await clients.client(forFqdn: serverFqdn)
-            saved = try await c.savedBackupsDepositKeys(ArchiveKeysDepositRequest(deposit: deposit, signature: HexUtil.encode(sig), keys: keys))
-        } catch is CancellationError {
-        } catch {
-            actionError = message(error)
-        }
-    }
-
     // MARK: Back up now
 
     public var canRun: Bool { isAdminDevice && saved?.running == nil && !startingRun }
@@ -212,13 +168,6 @@ public final class ServerBackupsViewModel {
         let c = await clients.client(forFqdn: serverFqdn)
         do {
             try await sendBackupNow()
-        } catch let e where Self.refusalCode(e) == "no-keys" && isAdminDevice {
-            await depositKeys()
-            guard actionError == nil else { return }
-            do { try await sendBackupNow() } catch {
-                actionError = message(error)
-                return
-            }
         } catch {
             actionError = message(error)
             return
@@ -472,12 +421,12 @@ public final class ServerBackupsViewModel {
         return String(localized: "The last backup failed: \(why).")
     }
 
-    /// "Next backup: …", "Scheduled backups are off.", or the box's reason it can't run.
+    /// "Scheduled backups are off.", the box's reason it can't make one (for a device that can't fix it), or "Next backup: …".
     public var nextLine: String? {
         guard let s = saved, scheduleShown else { return nil }
         if s.schedule.frequency == "off" { return String(localized: "Scheduled backups are off.") }
+        if !isAdminDevice, let why = s.waitingReason { return BoxSentence.display(why) }
         if let at = s.nextRunAt { return String(localized: "Next backup: \(when(at))") }
-        if s.keysLeft == 0, !isAdminDevice, let why = s.waitingReason { return BoxSentence.display(why) }
         return nil
     }
 

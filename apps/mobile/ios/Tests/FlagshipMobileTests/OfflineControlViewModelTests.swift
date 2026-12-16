@@ -24,9 +24,6 @@ final class OfflineControlViewModelTests: XCTestCase {
             signCommand: { req in
                 .object(["op": .string(req.op), "payload": .object(req.payload), "signer": .string(signer), "opId": .string(Rescue.newNonce())])
             },
-            accountKek: { _ in Data(repeating: 0x33, count: 32) },
-            passcodeSlot: { _, _, _ in ServerBackupSlot(kind: "passcode", kdf: ServerBackupKdf(m: 64, t: 1, p: 1, saltHex: String(repeating: "01", count: 16)),
-                                                        nonceHex: String(repeating: "02", count: 12), wrappedHex: String(repeating: "03", count: 48)) },
             connector: MockRescueConnector(box: box),
             discovery: { MockRescueDiscovery(found: found ? [id: RescueEndpoint(host: "192.168.1.20")] : [:]) },
             book: book)

@@ -27,8 +27,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
         return c
     }
 
-    private final class Counter: @unchecked Sendable { var mints = 0; var counts: [Int] = [] }
-
     /// The mock box's side of the commands this view sends (`server.backup-policy`, `server.backup-now`).
     private func commander(_ c: MockScreensClient) -> MockBoxCommander {
         let t = now
@@ -37,80 +35,46 @@ final class ServerBackupsViewModelTests: XCTestCase {
         return m
     }
 
-    private func vm(_ c: MockScreensClient, admin isAdmin: Bool = true, silent: Bool = true, counter: Counter = Counter(),
+    private func vm(_ c: MockScreensClient, admin isAdmin: Bool = true,
                     commander commander_: MockBoxCommander? = nil) -> ServerBackupsViewModel {
-        let umk = self.umk, key = admin, t = now
+        let t = now
         let store = PhoneBackupStore(root: dir(), defaults: UserDefaults(suiteName: "sbvm-\(UUID().uuidString)")!)
         return ServerBackupsViewModel(
             serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c), commander: commander_ ?? commander(c),
-            mintKeys: { n, _ in
-                counter.mints += 1
-                counter.counts.append(n)
-                return (ArchiveKeys.mint(umkSeed: umk, count: n), key)
-            },
-            canMintSilently: { silent },
             now: { t }, pollNs: 1_000_000, directory: dir(), phoneStore: store)
     }
 
-    // MARK: the "should deposit" rule
+    // MARK: no keys on the phone
 
-    func testAnAdminDeviceDepositsOnceWhenTheBoxAsksAndSignsTheBatch() async throws {
+    func testTheBoxMakesItsOwnBackupKeysSoNothingIsApprovedOnThePhone() async throws {
         let c = client()
-        let counter = Counter()
-        let m = vm(c, counter: counter)
+        let m = vm(c)
         await m.start()
-        XCTAssertEqual(counter.counts, [400], "the box's keysWanted, capped at a deposit's worth")
-        let dep = try XCTUnwrap(c.savedKeyDeposits.first)
-        XCTAssertEqual(dep.deposit.serverDomain, fqdn)
-        XCTAssertEqual(dep.deposit.digest, try ArchiveKeys.digest(dep.keys))
-        XCTAssertTrue(admin.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(dep.signature)), for: try dep.deposit.canonicalBytes()))
-        for k in dep.keys.prefix(3) {
-            XCTAssertEqual(ServerArchive.deriveKey(umkSeed: umk, archiveId: k.archiveId).map(HexUtil.encode), k.kekHex)
-        }
-        XCTAssertEqual(m.saved?.keysWanted, 0)
-        XCTAssertNotNil(m.nextLine.flatMap { $0.hasPrefix("Next backup: ") ? $0 : nil })
-        await m.reload()
-        await m.start()
-        XCTAssertEqual(counter.mints, 1, "never again while the pool is full enough")
+        XCTAssertNotNil(m.nextLine.flatMap { $0.hasPrefix("Next backup: ") ? $0 : nil }, "the schedule runs without an approval")
+        XCTAssertTrue(m.canRun)
     }
 
-    func testANonAdminDeviceNeverDepositsAndShowsTheBoxReason() async throws {
+    func testANonAdminDeviceShowsTheBoxReasonAndCannotRun() async throws {
         let c = client()
-        let counter = Counter()
-        let m = vm(c, admin: false, counter: counter)
+        c.savedWaitingReason = "the server is waiting for its first backup window"
+        c.savedBackupsList = []
+        let m = vm(c, admin: false)
         await m.start()
-        XCTAssertEqual(counter.mints, 0)
-        XCTAssertTrue(c.savedKeyDeposits.isEmpty)
-        XCTAssertFalse(m.needsApproval)
-        XCTAssertEqual(m.nextLine, BoxSentence.display(MockScreensClient.noKeysSentence))
+        XCTAssertEqual(m.nextLine, BoxSentence.display("the server is waiting for its first backup window"))
         XCTAssertFalse(m.canRun)
         await m.backUpNow()
         XCTAssertEqual(c.savedRuns, 0)
     }
 
-    func testAnAdminDeviceThatMustAskForFaceIdShowsTheButtonInstead() async {
-        let c = client()
-        let counter = Counter()
-        let m = vm(c, silent: false, counter: counter)
-        await m.start()
-        XCTAssertEqual(counter.mints, 0, "no prompt on page open")
-        XCTAssertTrue(m.needsApproval)
-        await m.depositKeys()
-        XCTAssertEqual(counter.mints, 1)
-        XCTAssertFalse(m.needsApproval)
-    }
-
     // MARK: Back up now
 
-    func testBackUpNowWithNoKeysDepositsThenRetriesOnce() async throws {
+    func testBackUpNowStartsTheRunAndListsTheBackup() async throws {
         let c = client()
         c.savedRunReads = 0
-        let counter = Counter()
-        let m = vm(c, silent: false, counter: counter)
+        let m = vm(c)
         await m.start()
         await m.backUpNow()
-        XCTAssertEqual(counter.mints, 1, "the 409 no-keys is answered with a deposit")
-        XCTAssertEqual(c.savedRuns, 1, "and the run is tried again once")
+        XCTAssertEqual(c.savedRuns, 1)
         try await waitFor { m.saved?.running == nil && m.saved?.backups.count == 1 }
         XCTAssertTrue(m.statusLine.hasPrefix("Last backup: "))
         XCTAssertEqual(m.saved?.backups.first?.trigger, "now")
@@ -118,7 +82,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     func testRunningShowsProgressAndAFailureShowsTheBoxSentence() async throws {
         let c = client()
-        c.seedKeyPool(40)
         c.savedRunReads = 1
         c.savedRunFailure = "needs about 4.0 GB, has 1.0 GB"
         let m = vm(c)
@@ -134,7 +97,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     func testWeeklyInLocalTimeIsSentInUtc() async throws {
         let c = client()
-        c.seedKeyPool(40)
         let m = vm(c)
         await m.start()
         let chicago = TimeZone(identifier: "America/Chicago")!
@@ -169,7 +131,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
         c.archiveBytes = Data(ServerBackupFormat.dataMagic.utf8) + Data(repeating: 3, count: 9 << 20)
         let b = c.makeSavedBackup(createdAt: now - 1_000)
         c.savedBackupsList = [b]
-        c.seedKeyPool(40)
         let m = vm(c)
         await m.start()
         await m.download(b)
@@ -184,7 +145,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
         let c = client()
         let b = c.makeSavedBackup(createdAt: now - 1_000)
         c.savedBackupsList = [b]
-        c.seedKeyPool(40)
         let viewer = vm(c, admin: false)
         await viewer.start()
         await viewer.delete(b)
@@ -237,7 +197,6 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     func testNoBackupsHidesTheScheduleButKeepsBackUpNow() async {
         let c = client()
-        c.seedKeyPool(40)
         c.policyCurrent = BackupPolicyCurrent(policy: "none", phoneReserveBytes: 0, issuedAt: now - 10)
         let m = vm(c)
         await m.start()
@@ -303,12 +262,10 @@ final class ServerBackupsViewModelTests: XCTestCase {
 
     private func vaultVM(_ c: MockScreensClient, admin isAdmin: Bool = true, pro: Bool, vaultOpen: Bool, opened: OpenLog = OpenLog(),
                          commander commander_: MockBoxCommander? = nil) -> ServerBackupsViewModel {
-        let key = admin, t = now
+        let t = now
         let store = PhoneBackupStore(root: dir(), defaults: UserDefaults(suiteName: "sbvm-\(UUID().uuidString)")!)
         return ServerBackupsViewModel(
             serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c), commander: commander_ ?? commander(c),
-            mintKeys: { n, _ in (ArchiveKeys.mint(umkSeed: Data(repeating: 1, count: 32), count: n), key) },
-            canMintSilently: { false },
             now: { t },
             planInfo: { (pro, vaultOpen) },
             openVault: { writer in

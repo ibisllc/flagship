@@ -166,23 +166,6 @@ public final class CreateServerViewModel {
     public var phoneReserveBytes: Int64 = PhoneBackupRetention.defaultReserveBytes(freeBytes: DeviceStorage.freeBytes()) {
         didSet { draftStore.setPhoneReserveBytes(phoneReserveBytes) }
     }
-    /// Set when this server is made to restore a backup (Import a backup,
-    /// docs/server-backup-and-clone.md): the owner-signed restore order rides
-    /// beside the pairing order, so the box waits for exactly that data file.
-    public var restore: RestoreTarget?
-    public struct RestoreTarget: Equatable, Sendable {
-        public let archiveId: String
-        public let bytes: Int64
-        public let sha256: String
-        public init(archiveId: String, bytes: Int64, sha256: String) {
-            self.archiveId = archiveId
-            self.bytes = bytes
-            self.sha256 = sha256
-        }
-    }
-    struct RestoreNeedsPairing: Error, LocalizedError {
-        var errorDescription: String? { String(localized: "This server couldn't be prepared to receive the backup. Try again.") }
-    }
     /// Set after the .delivered transition. Container reads this so
     /// the new pending pod records the auth-code serial that Cancel-
     /// order will revoke.
@@ -665,18 +648,8 @@ public final class CreateServerViewModel {
         } catch {
             pairingOrderJson = nil
         }
-        if let restore {
-            guard let json = pairingOrderJson else { throw RestoreNeedsPairing() }
-            let order = ServerBackupFormat.RestoreOrder(
-                serverDomain: serverDomain, archiveId: restore.archiveId, bytes: restore.bytes,
-                sha256: restore.sha256, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)
-            )
-            // An admin-pinned box takes a restore order only from the admin root.
-            let sig = try (adminKey ?? irk).signature(for: try order.canonicalBytes())
-            pairingOrderJson = ServerBackupFormat.attachRestore(toPairingJson: json, order: order, signatureHex: HexUtil.encode(sig))
-        }
-        // The backup policy rides beside the pairing order too, signed like a
-        // restore order (the admin root; the IRK only on a demo account).
+        // The backup policy rides beside the pairing order too, signed like the
+        // other orders (the admin root; the IRK only on a demo account).
         if let json = pairingOrderJson, let backupPolicy {
             let order = BackupPolicyOrder.make(serverDomain: serverDomain, draft: backupPolicy, reserveBytes: phoneReserveBytes,
                                                issuedAt: Int64(Date().timeIntervalSince1970 * 1000))

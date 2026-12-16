@@ -218,18 +218,6 @@ public extension Keystore {
         return Array(try await pqOpenSeed(r.sealed, ephemeralPub: r.ephemeralPub, aad: retiredAad(epoch), reason: reason))
     }
 
-    /// The account-slot keys (`ServerArchive.deriveKey`) of every retired account key, newest first: a backup made
-    /// before a change of account key opens with the key the account had then. Opens within this session's unlock.
-    static func retiredServerArchiveKeys(archiveId: String, reason: String) async -> [Data] {
-        var out: [Data] = []
-        for r in retiredUmks().sorted(by: { $0.epoch > $1.epoch }) {
-            guard let umk = try? await retiredUmk(epoch: r.epoch, reason: reason),
-                  let key = ServerArchive.deriveKey(umkSeed: Data(umk), archiveId: archiveId) else { continue }
-            out.append(key)
-        }
-        return out
-    }
-
     /// Installs the next epoch's UMK: the current one goes to the retired slot (same custody), the new one is
     /// wrapped like any UMK, the IRK starts again at version 1 of `scheme` (the platform that made the key).
     static func installRotatedUMK(_ newUmk: [UInt8], scheme: AccountKeyRotation.IrkScheme, toEpoch: Int64, reason: String) async throws {

@@ -1961,7 +1961,7 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         try await tick()
         archiveStarts.append(req)
         archiveForgotten = false
-        GymProbe.note("backup started with \(req.slots.count) slots")
+        GymProbe.note("backup started")
     }
     public func serverArchiveStatus() async throws -> ServerArchiveStatus? {
         try await tick()
@@ -2053,9 +2053,6 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     // same shapes, same sentences, same refusals. Every backup's one file is
     // `archiveBundle` (the header, `archiveBackupFile`, then `archiveBytes`).
 
-    /// The box's sentence while its key pool is empty.
-    public static let noKeysSentence =
-        "an admin device of your account hasn't approved backups for this server yet: open this server in the Flagship app on an admin device"
     public var savedSchedule = BackupSchedule.boxDefault
     /// Newest first.
     public var savedBackupsList: [SavedBackup] = []
@@ -2070,8 +2067,9 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     public var restoreMergeNextRefusal: (code: String, sentence: String)?
     /// A saved backup's backup file, by archive id (a sealed file the account key opens).
     public var restoreMergeSavedFiles: [String: Data] = [:]
-    public var savedKeyPool: [ArchiveKey] = []
     public var savedLastRun: SavedBackupLastRun?
+    /// The box's sentence while it can't make a backup (shown to a device that can't fix it).
+    public var savedWaitingReason: String?
     public var savedRunning: SavedBackupRunning?
     /// How many reads a Back up now stays running for before it is listed.
     public var savedRunReads = 2
@@ -2079,7 +2077,6 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     public var savedRunFailure: String?
     public var savedNow: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     public private(set) var savedSchedulePuts: [BackupSchedule] = []
-    public private(set) var savedKeyDeposits: [ArchiveKeysDepositRequest] = []
     public private(set) var savedDeletes: [String] = []
     public private(set) var savedRuns = 0
     /// The parallel downloader reads bundle parts from several tasks at once, so this one list is locked.
@@ -2089,7 +2086,7 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         bundleReadsLock.lock(); defer { bundleReadsLock.unlock() }
         return bundleReadsStore
     }
-    private var savedUsedIds: Set<String> = []
+    private var savedArchiveCounter = 0
     private var savedRunReadsLeft = 0
 
     public var policyCurrent = BackupPolicyCurrent(policy: "unset")
@@ -2138,18 +2135,11 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                            bundleFileName: "\(stem).flagship", bundleBytes: Int64(bundle.count), bundleSha256: Self.sha(bundle))
     }
 
-    /// Fresh keys in the pool (as an admin device's deposit would bring).
-    public func seedKeyPool(_ n: Int) {
-        savedKeyPool = (0..<n).map { i in
-            ArchiveKey(archiveId: String(format: "%032x", i + 1), kekHex: String(repeating: "ab", count: 32))
-        }
-    }
-
     private func scheduleActive() -> Bool { policyCurrent.policy != "none" }
 
     private func nextRun(now: Int64) -> Int64? {
         let s = savedSchedule
-        guard s.frequency != "off", !savedKeyPool.isEmpty, scheduleActive() else { return nil }
+        guard s.frequency != "off", scheduleActive() else { return nil }
         let day: Int64 = 86_400_000
         var t = (now / day) * day + Int64(s.minuteOfDayUtc) * 60_000
         if t <= now { t += day }
@@ -2179,16 +2169,13 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     }
 
     private func savedView() -> SavedBackupsView {
-        let pool = savedKeyPool.count
         return SavedBackupsView(
             schedule: savedSchedule,
             scheduleActive: scheduleActive(),
             nextRunAt: nextRun(now: savedNow()),
             lastRun: savedLastRun,
             running: savedRunning,
-            keysLeft: pool,
-            keysWanted: pool < 30 ? min(400, 800 - pool) : 0,
-            waitingReason: pool == 0 && savedSchedule.frequency != "off" ? Self.noKeysSentence : nil,
+            waitingReason: savedWaitingReason,
             usedBytes: savedBackupsList.reduce(0) { $0 + $1.bytes + $1.backupBytes },
             backups: savedBackupsList
         )
@@ -2214,41 +2201,17 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         return savedView()
     }
 
-    public func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView {
-        try await tick()
-        let d = req.deposit
-        let sigOk = req.signature.count == 128 && req.signature.allSatisfy(\.isHexDigit)
-        let ids = Set(req.keys.map(\.archiveId))
-        guard !req.keys.isEmpty, req.keys.count <= 400, ids.count == req.keys.count, sigOk else { throw Self.refusal(400, "malformed keys") }
-        let lines = req.keys.map { "\($0.archiveId):\($0.kekHex)" }.joined(separator: "\n")
-        guard d.count == req.keys.count, d.digest == Self.sha(Data(lines.utf8)) else {
-            throw Self.refusal(400, "the keys don't match their signature")
-        }
-        guard abs(savedNow() - d.issuedAt) <= 10 * 60_000 else { throw Self.refusal(403, "the approval is stale: approve again") }
-        do {
-            try MockOrderSigners.shared.require(.sensitive, kind: "server-archive-keys", signatureHex: req.signature, payload: d)
-        } catch {
-            throw Self.refusal(403, "only an admin device of this account can approve backups")
-        }
-        savedKeyDeposits.append(req)
-        let have = Set(savedKeyPool.map(\.archiveId)).union(savedUsedIds)
-        savedKeyPool = Array((savedKeyPool + req.keys.filter { !have.contains($0.archiveId) }).prefix(800))
-        GymProbe.note("deposited \(req.keys.count) backup keys")
-        return savedView()
-    }
-
     public func savedBackupsRun() async throws -> SavedBackupRunResponse {
         try await tick()
         if savedRunning != nil { throw Self.refusal(409, "a backup or restore is already running here") }
-        guard let k = savedKeyPool.first else { throw Self.refusal(409, Self.noKeysSentence, code: "no-keys") }
-        savedKeyPool.removeFirst()
-        savedUsedIds.insert(k.archiveId)
+        savedArchiveCounter += 1
+        let archiveId = String(format: "%032x", 0x1000 + savedArchiveCounter)
         savedRuns += 1
         savedRunReadsLeft = savedRunReads
-        savedRunning = SavedBackupRunning(archiveId: k.archiveId, trigger: "now", startedAt: savedNow(),
+        savedRunning = SavedBackupRunning(archiveId: archiveId, trigger: "now", startedAt: savedNow(),
                                           progress: ServerArchiveProgress(done: 0, total: 2, app: "Plants"))
-        GymProbe.note("backup now \(k.archiveId)")
-        return SavedBackupRunResponse(archiveId: k.archiveId)
+        GymProbe.note("backup now \(archiveId)")
+        return SavedBackupRunResponse(archiveId: archiveId)
     }
 
     public func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView {

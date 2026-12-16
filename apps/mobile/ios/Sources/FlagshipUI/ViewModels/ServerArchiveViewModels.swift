@@ -37,8 +37,6 @@ public final class ServerBackupViewModel {
     public var leftOut: [String] { status?.left?.map(\.name) ?? [] }
 
     private let clients: PodScreensClientFactory
-    private let accountKek: @Sendable (String) async throws -> Data
-    private let passcodeSlot: @Sendable (String, Data, String) async throws -> ServerBackupSlot
     private let pollNs: UInt64
     private let directory: URL
     private var status: ServerArchiveStatus?
@@ -46,8 +44,6 @@ public final class ServerBackupViewModel {
     public init(
         serverFqdn: String,
         clients: PodScreensClientFactory,
-        accountKek: (@Sendable (String) async throws -> Data)? = nil,
-        passcodeSlot: (@Sendable (String, Data, String) async throws -> ServerBackupSlot)? = nil,
         suggestedPasscode: String = ServerBackupFormat.generatePasscode(),
         pollNs: UInt64 = 1_500_000_000,
         directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -55,14 +51,6 @@ public final class ServerBackupViewModel {
     ) {
         self.serverFqdn = serverFqdn.lowercased()
         self.clients = clients
-        self.accountKek = accountKek ?? { id in
-            try await Keystore.deriveServerArchiveKey(archiveId: id, reason: String(localized: "Back up \(serverFqdn)"))
-        }
-        self.passcodeSlot = passcodeSlot ?? { id, key, passcode in
-            try await Task.detached(priority: .userInitiated) {
-                try ServerBackupPasscode.slot(archiveId: id, contentKey: key, passcode: passcode)
-            }.value
-        }
         self.suggestedPasscode = suggestedPasscode
         self.pollNs = pollNs
         self.directory = directory
@@ -109,17 +97,10 @@ public final class ServerBackupViewModel {
     /// Make the backup with the chosen passcode.
     public func start() async {
         guard canStart, let passcode = chosenPasscode else { return }
-        phase = .building(label: String(localized: "Protecting the backup with its passcode…"), fraction: 0)
+        phase = .building(label: String(localized: "Making the backup…"), fraction: 0)
         let c = await clients.client(forFqdn: serverFqdn)
         do {
-            let id = ServerArchive.newArchiveId()
-            var contentKey = ServerBackupFormat.randomBytes(32)
-            defer { contentKey.resetBytes(in: 0..<contentKey.count) }
-            let account = try ServerBackupFormat.wrapAccountSlot(
-                archiveId: id, contentKey: contentKey, kek: try await accountKek(id), nonce: ServerBackupFormat.randomBytes(12)
-            )
-            let pass = try await passcodeSlot(id, contentKey, passcode)
-            try await c.serverArchiveStart(ServerArchiveStartRequest(archiveId: id, key: HexUtil.encode(contentKey), slots: [pass, account]))
+            try await c.serverArchiveStart(ServerArchiveStartRequest(archiveId: ServerArchive.newArchiveId(), passcode: passcode))
         } catch is CancellationError {
             phase = .passcode
             return
@@ -249,14 +230,13 @@ public final class ImportBackupViewModel {
         public let name: String
         public let bootUnlockMode: String
         public let diskEncryption: String
-        public let restore: CreateServerViewModel.RestoreTarget
     }
 
     public private(set) var phase: Phase = .pick
     /// The picked `.flagship` file's name and size.
     public private(set) var fileName: String?
     public private(set) var fileSize: Int64?
-    public private(set) var opened: ServerBackupFormat.Opened?
+    public private(set) var opened: ServerBackupV3.Opened?
     public private(set) var fileError: String?
     public var passcode = ""
     public var name = ""
@@ -277,11 +257,15 @@ public final class ImportBackupViewModel {
     private let takenNames: Set<String>
     private let waitingServers: [String: String]
     private let clients: PodScreensClientFactory
-    private let accountKek: @Sendable (String) async throws -> Data
-    private let openWithPasscode: @Sendable (ServerBackupFormat.File, String) async throws -> ServerBackupFormat.Opened
+    private let accountKeys: @Sendable () async throws -> ServerBackupFormat.AccountKeys
+    /// Sends the new server the `server.restore` command for the backup.
+    private let authorizer: any RestoreAuthorizing
+    /// Keeps which server is being made for which backup (archive id → fqdn; nil once it is in).
+    private let rememberTarget: @Sendable (_ archiveId: String, _ fqdn: String?) -> Void
+    private let openWithPasscode: @Sendable (ServerBackupV3.File, String) async throws -> ServerBackupV3.Opened
     private let onRestored: (String) -> Void
     private let pollNs: UInt64
-    private var file: ServerBackupFormat.File?
+    private var file: ServerBackupV3.File?
     /// The picked file and where its data part starts (it is read where it is).
     private var bundleURL: URL?
     private var layout: ServerBackupBundle.Layout?
@@ -303,8 +287,10 @@ public final class ImportBackupViewModel {
         umkSeed: (@Sendable () async throws -> Data)? = nil,
         sealedRootFromCom: (@Sendable (String) async throws -> PeerSealedRoot)? = nil,
         clients: PodScreensClientFactory,
-        accountKek: (@Sendable (String) async throws -> Data)? = nil,
-        openWithPasscode: (@Sendable (ServerBackupFormat.File, String) async throws -> ServerBackupFormat.Opened)? = nil,
+        accountKeys: (@Sendable () async throws -> ServerBackupFormat.AccountKeys)? = nil,
+        authorizer: any RestoreAuthorizing,
+        rememberTarget: @escaping @Sendable (String, String?) -> Void = { _, _ in },
+        openWithPasscode: (@Sendable (ServerBackupV3.File, String) async throws -> ServerBackupV3.Opened)? = nil,
         onRestored: @escaping (String) -> Void = { _ in },
         pollNs: UInt64 = 5_000_000_000
     ) {
@@ -324,9 +310,9 @@ public final class ImportBackupViewModel {
         self.sealedRootFromCom = sealedRootFromCom ?? { id in try await PeerRootFromCom.fetch(serverId: id) }
         self.phase = fromPeers ? .peersPick : .pick
         self.clients = clients
-        self.accountKek = accountKek ?? { id in
-            try await Keystore.deriveServerArchiveKey(archiveId: id, reason: String(localized: "Open the backup"))
-        }
+        self.accountKeys = accountKeys ?? { try await Keystore.backupAccountKeys(reason: String(localized: "Open the backup")) }
+        self.authorizer = authorizer
+        self.rememberTarget = rememberTarget
         self.openWithPasscode = openWithPasscode ?? { file, passcode in
             try await ServerBackupPasscode.open(file, passcode: passcode)
         }
@@ -386,14 +372,8 @@ public final class ImportBackupViewModel {
         guard let file else { phase = .pick; return }
         if opened == nil {
             phase = .opening
-            var found: ServerBackupFormat.Opened?
-            if let key = try? await accountKek(file.archiveId) {
-                found = try? ServerBackupFormat.openWithAccountKey(file, kek: key)
-                if found == nil {
-                    let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
-                    found = try? ServerBackupFormat.openWithAccountKeys(file, keks: retired)
-                }
-            }
+            var found: ServerBackupV3.Opened?
+            if case .opened(let o)? = try? await ServerBackupFormat.openWithAccountSlot(file, accountKeys: accountKeys) { found = o }
             if let o = found {
                 opened = o
             } else {
@@ -446,13 +426,8 @@ public final class ImportBackupViewModel {
             }
             guard let root, !root.archive.backupFile.isEmpty else { throw PeerError.notFound }
             let file = try ServerBackupFormat.parse(Data(root.archive.backupFile.utf8))
-            guard let key = try? await accountKek(file.archiveId) else { throw PeerError.cannotOpen }
-            var found = try ServerBackupFormat.openWithAccountKey(file, kek: key)
-            if found == nil {
-                let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
-                found = try ServerBackupFormat.openWithAccountKeys(file, keks: retired)
-            }
-            guard let o = found else { throw PeerError.cannotOpen }
+            guard let keys = try? await accountKeys(), let found = try ServerBackupFormat.openWithAccountKeys(file, keys: keys) else { throw PeerError.cannotOpen }
+            let o = found
             guard file.archiveId == root.archive.archiveId, o.body.data.bytes == root.archive.bytes,
                   o.body.data.sha256 == root.archive.sha256
             else { throw PeerError.mismatch }
@@ -581,8 +556,7 @@ public final class ImportBackupViewModel {
         createTarget = CreateTarget(
             name: ServerLabel.normalized(name),
             bootUnlockMode: opened.body.server.bootUnlockMode,
-            diskEncryption: opened.body.server.diskEncryption,
-            restore: .init(archiveId: opened.file.archiveId, bytes: opened.body.data.bytes, sha256: opened.body.data.sha256)
+            diskEncryption: opened.body.server.diskEncryption
         )
         phase = .creating
     }
@@ -600,6 +574,7 @@ public final class ImportBackupViewModel {
     public func send(to fqdn: String) {
         sendTask?.cancel()
         let target = fqdn.lowercased()
+        if let opened { rememberTarget(opened.file.archiveId, target) }
         if case .creating = phase {} else { phase = .waiting(fqdn: target) }
         sendTask = Task { await self.run(target) }
     }
@@ -638,24 +613,22 @@ public final class ImportBackupViewModel {
         guard peerLost != nil || (bundleURL != nil && layout != nil) else { return }
         let c = await clients.client(forFqdn: fqdn)
         do {
-            // Wait for the server to come online, pair with this device, and say
-            // it waits for this backup.
+            // Wait for the server to come online and join, tell it (server.restore) to wait for this backup, then
+            // send it the data and the key.
             while true {
                 try Task.checkCancellation()
                 if let st = try? await c.serverRestoreStatus() {
-                    if st.waiting?.archiveId == opened.file.archiveId {
-                        if let r = st.restore, ["checking", "restoring"].contains(r.state) { break }
+                    if let w = st.waiting, w.archiveId != opened.file.archiveId { throw ImportError.otherBackup }
+                    if st.waiting == nil, st.restore?.state == "done" { break }
+                    if let r = st.restore, ["checking", "restoring"].contains(r.state) { break }
+                    if let envelope = try await authorize(fqdn, opened) {
                         if let lost = peerLost, let pbkHex = peerPbkHex {
                             try await fetchFromPeers(c, fqdn: fqdn, lost: lost, pbkHex: pbkHex, bytes: opened.body.data.bytes)
                         } else if let bundleURL, let layout {
                             try await upload(c, fqdn: fqdn, url: bundleURL, layout: layout, opened: opened)
                         }
-                        try await c.serverRestoreCommit(ServerRestoreCommitRequest(key: HexUtil.encode(opened.contentKey)))
+                        try await commit(c, fqdn: fqdn, opened: opened, envelope: envelope)
                         break
-                    }
-                    if st.waiting == nil, st.restore?.state == "done" { break }
-                    if let w = st.waiting, w.archiveId != opened.file.archiveId {
-                        throw ImportError.otherBackup
                     }
                 }
                 setPhase(.waiting(fqdn: fqdn))
@@ -668,6 +641,7 @@ public final class ImportBackupViewModel {
                 guard let r = st.restore else { throw ImportError.vanished }
                 if r.state == "failed" { throw ImportError.failed(r.reason ?? "unknown reason") }
                 if r.state == "done" {
+                    rememberTarget(opened.file.archiveId, nil)
                     onRestored(fqdn)
                     setPhase(.done(fqdn: fqdn, apps: r.apps))
                     return
@@ -679,6 +653,30 @@ public final class ImportBackupViewModel {
             return
         } catch {
             setPhase(.failed(message: Self.message(error), keepsWaiting: true))
+        }
+    }
+
+    /// The command for this server; nil while it can't take one yet (not joined, or not reachable).
+    private func authorize(_ fqdn: String, _ o: ServerBackupV3.Opened) async throws -> String? {
+        do {
+            return try await authorizer.authorize(serverDomain: fqdn, backup: o, into: .newServer)
+        } catch let e as BoxCommandRefusal {
+            if e.code != "not-in-account" && !e.isStale { throw ImportError.failed((e.errorDescription ?? e.code).trimmingCharacters(in: CharacterSet(charactersIn: ". "))) }
+            return nil
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
+        }
+    }
+
+    /// A box that restarted has forgotten the authorization (not the wait): send the command once more.
+    private func commit(_ c: any ScreensClient, fqdn: String, opened: ServerBackupV3.Opened, envelope: String) async throws {
+        do {
+            try await c.serverRestoreCommit(ServerRestoreCommitRequest(envelope: envelope))
+        } catch ScreensClientError.http(let status, let message) where status == 403 && message.contains("restore-not-authorized") {
+            let again = try await authorizer.authorize(serverDomain: fqdn, backup: opened, into: .newServer)
+            try await c.serverRestoreCommit(ServerRestoreCommitRequest(envelope: again))
         }
     }
 
@@ -699,7 +697,7 @@ public final class ImportBackupViewModel {
     }
 
     private func upload(_ c: any ScreensClient, fqdn: String, url: URL, layout: ServerBackupBundle.Layout,
-                        opened: ServerBackupFormat.Opened) async throws {
+                        opened: ServerBackupV3.Opened) async throws {
         let size = opened.body.data.bytes
         guard let fh = try? FileHandle(forReadingFrom: url) else { throw ImportError.unreadable }
         defer { try? fh.close() }

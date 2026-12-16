@@ -3,28 +3,19 @@ import CryptoKit
 import Security
 import FlagshipAPI
 
-/// The two files of a server backup (docs/server-backup-and-clone.md), the
-/// Swift port of packages/protocol/src/serverBackup.ts. Must pass
-/// packages/protocol/test-vectors/server-backup and server-restore vectors.
-///
-///   `<name>.flagship-backup`  small JSON: key slots + a body sealed under the content key
-///   `<name>.flagship-data`    the apps, sealed in frames (only the box opens them)
-///
-/// The passcode slot's key is Argon2id, which lives in the iOS package
-/// (`ServerBackupPasscode`); everything here takes the slot keys as input.
+/// A server backup as this phone reads it (docs/server-backup-and-clone.md): passcodes, the body and the one `.flagship`
+/// file of packages/protocol/src/serverBackup.ts, opened with the v3 format (`ServerBackupV3`). The box makes backups
+/// and their keys; this device only opens them, with its account key, its own credential or the passcode (Argon2id,
+/// which lives in the iOS package: `ServerBackupPasscode`).
 public enum ServerBackupFormat {
     public static let magic = "flagship-backup"
-    public static let version = 2
-    public static let dataMagic = "flagship-backup-data/v2\n"
+    public static let dataMagic = ServerBackupV3.dataMagic
     public static let backupExtension = "flagship-backup"
     public static let dataExtension = "flagship-data"
     public static let backupFileMaxBytes = 256 * 1024
     public static let passcodeAlphabet = Array("abcdefghijkmnpqrstuvwxyz23456789")
     /// The keyfile's Argon2id cost (memory KiB, passes, lanes).
     public static let defaultArgon = (m: 65536, t: 3, p: 4)
-    static let tagSlot = "flagship/server-backup-slot/v2"
-    static let tagBody = "flagship/server-backup-body/v2"
-    public static let tagRestore = "flagship/server-restore/v1"
 
     public enum FormatError: Error, Equatable, LocalizedError {
         case notABackup
@@ -48,24 +39,6 @@ public enum ServerBackupFormat {
     }
 
     // MARK: - Types
-
-    public typealias Kdf = ServerBackupKdf
-    public typealias Slot = ServerBackupSlot
-
-    public struct File: Equatable, Sendable {
-        public let archiveId: String
-        public let slots: [Slot]
-        public let bodyNonceHex: String
-        public let bodyHex: String
-        public init(archiveId: String, slots: [Slot], bodyNonceHex: String, bodyHex: String) {
-            self.archiveId = archiveId
-            self.slots = slots
-            self.bodyNonceHex = bodyNonceHex
-            self.bodyHex = bodyHex
-        }
-        public var passcodeSlot: Slot? { slots.first { $0.kind == "passcode" } }
-        public var accountSlot: Slot? { slots.first { $0.kind == "account" } }
-    }
 
     public struct ServerSettings: Equatable, Sendable {
         public let name: String
@@ -97,12 +70,16 @@ public enum ServerBackupFormat {
         public let data: DataInfo
     }
 
-    public struct Opened: Equatable, Sendable {
-        public let file: File
-        public let body: Body
-        public let contentKey: Data
-        /// `account` | `passcode`
-        public let via: String
+    /// What this device can open a backup with: its account keys (current, then retired) and its own credential.
+    public struct AccountKeys: Sendable {
+        public var umks: [[UInt8]]
+        public var credId: String?
+        public var kemBackupSeed: [UInt8]?
+        /// This account's id, when this device knows it: a backup of another account is refused.
+        public var accountId: String?
+        public init(umks: [[UInt8]], credId: String? = nil, kemBackupSeed: [UInt8]? = nil, accountId: String? = nil) {
+            self.umks = umks; self.credId = credId; self.kemBackupSeed = kemBackupSeed; self.accountId = accountId
+        }
     }
 
     // MARK: - Passcodes
@@ -136,51 +113,6 @@ public enum ServerBackupFormat {
         return Data(b)
     }
 
-    // MARK: - Slots
-
-    static func slotAad(archiveId: String, kind: String, kdf: Kdf?) -> Data {
-        var parts = [tagSlot, kind, archiveId]
-        if kind == "passcode", let k = kdf {
-            parts += [k.algo, "m=\(k.m)", "t=\(k.t)", "p=\(k.p)", k.saltHex]
-        }
-        return Data(parts.joined(separator: "|").utf8)
-    }
-
-    static func seal(key: Data, nonce: Data, aad: Data, plain: Data) throws -> Data {
-        let box = try AES.GCM.seal(plain, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: nonce), authenticating: aad)
-        return box.ciphertext + box.tag
-    }
-
-    static func open(key: Data, nonce: Data, aad: Data, sealed: Data) throws -> Data {
-        guard sealed.count >= 16 else { throw FormatError.damaged }
-        let box = try AES.GCM.SealedBox(
-            nonce: AES.GCM.Nonce(data: nonce),
-            ciphertext: sealed.prefix(sealed.count - 16),
-            tag: sealed.suffix(16)
-        )
-        return try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
-    }
-
-    public static func wrapAccountSlot(archiveId: String, contentKey: Data, kek: Data, nonce: Data) throws -> Slot {
-        let w = try seal(key: kek, nonce: nonce, aad: slotAad(archiveId: archiveId, kind: "account", kdf: nil), plain: contentKey)
-        return Slot(kind: "account", nonceHex: HexUtil.encode(nonce), wrappedHex: HexUtil.encode(w))
-    }
-
-    /// `kek` is the Argon2id of the passcode under `kdf` (see `ServerBackupPasscode`).
-    public static func wrapPasscodeSlot(archiveId: String, contentKey: Data, kek: Data, kdf: Kdf, nonce: Data) throws -> Slot {
-        let w = try seal(key: kek, nonce: nonce, aad: slotAad(archiveId: archiveId, kind: "passcode", kdf: kdf), plain: contentKey)
-        return Slot(kind: "passcode", kdf: kdf, nonceHex: HexUtil.encode(nonce), wrappedHex: HexUtil.encode(w))
-    }
-
-    /// The content key from a slot, or nil.
-    public static func unwrap(archiveId: String, slot: Slot, kek: Data) -> Data? {
-        guard let nonce = HexUtil.decode(slot.nonceHex), let wrapped = HexUtil.decode(slot.wrappedHex),
-              let key = try? open(key: kek, nonce: nonce, aad: slotAad(archiveId: archiveId, kind: slot.kind, kdf: slot.kdf), sealed: wrapped),
-              key.count == 32
-        else { return nil }
-        return key
-    }
-
     // MARK: - The backup file
 
     static func isHex(_ s: String, length: Int? = nil) -> Bool {
@@ -195,37 +127,19 @@ public enum ServerBackupFormat {
         return n.int64Value
     }
 
-    static func parseSlot(_ v: Any?) -> Slot? {
-        guard let o = v as? [String: Any],
-              let nonce = o["nonceHex"] as? String, isHex(nonce, length: 24),
-              let wrapped = o["wrappedHex"] as? String, isHex(wrapped, length: 96),
-              let kind = o["kind"] as? String
-        else { return nil }
-        if kind == "account" { return Slot(kind: "account", nonceHex: nonce, wrappedHex: wrapped) }
-        guard kind == "passcode", let k = o["kdf"] as? [String: Any], k["algo"] as? String == "argon2id",
-              let m = int(k["m"]), let t = int(k["t"]), let p = int(k["p"]), let salt = k["saltHex"] as? String
-        else { return nil }
-        let kdf = Kdf(m: Int(m), t: Int(t), p: Int(p), saltHex: salt)
-        guard kdf.isValid else { return nil }
-        return Slot(kind: "passcode", kdf: kdf, nonceHex: nonce, wrappedHex: wrapped)
-    }
-
     /// The outer layer of a backup file. Throws a readable `FormatError`.
-    public static func parse(_ data: Data) throws -> File {
-        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["magic"] as? String == magic else {
-            throw FormatError.notABackup
+    public static func parse(_ data: Data) throws -> ServerBackupV3.File {
+        do {
+            return try ServerBackupV3.parse(data)
+        } catch let e as ServerBackupV3.Failure {
+            switch e.code {
+            case "unsupported-version":
+                let v = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap { int($0["v"]) }
+                throw (v.map { $0 < Int64(ServerBackupV3.formatVersion) } ?? false) ? FormatError.olderVersion : FormatError.newerVersion
+            case "damaged": throw FormatError.damaged
+            default: throw FormatError.notABackup
+            }
         }
-        guard let v = int(o["v"]) else { throw FormatError.notABackup }
-        if v > Int64(version) { throw FormatError.newerVersion }
-        if v < Int64(version) { throw FormatError.olderVersion }
-        guard let id = o["archiveId"] as? String, isHex(id, length: 32),
-              let bodyNonce = o["bodyNonceHex"] as? String, isHex(bodyNonce, length: 24),
-              let body = o["bodyHex"] as? String, isHex(body), body.count >= 34,
-              let rawSlots = o["slots"] as? [Any], !rawSlots.isEmpty
-        else { throw FormatError.damaged }
-        let slots = rawSlots.map(parseSlot)
-        guard slots.allSatisfy({ $0 != nil }) else { throw FormatError.damaged }
-        return File(archiveId: id, slots: slots.compactMap { $0 }, bodyNonceHex: bodyNonce, bodyHex: body)
     }
 
     public static func parseBody(_ data: Data) -> Body? {
@@ -260,40 +174,51 @@ public enum ServerBackupFormat {
         )
     }
 
-    public static func openBody(_ file: File, contentKey: Data) throws -> Body {
-        guard let nonce = HexUtil.decode(file.bodyNonceHex), let sealed = HexUtil.decode(file.bodyHex),
-              let plain = try? open(key: contentKey, nonce: nonce, aad: Data("\(tagBody)|\(file.archiveId)".utf8), sealed: sealed)
-        else { throw FormatError.changed }
-        guard let body = parseBody(plain) else { throw FormatError.damaged }
-        return body
-    }
-
-    /// Open with this account's key (`ServerArchive.deriveKey`); nil when it isn't this account's backup.
-    public static func openWithAccountKey(_ file: File, kek: Data) throws -> Opened? {
-        guard let slot = file.accountSlot, let key = unwrap(archiveId: file.archiveId, slot: slot, kek: kek) else { return nil }
-        return Opened(file: file, body: try openBody(file, contentKey: key), contentKey: key, via: "account")
-    }
-
-    /// Open with the first of `keks` that opens the account slot: this account's key, then the keys of the account
-    /// keys it had before a change of account key, newest first (docs/account-key-rotation.md). Nil when none does.
-    public static func openWithAccountKeys(_ file: File, keks: [Data]) throws -> Opened? {
-        for kek in keks {
-            if let o = try openWithAccountKey(file, kek: kek) { return o }
+    /// Open with this account's key (and the retired ones), else this device's own credential wrap; nil when none opens
+    /// it (it isn't this account's backup, or this device was not granted it).
+    public static func openWithAccountKeys(_ f: ServerBackupV3.File, keys: AccountKeys) throws -> ServerBackupV3.Opened? {
+        if let id = keys.accountId, id != f.accountId { return nil }
+        for umk in keys.umks {
+            if let o = try? ServerBackupV3.openWithUmk(f, umk: umk, accountId: f.accountId) { return o }
         }
+        if let cred = keys.credId, let seed = keys.kemBackupSeed,
+           let o = try? ServerBackupV3.openWithCredential(f, credId: cred, kemBackupSeed: seed, accountId: f.accountId) { return o }
         return nil
     }
 
-    /// Open with the passcode slot's key (Argon2id of the passcode under `file.passcodeSlot.kdf`).
-    public static func openWithPasscodeKey(_ file: File, kek: Data) throws -> Opened {
-        guard let slot = file.passcodeSlot else { throw FormatError.noPasscode }
-        guard let key = unwrap(archiveId: file.archiveId, slot: slot, kek: kek) else { throw FormatError.wrongPasscode }
-        return Opened(file: file, body: try openBody(file, contentKey: key), contentKey: key, via: "passcode")
+    /// How opening with this account's key went: the passcode step says why it is asked.
+    public enum AccountOpen: Sendable {
+        case opened(ServerBackupV3.Opened)
+        /// The backup has no account or device wrap.
+        case noAccountSlot
+        /// This account's key doesn't open it.
+        case notThisAccount
+        /// The account key couldn't be read (the prompt failed or was cancelled, e.g. right after the app locked).
+        case keyUnavailable
     }
 
-    /// The body sealed under the content key (the box writes real files; this is for tests and parity).
-    public static func sealFile(archiveId: String, contentKey: Data, slots: [Slot], bodyJson: Data, nonce: Data) throws -> File {
-        let ct = try seal(key: contentKey, nonce: nonce, aad: Data("\(tagBody)|\(archiveId)".utf8), plain: bodyJson)
-        return File(archiveId: archiveId, slots: slots, bodyNonceHex: HexUtil.encode(nonce), bodyHex: HexUtil.encode(ct))
+    /// Open with the account's keys, asking `accountKeys` again once if it fails: right after the app lock the first
+    /// prompt can fail although the backup is this account's.
+    public static func openWithAccountSlot(_ f: ServerBackupV3.File, accountKeys: () async throws -> AccountKeys,
+                                           retryDelayNs: UInt64 = 400_000_000) async throws -> AccountOpen {
+        guard f.slots.contains(where: { $0.kind != "passcode" }) else { return .noAccountSlot }
+        for attempt in 0..<2 {
+            if attempt > 0 { try await Task.sleep(nanoseconds: retryDelayNs) }
+            guard let keys = try? await accountKeys() else { continue }
+            if let o = try? openWithAccountKeys(f, keys: keys) { return .opened(o) }
+            return .notThisAccount
+        }
+        return .keyUnavailable
+    }
+
+    /// Open with the passcode slot's key (Argon2id of the passcode under `file.passcodeSlot.kdf`).
+    public static func openWithPasscode(_ f: ServerBackupV3.File, kek: (ServerBackupKdf) throws -> [UInt8]) throws -> ServerBackupV3.Opened {
+        do {
+            let o = try ServerBackupV3.openWithPasscode(f, kek: kek)
+            return o
+        } catch let e as ServerBackupV3.Failure {
+            throw e.code == "no-wrap" ? FormatError.noPasscode : FormatError.wrongPasscode
+        }
     }
 
     // MARK: - Picked files
@@ -345,45 +270,6 @@ public enum ServerBackupFormat {
             await progress(read)
         }
         guard HexUtil.encode(Data(h.finalize())) == info.sha256 else { throw DataCheckError.mismatch }
-    }
-
-    // MARK: - The restore order
-
-    public struct RestoreOrder: Equatable, Sendable {
-        public let serverDomain: String
-        public let archiveId: String
-        public let bytes: Int64
-        public let sha256: String
-        public let issuedAt: Int64
-        public init(serverDomain: String, archiveId: String, bytes: Int64, sha256: String, issuedAt: Int64) {
-            self.serverDomain = serverDomain
-            self.archiveId = archiveId
-            self.bytes = bytes
-            self.sha256 = sha256
-            self.issuedAt = issuedAt
-        }
-
-        public var isValid: Bool {
-            !serverDomain.isEmpty
-                && !serverDomain.unicodeScalars.contains(where: { $0 == "|" || $0.value <= 0x1f || $0.value == 0x7f })
-                && isHex(archiveId, length: 32) && bytes >= 1 && isHex(sha256, length: 64) && issuedAt >= 0
-        }
-
-        /// `flagship/server-restore/v1|<serverDomain>|<archiveId>|<bytes>|<sha256>|<issuedAt>`
-        public func canonicalBytes() throws -> Data {
-            guard isValid else { throw FormatError.damaged }
-            return Data([tagRestore, serverDomain, archiveId, String(bytes), sha256, String(issuedAt)].joined(separator: "|").utf8)
-        }
-    }
-
-    /// The pairing order's JSON with the signed restore order beside it
-    /// (`{request, signature, restore: {order, signatureHex}}`).
-    public static func attachRestore(toPairingJson json: String, order: RestoreOrder, signatureHex: String) -> String {
-        guard json.hasSuffix("}") else { return json }
-        let o = "{\"serverDomain\":\(PairingOrderEnvelope.jsonString(order.serverDomain)),"
-            + "\"archiveId\":\"\(order.archiveId)\",\"bytes\":\(order.bytes),"
-            + "\"sha256\":\"\(order.sha256)\",\"issuedAt\":\(order.issuedAt)}"
-        return String(json.dropLast()) + ",\"restore\":{\"order\":\(o),\"signatureHex\":\"\(signatureHex)\"}}"
     }
 }
 

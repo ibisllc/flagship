@@ -51,10 +51,10 @@ extension MockScreensClient {
             preview: nil, run: restoreMergeState.run, undo: restoreMergeState.undo)
     }
 
-    public func restoreMergeCommit(keyHex: String) async throws {
+    public func restoreMergeCommit(envelopeHex: String) async throws {
         try await tick()
         guard let s = restoreMergeState.stage, s.state == "ready" else { throw Self.refusal(409, "Send the whole backup file first.", code: "not-ready") }
-        restoreMergeCommits.append(keyHex)
+        restoreMergeCommits.append(envelopeHex)
         restoreMergeState = RestoreMergeView(
             stage: RestoreMergeStage(restoreId: s.restoreId, archiveId: s.archiveId, source: s.source, bytes: s.bytes, received: s.bytes, state: "previewed"),
             preview: RestoreMergePreview(restoreId: s.restoreId, backup: .init(createdAt: 1_793_700_000_000, sourceServer: "home.demo.flagship.services"), apps: restoreMergeApps),

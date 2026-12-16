@@ -124,23 +124,21 @@ extension GymSweepSeams {
         let s = mocks.screens
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let day: Int64 = 86_400_000
-        // No backups yet, no keys, no policy chosen: an admin device deposits keys.
+        // No backups yet and no policy chosen.
         if args.contains("-smoke-backups-fresh") {
             s.policyCurrent = BackupPolicyCurrent(policy: "unset")
             s.savedBackupsList = []
-            s.savedKeyPool = []
         }
-        // One backup, an empty key pool: a non-admin device shows the box's reason.
+        // One backup, and the box says why it can't make another: a non-admin device shows the reason.
         if args.contains("-smoke-backups-waiting") {
             s.policyCurrent = BackupPolicyCurrent(policy: "phone", phoneReserveBytes: 32 << 30, issuedAt: now - 9 * day)
             s.savedBackupsList = [s.makeSavedBackup(createdAt: now - 3 * day, id: olderBackupId)]
-            s.savedKeyPool = []
+            s.savedWaitingReason = "the server is waiting for its first backup window"
         }
-        // Phone-side, 32 GB, keys in the pool and one backup on the server.
+        // Phone-side, 32 GB, and one backup on the server.
         if args.contains("-smoke-backups-ready") {
             s.policyCurrent = BackupPolicyCurrent(policy: "phone", phoneReserveBytes: 32 << 30, issuedAt: now - 9 * day)
             s.savedBackupsList = [s.makeSavedBackup(createdAt: now - day, id: olderBackupId)]
-            s.seedKeyPool(60)
             // Long enough for a test to see "Backing up…" before the backup is listed.
             s.savedRunReads = 5
         }
@@ -148,7 +146,6 @@ extension GymSweepSeams {
         if args.contains("-smoke-backups-failed") {
             s.policyCurrent = BackupPolicyCurrent(policy: "phone", phoneReserveBytes: 32 << 30, issuedAt: now - 9 * day)
             s.savedBackupsList = [s.makeSavedBackup(createdAt: now - 2 * day, id: olderBackupId)]
-            s.seedKeyPool(60)
             s.savedLastRun = SavedBackupLastRun(at: now - 3_600_000, ok: false, trigger: "schedule", reason: failedRunReason)
         }
         // Peer-distributed, the server over its limit (150 GB of 120 GB), the peer engine placing.
@@ -159,7 +156,6 @@ extension GymSweepSeams {
             s.policyPeer = PeerBackupEngineStatus(state: "placing", lastPlacedAt: now - 3_600_000, healthyBricks: 3, totalBricks: 5,
                                                   hostingBytes: 12 << 30, holders: 4)
             s.savedBackupsList = [s.makeSavedBackup(createdAt: now - day, id: olderBackupId)]
-            s.seedKeyPool(60)
         }
         // A server made to restore a backup, waiting for it; the restore ends with one app that failed.
         if args.contains("-smoke-restore-one-failed"), let pod = app.pods.first(where: { $0.status == .online }) {
@@ -256,9 +252,7 @@ extension GymSweepSeams {
     /// A real one-file backup of `server` with this smoke account's account
     /// slot, so Import opens it with the account key as on a phone.
     static func makeBackupFile(server: String, otherAccount: Bool = false) throws -> (url: URL, dataBytes: Int64, sha256: String, metaJson: String) {
-        guard let seed = otherAccount ? Data(repeating: 0x11, count: 32) : GymSeams.accountRootSeed, let kek = ServerArchive.deriveKey(umkSeed: seed, archiveId: restoreArchiveId) else {
-            throw CocoaError(.featureUnsupported)
-        }
+        guard let seed = otherAccount ? Data(repeating: 0x11, count: 32) : GymSeams.accountRootSeed else { throw CocoaError(.featureUnsupported) }
         let data = Data(ServerBackupFormat.dataMagic.utf8) + Data((0..<(6 << 20)).map { UInt8(($0 * 13) & 0xff) })
         let sha = HexUtil.encode(Data(SHA256.hash(data: data)))
         let label = server.split(separator: ".").first.map(String.init) ?? "home"
@@ -270,15 +264,20 @@ extension GymSweepSeams {
             "includes": [], "excludes": [],
             "data": ["fileName": "\(label)-gym.flagship-data", "bytes": data.count, "sha256": sha, "frameBytes": 1 << 20],
         ]
-        let contentKey = ServerBackupFormat.randomBytes(32)
-        let slot = try ServerBackupFormat.wrapAccountSlot(archiveId: restoreArchiveId, contentKey: contentKey, kek: kek,
-                                                          nonce: ServerBackupFormat.randomBytes(12))
-        let file = try ServerBackupFormat.sealFile(archiveId: restoreArchiveId, contentKey: contentKey, slots: [slot],
-                                                   bodyJson: try JSONSerialization.data(withJSONObject: body),
-                                                   nonce: ServerBackupFormat.randomBytes(12))
+        let contentKey = [UInt8](ServerBackupFormat.randomBytes(32))
+        let ids = ServerBackupV3.Ids(accountId: String(repeating: "ac", count: 16), serverId: String(repeating: "5e", count: 32),
+                                     archiveId: restoreArchiveId)
+        let recipient = try AccountBackupRecipient.recipient(umk: [UInt8](seed))
+        let slot = try ServerBackupV3.sealWrap(ids, role: "account", recipientId: recipient.keyId,
+                                               recipientPub: try AccountBackupRecipient.checkRecipient(recipient), contentKey: contentKey,
+                                               issuedAt: Int64(Date().timeIntervalSince1970 * 1000))
+        let file = try ServerBackupV3.sealFile(ids, contentKey: contentKey, slots: [slot],
+                                               bodyJson: try JSONSerialization.data(withJSONObject: body),
+                                               nonce: [UInt8](ServerBackupFormat.randomBytes(12)))
         let meta: [String: Any] = [
-            "magic": ServerBackupFormat.magic, "v": ServerBackupFormat.version, "archiveId": file.archiveId,
-            "slots": file.slots.map { ["kind": $0.kind, "nonceHex": $0.nonceHex, "wrappedHex": $0.wrappedHex] },
+            "magic": ServerBackupV3.magic, "v": ServerBackupV3.formatVersion, "accountId": file.accountId, "serverId": file.serverId,
+            "archiveId": file.archiveId,
+            "slots": file.slots.map { ["kind": $0.kind, "recipientKeyId": $0.recipientKeyId ?? "", "sealedHex": $0.sealedHex ?? ""] },
             "bodyNonceHex": file.bodyNonceHex, "bodyHex": file.bodyHex,
         ]
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(label)-gym.flagship")

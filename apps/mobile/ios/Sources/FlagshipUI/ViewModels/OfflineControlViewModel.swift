@@ -17,9 +17,6 @@ public struct OfflineControlEnvironment: Sendable {
     /// Signs a `server.rescue` or `server.offline-control` command with this phone's credential, on the last head it
     /// confirmed (it needs no `.com`); the box's gate checks it.
     public var signCommand: @Sendable (_ request: BoxCommandRequest) async throws -> JSONValue
-    /// The account slot's key for a backup (opens it in this account without the passcode).
-    public var accountKek: @Sendable (_ archiveId: String) async throws -> Data
-    public var passcodeSlot: @Sendable (_ archiveId: String, _ contentKey: Data, _ passcode: String) async throws -> ServerBackupSlot
     public var connector: RescueConnector
     public var discovery: @Sendable () -> RescueDiscovery
     public var book: RescueServerBook
@@ -28,12 +25,9 @@ public struct OfflineControlEnvironment: Sendable {
     public init(servers: @escaping @Sendable () -> [(domain: String, stkHex: String?, lan: [String])],
                 pinnedMldsa: @escaping @Sendable (String) -> String?, strict: @escaping @Sendable (String) -> Bool,
                 signCommand: @escaping @Sendable (BoxCommandRequest) async throws -> JSONValue,
-                accountKek: @escaping @Sendable (String) async throws -> Data,
-                passcodeSlot: @escaping @Sendable (String, Data, String) async throws -> ServerBackupSlot,
                 connector: RescueConnector, discovery: @escaping @Sendable () -> RescueDiscovery, book: RescueServerBook,
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.servers = servers; self.pinnedMldsa = pinnedMldsa; self.strict = strict; self.signCommand = signCommand
-        self.accountKek = accountKek; self.passcodeSlot = passcodeSlot
         self.connector = connector; self.discovery = discovery; self.book = book; self.now = now
     }
 
@@ -54,10 +48,6 @@ public struct OfflineControlEnvironment: Sendable {
             pinnedMldsa: { ServerKeyPins().record($0)?.mldsa },
             strict: { QuantumSafetyService.isStrict(username: user, serverDomain: $0) },
             signCommand: { try await commander.sign($0) },
-            accountKek: { id in try await Keystore.deriveServerArchiveKey(archiveId: id, reason: String(localized: "Protect this backup with your account key")) },
-            passcodeSlot: { id, key, passcode in
-                try await Task.detached(priority: .userInitiated) { try ServerBackupPasscode.slot(archiveId: id, contentKey: key, passcode: passcode) }.value
-            },
             connector: LiveRescueConnector(),
             discovery: { BonjourRescueDiscovery() },
             book: .shared)
@@ -323,15 +313,9 @@ public final class OfflineControlViewModel {
 
     public func startBackup() async {
         guard canStartBackup, let passcode = chosenPasscode, let conn = connection else { return }
-        backup = .building(label: String(localized: "Protecting the backup with its passcode…"), fraction: 0)
+        backup = .building(label: String(localized: "Making the backup…"), fraction: 0)
         do {
-            let id = ServerArchive.newArchiveId()
-            var contentKey = ServerBackupFormat.randomBytes(32)
-            defer { contentKey.resetBytes(in: 0..<contentKey.count) }
-            let account = try ServerBackupFormat.wrapAccountSlot(archiveId: id, contentKey: contentKey, kek: try await env.accountKek(id),
-                                                                 nonce: ServerBackupFormat.randomBytes(12))
-            let pass = try await env.passcodeSlot(id, contentKey, passcode)
-            try await conn.archiveStart(ServerArchiveStartRequest(archiveId: id, key: HexUtil.encode(contentKey), slots: [pass, account]))
+            try await conn.archiveStart(ServerArchiveStartRequest(archiveId: ServerArchive.newArchiveId(), passcode: passcode))
             while true {
                 guard let s = try await conn.archiveStatus() else { throw BackupGone() }
                 if s.state == "failed" { throw BackupFailed(reason: s.reason ?? String(localized: "the backup couldn't be made")) }

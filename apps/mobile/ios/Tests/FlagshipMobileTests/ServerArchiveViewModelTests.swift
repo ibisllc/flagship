@@ -19,24 +19,18 @@ final class ServerArchiveViewModelTests: XCTestCase {
         return c
     }
 
-    private let accountKek = Data(repeating: 0xab, count: 32)
-    private func fakePasscodeSlot() -> @Sendable (String, Data, String) async throws -> ServerBackupSlot {
-        { id, key, _ in
-            try ServerBackupFormat.wrapPasscodeSlot(archiveId: id, contentKey: key, kek: Data(repeating: 0x11, count: 32),
-                                                   kdf: ServerBackupKdf(m: 64, t: 1, p: 1, saltHex: String(repeating: "00", count: 16)),
-                                                   nonce: Data(count: 12))
-        }
-    }
+    /// The account key these tests open backups with (the umk; the backup's account wrap is sealed to its recipient).
+    private let umk = [UInt8](repeating: 0xab, count: 32)
+    private let ids = ServerBackupV3.Ids(accountId: String(repeating: "ac", count: 16), serverId: String(repeating: "5e", count: 32),
+                                         archiveId: "00112233445566778899aabbccddeeff")
 
     // MARK: Backup
 
-    func testBackupAsksForThePasscodeThenSendsBothSlots() async throws {
+    func testBackupAsksForThePasscodeThenTheBoxMakesTheKeys() async throws {
         XCTAssertEqual(ServerArchive.passcodeWhy,
                        "You'll need this passcode to import the backup into an account that isn't yours. Your own account opens it without the passcode.")
         let c = client()
-        let kek = accountKek
         let vm = ServerBackupViewModel(serverFqdn: "Home.alice.flagship.services", clients: .shared(c),
-                                       accountKek: { _ in kek }, passcodeSlot: fakePasscodeSlot(),
                                        suggestedPasscode: "k7qm-2xhd-9twp-4frn-6cyb", pollNs: 1_000, directory: tmp())
         await vm.load()
         XCTAssertEqual(vm.phase, .passcode)
@@ -53,11 +47,9 @@ final class ServerArchiveViewModelTests: XCTestCase {
         XCTAssertEqual(bytes, Int64(c.archiveBundle.count), "the one file's size")
         let start = try XCTUnwrap(c.archiveStarts.first)
         XCTAssertTrue(ServerArchive.isArchiveId(start.archiveId))
-        XCTAssertEqual(start.slots.map(\.kind), ["passcode", "account"])
-        // The account slot opens with this account's key to the content key the box got.
-        let key = try XCTUnwrap(HexUtil.decode(start.key))
-        XCTAssertEqual(ServerBackupFormat.unwrap(archiveId: start.archiveId, slot: start.slots[1], kek: accountKek), key)
-        XCTAssertFalse(String(data: try JSONEncoder().encode(start), encoding: .utf8)!.contains("k7qm"), "the passcode never leaves the phone")
+        // The box makes the content key, the key slots and the file; the phone only names the archive and the passcode.
+        XCTAssertEqual(start.passcode, "k7qm-2xhd-9twp-4frn-6cyb")
+        XCTAssertEqual(Set(try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(start)) as? [String: Any]).keys), ["archiveId", "passcode"])
 
         await vm.download()
         guard case .saved(let urls) = vm.phase else { return XCTFail("expected saved, got \(vm.phase)") }
@@ -69,9 +61,7 @@ final class ServerArchiveViewModelTests: XCTestCase {
     func testBackupDownloadIsPartsAtOnceAndChecked() async throws {
         let c = client()
         c.archiveBytes = Data((0..<(9 * 1024 * 1024)).map { UInt8($0 & 0xff) })
-        let kek = accountKek
-        let vm = ServerBackupViewModel(serverFqdn: "home.alice.flagship.services", clients: .shared(c),
-                                       accountKek: { _ in kek }, passcodeSlot: fakePasscodeSlot(), pollNs: 1_000, directory: tmp())
+        let vm = ServerBackupViewModel(serverFqdn: "home.alice.flagship.services", clients: .shared(c), pollNs: 1_000, directory: tmp())
         await vm.load()
         vm.passcodeSaved = true
         await vm.start()
@@ -83,9 +73,7 @@ final class ServerArchiveViewModelTests: XCTestCase {
 
     func testBackupFailureIsShownNotThrown() async {
         let c = client()
-        let kek = accountKek
-        let vm = ServerBackupViewModel(serverFqdn: "home.alice.flagship.services", clients: .shared(c),
-                                       accountKek: { _ in kek }, passcodeSlot: fakePasscodeSlot(), pollNs: 1_000, directory: tmp())
+        let vm = ServerBackupViewModel(serverFqdn: "home.alice.flagship.services", clients: .shared(c), pollNs: 1_000, directory: tmp())
         await vm.load()
         vm.passcodeSaved = true
         c.shouldFail = true
@@ -99,7 +87,7 @@ final class ServerArchiveViewModelTests: XCTestCase {
         /// The one `.flagship` file.
         let url: URL
         let archiveId: String
-        let contentKey: Data
+        let contentKey: [UInt8]
         let dataBytes: Int64
         let sha256: String
         /// The small metadata file's JSON text (what a peer record carries).
@@ -108,8 +96,8 @@ final class ServerArchiveViewModelTests: XCTestCase {
 
     private func makeBackup(name: String = "home", corruptData: Bool = false) throws -> Backup {
         let dir = tmp()
-        let id = "00112233445566778899aabbccddeeff"
-        let key = Data(repeating: 0x42, count: 32)
+        let id = ids.archiveId
+        let key = [UInt8](repeating: 0x42, count: 32)
         var data = Data(ServerBackupFormat.dataMagic.utf8)
         data.append(Data(repeating: 9, count: 9 * 1024 * 1024))
         let sha = HexUtil.encode(Data(SHA256.hash(data: data)))
@@ -122,22 +110,31 @@ final class ServerArchiveViewModelTests: XCTestCase {
             "excludes": [],
             "data": ["fileName": "\(name)-2026-10-14.flagship-data", "bytes": data.count, "sha256": sha, "frameBytes": 1_048_576],
         ]
-        let account = try ServerBackupFormat.wrapAccountSlot(archiveId: id, contentKey: key, kek: accountKek, nonce: Data(count: 12))
-        let file = try ServerBackupFormat.sealFile(archiveId: id, contentKey: key, slots: [account],
-                                                   bodyJson: try JSONSerialization.data(withJSONObject: body), nonce: Data(repeating: 1, count: 12))
-        let text = "{\"magic\":\"flagship-backup\",\"v\":2,\"archiveId\":\"\(id)\",\"slots\":[{\"kind\":\"account\",\"nonceHex\":\"\(account.nonceHex)\",\"wrappedHex\":\"\(account.wrappedHex)\"}],\"bodyNonceHex\":\"\(file.bodyNonceHex)\",\"bodyHex\":\"\(file.bodyHex)\"}\n"
+        let recipient = try AccountBackupRecipient.recipient(umk: umk)
+        let account = try ServerBackupV3.sealWrap(ids, role: "account", recipientId: recipient.keyId,
+                                                  recipientPub: try AccountBackupRecipient.checkRecipient(recipient), contentKey: key, issuedAt: 1)
+        let file = try ServerBackupV3.sealFile(ids, contentKey: key, slots: [account],
+                                               bodyJson: try JSONSerialization.data(withJSONObject: body), nonce: [UInt8](repeating: 1, count: 12))
+        let text = "{\"magic\":\"flagship-backup\",\"v\":3,\"accountId\":\"\(ids.accountId)\",\"serverId\":\"\(ids.serverId)\",\"archiveId\":\"\(id)\",\"slots\":[{\"kind\":\"account\",\"recipientKeyId\":\"\(account.recipientKeyId!)\",\"sealedHex\":\"\(account.sealedHex!)\"}],\"bodyNonceHex\":\"\(file.bodyNonceHex)\",\"bodyHex\":\"\(file.bodyHex)\"}\n"
         let url = dir.appendingPathComponent("\(name)-2026-10-14.flagship")
         if corruptData { data[data.count - 1] ^= 1 }
         try ServerBackupBundle.make(meta: Data(text.utf8), data: data).write(to: url)
         return Backup(url: url, archiveId: id, contentKey: key, dataBytes: Int64(data.count), sha256: sha, meta: text)
     }
 
+    private let authorizer = MockRestoreAuthorizer()
+    private final class Remembered: @unchecked Sendable { var targets: [String: String?] = [:] }
+    private let remembered = Remembered()
+
     private func importVM(_ c: MockScreensClient, taken: Set<String> = [], waiting: [String: String] = [:],
-                          kek: Data? = nil, onRestored: @escaping (String) -> Void = { _ in }) -> ImportBackupViewModel {
-        let k = kek ?? accountKek
+                          umk key: [UInt8]? = nil, onRestored: @escaping (String) -> Void = { _ in }) -> ImportBackupViewModel {
+        let k = key ?? umk
+        let log = remembered
         return ImportBackupViewModel(
             username: "alice", takenNames: taken, waitingServers: waiting, clients: .shared(c),
-            accountKek: { _ in k },
+            accountKeys: { ServerBackupFormat.AccountKeys(umks: [k]) },
+            authorizer: authorizer,
+            rememberTarget: { id, fqdn in log.targets[id] = fqdn },
             openWithPasscode: { _, _ in throw ServerBackupFormat.FormatError.wrongPasscode },
             onRestored: onRestored, pollNs: 1_000
         )
@@ -156,8 +153,7 @@ final class ServerArchiveViewModelTests: XCTestCase {
         XCTAssertTrue(vm.canCreate)
         vm.create()
         XCTAssertEqual(vm.phase, .creating)
-        XCTAssertEqual(vm.createTarget, .init(name: "home", bootUnlockMode: "approve", diskEncryption: "luks",
-                                              restore: .init(archiveId: b.archiveId, bytes: b.dataBytes, sha256: b.sha256)))
+        XCTAssertEqual(vm.createTarget, .init(name: "home", bootUnlockMode: "approve", diskEncryption: "luks"))
 
         // The new server comes up waiting for exactly this backup.
         c.restoreWaiting = ServerRestoreWaiting(archiveId: b.archiveId, bytes: b.dataBytes, sha256: b.sha256)
@@ -168,8 +164,10 @@ final class ServerArchiveViewModelTests: XCTestCase {
         let offsets: [Int64] = [0, 4 * 1024 * 1024, 8 * 1024 * 1024]
         XCTAssertEqual(c.restoreChunks.map(\.offset), offsets)
         XCTAssertEqual(c.restoreChunks.map { Int64($0.count) }.reduce(0, +), b.dataBytes)
-        XCTAssertEqual(c.restoreCommits, [ServerRestoreCommitRequest(key: HexUtil.encode(b.contentKey))])
+        XCTAssertEqual(c.restoreCommits, [ServerRestoreCommitRequest(envelope: "ee" + b.archiveId)], "the key goes sealed to the box, never as it is")
+        XCTAssertEqual(authorizer.calls, [.init(serverDomain: "home.alice.flagship.services", archiveId: b.archiveId, into: .newServer)])
         XCTAssertEqual(restored, ["home.alice.flagship.services"])
+        XCTAssertEqual(remembered.targets[b.archiveId] ?? "x", nil, "the remembered pairing is dropped once the restore is in")
     }
 
     func testTheCreateScreenStaysUpUntilDoneWhileTheSendRunsUnderIt() async throws {
@@ -205,7 +203,7 @@ final class ServerArchiveViewModelTests: XCTestCase {
 
     func testAnotherAccountsBackupAsksForThePasscode() async throws {
         let b = try makeBackup()
-        let vm = importVM(client(), kek: Data(count: 32))
+        let vm = importVM(client(), umk: [UInt8](repeating: 0x01, count: 32))
         await vm.choose([b.url])
         XCTAssertEqual(vm.phase, .passcode)
         vm.passcode = "wrong one"
@@ -289,12 +287,13 @@ final class ServerArchiveViewModelTests: XCTestCase {
     private func peersVM(_ c: MockScreensClient, helpers: [String] = ["helper.alice.flagship.services"],
                          fromCom: @escaping @Sendable (String) async throws -> PeerSealedRoot = { _ in throw ImportBackupViewModel.PeerError.notFound },
                          onRestored: @escaping (String) -> Void = { _ in }) -> ImportBackupViewModel {
-        let k = accountKek
+        let k = umk
         let seed = peerSeed
         let vm = ImportBackupViewModel(
             username: "alice", takenNames: [], fromPeers: true, helperServers: helpers,
             umkSeed: { seed }, sealedRootFromCom: fromCom, clients: .shared(c),
-            accountKek: { _ in k },
+            accountKeys: { ServerBackupFormat.AccountKeys(umks: [k]) },
+            authorizer: authorizer,
             openWithPasscode: { _, _ in throw ServerBackupFormat.FormatError.wrongPasscode },
             onRestored: onRestored, pollNs: 1_000)
         vm.lostServer = lostServer
@@ -322,14 +321,13 @@ final class ServerArchiveViewModelTests: XCTestCase {
 
         vm.create()
         XCTAssertEqual(vm.phase, .creating)
-        XCTAssertEqual(vm.createTarget?.restore, .init(archiveId: b.archiveId, bytes: b.dataBytes, sha256: b.sha256))
         c.restoreWaiting = ServerRestoreWaiting(archiveId: b.archiveId, bytes: b.dataBytes, sha256: b.sha256)
         vm.send(to: "home.alice.flagship.services")
         vm.leaveCreate(fqdn: "home.alice.flagship.services")
         try await waitFor { if case .done = vm.phase { return true }; return false }
         XCTAssertEqual(c.peerRestoreRequests, [PeerRestoreRequest(serverId: lostServer, pbkHex: pbk)])
         XCTAssertTrue(c.restoreChunks.isEmpty, "nothing is uploaded from the phone")
-        XCTAssertEqual(c.restoreCommits, [ServerRestoreCommitRequest(key: HexUtil.encode(b.contentKey))])
+        XCTAssertEqual(c.restoreCommits, [ServerRestoreCommitRequest(envelope: "ee" + b.archiveId)])
         XCTAssertEqual(restored, ["home.alice.flagship.services"])
     }
 
@@ -419,8 +417,7 @@ final class ServerBackupPasscodeTests: XCTestCase {
 
     func testArgon2idMatchesTheVectors() throws {
         let v = try vectors()
-        let slot = try XCTUnwrap((v["slots"] as? [String: Any])?["passcode"] as? [String: Any])
-        let small = try kdf(slot["kdf"])
+        let small = try kdf(v["passcodeKdf"])
         XCTAssertEqual(HexUtil.encode(try ServerBackupPasscode.kek(passcode: v["passcode"] as! String, kdf: small)), v["passcodeKekHex"] as? String)
         for n in v["normalize"] as! [[String: Any]] {
             XCTAssertEqual(HexUtil.encode(try ServerBackupPasscode.kek(passcode: n["input"] as! String, kdf: small)), n["kekHex"] as? String)
@@ -429,75 +426,31 @@ final class ServerBackupPasscodeTests: XCTestCase {
         XCTAssertEqual(HexUtil.encode(try ServerBackupPasscode.kek(passcode: d["passcode"] as! String, kdf: try kdf(d["kdf"]))), d["kekHex"] as? String)
     }
 
-    func testOpensTheVectorFileWithThePasscode() async throws {
+    /// A v3 file with a passcode slot (the vectors' passcode and its Argon2id key) opens with that passcode only.
+    func testOpensAPasscodeSlotWithThePasscode() async throws {
         let v = try vectors()
-        let file = try ServerBackupFormat.parse(Data((v["file"] as! String).utf8))
+        let small = try kdf(v["passcodeKdf"])
+        let ids = ServerBackupV3.Ids(accountId: String(repeating: "ac", count: 16), serverId: String(repeating: "5e", count: 32),
+                                     archiveId: "00112233445566778899aabbccddeeff")
+        let ck = [UInt8](repeating: 0x42, count: 32)
+        let slot = try ServerBackupV3.wrapPasscodeSlot(archiveId: ids.archiveId, contentKey: ck,
+                                                       kek: [UInt8](try XCTUnwrap(HexUtil.decode(v["passcodeKekHex"] as! String))),
+                                                       kdf: small, nonce: [UInt8](repeating: 3, count: 12))
+        let body: [String: Any] = [
+            "createdAt": 1, "server": ["name": "home", "domain": "home.alice.flagship.services", "bootUnlockMode": "auto", "diskEncryption": "luks"],
+            "apps": [], "left": [], "includes": [], "excludes": [],
+            "data": ["fileName": "x.flagship-data", "bytes": 100, "sha256": String(repeating: "ab", count: 32), "frameBytes": 1 << 20],
+        ]
+        let file = try ServerBackupV3.sealFile(ids, contentKey: ck, slots: [slot], bodyJson: try JSONSerialization.data(withJSONObject: body),
+                                               nonce: [UInt8](repeating: 1, count: 12))
         let opened = try await ServerBackupPasscode.open(file, passcode: v["passcode"] as! String)
-        XCTAssertEqual(HexUtil.encode(opened.contentKey), v["contentKeyHex"] as? String)
+        XCTAssertEqual(opened.contentKey, ck)
+        XCTAssertEqual(opened.via, "passcode")
         do {
             _ = try await ServerBackupPasscode.open(file, passcode: v["wrongPasscode"] as! String)
             XCTFail("a wrong passcode opened it")
         } catch {
             XCTAssertEqual(error as? ServerBackupFormat.FormatError, .wrongPasscode)
         }
-    }
-}
-
-@MainActor
-final class BackupDownloadApprovalViewModelTests: XCTestCase {
-    func testApprovesWithASignatureTheServerCanCheck() async throws {
-        let c = MockScreensClient()
-        c.simulatedLatency = 0
-        let key = Curve25519.Signing.PrivateKey()
-        let vm = BackupDownloadApprovalViewModel(
-            serverFqdn: "Home.harry.flagship.services",
-            archiveId: "00112233445566778899aabbccddeeff",
-            requestId: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
-            clients: .shared(c),
-            signer: { _ in key },
-            now: { 1_700_000_000_000 }
-        )
-        XCTAssertEqual(vm.code, ArchiveDownloadApproval.code(requestId: "0f1e2d3c4b5a69788796a5b4c3d2e1f0"))
-        await vm.approve()
-        XCTAssertEqual(vm.phase, .approved)
-        let sent = try XCTUnwrap(c.archiveApprovals.first)
-        XCTAssertEqual(sent.approval, ArchiveDownloadApproval(serverDomain: "home.harry.flagship.services",
-                                                              archiveId: "00112233445566778899aabbccddeeff",
-                                                              requestId: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
-                                                              issuedAt: 1_700_000_000_000))
-        XCTAssertTrue(key.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(sent.signature)), for: sent.approval.canonicalBytes()))
-    }
-
-    func testAFailedSignIsShownNotThrown() async {
-        struct Cancelled: Error {}
-        let vm = BackupDownloadApprovalViewModel(serverFqdn: "home.harry.flagship.services", archiveId: String(repeating: "0", count: 32),
-                                                 requestId: String(repeating: "1", count: 32), clients: .shared(MockScreensClient()),
-                                                 signer: { _ in throw Cancelled() })
-        await vm.approve()
-        if case .failed = vm.phase {} else { XCTFail("expected failed, got \(vm.phase)") }
-    }
-}
-
-@MainActor
-final class RestoredAppNeedsTests: XCTestCase {
-    func testARestoredAppSaysWhatItStillNeeds() {
-        let summary = ServerRestoreSummary(
-            awaitingApproval: ["who can use it (2 people), until an admin approves"],
-            reconnect: ["1 API key (create them again)"],
-            notes: ["main: its database holds 1 function"]
-        )
-        XCTAssertEqual(
-            ImportBackupViewModel.describe(ServerRestoreApp(serviceId: "a", name: "Wiki", state: "done", summary: summary)),
-            "Wiki: restored. Waiting for an admin: who can use it (2 people), until an admin approves. Set up again: 1 API key (create them again). Note: main: its database holds 1 function."
-        )
-        XCTAssertEqual(ImportBackupViewModel.describe(ServerRestoreApp(serviceId: "a", name: "Wiki", state: "done", summary: ServerRestoreSummary())), "Wiki: restored")
-        XCTAssertEqual(ImportBackupViewModel.describe(ServerRestoreApp(serviceId: "a", name: "Wiki", state: "done")), "Wiki: restored")
-    }
-
-    func testTheBoxsRestoreJsonDecodesWithAndWithoutASummary() throws {
-        let with = #"{"serviceId":"a","name":"Wiki","state":"done","summary":{"code":"x","awaitingApproval":["p"],"reconnect":[],"notes":[]}}"#
-        let without = #"{"serviceId":"a","name":"Wiki","state":"done"}"#
-        XCTAssertEqual(try JSONDecoder().decode(ServerRestoreApp.self, from: Data(with.utf8)).summary?.awaitingApproval, ["p"])
-        XCTAssertNil(try JSONDecoder().decode(ServerRestoreApp.self, from: Data(without.utf8)).summary)
     }
 }

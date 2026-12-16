@@ -881,15 +881,15 @@ final class GymSweepServerTests: GymSweepCase {
         XCTAssertTrue(reveal(app, any(app, "sd-backups-status"), tries: 14), "The server page should show the Backups section.")
     }
 
-    // 1. No backups yet, admin device: keys are deposited with one approval, then "Next backup".
-    func test_backupsFreshAdminDepositsKeysThenShowsNextBackup() throws {
+    // 1. No backups yet, admin device: the box makes its own keys, so the next backup shows at once.
+    func test_backupsFreshAdminShowsNextBackup() throws {
         let app = launch(tab: "home", admin: true, ["-smoke-backups-fresh"])
         openBackups(app, "-smoke-backups-fresh")
-        expectProbe(app, "deposited 400 backup keys")
-        expectProbe(app, "signed server-archive-keys by admin-root")
+        expectNoProbe(app, "deposited")
+        XCTAssertFalse(any(app, "sd-backups-approve").exists, "No backup keys are approved on the phone any more.")
         XCTAssertEqual(any(app, "sd-backups-status").label, "No backups yet.")
         let next = any(app, "sd-backups-next")
-        XCTAssertTrue(next.waitForExistence(timeout: 10), "Once keys are in, the next scheduled backup shows.")
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "The next scheduled backup shows.")
         XCTAssertTrue(next.label.hasPrefix("Next backup: "), "Got: \(next.label)")
         XCTAssertTrue(any(app, "sd-backups-policy").label.contains("Not chosen yet"))
         shot(app, "backups-fresh-admin")
@@ -905,13 +905,13 @@ final class GymSweepServerTests: GymSweepCase {
         shot(app, "backups-app-full")
     }
 
-    // 2. A non-admin device with an empty pool: the box's reason; the controls are admin-only.
+    // 2. A non-admin device: the box's reason; the controls are admin-only.
     func test_backupsNonAdminShowsTheBoxReasonAndAdminOnlyControls() throws {
         let app = launch(tab: "home", admin: false, ["-smoke-backups-waiting"])
         openBackups(app, "-smoke-backups-waiting")
         let next = any(app, "sd-backups-next")
         XCTAssertTrue(next.waitForExistence(timeout: 10))
-        XCTAssertTrue(next.label.hasPrefix("An admin device of your account hasn't approved backups for this server yet"), "Got: \(next.label)")
+        XCTAssertTrue(next.label.hasPrefix("The server is waiting for its first backup window"), "Got: \(next.label)")
         XCTAssertFalse(any(app, "sd-backups-approve").exists, "A non-admin device never offers the approval.")
         XCTAssertTrue(reveal(app, any(app, "sd-backups-admin-only")))
         XCTAssertEqual(any(app, "sd-backups-admin-only").label, adminOnly)

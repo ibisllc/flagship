@@ -104,7 +104,7 @@ final class ScheduledBackupHelperTests: XCTestCase {
         {"schedule":{"frequency":"weekly","minuteOfDayUtc":180,"weekdayUtc":2,"keepDaily":7,"keepWeekly":4},
          "scheduleActive":false,"nextRunAt":null,"lastRun":{"at":5,"ok":false,"trigger":"schedule","reason":"needs about 4.0 GB, has 1.0 GB"},
          "running":{"archiveId":"00112233445566778899aabbccddeeff","trigger":"now","startedAt":9,"progress":{"done":1,"total":3,"app":"Wiki"}},
-         "keysLeft":0,"keysWanted":400,"waitingReason":"an admin device …","usedBytes":123,
+         "waitingReason":"the server is waiting …","usedBytes":123,
          "backups":[{"archiveId":"ffeeddccbbaa99887766554433221100","createdAt":7,"trigger":"schedule","bytes":100,"sha256":"aa",
                      "backupBytes":23,"backupFileName":"home-2026-10-16-0300.flagship-backup","dataFileName":"home-2026-10-16-0300.flagship-data",
                      "apps":[{"serviceId":"a--b","name":"B"}],"left":[{"serviceId":"a--c","name":"C","reason":"no source"}],
@@ -115,7 +115,7 @@ final class ScheduledBackupHelperTests: XCTestCase {
         XCTAssertNil(v.nextRunAt)
         XCTAssertEqual(v.lastRun?.reason, "needs about 4.0 GB, has 1.0 GB")
         XCTAssertEqual(v.running?.progress.app, "Wiki")
-        XCTAssertEqual(v.keysWanted, 400)
+        XCTAssertEqual(v.waitingReason, "the server is waiting …")
         XCTAssertEqual(v.backups.first?.fileName, "home-2026-10-16-0300.flagship")
         XCTAssertEqual(v.backups.first?.fileBytes, 139)
         XCTAssertEqual(v.backups.first?.left.first?.reason, "no source")
@@ -145,7 +145,8 @@ final class ScheduledBackupHelperTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: d) }
         let url = d.appendingPathComponent("big.flagship")
         let dataBytes: Int64 = (5 << 29) // 2.5 GiB, past any 32-bit offset
-        let meta = Data(#"{"magic":"flagship-backup","v":2,"archiveId":"00112233445566778899aabbccddeeff","slots":[{"kind":"account","nonceHex":"000000000000000000000000","wrappedHex":"\#(String(repeating: "00", count: 48))"}],"bodyNonceHex":"000000000000000000000000","bodyHex":"\#(String(repeating: "00", count: 17))"}"#.utf8)
+        let slot = #"{"kind":"passcode","kdf":{"algo":"argon2id","m":64,"t":1,"p":1,"saltHex":"\#(String(repeating: "01", count: 16))"},"nonceHex":"\#(String(repeating: "00", count: 12))","wrappedHex":"\#(String(repeating: "00", count: 48))"}"#
+        let meta = Data(#"{"magic":"flagship-backup","v":3,"accountId":"\#(String(repeating: "ac", count: 16))","serverId":"\#(String(repeating: "5e", count: 32))","archiveId":"00112233445566778899aabbccddeeff","slots":[\#(slot)],"bodyNonceHex":"\#(String(repeating: "00", count: 12))","bodyHex":"\#(String(repeating: "00", count: 17))"}"#.utf8)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let fh = try FileHandle(forWritingTo: url)
         try fh.write(contentsOf: try ServerBackupBundle.header(metaLength: meta.count) + meta + Data(ServerBackupFormat.dataMagic.utf8))

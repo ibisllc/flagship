@@ -31,57 +31,6 @@ final class ScheduledBackupVectorTests: XCTestCase {
 
     // MARK: flagship/server-archive-keys/v1
 
-    func testArchiveKeysDigestCanonicalAndSignatureMatchTheVectors() throws {
-        let v = try vectors("server-archive-keys")
-        let (key, umk) = try key(v)
-        for c in try XCTUnwrap(v["cases"] as? [[String: Any]]) {
-            let keys = try XCTUnwrap(c["keys"] as? [[String: String]]).map { ArchiveKey(archiveId: $0["archiveId"]!, kekHex: $0["kekHex"]!) }
-            for k in keys {
-                XCTAssertEqual(ServerArchive.deriveKey(umkSeed: umk, archiveId: k.archiveId).map(HexUtil.encode), k.kekHex,
-                               "kekHex is the account's key for that backup")
-            }
-            XCTAssertEqual(try ArchiveKeys.digest(keys), c["digest"] as? String)
-            let d = try ArchiveKeys.deposit(serverDomain: c["serverDomain"] as! String, keys: keys, issuedAt: int64(c["issuedAt"]))
-            XCTAssertEqual(String(data: try d.canonicalBytes(), encoding: .utf8), c["canonical"] as? String)
-            let pinned = try XCTUnwrap(HexUtil.decode(c["signature"] as! String))
-            XCTAssertTrue(key.publicKey.isValidSignature(pinned, for: try d.canonicalBytes()))
-            XCTAssertTrue(key.publicKey.isValidSignature(try key.signature(for: try d.canonicalBytes()), for: try d.canonicalBytes()))
-        }
-    }
-
-    func testArchiveKeysRefuseEveryInvalidDeposit() throws {
-        let v = try vectors("server-archive-keys")
-        for c in try XCTUnwrap(v["invalid"] as? [[String: Any]]) {
-            let d = ArchiveKeysDeposit(serverDomain: c["serverDomain"] as! String, count: Int(int64(c["count"])),
-                                       digest: c["digest"] as! String, issuedAt: int64(c["issuedAt"]))
-            XCTAssertThrowsError(try d.canonicalBytes(), "\(c)")
-        }
-        XCTAssertThrowsError(try ArchiveKeys.digest([ArchiveKey(archiveId: "zz", kekHex: String(repeating: "0", count: 64))]))
-    }
-
-    func testMintedKeysAreFreshAndTheAccountsOwn() throws {
-        let umk = Data(repeating: 0x2a, count: 32)
-        let keys = ArchiveKeys.mint(umkSeed: umk, count: 5)
-        XCTAssertEqual(keys.count, 5)
-        XCTAssertEqual(Set(keys.map(\.archiveId)).count, 5)
-        for k in keys {
-            XCTAssertTrue(ServerArchive.isArchiveId(k.archiveId))
-            XCTAssertEqual(ServerArchive.deriveKey(umkSeed: umk, archiveId: k.archiveId).map(HexUtil.encode), k.kekHex)
-        }
-        XCTAssertEqual(try ArchiveKeys.deposit(serverDomain: "Home.Harry.flagship.services", keys: keys, issuedAt: 1).serverDomain,
-                       "home.harry.flagship.services")
-    }
-
-    func testDepositsOnlyFromAnAdminDeviceAndOnlyWhenAsked() {
-        XCTAssertTrue(ArchiveKeys.shouldDeposit(isAdminDevice: true, keysWanted: 400))
-        XCTAssertFalse(ArchiveKeys.shouldDeposit(isAdminDevice: true, keysWanted: 0), "never while the pool is full enough")
-        XCTAssertFalse(ArchiveKeys.shouldDeposit(isAdminDevice: false, keysWanted: 400), "never from a non-admin device")
-        XCTAssertEqual(ArchiveKeys.count(wanted: 770), 400)
-        XCTAssertEqual(ArchiveKeys.count(wanted: 12), 12)
-    }
-
-    // MARK: flagship/backup-policy/v1
-
     func testBackupPolicyCanonicalAndSignatureMatchTheVectors() throws {
         let v = try vectors("backup-policy")
         let (key, _) = try key(v)

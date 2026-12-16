@@ -25,22 +25,12 @@ public enum ServerBackupPasscode {
         return digest.rawData
     }
 
-    /// A passcode slot for `contentKey`, with a fresh salt and nonce.
-    public static func slot(archiveId: String, contentKey: Data, passcode: String,
-                            m: Int = ServerBackupFormat.defaultArgon.m,
-                            t: Int = ServerBackupFormat.defaultArgon.t,
-                            p: Int = ServerBackupFormat.defaultArgon.p) throws -> ServerBackupSlot {
-        let kdf = ServerBackupKdf(m: m, t: t, p: p, saltHex: HexUtil.encode(ServerBackupFormat.randomBytes(16)))
-        return try ServerBackupFormat.wrapPasscodeSlot(
-            archiveId: archiveId, contentKey: contentKey, kek: try kek(passcode: passcode, kdf: kdf),
-            kdf: kdf, nonce: ServerBackupFormat.randomBytes(12)
-        )
-    }
-
     /// Open a backup file with its passcode (off the main actor).
-    public static func open(_ file: ServerBackupFormat.File, passcode: String) async throws -> ServerBackupFormat.Opened {
-        guard let kdf = file.passcodeSlot?.kdf else { throw ServerBackupFormat.FormatError.noPasscode }
-        let key = try await Task.detached(priority: .userInitiated) { try Self.kek(passcode: passcode, kdf: kdf) }.value
-        return try ServerBackupFormat.openWithPasscodeKey(file, kek: key)
+    public static func open(_ file: ServerBackupV3.File, passcode: String) async throws -> ServerBackupV3.Opened {
+        try await Task.detached(priority: .userInitiated) {
+            try ServerBackupFormat.openWithPasscode(file) { kdf in
+                try [UInt8](Self.kek(passcode: passcode, kdf: kdf))
+            }
+        }.value
     }
 }

@@ -2,8 +2,7 @@ import Foundation
 import CryptoKit
 import FlagshipAPI
 
-/// "Backup/clone server" (docs/server-backup-and-clone.md): the account's key
-/// for a backup (the KEK of its account slot), the backup's file name, and
+/// "Backup/clone server" (docs/server-backup-and-clone.md): the backup's file name and
 /// the wording around them. The format is `ServerBackupFormat`.
 /// Must pass packages/protocol/test-vectors/server-archive/vectors.json.
 public enum ServerArchive {
@@ -20,20 +19,6 @@ public enum ServerArchive {
         String(localized: "Your lost server's latest backup is kept in pieces on other Flagship servers. Name the lost server, this phone gets the pieces back, and you name the new server.")
     public static let importIntro =
         String(localized: "Pick the backup's .flagship file from wherever you keep it. You choose a name; everything else comes from the backup. Then set up the new server as usual, and this screen sends it the backup as soon as it comes online.")
-
-    /// `HKDF-SHA256(umkSeed, salt: empty, info: "flagship/server-archive/v1|<archiveId>")`:
-    /// the key of a backup's account slot. Independent of any server id, so any
-    /// device of the account opens its backups under any new name.
-    public static func deriveKey(umkSeed: Data, archiveId: String) -> Data? {
-        guard umkSeed.count == 32, isArchiveId(archiveId) else { return nil }
-        let key = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: umkSeed),
-            salt: Data(),
-            info: Data("flagship/server-archive/v1|\(archiveId)".utf8),
-            outputByteCount: 32
-        )
-        return key.withUnsafeBytes { Data($0) }
-    }
 
     public static func isArchiveId(_ s: String) -> Bool {
         s.count == 32 && s.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }

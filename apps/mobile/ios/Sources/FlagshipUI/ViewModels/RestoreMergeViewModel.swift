@@ -49,7 +49,10 @@ public final class RestoreMergeViewModel {
 
     private let clients: PodScreensClientFactory
     private let signer: @Sendable (String) async throws -> Curve25519.Signing.PrivateKey
-    private let accountKek: @Sendable (String) async throws -> Data
+    /// What this device can open the backup with.
+    private let accountKeys: @Sendable () async throws -> ServerBackupFormat.AccountKeys
+    /// Sends this server the `server.restore` command for the backup's key.
+    private let authorizer: any RestoreAuthorizing
     /// The signer's hybrid half over an order's canonical bytes (nil: classical only). A quantum-safe
     /// box refuses these orders without it.
     private let pqSigner: @Sendable (Data, Curve25519.Signing.PrivateKey) async -> PqSignatureWire?
@@ -66,7 +69,8 @@ public final class RestoreMergeViewModel {
         isAdminDevice: Bool,
         clients: PodScreensClientFactory,
         signer: (@Sendable (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
-        accountKek: (@Sendable (String) async throws -> Data)? = nil,
+        accountKeys: (@Sendable () async throws -> ServerBackupFormat.AccountKeys)? = nil,
+        authorizer: any RestoreAuthorizing,
         pqSigner: (@Sendable (Data, Curve25519.Signing.PrivateKey) async -> PqSignatureWire?)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         pollNs: UInt64 = 1_500_000_000
@@ -82,7 +86,8 @@ public final class RestoreMergeViewModel {
             return await QuantumSafetyService.pqSignature(canonical: canonical, edKey: key,
                                                           role: Keystore.hasAdminRoot ? .adminRoot : .accountIrk, username: account)
         }
-        self.accountKek = accountKek ?? { id in try await Keystore.deriveServerArchiveKey(archiveId: id, reason: String(localized: "Open the backup")) }
+        self.accountKeys = accountKeys ?? { try await Keystore.backupAccountKeys(reason: String(localized: "Open the backup")) }
+        self.authorizer = authorizer
         self.now = now
         self.pollNs = pollNs
     }
@@ -126,7 +131,7 @@ public final class RestoreMergeViewModel {
         actionError = nil
         do {
             let c = await clients.client(forFqdn: serverFqdn)
-            let file: ServerBackupFormat.File
+            let file: ServerBackupV3.File
             var bundleURL: URL?
             var bundleLayout: ServerBackupBundle.Layout?
             switch source {
@@ -139,13 +144,7 @@ public final class RestoreMergeViewModel {
                 bundleURL = url
                 bundleLayout = read.layout
             }
-            let kek = try await accountKek(file.archiveId)
-            var opened = try ServerBackupFormat.openWithAccountKey(file, kek: kek)
-            if opened == nil {
-                let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
-                opened = try ServerBackupFormat.openWithAccountKeys(file, keks: retired)
-            }
-            guard let opened else {
+            guard let opened = try ServerBackupFormat.openWithAccountKeys(file, keys: try await accountKeys()) else {
                 throw RestoreMergeError.notThisAccount
             }
             archiveId = file.archiveId
@@ -160,7 +159,7 @@ public final class RestoreMergeViewModel {
             let started = try await c.restoreMergeStage(RestoreMergeSigned(order: order, signatureHex: HexUtil.encode(sig), pqSignature: pq))
             if let bundleURL, let bundleLayout { try await send(bundleURL, layout: bundleLayout, from: started.received ?? 0, client: c) }
             phase = .checking
-            try await c.restoreMergeCommit(keyHex: HexUtil.encode(opened.contentKey))
+            try await c.restoreMergeCommit(envelopeHex: try await authorizer.authorize(serverDomain: serverFqdn, backup: opened, into: .runningServer))
             try await waitForPreview(c)
         } catch is CancellationError {
             phase = .idle

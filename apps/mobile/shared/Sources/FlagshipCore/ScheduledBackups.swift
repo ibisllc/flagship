@@ -2,64 +2,6 @@ import Foundation
 import CryptoKit
 import FlagshipAPI
 
-/// `flagship/server-archive-keys/v1` (packages/protocol/src/archiveKeys.ts):
-/// an admin device's signed batch of archive ids and their account-slot keys,
-/// so the box can seal its scheduled backups without ever holding the UMK.
-/// Must pass packages/protocol/test-vectors/server-archive-keys/vectors.json.
-public enum ArchiveKeys {
-    /// The most keys one deposit may carry.
-    public static let maxPerDeposit = 400
-
-    public enum KeysError: Error, Equatable {
-        case badKey
-        case badDeposit
-    }
-
-    /// SHA-256 (lowercase hex) of the UTF-8 lines `<archiveId>:<kekHex>` joined with "\n", in order.
-    public static func digest(_ keys: [ArchiveKey]) throws -> String {
-        for k in keys where !ServerBackupFormat.isHex(k.archiveId, length: 32) || !ServerBackupFormat.isHex(k.kekHex, length: 64) {
-            throw KeysError.badKey
-        }
-        let text = keys.map { "\($0.archiveId):\($0.kekHex)" }.joined(separator: "\n")
-        return HexUtil.encode(Data(SHA256.hash(data: Data(text.utf8))))
-    }
-
-    /// `count` fresh random archive ids, each with `deriveServerArchiveKey(UMK, archiveId)`.
-    public static func mint(umkSeed: Data, count: Int, random: (Int) -> Data = ServerBackupFormat.randomBytes) -> [ArchiveKey] {
-        (0..<max(0, count)).compactMap { _ in
-            let id = HexUtil.encode(random(16))
-            return ServerArchive.deriveKey(umkSeed: umkSeed, archiveId: id).map { ArchiveKey(archiveId: id, kekHex: HexUtil.encode($0)) }
-        }
-    }
-
-    /// The signed deposit for `keys` (the caller signs `canonicalBytes`).
-    public static func deposit(serverDomain: String, keys: [ArchiveKey], issuedAt: Int64) throws -> ArchiveKeysDeposit {
-        ArchiveKeysDeposit(serverDomain: serverDomain.lowercased(), count: keys.count, digest: try digest(keys), issuedAt: issuedAt)
-    }
-
-    /// How many keys to send: what the box asks for, at most a deposit's worth.
-    public static func count(wanted: Int) -> Int { min(max(0, wanted), maxPerDeposit) }
-
-    /// Top the box's pool up only from a device that may sign admin orders,
-    /// and only when the box asks (never on every page open).
-    public static func shouldDeposit(isAdminDevice: Bool, keysWanted: Int) -> Bool {
-        isAdminDevice && keysWanted > 0
-    }
-}
-
-extension ArchiveKeysDeposit {
-    public var isValid: Bool {
-        BackupPolicyOrder.isCanonicalField(serverDomain) && (1...ArchiveKeys.maxPerDeposit).contains(count)
-            && ServerBackupFormat.isHex(digest, length: 64) && issuedAt >= 0
-    }
-
-    /// `flagship/server-archive-keys/v1|<serverDomain>|<count>|<digest>|<issuedAt>`
-    public func canonicalBytes() throws -> Data {
-        guard isValid else { throw ArchiveKeys.KeysError.badDeposit }
-        return Data([Self.canonicalTag, serverDomain, String(count), digest, String(issuedAt)].joined(separator: "|").utf8)
-    }
-}
-
 /// `flagship/backup-policy/v1` and v2 (packages/protocol/src/backupPolicy.ts): the
 /// server's backup policy, signed with the sensitive-order key. Must pass
 /// packages/protocol/test-vectors/backup-policy/vectors.json (`cases` and `casesV2`).

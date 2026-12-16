@@ -104,6 +104,7 @@ struct ServerBackupsSection: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.podScreensClients) private var clients
     @Environment(\.boxCommander) private var commander
+    @Environment(\.secretMailboxClient) private var mailbox
     @Environment(AppState.self) private var app
 
     let serverDomain: String
@@ -146,7 +147,8 @@ struct ServerBackupsSection: View {
             if let source = restoring {
                 NavigationStack {
                     RestoreMergeScreen(
-                        vm: RestoreMergeViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients),
+                        vm: RestoreMergeViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients,
+                                                  authorizer: restoreAuthorizer(commander: commander, mailbox: mailbox)),
                         source: source
                     )
                 }
@@ -171,7 +173,8 @@ struct ServerBackupsSection: View {
                     return (keys.vaultId, keys.slot ?? "")
                 })
             vm = m
-            let r = restoreVm ?? RestoreMergeViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients)
+            let r = restoreVm ?? RestoreMergeViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients,
+                                                  authorizer: restoreAuthorizer(commander: commander, mailbox: mailbox))
             restoreVm = r
             await r.loadUndoPoints()
             await m.start()
@@ -314,15 +317,6 @@ struct ServerBackupsCard: View {
                 Text(next).font(FS.font.bodySm()).foregroundColor(c.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("sd-backups-next")
-            }
-            if vm.needsApproval {
-                FSPrimaryButton(vm.approving ? String(localized: "Approving…") : String(localized: "Approve backups for this server"), block: true) {
-                    Task { await vm.depositKeys() }
-                }
-                .disabled(vm.approving)
-                .accessibilityIdentifier("sd-backups-approve")
-                Text("One Face ID approves about a year of backups. The server can seal new backups with them, never open old ones.")
-                    .font(FS.font.caption()).foregroundColor(c.textMuted)
             }
             if let e = vm.actionError {
                 Text(e).font(FS.font.bodySm()).foregroundColor(c.danger)

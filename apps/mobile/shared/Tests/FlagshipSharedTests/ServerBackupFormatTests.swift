@@ -4,8 +4,7 @@ import CryptoKit
 import FlagshipAPI
 
 /// Pins `ServerBackupFormat` to packages/protocol/test-vectors/server-backup
-/// (the passcode rules; the file and slot vectors moved to server-backup-v3, pinned in ServerBackupV3VectorTests)
-/// and server-restore (the passcode's Argon2id is pinned in the iOS package's
+/// (the passcode rules; the file and slot vectors moved to server-backup-v3, pinned in ServerBackupV3VectorTests) (the passcode's Argon2id is pinned in the iOS package's
 /// ServerBackupPasscodeTests; here the vectors' passcode key is the input).
 final class ServerBackupFormatTests: XCTestCase {
     private func vectors(_ name: String) throws -> [String: Any] {
@@ -37,38 +36,6 @@ final class ServerBackupFormatTests: XCTestCase {
         }
         XCTAssertEqual(made, g["passcode"] as? String)
         XCTAssertEqual(ServerBackupFormat.normalizePasscode("  Cafe\u{301} \n"), "Caf\u{e9}")
-    }
-
-    func testRestoreOrderMatchesTheVectorsAndRidesBesideThePairingOrder() throws {
-        let r = try vectors("packages/protocol/test-vectors/server-restore/vectors.json")
-        let seed = try XCTUnwrap(ServiceInvite.deriveProtocolIrkSeed(umkSeed: try hex(r["umkSeedHex"])))
-        let irk = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
-        XCTAssertEqual(HexUtil.encode(irk.publicKey.rawRepresentation), r["pub"] as? String)
-        for c in r["cases"] as! [[String: Any]] {
-            let o = c["order"] as! [String: Any]
-            let order = ServerBackupFormat.RestoreOrder(
-                serverDomain: o["serverDomain"] as! String, archiveId: o["archiveId"] as! String,
-                bytes: (o["bytes"] as! NSNumber).int64Value, sha256: o["sha256"] as! String,
-                issuedAt: (o["issuedAt"] as! NSNumber).int64Value
-            )
-            let canonical = try order.canonicalBytes()
-            XCTAssertEqual(String(data: canonical, encoding: .utf8), c["canonical"] as? String)
-            XCTAssertTrue(irk.publicKey.isValidSignature(try hex(c["signature"]), for: canonical))
-            let json = ServerBackupFormat.attachRestore(toPairingJson: "{\"request\":{},\"signature\":\"ab\"}", order: order, signatureHex: c["signature"] as! String)
-            let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-            let restore = try XCTUnwrap(parsed["restore"] as? [String: Any])
-            XCTAssertEqual(restore["signatureHex"] as? String, c["signature"] as? String)
-            XCTAssertEqual((restore["order"] as? NSDictionary), o as NSDictionary)
-            XCTAssertEqual(parsed["signature"] as? String, "ab")
-        }
-        for bad in r["invalid"] as! [[String: Any]] {
-            let order = ServerBackupFormat.RestoreOrder(
-                serverDomain: bad["serverDomain"] as! String, archiveId: bad["archiveId"] as! String,
-                bytes: (bad["bytes"] as! NSNumber).int64Value, sha256: bad["sha256"] as! String,
-                issuedAt: (bad["issuedAt"] as! NSNumber).int64Value
-            )
-            XCTAssertThrowsError(try order.canonicalBytes())
-        }
     }
 
     func testChecksTheDataFileBySizeAndHash() async throws {

@@ -673,9 +673,6 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func savedBackupsSetSchedule(_ schedule: BackupSchedule) async throws -> SavedBackupsView {
         try await request("/api/screens/server-archive/backups/schedule", method: "PUT", body: try JSONEncoder().encode(schedule))
     }
-    public func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView {
-        try await request("/api/screens/server-archive/backups/keys", method: "POST", body: try JSONEncoder().encode(req), timeout: 60)
-    }
     public func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView {
         try await request("/api/screens/server-archive/backups/\(esc(archiveId))", method: "DELETE", timeout: 30)
     }
@@ -720,8 +717,8 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
         _ = try await requestData("/api/screens/server-restore-merge/chunk?offset=\(offset)", method: "POST", body: data, timeout: 300,
                                   contentType: "application/octet-stream")
     }
-    public func restoreMergeCommit(keyHex: String) async throws {
-        _ = try await requestData("/api/screens/server-restore-merge/commit", method: "POST", body: try JSONEncoder().encode(["key": keyHex]), timeout: 60)
+    public func restoreMergeCommit(envelopeHex: String) async throws {
+        _ = try await requestData("/api/screens/server-restore-merge/commit", method: "POST", body: try JSONEncoder().encode(["envelope": envelopeHex]), timeout: 60)
     }
     public func restoreMergePlan(_ req: RestoreMergeSigned<RestoreMergePlanOrder>) async throws {
         _ = try await requestData("/api/screens/server-restore-merge/plan", method: "POST", body: try JSONEncoder().encode(req), timeout: 60)

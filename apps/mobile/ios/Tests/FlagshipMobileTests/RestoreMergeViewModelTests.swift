@@ -22,16 +22,26 @@ final class RestoreMergeViewModelTests: XCTestCase {
         do { try await body() } catch { XCTFail("\(error)") }
     }
 
-    private func vectors() throws -> [String: Any] {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<14 {
-            let url = dir.appendingPathComponent("packages/protocol/test-vectors/server-backup/vectors.json")
-            if FileManager.default.fileExists(atPath: url.path) {
-                return try need(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw Missing()
+    private let umk = [UInt8](repeating: 0x2a, count: 32)
+    private let authorizer = MockRestoreAuthorizer()
+
+    /// A v3 backup file of this account: the account wrap is sealed to the recipient its umk derives.
+    private func backupFile(archiveId: String) throws -> Data {
+        let ids = ServerBackupV3.Ids(accountId: String(repeating: "ac", count: 16), serverId: String(repeating: "5e", count: 32), archiveId: archiveId)
+        let ck = [UInt8](repeating: 0x42, count: 32)
+        let recipient = try AccountBackupRecipient.recipient(umk: umk)
+        let wrap = try ServerBackupV3.sealWrap(ids, role: "account", recipientId: recipient.keyId,
+                                               recipientPub: try AccountBackupRecipient.checkRecipient(recipient), contentKey: ck, issuedAt: 1)
+        let body: [String: Any] = [
+            "createdAt": 1_793_000_000_000,
+            "server": ["name": "home", "domain": "home.demo.flagship.services", "bootUnlockMode": "auto", "diskEncryption": "luks"],
+            "apps": [["serviceId": "demo--notes", "name": "notes"]], "left": [], "includes": [], "excludes": [],
+            "data": ["fileName": "home.flagship-data", "bytes": 4096, "sha256": String(repeating: "ab", count: 32), "frameBytes": 1 << 20],
+        ]
+        let f = try ServerBackupV3.sealFile(ids, contentKey: ck, slots: [wrap], bodyJson: try JSONSerialization.data(withJSONObject: body),
+                                            nonce: [UInt8](repeating: 1, count: 12))
+        let text = "{\"magic\":\"flagship-backup\",\"v\":3,\"accountId\":\"\(ids.accountId)\",\"serverId\":\"\(ids.serverId)\",\"archiveId\":\"\(archiveId)\",\"slots\":[{\"kind\":\"account\",\"recipientKeyId\":\"\(wrap.recipientKeyId!)\",\"sealedHex\":\"\(wrap.sealedHex!)\"}],\"bodyNonceHex\":\"\(f.bodyNonceHex)\",\"bodyHex\":\"\(f.bodyHex)\"}"
+        return Data(text.utf8)
     }
 
     private struct World {
@@ -41,17 +51,16 @@ final class RestoreMergeViewModelTests: XCTestCase {
     }
 
     private func world(admin isAdmin: Bool = true, pq: PqSignatureWire? = nil) throws -> World {
-        let v = try vectors()
         let c = MockScreensClient()
         c.simulatedLatency = 0
-        let archiveId = v["archiveId"] as! String
+        let archiveId = "00112233445566778899aabbccddeeff"
         let saved = c.makeSavedBackup(createdAt: 1_793_700_000_000, id: archiveId)
         c.savedBackupsList = [saved]
-        c.restoreMergeSavedFiles[archiveId] = Data(try need(v["file"] as? String).utf8)
-        let kek = try need(HexUtil.decode(v["accountKekHex"] as! String))
-        let key = admin
+        c.restoreMergeSavedFiles[archiveId] = try backupFile(archiveId: archiveId)
+        let key = admin, k = umk
         let m = RestoreMergeViewModel(serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c),
-                                      signer: { _ in key }, accountKek: { _ in kek }, pqSigner: { _, _ in pq },
+                                      signer: { _ in key }, accountKeys: { ServerBackupFormat.AccountKeys(umks: [k]) }, authorizer: authorizer,
+                                      pqSigner: { _, _ in pq },
                                       now: { 1_794_000_000_000 }, pollNs: 1_000_000)
         return World(c: c, m: m, saved: saved)
     }
@@ -67,7 +76,8 @@ final class RestoreMergeViewModelTests: XCTestCase {
         let bytes = try ServerRestoreMerge.stageBytes(.init(serverDomain: stage.order.serverDomain, archiveId: stage.order.archiveId, bytes: stage.order.bytes,
                                                             sha256: stage.order.sha256, source: stage.order.source, issuedAt: stage.order.issuedAt))
         XCTAssertTrue(admin.publicKey.isValidSignature(try need(HexUtil.decode(stage.signatureHex)), for: bytes))
-        XCTAssertEqual(c.restoreMergeCommits.count, 1)
+        XCTAssertEqual(c.restoreMergeCommits, ["ee00112233445566778899aabbccddeeff"], "the key goes sealed to this box")
+        XCTAssertEqual(authorizer.calls.map(\.into), [.runningServer])
         XCTAssertEqual(m.choices["demo--notes"]?.action, "keep")
         XCTAssertEqual(m.choices["demo--todo"]?.action, "install")
         XCTAssertEqual(m.choices["demo--chess"]?.action, "skip")

@@ -154,7 +154,6 @@ extension GymSweepSeams {
                 ServerArchiveApp(serviceId: "\(world.account)--\($0.slug)", name: $0.name)
             }
             home.savedSchedule = BackupSchedule(frequency: "daily", minuteOfDayUtc: 180, weekdayUtc: 0, keepDaily: b.keep, keepWeekly: 4)
-            home.seedKeyPool(300)
             home.savedBackupsList = (0..<3).map { i in
                 let size = Int64(b.sizeGiB * gib) - Int64(i) * 40_000_000
                 return SavedBackup(

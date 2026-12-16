@@ -90,7 +90,7 @@ public enum ServerBackupBundle {
     }
 
     public struct Opened: Sendable {
-        public let file: ServerBackupFormat.File
+        public let file: ServerBackupV3.File
         public let layout: Layout
     }
 

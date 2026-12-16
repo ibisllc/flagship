@@ -527,65 +527,21 @@ public struct Keystore {
         Data(try await subRoot(SubRoots.householdKey, reason: reason))
     }
 
-    /// The key that seals one server archive (`ServerArchive.deriveKey`):
-    /// server-id independent, so any device of the account can back up a server
-    /// or import a backup onto a server with a different name.
-    public static func deriveServerArchiveKey(archiveId: String, reason: String) async throws -> Data {
-        let umk = try await unwrappedUMK(reason: reason)
-        let umkData = umk.withUnsafeBytes { Data($0) }
-        guard let key = ServerArchive.deriveKey(umkSeed: umkData, archiveId: archiveId) else {
-            throw KeystoreError.derivationFailed("server archive key")
-        }
-        return key
-    }
-
-    /// Keys for a server's scheduled backups (`flagship/server-archive-keys/v1`):
-    /// `count` fresh archive ids with the account's key for each, and the
-    /// sensitive-order key that signs the batch (the admin root when this
-    /// device holds it, else the IRK), under ONE approval: the UMK and the
-    /// admin root unseal through the same Secure-Enclave wrapper.
-    public static func mintServerArchiveKeys(
-        count: Int,
-        reason: String
-    ) async throws -> (keys: [ArchiveKey], signer: Curve25519.Signing.PrivateKey) {
+    /// What this device can open a server backup with (docs/server-backup-and-clone.md): the account key and the
+    /// retired ones, and this phone's own credential for backups it was granted. One unlock prompt.
+    public static func backupAccountKeys(reason: String = String(localized: "Open the backup")) async throws -> ServerBackupFormat.AccountKeys {
         #if DEBUG
-        if let seed = GymSeams.accountRootSeed {
-            let signer: Curve25519.Signing.PrivateKey
-            if let g = gymAdminRoot() { signer = g } else { signer = try await deriveIRK(reason: reason) }
-            return (ArchiveKeys.mint(umkSeed: seed, count: count), signer)
-        }
+        if let seed = GymSeams.accountRootSeed { return ServerBackupFormat.AccountKeys(umks: [[UInt8](seed)]) }
         #endif
-        let profile = activeProfileId
-        if !hasAdminRoot {
-            let umk = try await unwrappedUMK(reason: reason)
-            let irkSeed = irkSeedFor(umk: umk, version: currentIrkVersion())
-            let irk = try Curve25519.Signing.PrivateKey(rawRepresentation: irkSeed.withUnsafeBytes { Data($0) })
-            return (ArchiveKeys.mint(umkSeed: umk.withUnsafeBytes { Data($0) }, count: count), irk)
+        let umk = try await unwrappedUMK(reason: reason).withUnsafeBytes { [UInt8]($0) }
+        var umks = [umk]
+        for r in retiredUmks().sorted(by: { $0.epoch > $1.epoch }) {
+            if let old = try? await retiredUmk(epoch: r.epoch, reason: reason) { umks.append(old) }
         }
-        let wrapper = try await WrappingKeypair.createOrLoad(reason: reason)
-        let umk: SymmetricKey
-        if let cached = cachedSessionUmk(profile) {
-            umk = cached
-        } else {
-            guard
-                let wrapped = keychainRead(account: account(KCKey.wrappedUmk)),
-                let ephemeralRaw = keychainRead(account: account(KCKey.ephemeralPub)),
-                let ephemeralPub = try? P256.KeyAgreement.PublicKey(x963Representation: ephemeralRaw)
-            else { throw KeystoreError.keyNotFound }
-            umk = try unwrapUMK(wrapped: wrapped, ephemeralPub: ephemeralPub, wrapper: wrapper, profile: profile)
-        }
-        let admin = try unwrapAdminRoot(wrapper: wrapper)
-        return (ArchiveKeys.mint(umkSeed: umk.withUnsafeBytes { Data($0) }, count: count), admin)
-    }
-
-    /// Whether `mintServerArchiveKeys` can run without a prompt now: the
-    /// session already holds the UMK and the signer needs nothing more (no
-    /// admin root to unseal), or the gym's fixed keys stand in.
-    public static var canMintServerArchiveKeysSilently: Bool {
-        #if DEBUG
-        if GymSeams.accountRootSeed != nil { return true }
-        #endif
-        return !hasAdminRoot && hasSessionKey()
+        let store = PhoneCredentialStore.shared
+        let mine = store.current()
+        let kem = mine == nil ? nil : try? await store.kemBackupSeed(reason: reason)
+        return ServerBackupFormat.AccountKeys(umks: umks, credId: mine?.credId, kemBackupSeed: kem, accountId: mine?.accountId)
     }
 
     /// Gating v2 author path: the author's stable AID (visitor root) and the household key under one prompt. v2

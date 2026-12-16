@@ -339,8 +339,6 @@ public protocol ScreensClient: Sendable {
     // the changes to it, each answering the same view.
     func savedBackups() async throws -> SavedBackupsView
     func savedBackupsSetSchedule(_ schedule: BackupSchedule) async throws -> SavedBackupsView
-    /// An admin device's signed `flagship/server-archive-keys/v1` batch.
-    func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView
     func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView
     /// The server's backup policy and the size limit it puts on app data.
     func backupPolicy() async throws -> BackupPolicyView
@@ -364,7 +362,7 @@ public protocol ScreensClient: Sendable {
     func restoreMergeStatus() async throws -> RestoreMergeView
     func restoreMergeStage(_ req: RestoreMergeSigned<RestoreMergeStageOrder>) async throws -> RestoreMergeStarted
     func restoreMergeChunk(offset: Int64, data: Data) async throws
-    func restoreMergeCommit(keyHex: String) async throws
+    func restoreMergeCommit(envelopeHex: String) async throws
     func restoreMergePlan(_ req: RestoreMergeSigned<RestoreMergePlanOrder>) async throws
     func restoreMergeCancel() async throws
     func restoreMergeUndo(_ req: RestoreMergeSigned<RestoreMergeUndoOrder>) async throws
@@ -568,7 +566,7 @@ public extension ScreensClient {
     func restoreMergeStatus() async throws -> RestoreMergeView { throw ScreensClientError.notImplemented("restore into a server") }
     func restoreMergeStage(_ req: RestoreMergeSigned<RestoreMergeStageOrder>) async throws -> RestoreMergeStarted { throw ScreensClientError.notImplemented("restore into a server") }
     func restoreMergeChunk(offset: Int64, data: Data) async throws { throw ScreensClientError.notImplemented("restore into a server") }
-    func restoreMergeCommit(keyHex: String) async throws { throw ScreensClientError.notImplemented("restore into a server") }
+    func restoreMergeCommit(envelopeHex: String) async throws { throw ScreensClientError.notImplemented("restore into a server") }
     func restoreMergePlan(_ req: RestoreMergeSigned<RestoreMergePlanOrder>) async throws { throw ScreensClientError.notImplemented("restore into a server") }
     func restoreMergeCancel() async throws { throw ScreensClientError.notImplemented("restore into a server") }
     func restoreMergeUndo(_ req: RestoreMergeSigned<RestoreMergeUndoOrder>) async throws { throw ScreensClientError.notImplemented("restore into a server") }
@@ -800,9 +798,6 @@ public extension ScreensClient {
         throw ScreensClientError.notImplemented("saved backups")
     }
     func savedBackupsSetSchedule(_ schedule: BackupSchedule) async throws -> SavedBackupsView {
-        throw ScreensClientError.notImplemented("saved backups")
-    }
-    func savedBackupsDepositKeys(_ req: ArchiveKeysDepositRequest) async throws -> SavedBackupsView {
         throw ScreensClientError.notImplemented("saved backups")
     }
     func savedBackupDelete(archiveId: String) async throws -> SavedBackupsView {

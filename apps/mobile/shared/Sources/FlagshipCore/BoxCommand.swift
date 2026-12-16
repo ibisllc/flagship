@@ -131,6 +131,8 @@ public protocol BoxCommanding: Sendable {
     func sign(_ request: BoxCommandRequest) async throws -> JSONValue
     /// Hands an already signed command to the box at `serverDomain` (an account-wide order every online box takes now).
     func deliver(command: JSONValue, serverDomain: String) async throws -> BoxCommandAnswer
+    /// The head's entry for `domain`, fetching a newer head once when it is missing (a box that just joined).
+    func lookUp(domain: String, reason: String) async -> AccountServerEntry?
     /// The server ids of `stks` (the order's names for servers), in the same order; unknown keys are left out.
     func serverIds(ofStks stks: [String]) -> [String]
     /// The server keys of `ids`, in the same order; unknown ids are left out.
@@ -138,6 +140,10 @@ public protocol BoxCommanding: Sendable {
 }
 
 public extension BoxCommanding {
+    func lookUp(domain: String, reason: String) async -> AccountServerEntry? {
+        servers().first { $0.domain == domain.lowercased() }
+    }
+
     func gate(op: String, serverDomain: String? = nil) -> BoxCommandGate { gate(op: op, serverDomain: serverDomain, payload: [:]) }
 
     func serverIds(ofStks stks: [String]) -> [String] {
@@ -248,6 +254,16 @@ public final class BoxCommander: BoxCommanding, @unchecked Sendable {
         guard let s = try? session() else { return .noCredential }
         guard let sid = Self.serverId(s, serverDomain) else { return .notInAccount }
         return s.actionState(op: op, serverId: sid, payload: payload, now: now()) == .needsApproval ? .needsApproval : .ok
+    }
+
+    public func lookUp(domain: String, reason: String) async -> AccountServerEntry? {
+        if let e = servers().first(where: { $0.domain == domain.lowercased() }) { return e }
+        guard let s = try? session() else { return nil }
+        do {
+            try await s.refresh(client: client, signer: { try await self.signer(reason) }, now: now)
+            persist(s.chain)
+        } catch {}
+        return AccountServerEntry.list(of: s).first { $0.domain == domain.lowercased() }
     }
 
     // MARK: Signing

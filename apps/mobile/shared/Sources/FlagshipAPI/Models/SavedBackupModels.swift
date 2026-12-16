@@ -115,32 +115,27 @@ public struct SavedBackupsView: Codable, Equatable, Sendable {
     public let nextRunAt: Int64?
     public let lastRun: SavedBackupLastRun?
     public let running: SavedBackupRunning?
-    public let keysLeft: Int
-    /// How many keys an admin device should send (one approval); 0 while the pool is full enough.
-    public let keysWanted: Int
-    /// The box's sentence while it can't make a backup (no keys yet).
+    /// The box's sentence while it can't make a backup.
     public let waitingReason: String?
     public let usedBytes: Int64
     /// Newest first.
     public let backups: [SavedBackup]
 
     public init(schedule: BackupSchedule, scheduleActive: Bool = true, nextRunAt: Int64? = nil, lastRun: SavedBackupLastRun? = nil,
-                running: SavedBackupRunning? = nil, keysLeft: Int = 0, keysWanted: Int = 0, waitingReason: String? = nil,
+                running: SavedBackupRunning? = nil, waitingReason: String? = nil,
                 usedBytes: Int64 = 0, backups: [SavedBackup] = []) {
         self.schedule = schedule
         self.scheduleActive = scheduleActive
         self.nextRunAt = nextRunAt
         self.lastRun = lastRun
         self.running = running
-        self.keysLeft = keysLeft
-        self.keysWanted = keysWanted
         self.waitingReason = waitingReason
         self.usedBytes = usedBytes
         self.backups = backups
     }
 
     enum CodingKeys: String, CodingKey {
-        case schedule, scheduleActive, nextRunAt, lastRun, running, keysLeft, keysWanted, waitingReason, usedBytes, backups
+        case schedule, scheduleActive, nextRunAt, lastRun, running, waitingReason, usedBytes, backups
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,8 +146,6 @@ public struct SavedBackupsView: Codable, Equatable, Sendable {
         nextRunAt = try c.decodeIfPresent(Int64.self, forKey: .nextRunAt)
         lastRun = try c.decodeIfPresent(SavedBackupLastRun.self, forKey: .lastRun)
         running = try c.decodeIfPresent(SavedBackupRunning.self, forKey: .running)
-        keysLeft = try c.decode(Int.self, forKey: .keysLeft)
-        keysWanted = try c.decode(Int.self, forKey: .keysWanted)
         waitingReason = try c.decodeIfPresent(String.self, forKey: .waitingReason)
         usedBytes = try c.decodeIfPresent(Int64.self, forKey: .usedBytes) ?? 0
         backups = try c.decodeIfPresent([SavedBackup].self, forKey: .backups) ?? []
@@ -163,47 +156,6 @@ public struct SavedBackupsView: Codable, Equatable, Sendable {
 public struct SavedBackupRunResponse: Codable, Equatable, Sendable {
     public let archiveId: String
     public init(archiveId: String) { self.archiveId = archiveId }
-}
-
-/// One account-slot key for a future scheduled backup:
-/// `kekHex = deriveServerArchiveKey(UMK, archiveId)`.
-public struct ArchiveKey: Codable, Equatable, Sendable {
-    /// 16 bytes, lowercase hex.
-    public let archiveId: String
-    /// 32 bytes, lowercase hex.
-    public let kekHex: String
-    public init(archiveId: String, kekHex: String) {
-        self.archiveId = archiveId
-        self.kekHex = kekHex
-    }
-}
-
-/// `flagship/server-archive-keys/v1` (canonical bytes in FlagshipCore, `ArchiveKeys`).
-public struct ArchiveKeysDeposit: Codable, Equatable, Sendable {
-    public static let canonicalTag = "flagship/server-archive-keys/v1"
-    public let serverDomain: String
-    public let count: Int
-    /// SHA-256 hex of the lines `<archiveId>:<kekHex>` joined with "\n".
-    public let digest: String
-    public let issuedAt: Int64
-    public init(serverDomain: String, count: Int, digest: String, issuedAt: Int64) {
-        self.serverDomain = serverDomain
-        self.count = count
-        self.digest = digest
-        self.issuedAt = issuedAt
-    }
-}
-
-/// `POST /api/screens/server-archive/backups/keys` body.
-public struct ArchiveKeysDepositRequest: Codable, Equatable, Sendable {
-    public let deposit: ArchiveKeysDeposit
-    public let signature: String
-    public let keys: [ArchiveKey]
-    public init(deposit: ArchiveKeysDeposit, signature: String, keys: [ArchiveKey]) {
-        self.deposit = deposit
-        self.signature = signature
-        self.keys = keys
-    }
 }
 
 /// Where a backup's files are fetched from: Back up now's one-off backup, or
