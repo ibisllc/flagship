@@ -7,59 +7,51 @@ import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.api.SavedBackup
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.RestoreMergeText
-import com.flagshipserver.app.core.ServerBackupFormat
 import com.flagshipserver.app.core.ServerRestoreMerge
 import com.google.crypto.tink.subtle.Ed25519Sign
 import com.google.crypto.tink.subtle.Ed25519Verify
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
-import java.io.File
 import java.nio.file.Files
 
 class RestoreMergeViewModelTest {
     private val fqdn = "home.demo.flagship.services"
     private val kp = Ed25519Sign.KeyPair.newKeyPair()
 
-    private val v: JsonObject by lazy {
-        val rel = "packages/protocol/test-vectors/server-backup/vectors.json"
-        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
-        repeat(14) {
-            val f = File(dir, rel)
-            if (f.isFile) return@lazy Json.parseToJsonElement(f.readText()).jsonObject
-            dir = dir?.parentFile
-        }
-        fail("could not locate $rel")
-        throw IllegalStateException()
-    }
-    private fun s(k: String) = v[k]!!.jsonPrimitive.content
+    private val savedId = "00112233445566778899aabbccddeeff"
+    private val savedKey = ByteArray(32) { 5 }
 
-    private class World(val c: MockScreensClient, val m: RestoreMergeViewModel, val archiveId: String)
+    private fun body(data: ByteArray, sha: String) =
+        """{"createdAt":1793700000000,"server":{"name":"home","domain":"$fqdn","bootUnlockMode":"auto","diskEncryption":"luks"},""" +
+            """"apps":[],"left":[],"includes":[],"excludes":[],"data":{"fileName":"home.flagship-data","bytes":${data.size},"sha256":"$sha","frameBytes":1024}}"""
+
+    private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    private val savedFile: ByteArray by lazy { BackupV3Fixtures.file(savedId, savedKey, body(ByteArray(64), "ab".repeat(32))) }
+
+    private class World(val c: MockScreensClient, val m: RestoreMergeViewModel, val archiveId: String, val authorizer: FakeRestoreAuthorizer)
 
     private fun world(admin: Boolean = true, pq: com.flagshipserver.app.api.PqSignatureWire? = null): World {
         val c = MockScreensClient(simulatedLatencyMs = 0)
-        val id = s("archiveId")
+        val id = savedId
         c.savedBackupsList.clear()
         c.savedBackupsList += SavedBackup(archiveId = id, createdAt = 1_793_700_000_000, bytes = 1, sha256 = "00".repeat(32), backupFileName = "home.flagship-backup", dataFileName = "home.flagship-data")
-        c.restoreMergeSavedFiles[id] = s("file").toByteArray()
-        val kek = HexUtil.decode(s("accountKekHex"))!!
+        c.restoreMergeSavedFiles[id] = savedFile
+        val authorizer = FakeRestoreAuthorizer()
         val m = RestoreMergeViewModel(
             serverFqdn = fqdn,
             client = c,
             isAdmin = admin,
             sign = { _, bytes -> RestoreMergeViewModel.OrderSignature(Ed25519Sign(kp.privateKey).sign(bytes), pq) },
-            accountKek = { kek },
+            accountKeys = { BackupV3Fixtures.keys() },
+            authorizer = authorizer,
             now = { 1_794_000_000_000 },
             pollMs = 1,
         )
-        return World(c, m, id)
+        return World(c, m, id, authorizer)
     }
 
     private fun verify(sigHex: String, bytes: ByteArray) = Ed25519Verify(kp.publicKey).verify(HexUtil.decode(sigHex)!!, bytes)
@@ -72,7 +64,8 @@ class RestoreMergeViewModelTest {
         assertEquals("saved", stage.order.source)
         assertEquals(fqdn, stage.order.serverDomain)
         verify(stage.signatureHex, ServerRestoreMerge.stageBytes(ServerRestoreMerge.StageOrder(stage.order.serverDomain, stage.order.archiveId, stage.order.bytes, stage.order.sha256, stage.order.source, stage.order.issuedAt)))
-        assertEquals(1, w.c.restoreMergeCommits.size)
+        assertEquals(listOf(FakeRestoreAuthorizer.envelope(savedKey)), w.c.restoreMergeCommits)
+        assertEquals(listOf(FakeRestoreAuthorizer.Asked(fqdn, savedId, HexUtil.encode(savedKey), "running-server")), w.authorizer.asked)
         assertEquals("keep", w.m.choices["demo--notes"]?.action)
         assertEquals("install", w.m.choices["demo--todo"]?.action)
         assertEquals("skip", w.m.choices["demo--chess"]?.action)
@@ -137,11 +130,7 @@ class RestoreMergeViewModelTest {
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(dataBytes).joinToString("") { "%02x".format(it) }
         val id = "ab".repeat(16)
         val contentKey = ByteArray(32) { 3 }
-        val kek = HexUtil.decode(s("accountKekHex"))!!
-        val body = """{"createdAt":1793700000000,"server":{"name":"home","domain":"$fqdn","bootUnlockMode":"auto","diskEncryption":"luks"},""" +
-            """"apps":[],"left":[],"includes":[],"excludes":[],"data":{"fileName":"home.flagship-data","bytes":${dataBytes.size},"sha256":"$sha","frameBytes":1024}}"""
-        val slot = ServerBackupFormat.wrapAccountSlot(id, contentKey, kek, ByteArray(12) { 1 })
-        val meta = ServerBackupFormat.serialize(ServerBackupFormat.sealFile(id, contentKey, listOf(slot), body.toByteArray(), ByteArray(12) { 2 })).toByteArray()
+        val meta = BackupV3Fixtures.file(id, contentKey, body(dataBytes, sha))
         val bundle = Files.createTempFile("home", ".flagship").toFile()
         try {
             val head = java.nio.ByteBuffer.allocate(16).put("FLGSHBK1".toByteArray()).putLong(meta.size.toLong()).array()
@@ -152,7 +141,7 @@ class RestoreMergeViewModelTest {
             assertEquals("upload", stage.source)
             assertEquals(dataBytes.size.toLong(), stage.bytes)
             assertEquals(sha, stage.sha256)
-            assertEquals(HexUtil.encode(contentKey), w.c.restoreMergeCommits.single())
+            assertEquals(FakeRestoreAuthorizer.envelope(contentKey), w.c.restoreMergeCommits.single())
         } finally {
             bundle.delete()
         }
@@ -162,7 +151,7 @@ class RestoreMergeViewModelTest {
         val w = world()
         val bundle = Files.createTempFile("home", ".flagship").toFile()
         try {
-            val meta = s("file").toByteArray()
+            val meta = savedFile
             val head = java.nio.ByteBuffer.allocate(16).put("FLGSHBK1".toByteArray()).putLong(meta.size.toLong()).array()
             bundle.writeBytes(head + meta + ByteArray(7))
             w.m.start(RestoreMergeViewModel.Source.FileSource(LocalPickedFile(bundle)))

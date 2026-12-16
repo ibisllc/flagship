@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.flagshipserver.app.api.BackupKeysRequest
 import com.flagshipserver.app.api.BackupPolicyView
 import com.flagshipserver.app.api.BackupSchedule
 import com.flagshipserver.app.api.SavedBackup
@@ -22,21 +21,17 @@ import com.flagshipserver.app.api.ScreensError
 import com.flagshipserver.app.api.boxError
 import com.flagshipserver.app.api.userFacing
 import com.flagshipserver.app.core.ArchiveDownloader
-import com.flagshipserver.app.core.ArchiveKey
-import com.flagshipserver.app.core.ArchiveKeys
 import com.flagshipserver.app.core.BoxCommandDelivery
 import com.flagshipserver.app.core.BoxCommandRefusal
 import com.flagshipserver.app.core.BoxCommandRequest
 import com.flagshipserver.app.core.BoxCommanding
 import com.flagshipserver.app.core.BackupsText
-import com.flagshipserver.app.core.HexUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -46,14 +41,8 @@ class ServerBackupsViewModel(
     private val client: ScreensClient,
     /** Sends the backup policy and "Back up now" as signed commands (Q01 P32). */
     private val commander: BoxCommanding,
-    /** An admin device of the account (or a demo account): it signs the orders and deposits keys. */
+    /** An admin device of the account (or a demo account): it signs the orders. */
     val isAdmin: Boolean,
-    /** Signs canonical bytes with the sensitive-order key (biometric-gated). */
-    private val sign: suspend (ByteArray) -> ByteArray,
-    /** Fresh archive ids with their account-slot keys (biometric-gated, same session). */
-    private val mintKeys: suspend (Int) -> List<ArchiveKey>,
-    /** True when signing now would show the biometric prompt. */
-    private val signingNeedsPrompt: () -> Boolean = { false },
     /** Where a download's parts land (resumes from here) and the two files end up. */
     private val downloadDir: () -> File,
     private val now: () -> Long = { System.currentTimeMillis() },
@@ -83,9 +72,6 @@ class ServerBackupsViewModel(
     var actionError by mutableStateOf<String?>(null)
         private set
     var policyError by mutableStateOf<String?>(null)
-        private set
-    /** Signing needs the biometric: an admin taps "Approve backups for this server". */
-    var needsApproval by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -122,7 +108,6 @@ class ServerBackupsViewModel(
                 }
                 .onFailure { if (it is CancellationException) throw it else loadError = message(it, FSStrings.get(R.string.the_backups_couldnt_be_loaded)) }
         }
-        maybeDeposit(auto = true)
         setUpVault()
         follow()
     }
@@ -147,44 +132,6 @@ class ServerBackupsViewModel(
         }
     }
 
-    /** Hand the box more keys when it asks: silently while the session is
-     *  open, else behind the approve button (never a prompt on page open). */
-    suspend fun maybeDeposit(auto: Boolean) {
-        if (!BackupsText.shouldDeposit(isAdmin, view)) {
-            needsApproval = false
-            return
-        }
-        if (auto && signingNeedsPrompt()) {
-            needsApproval = true
-            return
-        }
-        deposit()
-    }
-
-    /** One approval for the whole batch. */
-    suspend fun deposit(): Boolean {
-        val v = view ?: return false
-        if (!BackupsText.shouldDeposit(isAdmin, v)) return false
-        busy = true
-        actionError = null
-        try {
-            val keys = mintKeys(minOf(v.keysWanted, ArchiveKeys.MAX_PER_DEPOSIT))
-            val d = ArchiveKeys.deposit(serverFqdn, keys, now())
-            val sig = sign(d.canonicalBytes())
-            view = client.depositBackupKeys(BackupKeysRequest(d, HexUtil.encode(sig), keys))
-            needsApproval = false
-            return true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            actionError = message(t, FSStrings.get(R.string.the_backups_couldnt_be_approved))
-            needsApproval = true
-            return false
-        } finally {
-            busy = false
-        }
-    }
-
     /** Poll every 2 s while a backup runs. */
     suspend fun follow() {
         while (view?.running != null) {
@@ -206,14 +153,7 @@ class ServerBackupsViewModel(
         actionError = null
         busy = true
         try {
-            try {
-                sendBackupNow()
-            } catch (t: Throwable) {
-                if (t is CancellationException || !isNoKeys(t)) throw t
-                // The box has no keys yet: hand it some, then try once more.
-                if (!deposit()) return
-                sendBackupNow()
-            }
+            sendBackupNow()
             view = client.savedBackups()
         } catch (e: CancellationException) {
             throw e
@@ -279,7 +219,6 @@ class ServerBackupsViewModel(
             ))
             policy = client.backupPolicy()
             runCatching { client.savedBackups() }.onSuccess { view = it }
-            maybeDeposit(auto = true)
             setUpVault()
             true
         } catch (e: CancellationException) {
@@ -327,15 +266,6 @@ class ServerBackupsViewModel(
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
-
-        fun isNoKeys(t: Throwable): Boolean {
-            if (t is BoxCommandRefusal) return t.code == "no-keys"
-            if (t !is ScreensError.Http || t.status != 409) return false
-            val o = runCatching { json.parseToJsonElement(t.body) as? JsonObject }.getOrNull() ?: return false
-            return (o["code"] as? JsonPrimitive)?.content == "no-keys"
-        }
-
         fun message(t: Throwable, fallback: String): String = when (t) {
             is BoxCommandRefusal ->
                 if (t.code == "permission-denied" || t.code == "no-credential") com.flagshipserver.app.core.AdminOrderGate.SERVER else t.sentence

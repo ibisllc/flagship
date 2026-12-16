@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">你可以随时在服务器的“备份”部分更改此设置。</string>
     <string name="no_backups_yet">暂无备份。</string>
     <string name="scheduled_backups_are_off">定时备份已关闭。</string>
-    <string name="approve_backups_for_this_server">批准此服务器的备份</string>
     <string name="only_on_wi_fi_while_charging">仅在 Wi-Fi 且充电时进行。</string>
     <string name="delete_this_backup_from_the_server">从服务器删除此备份？</string>
     <string name="each_backup_is_one_flagship_file">每份备份是一个 .flagship 文件。在首页导入备份即可恢复。在你自己的设备上无需密码即可打开。</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">%1$s 秒后过期</string>
     <string name="hold_to_confirm">按住以确认…</string>
     <string name="hold_to_approve">按住以批准</string>
-    <string name="this_server_couldnt_be_prepared_to">无法让此服务器准备好接收备份。请重试。</string>
     <string name="mint_start">生成启动项</string>
     <string name="name_your_server">为服务器命名</string>
     <string name="boot_unlock">启动解锁</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">该备份只能用其密码或在你自己的设备上打开，但使用那个浏览器的任何人都可以保存这些文件。</string>
     <string name="approved_the_downloads_start_in_that">已批准。下载将在那个浏览器中开始。</string>
     <string name="dont_approve">不批准</string>
-    <string name="approve_backups_for">批准 %1$s 的备份</string>
     <string name="choose">选择</string>
     <string name="download">下载</string>
     <string name="save_3">保存…</string>

@@ -44,8 +44,7 @@ data class ServerArchiveLeftApp(val serviceId: String, val name: String, val rea
 @Serializable
 data class ServerArchiveStatusResponse(val archive: ServerArchiveStatus? = null)
 
-/** One key slot of a backup file: the content key wrapped under a passcode
- *  (Argon2id) or under the account's archive key (packages/protocol/src/serverBackup.ts). */
+/** The Argon2id parameters of a backup file's passcode slot (pq-suites.md §31.3). */
 @Serializable
 data class ServerBackupKdf(
     val algo: String = "argon2id",
@@ -55,19 +54,9 @@ data class ServerBackupKdf(
     val saltHex: String,
 )
 
+/** The box makes the content key, the key slots and the file; the phone only names the archive and the passcode. */
 @Serializable
-data class ServerBackupSlot(
-    /** `passcode` | `account` */
-    val kind: String,
-    val kdf: ServerBackupKdf? = null,
-    val nonceHex: String,
-    val wrappedHex: String,
-)
-
-/** `key` is the random content key this device made for the backup, lowercase
- *  hex; `slots` are the key slots the box writes into the backup file. */
-@Serializable
-data class ServerArchiveStartRequest(val archiveId: String, val key: String, val slots: List<ServerBackupSlot>)
+data class ServerArchiveStartRequest(val archiveId: String, val passcode: String)
 
 @Serializable
 data class ServerRestoreStartRequest(val archiveId: String, val bytes: Long)
@@ -77,7 +66,7 @@ data class ServerRestoreStartRequest(val archiveId: String, val bytes: Long)
 data class ServerRestoreStartResponse(val received: Long = 0)
 
 @Serializable
-data class ServerRestoreCommitRequest(val key: String)
+data class ServerRestoreCommitRequest(val envelope: String)
 
 /**
  * What a restored app still needs from the owner (N09): permissions held for an admin, settings and keys

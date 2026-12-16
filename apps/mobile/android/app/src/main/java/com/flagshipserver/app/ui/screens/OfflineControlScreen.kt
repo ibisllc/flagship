@@ -65,7 +65,8 @@ import java.util.Date
 @Composable
 fun OfflineControlScreen(username: String, focus: String? = null, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val vm = remember(username, focus) { OfflineControlViewModel(offlineControlEnvironment(context, username), focus) }
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
+    val vm = remember(username, focus) { OfflineControlViewModel(offlineControlEnvironment(context, username, commander), focus) }
     DisposableEffect(vm) {
         vm.start()
         onDispose { vm.stop() }

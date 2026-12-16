@@ -138,6 +138,9 @@ interface BoxCommanding {
     /** The servers the phone's verified head lists. */
     fun servers(): List<AccountServerEntry>
 
+    /** The head's entry for [domain], fetching a newer head once when it is missing (a box that just joined). */
+    suspend fun lookUp(domain: String, reason: String): AccountServerEntry? = servers().firstOrNull { it.domain == domain.lowercase() }
+
     /** Signs [request] and delivers it. Throws [BoxCommandRefusal] for an answer that says no. */
     suspend fun send(request: BoxCommandRequest): BoxCommandAnswer
 
@@ -240,6 +243,19 @@ class BoxCommander(
         val s = runCatching { session() }.getOrNull() ?: return BoxCommandGate.NO_CREDENTIAL
         val sid = serverId(s, serverDomain) ?: return BoxCommandGate.NOT_IN_ACCOUNT
         return if (s.actionState(op, sid, payload, now()) == CredentialActionState.NEEDS_APPROVAL) BoxCommandGate.NEEDS_APPROVAL else BoxCommandGate.OK
+    }
+
+    override suspend fun lookUp(domain: String, reason: String): AccountServerEntry? {
+        servers().firstOrNull { it.domain == domain.lowercase() }?.let { return it }
+        val s = runCatching { session() }.getOrNull() ?: return null
+        try {
+            s.refresh(client, { signer(reason) }, now)
+            persist(s.chain)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        return AccountServerEntry.list(s).firstOrNull { it.domain == domain.lowercase() }
     }
 
     /** The session ready to sign [request], and its serverId: refreshed once when the head lacks the server or the op needs a fresher receipt. */

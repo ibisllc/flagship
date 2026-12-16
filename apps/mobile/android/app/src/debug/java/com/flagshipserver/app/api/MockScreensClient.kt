@@ -1808,7 +1808,7 @@ class MockScreensClient(
     var archiveForgotten = false
         private set
     /** A small backup file the mock hands out (a real one comes from the box). */
-    var archiveBackupFile: ByteArray = "{\"magic\":\"flagship-backup\",\"v\":2}\n".toByteArray()
+    var archiveBackupFile: ByteArray = "{\"magic\":\"flagship-backup\",\"v\":3}\n".toByteArray()
     val archiveApprovals: MutableList<ServerArchiveApproveRequest> = mutableListOf()
     val restoreStarts: MutableList<ServerRestoreStartRequest> = mutableListOf()
     /** Each chunk's offset and size. */
@@ -1824,7 +1824,7 @@ class MockScreensClient(
 
     override suspend fun serverArchiveStart(req: ServerArchiveStartRequest) {
         tick()
-        if (req.slots.none { it.kind == "passcode" }) throw boxRefusal(400, "a backup made with Back up now needs a passcode", "passcode-required")
+        if (req.passcode.isEmpty()) throw boxRefusal(400, "a backup made with Back up now needs a passcode", "passcode-required")
         archiveStarts += req
         archiveForgotten = false
     }
@@ -1946,9 +1946,7 @@ class MockScreensClient(
     // (serverArchive/service.ts, backupPolicy/http.ts): same shapes, same sentences.
 
     var backupSchedule = BackupSchedule()
-    /** The box's key pool (archive ids it may still use). */
-    val backupKeyPool: MutableList<String> = MutableList(120) { "%032x".format(it + 1) }
-    private val backupUsedIds = mutableSetOf<String>()
+    private var backupIds = 0
     /** The apps a backup holds; a Back up now takes one poll per app. */
     var backupRunApps: List<ServerArchiveApp> = listOf(ServerArchiveApp("bright-maple--plants", "Plants"), ServerArchiveApp("bright-maple--wiki", "Wiki"))
     /** Newest first. */
@@ -1961,7 +1959,6 @@ class MockScreensClient(
     /** What the next run fails with (the box's sentence), or null. */
     var backupRunFailure: String? = null
     val backupSchedulePuts: MutableList<BackupSchedule> = mutableListOf()
-    val backupKeyDeposits: MutableList<BackupKeysRequest> = mutableListOf()
     val backupDeletes: MutableList<String> = mutableListOf()
     var backupRuns = 0
         private set
@@ -2004,9 +2001,6 @@ class MockScreensClient(
         )
     }
 
-    private fun backupNoKeys() =
-        "an admin device of your account hasn't approved backups for this server yet: open this server in the Flagship app on an admin device"
-
     private fun boxRefusal(status: Int, error: String, code: String? = null): ScreensError.Http {
         val body = kotlinx.serialization.json.buildJsonObject {
             put("error", JsonPrimitive(error))
@@ -2030,16 +2024,12 @@ class MockScreensClient(
 
     private fun savedView(): SavedBackupsView {
         val active = backupPolicyState.policy != "none"
-        val pool = backupKeyPool.size
         return SavedBackupsView(
             schedule = backupSchedule,
             scheduleActive = active,
-            nextRunAt = if (pool == 0 || !active) null else backupNextRunAt(now()),
+            nextRunAt = if (!active) null else backupNextRunAt(now()),
             lastRun = backupLastRun,
             running = backupRunning,
-            keysLeft = pool,
-            keysWanted = if (pool < 30) minOf(400, 800 - pool) else 0,
-            waitingReason = if (pool == 0 && backupSchedule.frequency != "off") backupNoKeys() else null,
             usedBytes = savedBackupsList.sumOf { it.totalBytes },
             backups = savedBackupsList.toList(),
         )
@@ -2088,27 +2078,11 @@ class MockScreensClient(
         return savedView()
     }
 
-    override suspend fun depositBackupKeys(req: BackupKeysRequest): SavedBackupsView {
-        tick()
-        val d = req.deposit
-        if (!d.isValid || req.keys.isEmpty() || !Regex("^[0-9a-f]{128}$").matches(req.signature)) throw boxRefusal(400, "malformed keys")
-        if (d.count != req.keys.size || d.digest != com.flagshipserver.app.core.ArchiveKeys.digest(req.keys)) {
-            throw boxRefusal(400, "the keys don't match their signature")
-        }
-        if (kotlin.math.abs(now() - d.issuedAt) > 10 * 60_000L) throw boxRefusal(403, "the approval is stale: approve again")
-        backupKeyDeposits += req
-        val have = backupKeyPool.toSet() + backupUsedIds
-        backupKeyPool += req.keys.map { it.archiveId }.filter { it !in have }
-        while (backupKeyPool.size > 800) backupKeyPool.removeAt(backupKeyPool.lastIndex)
-        return savedView()
-    }
-
     /** What a box's `server.backup-now` executor does: starts a run and answers at once. */
     suspend fun applyBackupNow(): BackupRunResponse {
         tick()
         if (backupRunning != null) throw boxRefusal(409, "a backup or restore is already running here")
-        val id = backupKeyPool.removeFirstOrNull() ?: throw boxRefusal(409, backupNoKeys(), "no-keys")
-        backupUsedIds += id
+        val id = "%032x".format(++backupIds)
         backupRuns += 1
         backupRunning = BackupRunning(
             archiveId = id,
@@ -2184,11 +2158,11 @@ class MockScreensClient(
         restoreMergeState = restoreMergeState.copy(stage = s.copy(received = received, state = if (received >= s.bytes) "ready" else "receiving"))
     }
 
-    override suspend fun restoreMergeCommit(keyHex: String) {
+    override suspend fun restoreMergeCommit(envelopeHex: String) {
         tick()
         val s = restoreMergeState.stage
         if (s == null || s.state != "ready") throw boxRefusal(409, "Send the whole backup file first.", "not-ready")
-        restoreMergeCommits += keyHex
+        restoreMergeCommits += envelopeHex
         restoreMergeState = restoreMergeState.copy(
             stage = s.copy(received = s.bytes, state = "previewed"),
             preview = RestoreMergePreview(s.restoreId, RestoreMergePreview.Backup(1_793_700_000_000, "home.demo.flagship.services"), restoreMergeApps),
@@ -2378,7 +2352,6 @@ class MockScreensClient(
     fun seedBackups(kind: String?) {
         when (kind) {
             "empty" -> {
-                backupKeyPool.clear()
                 savedBackupsList.clear()
                 backupLastRun = null
             }

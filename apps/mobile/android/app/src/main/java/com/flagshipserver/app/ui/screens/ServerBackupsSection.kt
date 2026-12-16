@@ -88,9 +88,6 @@ internal fun ServerBackupsSection(serverDomain: String) {
             client = client,
             commander = commander,
             isAdmin = isAdmin,
-            sign = { bytes -> Keystore.adminSigningKey(FSStrings.get(R.string.approve_backups_for, serverDomain)).sign(bytes) },
-            mintKeys = { n -> Keystore.mintServerArchiveKeys(n, FSStrings.get(R.string.approve_backups_for, serverDomain)) },
-            signingNeedsPrompt = { Keystore.sensitiveSigningNeedsPrompt() },
             downloadDir = { File(context.cacheDir, "saved-backups") },
             planInfo = {
                 com.flagshipserver.app.core.payments.PaymentsCenter.shared?.let { c ->
@@ -110,7 +107,8 @@ internal fun ServerBackupsSection(serverDomain: String) {
             },
         )
     }
-    val restoreVm = remember(serverDomain, isAdmin) { restoreMergeViewModel(serverDomain, client, isAdmin) }
+    val authorizer = remember(commander) { com.flagshipserver.app.core.restoreAuthorizer(commander) }
+    val restoreVm = remember(serverDomain, isAdmin) { restoreMergeViewModel(serverDomain, client, isAdmin, authorizer) }
     LaunchedEffect(vm) { vm.load() }
     LaunchedEffect(restoreVm) { restoreVm.loadUndoPoints() }
     ServerBackupsContent(
@@ -118,12 +116,12 @@ internal fun ServerBackupsSection(serverDomain: String) {
         copies = remember { PhoneBackupCopies.from(context) },
         phoneFreeBytes = remember { phoneFreeBytes(context) },
         restoreVm = restoreVm,
-        newRestore = { restoreMergeViewModel(serverDomain, client, isAdmin) },
+        newRestore = { restoreMergeViewModel(serverDomain, client, isAdmin, authorizer) },
     )
 }
 
 /** Restore into a running server: every order is signed with the admin root behind the biometric. */
-internal fun restoreMergeViewModel(serverDomain: String, client: com.flagshipserver.app.api.ScreensClient, isAdmin: Boolean) =
+internal fun restoreMergeViewModel(serverDomain: String, client: com.flagshipserver.app.api.ScreensClient, isAdmin: Boolean, authorizer: com.flagshipserver.app.core.RestoreAuthorizer) =
     RestoreMergeViewModel(
         serverFqdn = serverDomain,
         client = client,
@@ -142,7 +140,8 @@ internal fun restoreMergeViewModel(serverDomain: String, client: com.flagshipser
             )
             RestoreMergeViewModel.OrderSignature(key.sign(bytes), pq)
         },
-        accountKek = { id -> Keystore.deriveServerArchiveKey(id, FSStrings.get(R.string.rm_reason_open)) },
+        accountKeys = { Keystore.backupAccountKeys(FSStrings.get(R.string.rm_reason_open)) },
+        authorizer = authorizer,
     )
 
 @Composable
@@ -267,17 +266,7 @@ internal fun ServerBackupsContent(
                         ) { Text(stringResource(R.string.change)) }
                     }
                 }
-                if (vm.isAdmin && (vm.needsApproval || (v.keysLeft == 0 && v.keysWanted > 0))) {
-                    FSSecondaryButton(
-                        label = if (vm.busy) stringResource(R.string.approving) else BackupsText.APPROVE,
-                        onClick = { scope.launch { vm.deposit() } },
-                        enabled = !vm.busy,
-                        block = true,
-                        modifier = Modifier.testTag("sd-backups-approve"),
-                    )
-                } else if (!vm.isAdmin && v.keysLeft == 0) {
-                    v.waitingReason?.let { Text(it, color = FS.colors.warning, style = caption, modifier = Modifier.testTag("sd-backups-waiting")) }
-                }
+                v.waitingReason?.let { Text(it, color = FS.colors.warning, style = caption, modifier = Modifier.testTag("sd-backups-waiting")) }
 
                 FSPrimaryButton(
                     label = stringResource(R.string.back_up_now),

@@ -225,6 +225,14 @@ object Variant : AppVariant {
             GymRescue.environment("home.${username.lowercase()}.flagship.services", it, java.io.File(context.cacheDir, "gym-rescue")).first
         }
 
+    override fun restoreAuthorizer(commander: BoxCommanding): RestoreAuthorizer? = (commander as? MockBoxCommander)?.let { mock ->
+        LiveRestoreAuthorizer(
+            commander = mock,
+            me = { "7913ef20e9134e139d814ca540fb508f" to "0a".repeat(32) },
+            boxKemPub = { _, _ -> com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(ByteArray(32) { 9 }).publicKey },
+        )
+    }
+
     override fun retailClaimGym(): RetailClaimGym? {
         val r = GymSeams.retail ?: return null
         val scenario = MockBoxClaimRadio.Scenario.of(r) ?: MockBoxClaimRadio.Scenario.NORMAL

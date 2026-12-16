@@ -8,8 +8,6 @@ import com.flagshipserver.app.api.PeerRootArchive
 import com.flagshipserver.app.api.PeerRootRequest
 import com.flagshipserver.app.api.PeerRootSummary
 import com.flagshipserver.app.api.ServerArchiveStartRequest
-import com.flagshipserver.app.api.ServerBackupKdf
-import com.flagshipserver.app.api.ServerBackupSlot
 import com.flagshipserver.app.api.ServerRestoreCommitRequest
 import com.flagshipserver.app.api.ServerRestoreStartRequest
 import com.flagshipserver.app.api.ServerRestoreWaiting
@@ -23,7 +21,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -50,22 +47,12 @@ class ServerArchiveViewModelTest {
 
     private fun client() = MockScreensClient(simulatedLatencyMs = 0)
 
-    private val accountKek = ByteArray(32) { 0xab.toByte() }
-    private val fakePasscodeSlot: suspend (String, ByteArray, String) -> ServerBackupSlot = { id, key, _ ->
-        ServerBackupFormat.wrapPasscodeSlot(
-            id, key, ByteArray(32) { 0x11 },
-            ServerBackupKdf(m = 64, t = 1, p = 1, saltHex = "00".repeat(16)), ByteArray(12),
-        )
-    }
-
     private fun backupVM(c: MockScreensClient, fqdn: String = "home.alice.flagship.services", suggested: String = "k7qm-2xhd-9twp-4frn-6cyb"): ServerBackupViewModel {
         val dir = tmp()
         return ServerBackupViewModel(
             serverFqdn = fqdn,
             client = c,
-            accountKek = { accountKek },
             downloadDir = { dir },
-            passcodeSlot = fakePasscodeSlot,
             suggestedPasscode = suggested,
             pollMs = 1,
         )
@@ -73,7 +60,7 @@ class ServerArchiveViewModelTest {
 
     // ── Backup ─────────────────────────────────────────────────────
 
-    @Test fun backupAsksForThePasscodeThenSendsBothSlots() = runBlocking {
+    @Test fun backupAsksForThePasscodeAndSendsOnlyThat() = runBlocking {
         val c = client()
         val vm = backupVM(c, fqdn = "Home.alice.flagship.services")
         vm.load()
@@ -94,14 +81,7 @@ class ServerArchiveViewModelTest {
         assertEquals(c.archiveBundle.size.toLong(), ready.bytes)
         val start = c.archiveStarts.first()
         assertTrue(ServerArchive.isArchiveId(start.archiveId))
-        assertEquals(listOf("passcode", "account"), start.slots.map { it.kind })
-        // The account slot opens with this account's key to the content key the box got.
-        val key = HexUtil.decode(start.key)!!
-        assertArrayEquals(key, ServerBackupFormat.unwrap(start.archiveId, start.slots[1], accountKek))
-        assertFalse(
-            "the passcode never leaves the phone",
-            Json.encodeToString(ServerArchiveStartRequest.serializer(), start).contains("k7qm"),
-        )
+        assertEquals("the box makes the key and the file", "k7qm-2xhd-9twp-4frn-6cyb", start.passcode)
 
         vm.download()
         val saved = vm.phase.value as? ServerBackupViewModel.Phase.Saved ?: return@runBlocking fail("expected saved, got ${vm.phase.value}")
@@ -124,7 +104,7 @@ class ServerArchiveViewModelTest {
 
     @Test fun aBackupAlreadyMadeIsFollowed() = runBlocking {
         val c = client()
-        c.archiveStarts += ServerArchiveStartRequest("00112233445566778899aabbccddeeff", "00".repeat(32), emptyList())
+        c.archiveStarts += ServerArchiveStartRequest("00112233445566778899aabbccddeeff", "k7qm-2xhd-9twp-4frn-6cyb")
         val vm = backupVM(c)
         vm.load()
         assertEquals(ServerBackupViewModel.Phase.Ready(c.archiveBundle.size.toLong()), vm.phase.value)
@@ -160,10 +140,8 @@ class ServerArchiveViewModelTest {
         val body = """{"createdAt":1792000000000,"server":{"name":"$name","domain":"$name.alice.flagship.services","bootUnlockMode":"approve","diskEncryption":"luks"},""" +
             """"apps":[{"serviceId":"alice--wiki","name":"Wiki"}],"left":[],"includes":[],"excludes":[],""" +
             """"data":{"fileName":"$name-2026-10-14.flagship-data","bytes":${data.size},"sha256":"$sha","frameBytes":1048576}}"""
-        val account = ServerBackupFormat.wrapAccountSlot(id, key, accountKek, ByteArray(12))
-        val file = ServerBackupFormat.sealFile(id, key, listOf(account), body.toByteArray(), ByteArray(12) { 1 })
         if (corruptData) data[data.size - 1] = (data[data.size - 1].toInt() xor 1).toByte()
-        return Backup(writeBundle(dir, name, ServerBackupFormat.serialize(file).toByteArray(), data), id, key, data.size.toLong(), sha)
+        return Backup(writeBundle(dir, name, BackupV3Fixtures.file(id, key, body), data), id, key, data.size.toLong(), sha)
     }
 
     private fun writeBundle(dir: File, name: String, meta: ByteArray, data: ByteArray): File =
@@ -173,8 +151,9 @@ class ServerArchiveViewModelTest {
         c: MockScreensClient,
         taken: Set<String> = emptySet(),
         waiting: Map<String, String> = emptyMap(),
-        kek: ByteArray = accountKek,
+        umk: ByteArray = BackupV3Fixtures.umk,
         onRestored: (String) -> Unit = {},
+        authorizer: FakeRestoreAuthorizer = FakeRestoreAuthorizer(),
     ): ImportBackupViewModel {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
         return ImportBackupViewModel(
@@ -182,7 +161,8 @@ class ServerArchiveViewModelTest {
             takenNames = taken,
             waitingServers = waiting,
             clientFor = { c },
-            accountKek = { kek },
+            accountKeys = { BackupV3Fixtures.keys(umk) },
+            authorizer = authorizer,
             openWithPasscode = { _, _ -> throw ServerBackupFormat.FormatException(ServerBackupFormat.FormatException.Kind.WRONG_PASSCODE) },
             onRestored = onRestored,
             pollMs = 1,
@@ -202,7 +182,8 @@ class ServerArchiveViewModelTest {
         val b = makeBackup()
         val c = client()
         val restored = mutableListOf<String>()
-        val vm = importVM(c, onRestored = { restored += it })
+        val authorizer = FakeRestoreAuthorizer()
+        val vm = importVM(c, onRestored = { restored += it }, authorizer = authorizer)
         vm.choose(LocalPickedFile(b.file))
         assertEquals(ImportBackupViewModel.Phase.Name, vm.phase.value)
         assertTrue(vm.fileSummary, vm.fileSummary.startsWith("home-2026-10-14.flagship ("))
@@ -217,13 +198,11 @@ class ServerArchiveViewModelTest {
                 name = "home",
                 bootUnlockMode = "approve",
                 diskEncryption = "luks",
-                restore = ImportBackupViewModel.RestoreTarget(b.archiveId, b.dataBytes, b.sha256),
             ),
             vm.createTarget,
         )
 
-        // The new server comes up waiting for exactly this backup.
-        c.restoreWaiting = ServerRestoreWaiting(b.archiveId, b.dataBytes, b.sha256)
+        // The new server joins with nothing waiting; the phone's command makes it wait.
         vm.send("home.alice.flagship.services")
         assertEquals("the create screen stays up while the send starts", ImportBackupViewModel.Phase.Creating, vm.phase.value)
         vm.leaveCreate("home.alice.flagship.services")
@@ -231,8 +210,9 @@ class ServerArchiveViewModelTest {
         assertEquals(ServerRestoreStartRequest(b.archiveId, b.dataBytes), c.restoreStarts.first())
         assertEquals(listOf(0L, 4L * 1024 * 1024, 8L * 1024 * 1024), c.restoreChunks.map { it.first })
         assertEquals(b.dataBytes, c.restoreChunks.sumOf { it.second.toLong() })
-        assertEquals(listOf(ServerRestoreCommitRequest(HexUtil.encode(b.contentKey))), c.restoreCommits)
+        assertEquals(listOf(ServerRestoreCommitRequest(FakeRestoreAuthorizer.envelope(b.contentKey))), c.restoreCommits)
         assertEquals(listOf("home.alice.flagship.services"), restored)
+        assertEquals(listOf(FakeRestoreAuthorizer.Asked("home.alice.flagship.services", b.archiveId, HexUtil.encode(b.contentKey), "new-server")), authorizer.asked)
     }
 
     @Test fun aNameTheAccountUsesIsNotSuggestedAndIsRefused() = runBlocking {
@@ -254,7 +234,7 @@ class ServerArchiveViewModelTest {
 
     @Test fun anotherAccountsBackupAsksForThePasscode() = runBlocking {
         val b = makeBackup()
-        val vm = importVM(client(), kek = ByteArray(32))
+        val vm = importVM(client(), umk = ByteArray(32))
         vm.choose(LocalPickedFile(b.file))
         assertEquals(ImportBackupViewModel.Phase.Passcode, vm.phase.value)
         vm.passcode = "wrong one"
@@ -267,13 +247,16 @@ class ServerArchiveViewModelTest {
         val b = makeBackup()
         val bytes = b.file.readBytes()
         val layout = ServerBackupFormat.parseBundleHeader(bytes.copyOf(16), bytes.size.toLong())
-        val raw = ServerBackupFormat.parse(bytes.copyOfRange(16, layout.dataOffset.toInt()))
-        val pass = ServerBackupFormat.passcodeSlot(raw.archiveId, b.contentKey, "correct horse battery staple", m = 64, t = 1, p = 1)
-        writeBundle(b.file.parentFile!!, "home", ServerBackupFormat.serialize(raw.copy(slots = listOf(pass) + raw.slots)).toByteArray(), bytes.copyOfRange(layout.dataOffset.toInt(), bytes.size))
+        val body = ServerBackupFormat.openWithAccountKeys(ServerBackupFormat.parse(bytes.copyOfRange(16, layout.dataOffset.toInt())), BackupV3Fixtures.keys())!!.body
+        val json = """{"createdAt":1792000000000,"server":{"name":"home","domain":"home.alice.flagship.services","bootUnlockMode":"approve","diskEncryption":"luks"},""" +
+            """"apps":[],"left":[],"includes":[],"excludes":[],""" +
+            """"data":{"fileName":"${body.data.fileName}","bytes":${body.data.bytes},"sha256":"${body.data.sha256}","frameBytes":1048576}}"""
+        val meta = BackupV3Fixtures.file(b.archiveId, b.contentKey, json, passcode = "correct horse battery staple")
+        writeBundle(b.file.parentFile!!, "home", meta, bytes.copyOfRange(layout.dataOffset.toInt(), bytes.size))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
         val vm = ImportBackupViewModel(
             username = "alice", takenNames = emptySet(), clientFor = { client() },
-            accountKek = { ByteArray(32) }, pollMs = 1, scope = scope,
+            accountKeys = { BackupV3Fixtures.keys(ByteArray(32)) }, authorizer = FakeRestoreAuthorizer(), pollMs = 1, scope = scope,
         )
         vm.choose(LocalPickedFile(b.file))
         assertEquals(ImportBackupViewModel.Phase.Passcode, vm.phase.value)
@@ -331,7 +314,7 @@ class ServerArchiveViewModelTest {
         val vm = ImportBackupViewModel(
             username = "alice", takenNames = emptySet(),
             waitingServers = mapOf(b.archiveId to "clone.alice.flagship.services"),
-            clientFor = { c }, accountKek = { accountKek }, pollMs = 1, scope = scope,
+            clientFor = { c }, accountKeys = { BackupV3Fixtures.keys() }, authorizer = FakeRestoreAuthorizer(), pollMs = 1, scope = scope,
         )
         vm.choose(LocalPickedFile(b.file))
         vm.send("clone.alice.flagship.services")
@@ -433,8 +416,7 @@ class ServerArchiveViewModelTest {
         val body = """{"createdAt":1792000000000,"server":{"name":"big","domain":"big.alice.flagship.services","bootUnlockMode":"auto","diskEncryption":"luks"},""" +
             """"apps":[],"left":[],"includes":[],"excludes":[],""" +
             """"data":{"fileName":"big.flagship-data","bytes":$dataBytes,"sha256":"$sha","frameBytes":1048576}}"""
-        val account = ServerBackupFormat.wrapAccountSlot(id, key, accountKek, ByteArray(12))
-        val meta = ServerBackupFormat.serialize(ServerBackupFormat.sealFile(id, key, listOf(account), body.toByteArray(), ByteArray(12) { 1 })).toByteArray()
+        val meta = BackupV3Fixtures.file(id, key, body)
         val f = File(dir, "big.flagship")
         java.io.RandomAccessFile(f, "rw").use { raf ->
             raf.write(ServerBackupFormat.bundleHeader(meta.size))
@@ -507,12 +489,12 @@ class ServerArchiveViewModelTest {
         c: MockScreensClient,
         peers: PeerRestoreSource,
         waiting: Map<String, String> = emptyMap(),
-        kek: ByteArray = accountKek,
+        umk: ByteArray = BackupV3Fixtures.umk,
     ): ImportBackupViewModel {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
         return ImportBackupViewModel(
             username = "alice", takenNames = emptySet(), waitingServers = waiting,
-            clientFor = { c }, accountKek = { kek }, peers = peers, pollMs = 1, scope = scope,
+            clientFor = { c }, accountKeys = { BackupV3Fixtures.keys(umk) }, authorizer = FakeRestoreAuthorizer(), peers = peers, pollMs = 1, scope = scope,
         )
     }
 
@@ -537,10 +519,7 @@ class ServerArchiveViewModelTest {
         assertTrue(summary, summary.contains("3 servers hold its pieces; 2 bring it back."))
         assertTrue(summary, summary.contains("Apps: Wiki."))
         vm.create()
-        assertEquals(
-            ImportBackupViewModel.RestoreTarget(b.archiveId, b.dataBytes, b.sha256),
-            vm.createTarget?.restore,
-        )
+        assertEquals("approve", vm.createTarget?.bootUnlockMode)
     }
 
     @Test fun peerRestoreGetsThePiecesThenCommitsAndRestores() = runBlocking {
@@ -552,7 +531,7 @@ class ServerArchiveViewModelTest {
         val vm = ImportBackupViewModel(
             username = "alice", takenNames = emptySet(),
             waitingServers = mapOf(b.archiveId to "clone.alice.flagship.services"),
-            clientFor = { c }, accountKek = { accountKek }, peers = FakePeers(rootOf(b)),
+            clientFor = { c }, accountKeys = { BackupV3Fixtures.keys() }, authorizer = FakeRestoreAuthorizer(), peers = FakePeers(rootOf(b)),
             onRestored = { restored += it }, pollMs = 1, scope = scope,
         )
         vm.lost = lostServer
@@ -562,7 +541,7 @@ class ServerArchiveViewModelTest {
         waitFor { vm.phase.value is ImportBackupViewModel.Phase.Done }
         assertEquals(listOf(PeerRootRequest(lostServer, "11".repeat(32))), c.peerFetches)
         assertTrue("nothing is uploaded from the phone", c.restoreChunks.isEmpty())
-        assertEquals(listOf(ServerRestoreCommitRequest(HexUtil.encode(b.contentKey))), c.restoreCommits)
+        assertEquals(listOf(ServerRestoreCommitRequest(FakeRestoreAuthorizer.envelope(b.contentKey))), c.restoreCommits)
         assertEquals(listOf("clone.alice.flagship.services"), restored)
     }
 
@@ -583,7 +562,7 @@ class ServerArchiveViewModelTest {
         val vm = ImportBackupViewModel(
             username = "alice", takenNames = emptySet(),
             waitingServers = mapOf(b.archiveId to "clone.alice.flagship.services"),
-            clientFor = { c }, accountKek = { accountKek }, peers = FakePeers(rootOf(b)), pollMs = 1, scope = scope,
+            clientFor = { c }, accountKeys = { BackupV3Fixtures.keys() }, authorizer = FakeRestoreAuthorizer(), peers = FakePeers(rootOf(b)), pollMs = 1, scope = scope,
         )
         vm.lost = lostServer
         vm.findPeerBackup()
@@ -596,7 +575,7 @@ class ServerArchiveViewModelTest {
 
     @Test fun peerRestoreRefusesARecordThisAccountCantOpen() = runBlocking {
         val b = makeBackup()
-        val vm = peerVM(client(), FakePeers(rootOf(b)), kek = ByteArray(32))
+        val vm = peerVM(client(), FakePeers(rootOf(b)), umk = ByteArray(32))
         vm.lost = lostServer
         vm.findPeerBackup()
         assertEquals(ImportBackupViewModel.Phase.PickLost, vm.phase.value)

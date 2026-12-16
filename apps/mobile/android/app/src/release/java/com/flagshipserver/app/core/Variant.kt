@@ -28,6 +28,8 @@ object Variant : AppVariant {
 
     override fun rescueEnvironment(context: android.content.Context, username: String): com.flagshipserver.app.viewmodels.OfflineControlEnvironment? = null
 
+    override fun restoreAuthorizer(commander: BoxCommanding): RestoreAuthorizer? = null
+
     override fun retailClaimGym(): RetailClaimGym? = null
 
     override val usesMockClients: Boolean get() = false

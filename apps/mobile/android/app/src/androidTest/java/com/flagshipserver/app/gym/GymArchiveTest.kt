@@ -16,8 +16,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import com.flagshipserver.app.api.ServerBackupKdf
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerBackupFormat
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -85,9 +87,11 @@ class GymArchiveTest : GymBase() {
         val body = """{"createdAt":1792000000000,"server":{"name":"home","domain":"home.mina-park.flagship.services","bootUnlockMode":"approve","diskEncryption":"luks"},""" +
             """"apps":[{"serviceId":"mina-park--wiki","name":"Wiki"}],"left":[],"includes":[],"excludes":[],""" +
             """"data":{"fileName":"home-2026-10-14.flagship-data","bytes":${data.size},"sha256":"$sha","frameBytes":1048576}}"""
-        val slot = ServerBackupFormat.passcodeSlot(archiveId, key, passcode, m = 64, t = 1, p = 1)
-        val sealed = ServerBackupFormat.sealFile(archiveId, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })
-        val meta = ServerBackupFormat.serialize(sealed).toByteArray()
+        // Its account wrap is for an account key this phone doesn't hold, so only the passcode opens it.
+        val ids = ServerBackupV3.Ids("11".repeat(16), "0b".repeat(32), archiveId)
+        val kdf = ServerBackupKdf(m = 64, t = 1, p = 1, saltHex = "00".repeat(16))
+        val slot = ServerBackupV3.wrapPasscodeSlot(archiveId, key, ServerBackupFormat.passcodeKek(passcode, kdf), kdf, ByteArray(12))
+        val meta = ServerBackupV3.serialize(ServerBackupV3.seal(ids, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })).toByteArray()
         val file = File(dir, "home-2026-10-14.flagship").apply { writeBytes(ServerBackupFormat.bundleHeader(meta.size) + meta + data) }
         return Made(file, archiveId, data.size.toLong(), sha)
     }

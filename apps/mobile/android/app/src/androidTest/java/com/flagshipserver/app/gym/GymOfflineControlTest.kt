@@ -78,7 +78,7 @@ class GymOfflineControlTest : GymBase() {
         waitUntilExists("offline-found-home", 15_000)
         connectHome()
         waitUntilExists("offline-error", 10_000)
-        assertTrue(textOfTag("offline-error"), textOfTag("offline-error").startsWith("The rescue session was refused: not signed by this server's owner key"))
+        assertTrue(textOfTag("offline-error"), textOfTag("offline-error").startsWith("The rescue session was refused: the command was refused (permission-denied)"))
     }
 
     @Test

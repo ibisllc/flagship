@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">Vous pouvez le modifier à tout moment dans la section Sauvegardes du serveur.</string>
     <string name="no_backups_yet">Aucune sauvegarde pour l’instant.</string>
     <string name="scheduled_backups_are_off">Les sauvegardes planifiées sont désactivées.</string>
-    <string name="approve_backups_for_this_server">Approuver les sauvegardes pour ce serveur</string>
     <string name="only_on_wi_fi_while_charging">Uniquement en Wi-Fi et pendant la charge.</string>
     <string name="delete_this_backup_from_the_server">Supprimer cette sauvegarde du serveur ?</string>
     <string name="each_backup_is_one_flagship_file">Chaque sauvegarde est un fichier .flagship. Importer une sauvegarde depuis l’accueil la restaure. Elle s’ouvre sur vos propres appareils sans code d’accès.</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">expire dans %1$s s</string>
     <string name="hold_to_confirm">Maintenez pour confirmer…</string>
     <string name="hold_to_approve">Maintenez pour approuver</string>
-    <string name="this_server_couldnt_be_prepared_to">Ce serveur n’a pas pu être préparé pour recevoir la sauvegarde. Réessayez.</string>
     <string name="mint_start">lancer la création</string>
     <string name="name_your_server">Nommez votre serveur</string>
     <string name="boot_unlock">Déverrouillage au démarrage</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">La sauvegarde ne s’ouvre qu’avec son code d’accès ou sur vos propres appareils, mais toute personne devant ce navigateur peut enregistrer les fichiers.</string>
     <string name="approved_the_downloads_start_in_that">Approuvé. Les téléchargements démarrent dans ce navigateur.</string>
     <string name="dont_approve">Ne pas approuver</string>
-    <string name="approve_backups_for">Approuver les sauvegardes de %1$s</string>
     <string name="choose">Choisir</string>
     <string name="download">Télécharger</string>
     <string name="save_3">Enregistrer…</string>

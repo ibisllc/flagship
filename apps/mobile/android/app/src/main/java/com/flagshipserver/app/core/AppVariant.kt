@@ -41,6 +41,9 @@ interface AppVariant {
     /** Gym: Offline control against the in-process box of the scenario the launch named; null otherwise (always in release). */
     fun rescueEnvironment(context: android.content.Context, username: String): com.flagshipserver.app.viewmodels.OfflineControlEnvironment?
 
+    /** Gym: `server.restore` through the mock commander with a fixed box key; null otherwise (always in release). */
+    fun restoreAuthorizer(commander: BoxCommanding): RestoreAuthorizer?
+
     /** Gym: "Set up a box from a store" on a scripted box; null for the real radio (always in release). */
     fun retailClaimGym(): RetailClaimGym?
 

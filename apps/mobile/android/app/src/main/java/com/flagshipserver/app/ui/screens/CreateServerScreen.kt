@@ -103,7 +103,6 @@ import com.flagshipserver.app.core.ServerSettingsStore
 import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.ServerLabel
 import com.flagshipserver.app.core.ServerBackupFormat
-import com.flagshipserver.app.viewmodels.ImportBackupViewModel
 import com.flagshipserver.app.core.WireAuthCode
 import com.flagshipserver.app.core.WireBlob
 import com.flagshipserver.app.keystore.Keystore
@@ -125,23 +124,16 @@ import kotlinx.serialization.json.Json
 private enum class Phase { Design, DeliveryChooser, Scan, Match, Pair, Burn, Retail }
 
 /** A server made with settings decided elsewhere (Import a backup,
- *  docs/server-backup-and-clone.md): the screen opens at the delivery chooser,
- *  and the owner-signed restore order rides beside the pairing order so the box
- *  waits for exactly that data file. */
+ *  docs/server-backup-and-clone.md): the screen opens at the delivery chooser. */
 data class CreateServerPreset(
     val name: String,
     /** `auto` | `approve` */
     val bootUnlockMode: String,
     val encryptDisk: Boolean,
-    val restore: ImportBackupViewModel.RestoreTarget,
 )
 
 /** The server's backup policy as the wizard chose it: `phone` | `peer` | `none`, and the phone's reserve. */
 data class BackupPolicyChoice(val policy: String, val phoneReserveBytes: Long)
-
-/** The pairing order couldn't be built, so a server made to restore a backup can't be told which one. */
-internal class RestoreNeedsPairingException :
-    Exception(FSStrings.get(R.string.this_server_couldnt_be_prepared_to))
 
 /** Saves the design and chooser phases; the live ones restore as the chooser. */
 private val PhaseSaver = androidx.compose.runtime.saveable.Saver<Phase, String>(
@@ -150,10 +142,6 @@ private val PhaseSaver = androidx.compose.runtime.saveable.Saver<Phase, String>(
 )
 
 private fun createError(t: Throwable): String {
-    if (t is RestoreNeedsPairingException) {
-        com.flagshipserver.app.core.ErrorLog.caught("create-server", t, NetworkErrorHumanizer.errorCode(t))
-        return t.message!!
-    }
     return NetworkErrorHumanizer.humanize(t, "create-server")
 }
 
@@ -301,7 +289,6 @@ fun CreateServerScreen(
             rckStore = rckStore,
             sessionStore = sessionStore,
             isDemoAccount = app.isDemoAccountNow(),
-            restore = preset?.restore,
             backupPolicy = backupChoice,
             forStudio = forStudio,
         )
@@ -625,7 +612,6 @@ fun CreateServerScreen(
                                 mailbox = mailbox,
                                 sessionStore = sessionStore,
                                 isDemoAccount = app.isDemoAccountNow(),
-                                restore = preset?.restore,
                                 backupPolicy = backupChoice,
                             )
                             qrRelay.openAndHello(
@@ -1355,7 +1341,6 @@ private suspend fun prepareDelivery(
     mailbox: com.flagshipserver.app.api.SecretMailboxClient? = null,
     sessionStore: com.flagshipserver.app.api.SessionStoring? = null,
     isDemoAccount: Boolean = false,
-    restore: ImportBackupViewModel.RestoreTarget? = null,
     backupPolicy: BackupPolicyChoice? = null,
 ): PendingDelivery {
     val parsed = QrRelay.parseQrUrl(rawQr)
@@ -1378,7 +1363,6 @@ private suspend fun prepareDelivery(
         rckStore = rckStore,
         sessionStore = sessionStore,
         isDemoAccount = isDemoAccount,
-        restore = restore,
         backupPolicy = backupPolicy,
     )
 
@@ -1438,9 +1422,6 @@ internal suspend fun mintRecipeBundle(
     rckStore: com.flagshipserver.app.core.PendingRckStore? = null,
     sessionStore: com.flagshipserver.app.api.SessionStoring? = null,
     isDemoAccount: Boolean = false,
-    // Import a backup: sign a restore order for this server and attach it beside
-    // the pairing order (docs/server-backup-and-clone.md).
-    restore: ImportBackupViewModel.RestoreTarget? = null,
     // The server's backup policy, signed and attached beside the pairing order
     // (docs/server-backup-and-clone.md, "Backup policy").
     backupPolicy: BackupPolicyChoice? = null,
@@ -1560,21 +1541,6 @@ internal suspend fun mintRecipeBundle(
         pairingOrderJson = pairing.pairingOrderJson
     } catch (_: Throwable) {
         // non-fatal — fall back to manual pairing when the box is up
-    }
-    if (restore != null) {
-        val json = pairingOrderJson ?: throw RestoreNeedsPairingException()
-        val order = ServerBackupFormat.RestoreOrder(
-            serverDomain = serverDomain,
-            archiveId = restore.archiveId,
-            bytes = restore.bytes,
-            sha256 = restore.sha256,
-            issuedAt = now,
-        )
-        // An admin-pinned box takes a restore order only from the admin root
-        // (adding a server is admin-only); a demo account signs with the IRK.
-        val restoreSigner = if (adminRootPinHex != null) Keystore.adminRootKey(FSStrings.get(R.string.restore_a_backup_on, serverName)) else irk
-        val sig = restoreSigner.sign(order.canonicalBytes())
-        pairingOrderJson = ServerBackupFormat.attachRestore(json, order, HexUtil.encode(sig))
     }
     // The box takes the policy under its sensitive-order key once the pairing
     // order verifies: the admin root it pins, the IRK on a demo box (none pinned).

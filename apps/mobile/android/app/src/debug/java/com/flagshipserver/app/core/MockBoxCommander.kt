@@ -39,6 +39,7 @@ class MockBoxCommander : BoxCommanding {
 
     override fun gate(op: String, serverDomain: String?, payload: JsonObject) = if (allowed) BoxCommandGate.OK else BoxCommandGate.NEEDS_APPROVAL
     override fun servers(): List<AccountServerEntry> = emptyList()
+    override suspend fun lookUp(domain: String, reason: String) = AccountServerEntry("cd".repeat(32), domain.lowercase(), "ef".repeat(32))
     override fun serverIds(ofStks: List<String>): List<String> = ofStks.map { it.lowercase() }
     override fun stks(ofServerIds: List<String>): List<String> = ofServerIds
 

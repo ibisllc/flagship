@@ -30,6 +30,9 @@ import com.flagshipserver.app.api.userFacing
 import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerBackupFormat
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.RestoreAuthorizer
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import com.flagshipserver.app.core.ServerRestoreMerge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +53,10 @@ class RestoreMergeViewModel(
      * line), plus the signer's hybrid half while a server of the account is quantum-safe.
      */
     private val sign: suspend (reason: String, bytes: ByteArray) -> OrderSignature,
-    /** This account's key for one archive id (the backup's account slot). */
-    private val accountKek: suspend (archiveId: String) -> ByteArray,
+    /** What this device can open the backup with. */
+    private val accountKeys: suspend () -> ServerBackupFormat.AccountKeys,
+    /** Sends this server the `server.restore` command for the backup's key. */
+    private val authorizer: RestoreAuthorizer,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val pollMs: Long = 1_500,
 ) {
@@ -142,7 +147,7 @@ class RestoreMergeViewModel(
         phase = Phase.Opening
         actionError = null
         try {
-            val file: ServerBackupFormat.File
+            val file: ServerBackupV3.BackupFile
             var data: PickedFile? = null
             when (source) {
                 is Source.Saved -> file = ServerBackupFormat.parse(client.savedBackupFile(source.archiveId))
@@ -152,7 +157,7 @@ class RestoreMergeViewModel(
                     data = PartOfPickedFile(source.file, layout.dataOffset, layout.dataLength)
                 }
             }
-            val opened = ServerBackupFormat.openWithAccountKey(file, accountKek(file.archiveId))
+            val opened = ServerBackupFormat.openWithAccountKeys(file, accountKeys())
                 ?: throw RestoreMergeException(FSStrings.get(R.string.rm_not_this_account))
             if (data != null && data.size != opened.body.data.bytes) throw RestoreMergeException(FSStrings.get(R.string.rm_cut_short))
             archiveId = file.archiveId
@@ -164,7 +169,7 @@ class RestoreMergeViewModel(
             staged = true
             if (data != null) send(data, started.received)
             phase = Phase.Checking
-            client.restoreMergeCommit(HexUtil.encode(opened.contentKey))
+            client.restoreMergeCommit(authorizer.authorize(serverFqdn, opened, RestoreAuthorizer.RUNNING_SERVER))
             waitForPreview()
         } catch (e: CancellationException) {
             phase = Phase.Idle
@@ -174,7 +179,7 @@ class RestoreMergeViewModel(
         }
     }
 
-    private fun readBundle(f: PickedFile): Pair<ServerBackupFormat.BundleLayout, ServerBackupFormat.File> =
+    private fun readBundle(f: PickedFile): Pair<ServerBackupFormat.BundleLayout, ServerBackupV3.BackupFile> =
         f.open().use { input ->
             val head = ServerBackupFormat.readUpTo(input, ServerBackupFormat.BUNDLE_HEADER_BYTES)
             val layout = ServerBackupFormat.parseBundleHeader(head, f.size)
@@ -352,6 +357,7 @@ class RestoreMergeViewModel(
 
         fun message(t: Throwable): String = when (t) {
             is RestoreMergeException -> t.message ?: FSStrings.get(R.string.rm_didnt_start)
+            is BoxCommandRefusal -> t.sentence
             is ServerBackupFormat.BundleException -> t.message ?: FSStrings.get(R.string.rm_didnt_start)
             is ServerBackupFormat.FormatException -> t.message ?: FSStrings.get(R.string.rm_didnt_start)
             is ScreensError.Http -> if (codeOf(t) == "needs-hybrid") FSStrings.get(R.string.release_box_needs_hybrid) else t.boxError() ?: t.userFacing()

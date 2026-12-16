@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">Du kannst das jederzeit im Bereich „Backups“ des Servers ändern.</string>
     <string name="no_backups_yet">Noch keine Backups.</string>
     <string name="scheduled_backups_are_off">Geplante Backups sind aus.</string>
-    <string name="approve_backups_for_this_server">Backups für diesen Server genehmigen</string>
     <string name="only_on_wi_fi_while_charging">Nur per WLAN und während des Ladens.</string>
     <string name="delete_this_backup_from_the_server">Dieses Backup vom Server löschen?</string>
     <string name="each_backup_is_one_flagship_file">Jedes Backup ist eine .flagship-Datei. „Backup importieren“ auf der Startseite stellt es wieder her. Auf deinen eigenen Geräten öffnet es sich ohne Passcode.</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">läuft in %1$s Sek. ab</string>
     <string name="hold_to_confirm">Zum Bestätigen gedrückt halten …</string>
     <string name="hold_to_approve">Zum Genehmigen gedrückt halten</string>
-    <string name="this_server_couldnt_be_prepared_to">Dieser Server konnte nicht darauf vorbereitet werden, das Backup zu empfangen. Versuche es erneut.</string>
     <string name="mint_start">Start erzeugen</string>
     <string name="name_your_server">Gib deinem Server einen Namen</string>
     <string name="boot_unlock">Entsperren beim Start</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">Das Backup lässt sich nur mit seinem Passcode oder auf deinen eigenen Geräten öffnen, aber jeder an diesem Browser kann die Dateien speichern.</string>
     <string name="approved_the_downloads_start_in_that">Genehmigt. Die Downloads starten in diesem Browser.</string>
     <string name="dont_approve">Nicht genehmigen</string>
-    <string name="approve_backups_for">Backups für %1$s genehmigen</string>
     <string name="choose">Auswählen</string>
     <string name="download">Herunterladen</string>
     <string name="save_3">Speichern …</string>

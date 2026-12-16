@@ -1,9 +1,6 @@
-// The two files of a server backup (docs/server-backup-and-clone.md), the
-// Kotlin port of packages/protocol/src/serverBackup.ts. Must pass
-// packages/protocol/test-vectors/server-backup and server-restore vectors.
-//
-//   `<name>.flagship-backup`  small JSON: key slots + a body sealed under the content key
-//   `<name>.flagship-data`    the apps, sealed in frames (only the box opens them)
+// A server backup as this phone reads it (docs/server-backup-and-clone.md): passcodes, the body and the one
+// `.flagship` file of packages/protocol/src/serverBackup.ts, opened with the v3 format (core/pq/ServerBackupV3.kt).
+// The box makes backups; this device only opens them.
 //
 // MIRRORS: apps/mobile/shared/Sources/FlagshipCore/ServerBackupFormat.swift and
 // apps/mobile/ios/Sources/Flagship/ServerBackupPasscode.swift (the Argon2id).
@@ -12,7 +9,7 @@ package com.flagshipserver.app.core
 
 import com.flagshipserver.app.R
 import com.flagshipserver.app.api.ServerBackupKdf
-import com.flagshipserver.app.api.ServerBackupSlot
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
@@ -32,9 +29,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 object ServerBackupFormat {
-    const val MAGIC = "flagship-backup"
-    const val VERSION = 2
-    const val DATA_MAGIC = "flagship-backup-data/v2\n"
+    const val DATA_MAGIC = ServerBackupV3.DATA_MAGIC
     const val BACKUP_EXTENSION = "flagship-backup"
     const val DATA_EXTENSION = "flagship-data"
     const val BACKUP_FILE_MAX_BYTES = 256 * 1024
@@ -43,9 +38,6 @@ object ServerBackupFormat {
     const val DEFAULT_ARGON_M = 65536
     const val DEFAULT_ARGON_T = 3
     const val DEFAULT_ARGON_P = 4
-    private const val TAG_SLOT = "flagship/server-backup-slot/v2"
-    private const val TAG_BODY = "flagship/server-backup-body/v2"
-    const val TAG_RESTORE = "flagship/server-restore/v1"
 
     private val dataMagicBytes = DATA_MAGIC.toByteArray(Charsets.UTF_8)
     private val rng get() = SecureRandom()
@@ -60,16 +52,6 @@ object ServerBackupFormat {
             WRONG_PASSCODE(FSStrings.get(R.string.that_passcode_doesnt_open_this_backup)),
             NO_PASSCODE(FSStrings.get(R.string.this_backup_has_no_passcode_open)),
         }
-    }
-
-    data class File(
-        val archiveId: String,
-        val slots: List<ServerBackupSlot>,
-        val bodyNonceHex: String,
-        val bodyHex: String,
-    ) {
-        val passcodeSlot: ServerBackupSlot? get() = slots.firstOrNull { it.kind == "passcode" }
-        val accountSlot: ServerBackupSlot? get() = slots.firstOrNull { it.kind == "account" }
     }
 
     data class ServerSettings(
@@ -96,11 +78,20 @@ object ServerBackupFormat {
     )
 
     class Opened(
-        val file: File,
+        val file: ServerBackupV3.BackupFile,
         val body: Body,
         val contentKey: ByteArray,
-        /** `account` | `passcode` */
+        /** `account` | `credential` | `passcode` */
         val via: String,
+    )
+
+    /** What this device can open a backup with: its account keys (current, then retired) and its own credential. */
+    class AccountKeys(
+        val umks: List<ByteArray>,
+        val credId: String? = null,
+        val kemBackupSeed: ByteArray? = null,
+        /** This account's id, when this device knows it: a backup of another account is refused. */
+        val accountId: String? = null,
     )
 
     // ── Passcodes ──────────────────────────────────────────────────
@@ -155,75 +146,6 @@ object ServerBackupFormat {
         return out
     }
 
-    /** A passcode slot for [contentKey], with a fresh salt and nonce. */
-    fun passcodeSlot(
-        archiveId: String,
-        contentKey: ByteArray,
-        passcode: String,
-        m: Int = DEFAULT_ARGON_M,
-        t: Int = DEFAULT_ARGON_T,
-        p: Int = DEFAULT_ARGON_P,
-    ): ServerBackupSlot {
-        val kdf = ServerBackupKdf(m = m, t = t, p = p, saltHex = HexUtil.encode(randomBytes(16)))
-        return wrapPasscodeSlot(archiveId, contentKey, passcodeKek(passcode, kdf), kdf, randomBytes(12))
-    }
-
-    /** Open a backup file with its passcode (Argon2id: call it off the main thread). */
-    fun openWithPasscode(file: File, passcode: String): Opened {
-        val kdf = file.passcodeSlot?.kdf ?: throw FormatException(FormatException.Kind.NO_PASSCODE)
-        return openWithPasscodeKey(file, passcodeKek(passcode, kdf))
-    }
-
-    // ── Slots ──────────────────────────────────────────────────────
-
-    private fun slotAad(archiveId: String, kind: String, kdf: ServerBackupKdf?): ByteArray {
-        val parts = mutableListOf(TAG_SLOT, kind, archiveId)
-        if (kind == "passcode" && kdf != null) {
-            parts += listOf(kdf.algo, "m=${kdf.m}", "t=${kdf.t}", "p=${kdf.p}", kdf.saltHex)
-        }
-        return parts.joinToString("|").toByteArray(Charsets.UTF_8)
-    }
-
-    private fun seal(key: ByteArray, nonce: ByteArray, aad: ByteArray, plain: ByteArray): ByteArray {
-        require(key.size == 32 && nonce.size == 12) { "bad key or nonce" }
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        c.updateAAD(aad)
-        return c.doFinal(plain)
-    }
-
-    private fun open(key: ByteArray, nonce: ByteArray, aad: ByteArray, sealed: ByteArray): ByteArray? {
-        if (key.size != 32 || nonce.size != 12 || sealed.size < 16) return null
-        return try {
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            c.updateAAD(aad)
-            c.doFinal(sealed)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun wrapAccountSlot(archiveId: String, contentKey: ByteArray, kek: ByteArray, nonce: ByteArray): ServerBackupSlot {
-        val w = seal(kek, nonce, slotAad(archiveId, "account", null), contentKey)
-        return ServerBackupSlot(kind = "account", nonceHex = HexUtil.encode(nonce), wrappedHex = HexUtil.encode(w))
-    }
-
-    /** [kek] is the Argon2id of the passcode under [kdf] ([passcodeKek]). */
-    fun wrapPasscodeSlot(archiveId: String, contentKey: ByteArray, kek: ByteArray, kdf: ServerBackupKdf, nonce: ByteArray): ServerBackupSlot {
-        val w = seal(kek, nonce, slotAad(archiveId, "passcode", kdf), contentKey)
-        return ServerBackupSlot(kind = "passcode", kdf = kdf, nonceHex = HexUtil.encode(nonce), wrappedHex = HexUtil.encode(w))
-    }
-
-    /** The content key from a slot, or null. */
-    fun unwrap(archiveId: String, slot: ServerBackupSlot, kek: ByteArray): ByteArray? {
-        val nonce = HexUtil.decode(slot.nonceHex) ?: return null
-        val wrapped = HexUtil.decode(slot.wrappedHex) ?: return null
-        return open(kek, nonce, slotAad(archiveId, slot.kind, slot.kdf), wrapped)?.takeIf { it.size == 32 }
-    }
-
-    // ── The backup file ────────────────────────────────────────────
-
     internal fun isHex(s: String, length: Int? = null): Boolean {
         if (length != null && s.length != length) return false
         return s.isNotEmpty() && s.length % 2 == 0 && s.all { it in '0'..'9' || it in 'a'..'f' }
@@ -240,60 +162,27 @@ object ServerBackupFormat {
         return d.toLong()
     }
 
-    fun parseSlot(v: JsonElement?): ServerBackupSlot? {
-        val o = v as? JsonObject ?: return null
-        val nonce = o.str("nonceHex")?.takeIf { isHex(it, 24) } ?: return null
-        val wrapped = o.str("wrappedHex")?.takeIf { isHex(it, 96) } ?: return null
-        val kind = o.str("kind") ?: return null
-        if (kind == "account") return ServerBackupSlot(kind = "account", nonceHex = nonce, wrappedHex = wrapped)
-        if (kind != "passcode") return null
-        val k = o["kdf"] as? JsonObject ?: return null
-        if (k.str("algo") != "argon2id") return null
-        val m = int(k["m"]) ?: return null
-        val t = int(k["t"]) ?: return null
-        val p = int(k["p"]) ?: return null
-        val salt = k.str("saltHex") ?: return null
-        if (m !in 0..Int.MAX_VALUE.toLong() || t !in 0..16L || p !in 0..16L) return null
-        val kdf = ServerBackupKdf(m = m.toInt(), t = t.toInt(), p = p.toInt(), saltHex = salt)
-        if (!isValidKdf(kdf)) return null
-        return ServerBackupSlot(kind = "passcode", kdf = kdf, nonceHex = nonce, wrappedHex = wrapped)
-    }
+    // ── The backup file ────────────────────────────────────────────
 
     /** The outer layer of a backup file. Throws a readable [FormatException]. */
-    fun parse(data: ByteArray): File {
-        val o = try {
-            Json.parseToJsonElement(String(data, Charsets.UTF_8)) as? JsonObject
-        } catch (_: Exception) {
-            null
+    fun parse(data: ByteArray): ServerBackupV3.BackupFile {
+        val text = String(data, Charsets.UTF_8)
+        return try {
+            ServerBackupV3.parse(text)
+        } catch (e: ServerBackupV3.Failure) {
+            throw FormatException(
+                when (e.code) {
+                    "unsupported-version" -> {
+                        val v = runCatching { int((Json.parseToJsonElement(text) as JsonObject)["v"]) }.getOrNull()
+                        if (v != null && v < ServerBackupV3.FORMAT_VERSION) FormatException.Kind.OLDER_VERSION
+                        else FormatException.Kind.NEWER_VERSION
+                    }
+                    "damaged" -> FormatException.Kind.DAMAGED
+                    else -> FormatException.Kind.NOT_A_BACKUP
+                },
+            )
         }
-        if (o == null || o.str("magic") != MAGIC) throw FormatException(FormatException.Kind.NOT_A_BACKUP)
-        val v = int(o["v"]) ?: throw FormatException(FormatException.Kind.NOT_A_BACKUP)
-        if (v > VERSION) throw FormatException(FormatException.Kind.NEWER_VERSION)
-        if (v < VERSION) throw FormatException(FormatException.Kind.OLDER_VERSION)
-        val damaged = FormatException(FormatException.Kind.DAMAGED)
-        val id = o.str("archiveId")?.takeIf { isHex(it, 32) } ?: throw damaged
-        val bodyNonce = o.str("bodyNonceHex")?.takeIf { isHex(it, 24) } ?: throw damaged
-        val body = o.str("bodyHex")?.takeIf { isHex(it) && it.length >= 34 } ?: throw damaged
-        val raw = (o["slots"] as? JsonArray)?.takeIf { it.isNotEmpty() } ?: throw damaged
-        val slots = raw.map { parseSlot(it) ?: throw damaged }
-        return File(id, slots, bodyNonce, body)
     }
-
-    private fun slotJson(s: ServerBackupSlot): String {
-        val kdf = s.kdf
-        val k = if (s.kind == "passcode" && kdf != null) {
-            ",\"kdf\":{\"algo\":${JsonPrimitive(kdf.algo)},\"m\":${kdf.m},\"t\":${kdf.t},\"p\":${kdf.p},\"saltHex\":${JsonPrimitive(kdf.saltHex)}}"
-        } else {
-            ""
-        }
-        return "{\"kind\":${JsonPrimitive(s.kind)}$k,\"nonceHex\":${JsonPrimitive(s.nonceHex)},\"wrappedHex\":${JsonPrimitive(s.wrappedHex)}}"
-    }
-
-    /** The file's text: one JSON object, keys in a fixed order, one trailing newline. */
-    fun serialize(f: File): String =
-        "{\"magic\":\"$MAGIC\",\"v\":$VERSION,\"archiveId\":${JsonPrimitive(f.archiveId)}," +
-            "\"slots\":[${f.slots.joinToString(",") { slotJson(it) }}]," +
-            "\"bodyNonceHex\":${JsonPrimitive(f.bodyNonceHex)},\"bodyHex\":${JsonPrimitive(f.bodyHex)}}\n"
 
     fun parseBody(data: ByteArray): Body? {
         val o = try {
@@ -334,65 +223,68 @@ object ServerBackupFormat {
         )
     }
 
-    private fun bodyAad(archiveId: String) = "$TAG_BODY|$archiveId".toByteArray(Charsets.UTF_8)
-
-    fun openBody(file: File, contentKey: ByteArray): Body {
-        val nonce = HexUtil.decode(file.bodyNonceHex)
-        val sealed = HexUtil.decode(file.bodyHex)
-        val plain = if (nonce != null && sealed != null) open(contentKey, nonce, bodyAad(file.archiveId), sealed) else null
-        plain ?: throw FormatException(FormatException.Kind.CHANGED)
-        return parseBody(plain) ?: throw FormatException(FormatException.Kind.DAMAGED)
+    private fun opened(file: ServerBackupV3.BackupFile, key: ByteArray, via: String): Opened {
+        val plain = try {
+            ServerBackupV3.openBody(file, key)
+        } catch (_: ServerBackupV3.Failure) {
+            throw FormatException(FormatException.Kind.CHANGED)
+        }
+        return Opened(file, parseBody(plain) ?: throw FormatException(FormatException.Kind.DAMAGED), key, via)
     }
 
     /**
-     * The account-slot keys of the account keys this device had before a change of account key, newest first
-     * (docs/account-key-rotation.md): a backup made before the change has its account slot under the older key.
-     * Set by the app at start-up ([com.flagshipserver.app.keystore.Keystore.retiredServerArchiveKeys]).
+     * Open with this account's key (and the retired ones), else this device's own credential wrap; null when none
+     * opens it (it isn't this account's backup, or this device was not granted it).
      */
-    @Volatile
-    var retiredAccountKeks: (archiveId: String) -> List<ByteArray> = { emptyList() }
-
-    /**
-     * Open with this account's key ([ServerArchive.deriveKey]), then with each retired account key's; null when
-     * none opens it (it isn't this account's backup).
-     */
-    fun openWithAccountKey(file: File, kek: ByteArray): Opened? {
-        val slot = file.accountSlot ?: return null
-        val key = unwrap(file.archiveId, slot, kek)
-            ?: runCatching { retiredAccountKeks(file.archiveId) }.getOrDefault(emptyList()).firstNotNullOfOrNull { unwrap(file.archiveId, slot, it) }
-            ?: return null
-        return Opened(file, openBody(file, key), key, "account")
+    fun openWithAccountKeys(file: ServerBackupV3.BackupFile, keys: AccountKeys): Opened? {
+        if (keys.accountId != null && keys.accountId != file.accountId) return null
+        for (umk in keys.umks) {
+            val key = try { ServerBackupV3.contentKeyWithUmk(file, umk) } catch (_: ServerBackupV3.Failure) { continue }
+            return opened(file, key, "account")
+        }
+        val credId = keys.credId
+        val seed = keys.kemBackupSeed
+        if (credId != null && seed != null) {
+            val key = try { ServerBackupV3.contentKeyWithCredential(file, credId, seed) } catch (_: ServerBackupV3.Failure) { null }
+            if (key != null) return opened(file, key, "credential")
+        }
+        return null
     }
 
     /** How opening with this account's key went: the passcode step says why it is asked (F9). */
     sealed interface AccountOpen {
         data class Opened(val opened: ServerBackupFormat.Opened) : AccountOpen
-        /** The backup has no account slot: it was made on another account. */
+        /** The backup has no account or device wrap. */
         data object NoAccountSlot : AccountOpen
-        /** This account's key doesn't open the slot. */
+        /** This account's key doesn't open it. */
         data object NotThisAccount : AccountOpen
         /** The account key couldn't be read (the prompt failed or was cancelled, e.g. right after the app locked). */
         data object KeyUnavailable : AccountOpen
     }
 
+    private fun hasKeyWraps(file: ServerBackupV3.BackupFile) = file.slots.any { it.kind != "passcode" }
+
     /**
-     * Open with the account slot, asking [accountKek] again once if it fails: right after the app lock the first
-     * prompt can fail although the account slot is this account's (Windows acceptance F9). Only an absent account
-     * slot reads as "made on another account".
+     * Open with the account's keys, asking [accountKeys] again once if it fails: right after the app lock the first
+     * prompt can fail although the backup is this account's (Windows acceptance F9).
      */
-    suspend fun openWithAccountSlot(file: File, accountKek: suspend () -> ByteArray, retryDelayMs: Long = 400): AccountOpen {
-        if (file.accountSlot == null) return AccountOpen.NoAccountSlot
+    suspend fun openWithAccountSlot(
+        file: ServerBackupV3.BackupFile,
+        accountKeys: suspend () -> AccountKeys,
+        retryDelayMs: Long = 400,
+    ): AccountOpen {
+        if (!hasKeyWraps(file)) return AccountOpen.NoAccountSlot
         for (attempt in 0 until 2) {
             if (attempt > 0) kotlinx.coroutines.delay(retryDelayMs)
-            val kek = try {
-                accountKek()
+            val keys = try {
+                accountKeys()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 continue
             }
             val opened = try {
-                openWithAccountKey(file, kek)
+                openWithAccountKeys(file, keys)
             } catch (_: FormatException) {
                 null
             }
@@ -401,17 +293,14 @@ object ServerBackupFormat {
         return AccountOpen.KeyUnavailable
     }
 
-    /** Open with the passcode slot's key (Argon2id of the passcode under `file.passcodeSlot.kdf`). */
-    fun openWithPasscodeKey(file: File, kek: ByteArray): Opened {
-        val slot = file.passcodeSlot ?: throw FormatException(FormatException.Kind.NO_PASSCODE)
-        val key = unwrap(file.archiveId, slot, kek) ?: throw FormatException(FormatException.Kind.WRONG_PASSCODE)
-        return Opened(file, openBody(file, key), key, "passcode")
-    }
-
-    /** The body sealed under the content key (the box writes real files; this is for tests and parity). */
-    fun sealFile(archiveId: String, contentKey: ByteArray, slots: List<ServerBackupSlot>, bodyJson: ByteArray, nonce: ByteArray): File {
-        val ct = seal(contentKey, nonce, bodyAad(archiveId), bodyJson)
-        return File(archiveId, slots, HexUtil.encode(nonce), HexUtil.encode(ct))
+    /** Open with the passcode (Argon2id: call it off the main thread). */
+    fun openWithPasscode(file: ServerBackupV3.BackupFile, passcode: String): Opened {
+        val key = try {
+            ServerBackupV3.contentKeyWithPasscode(file) { passcodeKek(passcode, it) }
+        } catch (e: ServerBackupV3.Failure) {
+            throw FormatException(if (e.code == "no-wrap") FormatException.Kind.NO_PASSCODE else FormatException.Kind.WRONG_PASSCODE)
+        }
+        return opened(file, key, "passcode")
     }
 
     // ── Picked files ───────────────────────────────────────────────
@@ -525,38 +414,6 @@ object ServerBackupFormat {
     /** The `.flagship` name for a part named `<stem>.flagship-backup` / `.flagship-data`. */
     fun bundleFileName(partName: String): String =
         partName.replace(Regex("\\.flagship-(backup|data)$"), "") + ".$BUNDLE_EXTENSION"
-
-    // ── The restore order ──────────────────────────────────────────
-
-    data class RestoreOrder(
-        val serverDomain: String,
-        val archiveId: String,
-        val bytes: Long,
-        val sha256: String,
-        val issuedAt: Long,
-    ) {
-        val isValid: Boolean
-            get() = serverDomain.isNotEmpty() &&
-                serverDomain.none { it == '|' || it.code <= 0x1f || it.code == 0x7f } &&
-                isHex(archiveId, 32) && bytes >= 1 && isHex(sha256, 64) && issuedAt >= 0
-
-        /** `flagship/server-restore/v1|<serverDomain>|<archiveId>|<bytes>|<sha256>|<issuedAt>` */
-        fun canonicalBytes(): ByteArray {
-            if (!isValid) throw FormatException(FormatException.Kind.DAMAGED)
-            return listOf(TAG_RESTORE, serverDomain, archiveId, bytes.toString(), sha256, issuedAt.toString())
-                .joinToString("|").toByteArray(Charsets.UTF_8)
-        }
-    }
-
-    /** The pairing order's JSON with the signed restore order beside it
-     *  (`{request, signature, restore: {order, signatureHex}}`). */
-    fun attachRestore(pairingJson: String, order: RestoreOrder, signatureHex: String): String {
-        if (!pairingJson.endsWith("}")) return pairingJson
-        val o = "{\"serverDomain\":${JsonPrimitive(order.serverDomain)}," +
-            "\"archiveId\":\"${order.archiveId}\",\"bytes\":${order.bytes}," +
-            "\"sha256\":\"${order.sha256}\",\"issuedAt\":${order.issuedAt}}"
-        return pairingJson.dropLast(1) + ",\"restore\":{\"order\":$o,\"signatureHex\":\"$signatureHex\"}}"
-    }
 
     /** The pairing order's JSON with the signed backup policy beside it
      *  (`{request, signature, backupPolicy: {order, signatureHex}}`): the box

@@ -35,6 +35,7 @@ import com.flagshipserver.app.core.BackupsText
 import com.flagshipserver.app.core.GymSeams
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.ServerBackupFormat
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,34 +85,25 @@ class GymBackupsTest : GymBase() {
         gymShot("backups-app-full")
     }
 
-    // 1. No backups yet, an admin device: one approval hands the box its keys.
+    // 1. No backups yet: the box makes the keys itself, so nothing needs approving.
     @Test
-    fun anAdminDeviceApprovesTheKeysOnce() {
+    fun anEmptyServerNeedsNoApproval() {
         openBackups(adminRoot = true, backups = "empty")
         assertEquals(BackupsText.NO_BACKUPS, textOf("sd-backups-status"))
-        if (exists("sd-backups-approve")) {
-            gymShot("backups-approve")
-            composeRule.onNodeWithTag("sd-backups-approve").performScrollTo().performClick()
-        }
         waitUntilExists("sd-backups-next", timeoutMs = 20_000)
         assertTrue(textOf("sd-backups-next").startsWith("Next backup: "))
-        assertEquals("one approval, one batch", 1, mock.backupKeyDeposits.size)
-        assertEquals(400, mock.backupKeyDeposits.single().keys.size)
-        gymShot("backups-keys-deposited")
+        gymShot("backups-empty")
     }
 
-    // 2. A non-admin device with no keys on the box: the box's reason, and the orders disabled.
+    // 2. A non-admin device: the orders are disabled.
     @Test
-    fun aNonAdminDeviceSeesTheBoxsReason() {
-        openBackups(adminRoot = false) { it.backupKeyPool.clear() }
-        waitUntilExists("sd-backups-waiting", timeoutMs = 15_000)
-        assertTrue(textOf("sd-backups-waiting").startsWith("an admin device of your account hasn't approved backups for this server yet"))
+    fun aNonAdminDeviceCannotOrderBackups() {
+        openBackups(adminRoot = false)
         composeRule.onNodeWithTag("sd-backups-run").assertIsNotEnabled()
         composeRule.onNodeWithTag("sd-backups-schedule-change").assertIsNotEnabled()
         composeRule.onNodeWithTag("sd-backups-policy-change").assertIsNotEnabled()
         composeRule.onAllNodesWithTag("sd-backups-delete-%032x".format(9000))[0].assertIsNotEnabled()
         assertEquals(AdminOrderGate.SERVER, textOf("sd-backups-admin-only"))
-        assertTrue(mock.backupKeyDeposits.isEmpty())
         gymShot("backups-non-admin")
     }
 
@@ -298,8 +290,9 @@ class GymBackupsTest : GymBase() {
             """"apps":[{"serviceId":"other--wiki","name":"Wiki"},{"serviceId":"other--notes","name":"Notes"}],"left":[],"includes":[],"excludes":[],""" +
             """"data":{"fileName":"cabin.flagship-data","bytes":${data.size},"sha256":"$sha","frameBytes":1048576}}"""
         val kdf = ServerBackupKdf(m = 64, t = 1, p = 1, saltHex = "00".repeat(16))
-        val slot = ServerBackupFormat.wrapPasscodeSlot(archiveId, key, ServerBackupFormat.passcodeKek(passcode, kdf), kdf, ByteArray(12))
-        val meta = ServerBackupFormat.serialize(ServerBackupFormat.sealFile(archiveId, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })).toByteArray()
+        val ids = ServerBackupV3.Ids("11".repeat(16), "0b".repeat(32), archiveId)
+        val slot = ServerBackupV3.wrapPasscodeSlot(archiveId, key, ServerBackupFormat.passcodeKek(passcode, kdf), kdf, ByteArray(12))
+        val meta = ServerBackupV3.serialize(ServerBackupV3.seal(ids, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })).toByteArray()
         val whole = ServerBackupFormat.bundleHeader(meta.size) + meta + data
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "gym-import").apply { mkdirs() }
         return File(dir, name).apply { writeBytes(if (cutAt != null) whole.copyOf(cutAt) else whole) }

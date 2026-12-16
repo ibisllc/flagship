@@ -1,7 +1,5 @@
-// "Backup/clone server" (docs/server-backup-and-clone.md): the account's key for
-// a backup (the KEK of its account slot), the names of a backup's two files, and
-// the wording around them. The format is ServerBackupFormat.
-// Must pass packages/protocol/test-vectors/server-archive/vectors.json.
+// "Backup/clone server" (docs/server-backup-and-clone.md): the names of a backup's files and the wording
+// around them. The format is ServerBackupFormat.
 // MIRRORS: apps/mobile/shared/Sources/FlagshipCore/ServerArchive.swift
 
 package com.flagshipserver.app.core
@@ -11,8 +9,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 object ServerArchive {
     const val UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
@@ -29,37 +25,6 @@ object ServerArchive {
     fun isArchiveId(s: String): Boolean = ID_RE.matches(s)
 
     fun newArchiveId(): String = HexUtil.encode(ServerBackupFormat.randomBytes(16))
-
-    /** HKDF-SHA256(umkSeed, salt: empty, info: "flagship/server-archive/v1|<archiveId>"): the key
-     *  of a backup's account slot. Independent of any server id, so any device of the
-     *  account opens its backups under any new name. */
-    fun deriveKey(umkSeed: ByteArray, archiveId: String): ByteArray? {
-        if (umkSeed.size != 32 || !isArchiveId(archiveId)) return null
-        return hkdfSha256(umkSeed, "flagship/server-archive/v1|$archiveId".toByteArray(Charsets.UTF_8), 32)
-    }
-
-    private fun hkdfSha256(ikm: ByteArray, info: ByteArray, length: Int): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(ByteArray(32), "HmacSHA256"))
-        val prk = mac.doFinal(ikm)
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        val out = ByteArray(length)
-        var t = ByteArray(0)
-        var counter = 1
-        var written = 0
-        while (written < length) {
-            mac.reset()
-            mac.update(t)
-            mac.update(info)
-            mac.update(counter.toByte())
-            t = mac.doFinal()
-            val n = minOf(t.size, length - written)
-            System.arraycopy(t, 0, out, written, n)
-            written += n
-            counter++
-        }
-        return out
-    }
 
     /** `<server label>-<yyyy-MM-dd>`: the backup file is this plus `.flagship`. */
     fun fileStem(sourceServer: String, createdAtMs: Long): String {

@@ -483,8 +483,6 @@ interface ScreensClient {
     /** 400 `{error}` with the box's sentence when the schedule is refused. */
     suspend fun putBackupSchedule(schedule: BackupSchedule): SavedBackupsView =
         throw ScreensError.NotImplemented("saved backups")
-    suspend fun depositBackupKeys(req: BackupKeysRequest): SavedBackupsView =
-        throw ScreensError.NotImplemented("saved backups")
     /** ≤ 4 MiB of a saved backup's one `.flagship` file, from [offset]. */
     suspend fun savedBackupBundleChunk(archiveId: String, offset: Long): ByteArray =
         throw ScreensError.NotImplemented("saved backups")
@@ -503,7 +501,7 @@ interface ScreensClient {
     /** 409 `code: offset` with `received` when the box wants another offset. */
     suspend fun restoreMergeChunk(offset: Long, data: ByteArray): Unit =
         throw ScreensError.NotImplemented("restore into a server")
-    suspend fun restoreMergeCommit(keyHex: String): Unit =
+    suspend fun restoreMergeCommit(envelopeHex: String): Unit =
         throw ScreensError.NotImplemented("restore into a server")
     /** 202; 409 with the box's sentence when a line is refused, 507 when it won't fit. */
     suspend fun restoreMergePlan(req: RestoreMergePlanRequest): Unit =

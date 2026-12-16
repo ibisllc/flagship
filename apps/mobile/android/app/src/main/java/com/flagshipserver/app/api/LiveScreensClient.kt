@@ -693,8 +693,8 @@ class LiveScreensClient(
         request<Unit>("$mergePath/chunk?offset=$offset", null, "POST", data, readTimeoutSeconds = 300, binaryBody = true)
     }
 
-    override suspend fun restoreMergeCommit(keyHex: String) {
-        val body = json.encodeToString(ServerRestoreCommitRequest.serializer(), ServerRestoreCommitRequest(keyHex)).toByteArray()
+    override suspend fun restoreMergeCommit(envelopeHex: String) {
+        val body = json.encodeToString(ServerRestoreCommitRequest.serializer(), ServerRestoreCommitRequest(envelopeHex)).toByteArray()
         request<Unit>("$mergePath/commit", null, "POST", body, readTimeoutSeconds = 60)
     }
 
@@ -722,11 +722,6 @@ class LiveScreensClient(
     override suspend fun putBackupSchedule(schedule: BackupSchedule): SavedBackupsView {
         val body = json.encodeToString(BackupSchedule.serializer(), schedule).toByteArray()
         return request("$savedPath/schedule", SavedBackupsView.serializer(), "PUT", body, readTimeoutSeconds = 30)
-    }
-
-    override suspend fun depositBackupKeys(req: BackupKeysRequest): SavedBackupsView {
-        val body = json.encodeToString(BackupKeysRequest.serializer(), req).toByteArray()
-        return request("$savedPath/keys", SavedBackupsView.serializer(), "POST", body, readTimeoutSeconds = 60)
     }
 
     override suspend fun savedBackupBundleChunk(archiveId: String, offset: Long): ByteArray =

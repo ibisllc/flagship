@@ -61,7 +61,7 @@ class OfflineControlViewModelTest {
         val h = harness("stranger")
         h.vm.start()
         h.vm.connect(domain)
-        assertTrue(failure(h), failure(h).startsWith("The rescue session was refused: not signed by this server's owner key"))
+        assertTrue(failure(h), failure(h).startsWith("The rescue session was refused: the command was refused (permission-denied)"))
     }
 
     @Test fun anExpiredCertificateStillWorksByKey() = runTest {

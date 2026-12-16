@@ -190,8 +190,6 @@ data class StoreWorld(
                 val b = backups
                 val names = apps.filter { it.server == b.server }.map { ServerArchiveApp(serviceId(it.slug), it.name) }
                 box.backupSchedule = BackupSchedule(frequency = "daily", minuteOfDayUtc = 180, keepDaily = b.keep, keepWeekly = 4)
-                box.backupKeyPool.clear()
-                box.backupKeyPool += List(300) { "%032x".format(it + 1) }
                 box.savedBackupsList.clear()
                 box.savedBackupsList += (0 until 3).map { i ->
                     val size = (b.sizeGiB * gib).toLong() - i * 40_000_000L

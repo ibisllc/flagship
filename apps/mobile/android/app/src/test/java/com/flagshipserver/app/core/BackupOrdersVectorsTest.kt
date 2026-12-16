@@ -1,5 +1,5 @@
 // Pins the backup policy and the scheduled-backup keys deposit to
-// packages/protocol/test-vectors/backup-policy and server-archive-keys, read
+// packages/protocol/test-vectors/backup-policy, read
 // from disk so a drift fails here. Mirrors ArchiveDownloadApprovalTest.
 
 package com.flagshipserver.app.core
@@ -97,41 +97,6 @@ class BackupOrdersVectorsTest {
     @Test fun makeLowercasesAndKeepsTheReserveOnlyForPhone() {
         assertEquals(BackupPolicyOrder("home.harry.flagship.services", "peer", 0, 5), BackupPolicyOrder.make("Home.Harry.flagship.services", "peer", 99, 5))
         assertEquals(7L, BackupPolicyOrder.make("h", "phone", 7, 5).phoneReserveBytes)
-    }
-
-    @Test fun archiveKeysMatchTheSharedVectors() {
-        val root = vectors("packages/protocol/test-vectors/server-archive-keys/vectors.json")
-        val sign = signer(root)
-        val umk = HexUtil.decode(root.s("umkSeedHex"))!!
-        for (c in root["cases"]!!.jsonArray.map { it.jsonObject }) {
-            val keys = c["keys"]!!.jsonArray.map { k ->
-                val o = k.jsonObject
-                assertEquals(o.s("kekHex"), HexUtil.encode(ServerArchive.deriveKey(umk, o.s("archiveId"))!!))
-                ArchiveKey(o.s("archiveId"), o.s("kekHex"))
-            }
-            assertEquals(c.s("digest"), ArchiveKeys.digest(keys))
-            val d = ArchiveKeys.deposit(c.s("serverDomain"), keys, c["issuedAt"]!!.jsonPrimitive.long)
-            assertEquals(c.s("canonical"), String(d.canonicalBytes(), Charsets.UTF_8))
-            assertEquals(c.s("signature"), HexUtil.encode(sign.sign(d.canonicalBytes())))
-            // Minting with the same ids gives the same keys.
-            val ids = keys.map { HexUtil.decode(it.archiveId)!! }.iterator()
-            assertEquals(keys, ArchiveKeys.mint(umk, keys.size) { ids.next() })
-        }
-        val invalid = root["invalid"]!!.jsonArray.map { it.jsonObject }
-        assertTrue(invalid.isNotEmpty())
-        for (bad in invalid) {
-            val d = ArchiveKeysDeposit(bad.s("serverDomain"), bad["count"]!!.jsonPrimitive.int, bad.s("digest"), bad["issuedAt"]!!.jsonPrimitive.long)
-            assertFalse("$bad", d.isValid)
-        }
-    }
-
-    @Test fun mintedIdsAreFreshLowercaseHex() {
-        val keys = ArchiveKeys.mint(ByteArray(32) { 1 }, 3)
-        assertEquals(3, keys.map { it.archiveId }.toSet().size)
-        keys.forEach {
-            assertTrue(Regex("^[0-9a-f]{32}$").matches(it.archiveId))
-            assertTrue(Regex("^[0-9a-f]{64}$").matches(it.kekHex))
-        }
     }
 
     @Test fun theBackupPolicyRidesBesideThePairingOrder() {

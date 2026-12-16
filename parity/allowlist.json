@@ -1102,42 +1102,32 @@
     {
       "check": "signed-tags",
       "key": "web:flagship/server-archive/v1",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-archive/v1",
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/server-backup-body/v2",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-backup-body/v2",
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/server-backup-slot/v2",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
     },
     {
       "check": "signed-tags",
-      "key": "android:flagship/server-backup-body/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/server-backup-data/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/server-backup-slot/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/server-backup-wrap/v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
-    },
-    {
-      "check": "test-vectors",
-      "key": "kotlin:server-backup-v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+      "key": "android:flagship/server-backup-slot/v2",
+      "reason": "Backups v3 landed on the box, keyd, the webapp and Android (Q01 P24); iOS still has the v2 backup code and these tags until its port."
     },
     {
       "check": "signed-tags",
@@ -1152,17 +1142,22 @@
     {
       "check": "signed-tags",
       "key": "web:flagship/rescue-session/v1",
-      "reason": "The webapp's rescue port keeps only the box's hello: the owner's answer is a server.rescue command now (Q01 P29c, pq-suites §29.5). iOS and Android still sign the old session order until P31/P32 port their rescue screens; then these tags go."
+      "reason": "The webapp and Android keep only the box's hello: the owner's answer is a server.rescue command (Q01 P29c, pq-suites §29.5). iOS still signs the old session order until it ports its rescue screens; then this tag goes."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/rescue-session/v1",
+      "reason": "The webapp and Android keep only the box's hello: the owner's answer is a server.rescue command (Q01 P29c, pq-suites §29.5). iOS still signs the old session order until it ports its rescue screens; then this tag goes."
     },
     {
       "check": "signed-tags",
       "key": "web:flagship/offline-control/v1",
-      "reason": "The offline controls are server.offline-control commands now (Q01 P29c). iOS and Android still sign the old orders until P31/P32; then this tag goes."
+      "reason": "The offline controls are server.offline-control commands (Q01 P29c). iOS still signs the old orders; then this tag goes."
     },
     {
-      "check": "test-vectors",
-      "key": "kotlin:server-backup-v3",
-      "reason": "Backups v3 landed on the box, keyd and the webapp (Q01 P24); iOS and Android move with P31/P32 and then delete the v2 backup code and these tags."
+      "check": "signed-tags",
+      "key": "android:flagship/offline-control/v1",
+      "reason": "The offline controls are server.offline-control commands (Q01 P29c). iOS still signs the old orders; then this tag goes."
     },
     {
       "check": "test-vectors",
@@ -1192,7 +1187,12 @@
     {
       "check": "signed-tags",
       "key": "web:flagship/server-restore/v1",
-      "reason": "A server waits for its backup on a server.restore command now (Q01 P29c, pq-suites §31.8); the webapp deleted the create-time order. iOS and Android still sign it until P31/P32 and the backups v3 port; then the tag goes."
+      "reason": "A server waits for its backup on a server.restore command (Q01 P29c, pq-suites §31.8); the webapp and Android deleted the create-time order. iOS still signs it until its backups v3 port; then the tag goes."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-restore/v1",
+      "reason": "A server waits for its backup on a server.restore command (Q01 P29c, pq-suites §31.8); the webapp and Android deleted the create-time order. iOS still signs it until its backups v3 port; then the tag goes."
     },
     {
       "check": "test-vectors",
@@ -1208,6 +1208,11 @@
       "check": "test-vectors",
       "key": "web:chat-approval",
       "reason": "Q01 P30b: the webapp sends this order as a command now (lib/appCommands.js); the vectors stay for the native ports until their senders move (RESUME §10 \"Q01 P30b\"). Remove with the native canonical forms (P43)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/server-archive-keys/v1",
+      "reason": "Android deleted the archive-key deposit with backups v3 (the box makes its own keys, pq-suites §31); iOS and the protocol still carry it until the iOS port."
     }
   ]
 }

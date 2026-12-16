@@ -8,7 +8,6 @@
 package com.flagshipserver.app.core
 
 import com.flagshipserver.app.R
-import com.flagshipserver.app.api.PqSignatureWire
 import com.flagshipserver.app.api.ServerArchiveStartRequest
 import com.flagshipserver.app.api.ServerArchiveStatus
 import com.flagshipserver.app.api.ServerArchiveStatusResponse
@@ -124,9 +123,11 @@ interface RescueConnection {
     suspend fun hello(clientNonce: String): RescueHelloReply
     /** After a good hello: only connections that present this certificate are accepted. */
     fun pin(certSha256: String)
-    suspend fun openSession(order: Rescue.Exchange, signatureHex: String, pq: PqSignatureWire?): Long
+    /** [command]: the signed `server.rescue` answering [exchange]. */
+    suspend fun openSession(command: JsonObject, exchange: Rescue.Exchange): Long
     suspend fun server(): RescueServerSnapshot
-    suspend fun control(order: Rescue.ControlOrder, signatureHex: String, pq: PqSignatureWire?)
+    /** [command]: a signed `server.offline-control`. */
+    suspend fun control(command: JsonObject)
     suspend fun archiveStart(req: ServerArchiveStartRequest)
     suspend fun archiveStatus(): ServerArchiveStatus?
     suspend fun bundle(offset: Long): ByteArray
@@ -225,8 +226,6 @@ class LiveRescueConnection(private val endpoint: RescueEndpoint, serverDomain: S
         }
     }
 
-    private fun pqJson(pq: PqSignatureWire?) = pq?.let { buildJsonObject { put("suite", it.suite); put("signature", it.signature) } }
-
     override suspend fun hello(clientNonce: String): RescueHelloReply {
         val bytes = call("/api/rescue/hello", "POST", buildJsonObject { put("clientNonce", clientNonce) })
         val o = runCatching { json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject }.getOrNull() ?: throw RescueTransportException.Malformed()
@@ -237,11 +236,14 @@ class LiveRescueConnection(private val endpoint: RescueEndpoint, serverDomain: S
         return RescueHelloReply(hello, sig, pq?.get("suite")?.jsonPrimitive?.contentOrNull, pq?.get("signature")?.jsonPrimitive?.contentOrNull, seen.first, seen.second)
     }
 
-    override suspend fun openSession(order: Rescue.Exchange, signatureHex: String, pq: PqSignatureWire?): Long {
+    override suspend fun openSession(command: JsonObject, exchange: Rescue.Exchange): Long {
         val body = buildJsonObject {
-            put("order", json.encodeToJsonElement(Rescue.Exchange.serializer(), order))
-            put("signatureHex", signatureHex)
-            pqJson(pq)?.let { put("pqSignature", it) }
+            put("command", command)
+            put("exchange", buildJsonObject {
+                put("clientNonce", exchange.clientNonce)
+                put("boxNonce", exchange.boxNonce)
+                put("issuedAt", exchange.issuedAt)
+            })
         }
         val o = runCatching { json.parseToJsonElement(String(call("/api/rescue/session", "POST", body), Charsets.UTF_8)).jsonObject }.getOrNull()
             ?: throw RescueTransportException.Malformed()
@@ -253,12 +255,8 @@ class LiveRescueConnection(private val endpoint: RescueEndpoint, serverDomain: S
         runCatching { json.decodeFromString(RescueServerSnapshot.serializer(), String(call("/api/rescue/server"), Charsets.UTF_8)) }
             .getOrElse { if (it is RescueTransportException) throw it else throw RescueTransportException.Malformed() }
 
-    override suspend fun control(order: Rescue.ControlOrder, signatureHex: String, pq: PqSignatureWire?) {
-        call("/api/rescue/control", "POST", buildJsonObject {
-            put("order", json.encodeToJsonElement(Rescue.ControlOrder.serializer(), order))
-            put("signatureHex", signatureHex)
-            pqJson(pq)?.let { put("pqSignature", it) }
-        })
+    override suspend fun control(command: JsonObject) {
+        call("/api/rescue/control", "POST", buildJsonObject { put("command", command) })
     }
 
     override suspend fun archiveStart(req: ServerArchiveStartRequest) {

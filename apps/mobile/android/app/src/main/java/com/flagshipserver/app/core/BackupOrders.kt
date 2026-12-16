@@ -1,9 +1,6 @@
-// The two signed orders behind a server's saved backups
-// (docs/server-backup-and-clone.md, "Backup policy" and "Scheduled backups"),
-// Kotlin ports of packages/protocol/src/backupPolicy.ts and archiveKeys.ts.
-// Must pass packages/protocol/test-vectors/backup-policy and
-// server-archive-keys vectors. Both are signed with the sensitive-order key
-// (admin root, else IRK), like the archive-download approval.
+// The signed order behind a server's backup policy (docs/server-backup-and-clone.md, "Backup policy"), the Kotlin
+// port of packages/protocol/src/backupPolicy.ts. Must pass packages/protocol/test-vectors/backup-policy. Signed with
+// the sensitive-order key (admin root, else IRK), like the archive-download approval.
 
 package com.flagshipserver.app.core
 
@@ -71,61 +68,4 @@ data class BackupPolicyOrder(
             )
         }
     }
-}
-
-/** One archive id and its account-slot key (`ServerArchive.deriveKey(UMK, archiveId)`). */
-@Serializable
-data class ArchiveKey(val archiveId: String, val kekHex: String)
-
-/** `flagship/server-archive-keys/v1|<serverDomain>|<count>|<digest>|<issuedAt>` */
-@Serializable
-data class ArchiveKeysDeposit(
-    val serverDomain: String,
-    val count: Int,
-    val digest: String,
-    val issuedAt: Long,
-) {
-    val isValid: Boolean
-        get() = canonicalField(serverDomain) && count in 1..ArchiveKeys.MAX_PER_DEPOSIT &&
-            HEX64.matches(digest) && issuedAt in 0..BackupPolicyOrder.MAX_SAFE
-
-    fun canonicalBytes(): ByteArray {
-        check(isValid) { "archive-keys: malformed deposit" }
-        return listOf(ArchiveKeys.TAG, serverDomain, count.toString(), digest, issuedAt.toString())
-            .joinToString("|").toByteArray(Charsets.UTF_8)
-    }
-
-    private companion object {
-        val HEX64 = Regex("^[0-9a-f]{64}$")
-    }
-}
-
-object ArchiveKeys {
-    const val TAG = "flagship/server-archive-keys/v1"
-    /** The most keys one deposit may carry. */
-    const val MAX_PER_DEPOSIT = 400
-    private val HEX32 = Regex("^[0-9a-f]{32}$")
-    private val HEX64 = Regex("^[0-9a-f]{64}$")
-
-    /** SHA-256 hex of the lines `<archiveId>:<kekHex>` joined with "\n", in order. */
-    fun digest(keys: List<ArchiveKey>): String {
-        for (k in keys) {
-            require(HEX32.matches(k.archiveId)) { "archive-keys: bad archiveId" }
-            require(HEX64.matches(k.kekHex)) { "archive-keys: bad kekHex" }
-        }
-        val text = keys.joinToString("\n") { "${it.archiveId}:${it.kekHex}" }
-        return HexUtil.encode(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))
-    }
-
-    /** [count] fresh archive ids with their account-slot keys. */
-    fun mint(umkSeed: ByteArray, count: Int, rng: (Int) -> ByteArray = ServerBackupFormat::randomBytes): List<ArchiveKey> =
-        (0 until count).map {
-            val id = HexUtil.encode(rng(16))
-            val kek = ServerArchive.deriveKey(umkSeed, id) ?: error("archive-keys: bad seed")
-            ArchiveKey(id, HexUtil.encode(kek)).also { kek.fill(0) }
-        }
-
-    /** The signed deposit for [keys] on [serverDomain] (lowercased). */
-    fun deposit(serverDomain: String, keys: List<ArchiveKey>, issuedAt: Long) =
-        ArchiveKeysDeposit(serverDomain.lowercase(), keys.size, digest(keys), issuedAt)
 }

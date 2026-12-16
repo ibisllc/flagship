@@ -77,7 +77,7 @@ class ServerBackupComposeTest {
     }
 
     @Test fun theImportScreenAsksForTheOneFile() {
-        val vm = ImportBackupViewModel(username = "harry", takenNames = emptySet(), clientFor = { null }, accountKek = { ByteArray(32) })
+        val vm = ImportBackupViewModel(username = "harry", takenNames = emptySet(), clientFor = { null }, accountKeys = { error("unused") }, authorizer = { _, _, _ -> error("unused") })
         var picks = 0
         composeRule.setContent { FlagshipTheme { ImportBackupScreen(vm = vm, pickFiles = { picks++ }) } }
         composeRule.onNodeWithText("Import a backup").assertIsDisplayed()
@@ -87,7 +87,7 @@ class ServerBackupComposeTest {
     }
 
     @Test fun theImportScreenOpenedFromAWaitingServerNamesIt() {
-        val vm = ImportBackupViewModel(username = "harry", takenNames = emptySet(), targetFqdn = clone.fqdn, clientFor = { null }, accountKek = { ByteArray(32) })
+        val vm = ImportBackupViewModel(username = "harry", takenNames = emptySet(), targetFqdn = clone.fqdn, clientFor = { null }, accountKeys = { error("unused") }, authorizer = { _, _, _ -> error("unused") })
         composeRule.setContent { FlagshipTheme { ImportBackupScreen(vm = vm, pickFiles = {}) } }
         composeRule.onNodeWithText("clone is waiting for its backup. Pick the backup file and this screen sends it.").assertIsDisplayed()
     }
@@ -96,7 +96,6 @@ class ServerBackupComposeTest {
         val vm = ServerBackupViewModel(
             serverFqdn = clone.fqdn,
             client = MockScreensClient(simulatedLatencyMs = 0),
-            accountKek = { ByteArray(32) },
             downloadDir = { java.io.File(System.getProperty("java.io.tmpdir")) },
             suggestedPasscode = "k7qm-2xhd-9twp-4frn-6cyb",
         )
@@ -125,7 +124,6 @@ class ServerBackupComposeTest {
                         name = "home",
                         bootUnlockMode = "approve",
                         encryptDisk = true,
-                        restore = ImportBackupViewModel.RestoreTarget("00112233445566778899aabbccddeeff", 24, "ab".repeat(32)),
                     ),
                 )
             }

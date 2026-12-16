@@ -64,7 +64,6 @@ class PhoneBackupCopiesTest {
         val store = copies()
         val fetcher = PhoneBackupFetcher(store, { c }, freeBytes = { 100 * gb })
         for (i in 1..3) {
-            c.backupKeyPool.add(0, "%032x".format(500 + i))
             Thread.sleep(5)
             c.applyBackupNow()
             while (c.savedBackups().running != null) Unit

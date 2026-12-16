@@ -60,7 +60,6 @@ object BackupsText {
 
     val NO_BACKUPS get() = FSStrings.get(R.string.no_backups_yet)
     val SCHEDULE_OFF get() = FSStrings.get(R.string.scheduled_backups_are_off)
-    val APPROVE get() = FSStrings.get(R.string.approve_backups_for_this_server)
     val KEEP_COPY get() = FSStrings.get(R.string.keep_a_copy_on_this_device)
     val KEEP_COPY_NOTE get() = FSStrings.get(R.string.only_on_wi_fi_while_charging)
     val DELETE_CONFIRM get() = FSStrings.get(R.string.delete_this_backup_from_the_server)
@@ -161,9 +160,6 @@ object BackupsText {
 
     fun leftLine(b: SavedBackup): String? =
         if (b.left.isEmpty()) null else FSStrings.get(R.string.left_out, b.left.joinToString(", ") { it.name })
-
-    /** Admin + the box asks for keys: the only time a device deposits. */
-    fun shouldDeposit(isAdmin: Boolean, v: SavedBackupsView?): Boolean = isAdmin && v != null && v.keysWanted > 0
 
     // ── Schedule in local time ─────────────────────────────────────
 

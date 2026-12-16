@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">Puedes cambiarlo cuando quieras en la sección Copias de seguridad del servidor.</string>
     <string name="no_backups_yet">Aún no hay copias de seguridad.</string>
     <string name="scheduled_backups_are_off">Las copias programadas están desactivadas.</string>
-    <string name="approve_backups_for_this_server">Aprobar copias de seguridad para este servidor</string>
     <string name="only_on_wi_fi_while_charging">Solo por Wi-Fi y mientras carga.</string>
     <string name="delete_this_backup_from_the_server">¿Eliminar esta copia de seguridad del servidor?</string>
     <string name="each_backup_is_one_flagship_file">Cada copia de seguridad es un archivo .flagship. Importar una copia en Inicio la restaura. Se abre en tus propios dispositivos sin código.</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">caduca en %1$s s</string>
     <string name="hold_to_confirm">Mantén pulsado para confirmar…</string>
     <string name="hold_to_approve">Mantén pulsado para aprobar</string>
-    <string name="this_server_couldnt_be_prepared_to">No se pudo preparar este servidor para recibir la copia de seguridad. Inténtalo de nuevo.</string>
     <string name="mint_start">generar inicio</string>
     <string name="name_your_server">Ponle nombre a tu servidor</string>
     <string name="boot_unlock">Desbloqueo al arrancar</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">La copia solo se abre con su código o en tus propios dispositivos, pero cualquiera que use ese navegador puede guardar los archivos.</string>
     <string name="approved_the_downloads_start_in_that">Aprobado. Las descargas empiezan en ese navegador.</string>
     <string name="dont_approve">No aprobar</string>
-    <string name="approve_backups_for">Aprobar copias de seguridad de %1$s</string>
     <string name="choose">Elegir</string>
     <string name="download">Descargar</string>
     <string name="save_3">Guardar…</string>

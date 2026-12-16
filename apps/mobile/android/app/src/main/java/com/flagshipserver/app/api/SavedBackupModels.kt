@@ -4,8 +4,6 @@
 
 package com.flagshipserver.app.api
 
-import com.flagshipserver.app.core.ArchiveKey
-import com.flagshipserver.app.core.ArchiveKeysDeposit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -71,16 +69,11 @@ data class SavedBackupsView(
     val nextRunAt: Long? = null,
     val lastRun: BackupLastRun? = null,
     val running: BackupRunning? = null,
-    val keysLeft: Int = 0,
-    val keysWanted: Int = 0,
     val waitingReason: String? = null,
     val usedBytes: Long = 0,
     /** Newest first. */
     val backups: List<SavedBackup> = emptyList(),
 )
-
-@Serializable
-data class BackupKeysRequest(val deposit: ArchiveKeysDeposit, val signature: String, val keys: List<ArchiveKey>)
 
 @Serializable
 data class BackupRunResponse(val archiveId: String)

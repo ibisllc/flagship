@@ -131,7 +131,6 @@ private fun ServerBackupDialog(serverDomain: String, onDismiss: () -> Unit) {
         ServerBackupViewModel(
             serverFqdn = serverDomain,
             client = (pod?.let { podClients.screens(it) }) ?: screens,
-            accountKek = { id -> Keystore.deriveServerArchiveKey(id, FSStrings.get(R.string.back_up, serverDomain)) },
             downloadDir = { File(context.cacheDir, "server-backups") },
         )
     }
@@ -343,13 +342,20 @@ internal fun ImportBackupRoute(
 ) {
     val app = LocalAppState.current
     val podClients = LocalPodClients.current
+    val context = LocalContext.current
+    val commander = com.flagshipserver.app.core.LocalBoxCommander.current
     val vm = remember {
         val pods = app.pods.value
         val taken = pods.mapNotNull { pod ->
             val label = pod.fqdn.substringBefore('.').ifEmpty { pod.name }
             label.lowercase().ifEmpty { null }
         }.toSet()
-        val waiting = app.podsAwaitingBackup.value.entries.associate { (fqdn, w) -> w.archiveId to fqdn }
+        // A server is told to wait only once it has joined, so this phone remembers which one it made.
+        val targets = context.getSharedPreferences("restore-targets", android.content.Context.MODE_PRIVATE)
+        val made = targets.all.mapNotNull { (id, v) ->
+            (v as? String)?.takeIf { fqdn -> pods.any { it.fqdn.equals(fqdn, ignoreCase = true) } }?.let { id to it }
+        }.toMap()
+        val waiting = made + app.podsAwaitingBackup.value.entries.associate { (fqdn, w) -> w.archiveId to fqdn }
         val clientFor: suspend (String) -> ScreensClient? = { fqdn ->
             val pod = app.pods.value.firstOrNull { it.fqdn.equals(fqdn, ignoreCase = true) }
                 ?: PodInfo(podId = PodInfo.podId(fqdn), name = fqdn.substringBefore('.'), fqdn = fqdn, status = PodInfo.Status.PENDING)
@@ -369,7 +375,9 @@ internal fun ImportBackupRoute(
             waitingServers = waiting,
             targetFqdn = targetFqdn,
             clientFor = clientFor,
-            accountKek = { id -> Keystore.deriveServerArchiveKey(id, FSStrings.get(R.string.open_the_backup)) },
+            accountKeys = { Keystore.backupAccountKeys(FSStrings.get(R.string.open_the_backup)) },
+            authorizer = com.flagshipserver.app.core.restoreAuthorizer(commander),
+            rememberTarget = { id, fqdn -> targets.edit().apply { if (fqdn == null) remove(id) else putString(id, fqdn) }.apply() },
             onRestored = { fqdn -> app.clearAwaitingBackup(fqdn) },
         )
     }
@@ -396,7 +404,6 @@ internal fun ImportBackupRoute(
                 name = target.name,
                 bootUnlockMode = target.bootUnlockMode,
                 encryptDisk = target.diskEncryption != "none",
-                restore = target.restore,
             ),
             onDeliveredVisible = { serverDomain, serial, name, _ -> delivered(serverDomain, serial, name) },
             onDelivered = { serverDomain, serial, name, _ ->

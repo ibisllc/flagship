@@ -10,12 +10,12 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Data rescue and basic offline control (docs/data-sovereignty.md): the messages the owner's phone
  * and its box exchange on the local network with `.com` and the relay out of reach. Wire parity with
- * packages/protocol/src/rescue.ts; pinned by packages/protocol/test-vectors/rescue/ (vectors.json,
- * offline-control.json, pq-vectors.json).
+ * packages/protocol/src/rescue.ts; pinned by packages/protocol/test-vectors/rescue/vectors.json.
  *
  *   flagship/rescue-hello/v1|<serverDomain>|<clientNonce>|<boxNonce>|<certSha256>|<issuedAt>       (box STK)
- *   flagship/rescue-session/v1|<serverDomain>|<clientNonce>|<boxNonce>|<certSha256>|<issuedAt>     (owner)
- *   flagship/offline-control/v1|<serverDomain>|<sessionNonce>|<action>|<target>|<nonce>|<issuedAt> (owner)
+ *
+ * The phone's answer is an admin `server.rescue` command naming [Exchange.helloDigest], and each control is a
+ * `server.offline-control` command naming it too (pq-suites.md §29.5).
  *
  * The phone trusts the box by its PINNED key, never by DNS or a certificate authority: the hello
  * names the leaf certificate the connection presented, so a machine in the middle is caught before
@@ -23,8 +23,6 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Rescue {
     const val HELLO_TAG = "flagship/rescue-hello/v1"
-    const val SESSION_TAG = "flagship/rescue-session/v1"
-    const val CONTROL_TAG = "flagship/offline-control/v1"
     private const val DISCOVERY_TAG = "flagship/lan-discovery/v1"
     const val HELLO_TTL_MS = 2 * 60_000L
     private const val CLOCK_SKEW_MS = 2 * 60_000L
@@ -32,7 +30,6 @@ object Rescue {
     const val SERVICE_TYPE = "_flagship._tcp."
     private val HEX32 = Regex("^[0-9a-f]{32}$")
     private val HEX64 = Regex("^[0-9a-f]{64}$")
-    private val LABEL = Regex("^[a-z0-9][a-z0-9-]{0,62}$")
     private const val MAX_SAFE = 9_007_199_254_740_991L
 
     @Serializable
@@ -43,17 +40,16 @@ object Rescue {
         val certSha256: String,
         val issuedAt: Long,
     ) {
-        private fun canonical(tag: String): ByteArray {
+        fun helloCanonical(): ByteArray {
             require(serverDomain.isNotEmpty() && clean(serverDomain)) { "serverDomain" }
             require(HEX32.matches(clientNonce)) { "clientNonce" }
             require(HEX32.matches(boxNonce)) { "boxNonce" }
             require(HEX64.matches(certSha256)) { "certSha256" }
             require(issuedAt in 0..MAX_SAFE) { "issuedAt" }
-            return listOf(tag, serverDomain, clientNonce, boxNonce, certSha256, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
+            return listOf(HELLO_TAG, serverDomain, clientNonce, boxNonce, certSha256, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
         }
 
-        fun helloCanonical(): ByteArray = canonical(HELLO_TAG)
-        fun sessionCanonical(): ByteArray = canonical(SESSION_TAG)
+        fun helloDigest(): String = HexUtil.encode(java.security.MessageDigest.getInstance("SHA-256").digest(helloCanonical()))
     }
 
     fun clean(s: String): Boolean = s.none { it == '|' || it.code <= 0x1f || it.code == 0x7f }
@@ -104,12 +100,6 @@ object Rescue {
 
     fun newNonce(): String = HexUtil.encode(ByteArray(16).also { SecureRandom().nextBytes(it) })
 
-    /** `<creator>--<slug>` or a bare `<slug>`, each half a lowercase DNS label. */
-    fun isServiceId(id: String): Boolean {
-        val parts = id.split("--")
-        return parts.size <= 2 && parts.all { LABEL.matches(it) }
-    }
-
     enum class Action(val wire: String) {
         APP_START("app-start"), APP_STOP("app-stop"), APP_RESTART("app-restart"),
         SERVER_RESTART("server-restart"), SERVER_SHUTDOWN("server-shutdown");
@@ -118,32 +108,6 @@ object Rescue {
 
         companion object {
             fun of(wire: String): Action? = entries.firstOrNull { it.wire == wire }
-        }
-    }
-
-    /** One offline action, signed by the owner, bound to the rescue session it is sent on, spent once. */
-    @Serializable
-    data class ControlOrder(
-        val serverDomain: String,
-        val sessionNonce: String,
-        val action: String,
-        val target: String,
-        val nonce: String,
-        val issuedAt: Long,
-    ) {
-        fun canonical(): ByteArray {
-            require(serverDomain.isNotEmpty() && serverDomain == serverDomain.lowercase() && clean(serverDomain)) { "serverDomain" }
-            require(HEX32.matches(sessionNonce)) { "sessionNonce" }
-            val a = Action.of(action) ?: throw IllegalArgumentException("action")
-            if (a.isServerAction) require(target == serverDomain) { "target" } else require(isServiceId(target)) { "target" }
-            require(HEX32.matches(nonce)) { "nonce" }
-            require(issuedAt in 0..MAX_SAFE) { "issuedAt" }
-            return listOf(CONTROL_TAG, serverDomain, sessionNonce, action, target, nonce, issuedAt.toString()).joinToString("|").toByteArray(Charsets.UTF_8)
-        }
-
-        companion object {
-            fun of(serverDomain: String, sessionNonce: String, action: Action, target: String, issuedAt: Long) =
-                ControlOrder(serverDomain, sessionNonce, action.wire, target, newNonce(), issuedAt)
         }
     }
 }

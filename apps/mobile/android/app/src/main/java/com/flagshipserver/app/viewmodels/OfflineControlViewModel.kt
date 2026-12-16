@@ -9,10 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.flagshipserver.app.R
-import com.flagshipserver.app.api.PqSignatureWire
 import com.flagshipserver.app.api.ServerArchiveStartRequest
 import com.flagshipserver.app.api.ServerArchiveStatus
-import com.flagshipserver.app.api.ServerBackupSlot
 import com.flagshipserver.app.core.ArchiveDownloader
 import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.core.HexUtil
@@ -27,12 +25,13 @@ import com.flagshipserver.app.core.RescueTransportException
 import com.flagshipserver.app.core.ServerArchive
 import com.flagshipserver.app.core.ServerBackupFormat
 import com.flagshipserver.app.core.UserErrorText
-import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 /** What Offline control needs from the device: everything local, nothing from `.com`. */
@@ -41,16 +40,18 @@ class OfflineControlEnvironment(
     val servers: () -> List<Triple<String, String?, List<String>>>,
     val pinnedMldsa: (String) -> String?,
     val strict: (String) -> Boolean,
-    /** The sensitive-order key: (signer, PQ role, public key hex): the admin root where held, else the IRK. */
-    val orderKey: suspend (reason: String) -> Triple<Ed25519Sign, String, String>,
-    val pqSignature: (canonical: ByteArray, key: Ed25519Sign, role: String, pubHex: String) -> PqSignatureWire?,
-    val accountKek: suspend (archiveId: String) -> ByteArray,
-    val passcodeSlot: suspend (archiveId: String, contentKey: ByteArray, passcode: String) -> ServerBackupSlot,
+    /** Signs an admin command for a server (`server.rescue`, `server.offline-control`) with this phone's credential. */
+    val command: suspend (op: String, serverDomain: String, payload: JsonObject, reason: String) -> JsonObject,
     val connector: RescueConnector,
     val discovery: () -> RescueDiscovery,
     val book: RescueServerBook,
     val downloadDir: () -> File,
     val now: () -> Long = System::currentTimeMillis,
+)
+
+/** A command payload with a fresh opId: each press is its own operation. */
+private fun commandPayload(vararg fields: Pair<String, String>) = JsonObject(
+    fields.associate { it.first to JsonPrimitive(it.second) } + ("opId" to JsonPrimitive(com.flagshipserver.app.core.pq.CommandV1.opId(System.currentTimeMillis()))),
 )
 
 class OfflineControlViewModel(
@@ -105,6 +106,8 @@ class OfflineControlViewModel(
     var manualAddress by mutableStateOf("")
 
     private var connection: RescueConnection? = null
+    /** The hello this session answered: every control command names it. */
+    private var helloDigest: String? = null
     private var discovery: RescueDiscovery? = null
     private var archive: ServerArchiveStatus? = null
 
@@ -189,11 +192,13 @@ class OfflineControlViewModel(
         Rescue.checkHelloPq(reply.hello, reply.pqSuite, reply.pqSignatureHex, stkHex, env.pinnedMldsa(domain), env.strict(domain))?.let { throw RefusedHere(pqRefusal(it)) }
         // From here on, only a connection that presents this very certificate is accepted.
         conn.pin(reply.seenCertSha256)
-        val order = reply.hello.copy(issuedAt = env.now())
-        val canonical = order.sessionCanonical()
-        val (key, role, pub) = env.orderKey(FSStrings.get(R.string.offline_reason_connect, domain))
-        val sig = HexUtil.encode(key.sign(canonical))
-        conn.openSession(order, sig, env.pqSignature(canonical, key, role, pub))
+        val exchange = reply.hello.copy(issuedAt = env.now())
+        val command = env.command(
+            "server.rescue", domain,
+            commandPayload("helloDigest" to exchange.helloDigest()), FSStrings.get(R.string.offline_reason_connect, domain),
+        )
+        conn.openSession(command, exchange)
+        helloDigest = exchange.helloDigest()
         val s = conn.server()
         connection = conn
         _snapshot.value = s
@@ -231,17 +236,15 @@ class OfflineControlViewModel(
     suspend fun perform(action: Rescue.Action, serviceId: String? = null) {
         val conn = connection ?: return
         val domain = serverDomain ?: return
-        val sessionNonce = _snapshot.value?.sessionNonce ?: return
+        val digest = helloDigest ?: return
         actionError = null
         notice = null
         val target = if (action.isServerAction) domain else serviceId.orEmpty()
         val name = _snapshot.value?.apps?.firstOrNull { it.serviceId == target }?.name ?: target
         busy = "$target|${action.wire}"
         try {
-            val order = Rescue.ControlOrder.of(domain, sessionNonce, action, target, env.now())
-            val canonical = order.canonical()
-            val (key, role, pub) = env.orderKey(reason(action, name, domain))
-            conn.control(order, HexUtil.encode(key.sign(canonical)), env.pqSignature(canonical, key, role, pub))
+            val payload = commandPayload("helloDigest" to digest, "action" to action.wire, "target" to target)
+            conn.control(env.command("server.offline-control", domain, payload, reason(action, name, domain)))
             notice = done(action, name)
             if (action.isServerAction) {
                 // The server goes down a moment after it answers: this session ends with it.
@@ -288,12 +291,8 @@ class OfflineControlViewModel(
         val conn = connection
         if (!canStartBackup || passcode == null || conn == null) return
         _backup.value = Backup.Building(FSStrings.get(R.string.protecting_the_backup_with_its_passcode), 0.0)
-        val contentKey = ServerBackupFormat.randomBytes(32)
         try {
-            val id = ServerArchive.newArchiveId()
-            val account = ServerBackupFormat.wrapAccountSlot(id, contentKey, env.accountKek(id), ServerBackupFormat.randomBytes(12))
-            val pass = env.passcodeSlot(id, contentKey, passcode)
-            conn.archiveStart(ServerArchiveStartRequest(id, HexUtil.encode(contentKey), listOf(pass, account)))
+            conn.archiveStart(ServerArchiveStartRequest(ServerArchive.newArchiveId(), passcode))
             while (true) {
                 val s = conn.archiveStatus() ?: throw IllegalStateException(FSStrings.get(R.string.the_backup_disappeared_from_the_server))
                 if (s.state == "failed") throw IllegalStateException(FSStrings.get(R.string.the_backup_failed_2, s.reason ?: "the backup couldn't be made"))
@@ -312,8 +311,6 @@ class OfflineControlViewModel(
         } catch (t: Throwable) {
             _backup.value = Backup.Failed(message(t))
             return
-        } finally {
-            contentKey.fill(0)
         }
         download()
     }
@@ -401,7 +398,11 @@ class OfflineControlViewModel(
 }
 
 /** The device's own keys, pins and network. */
-fun offlineControlEnvironment(context: android.content.Context, username: String): OfflineControlEnvironment {
+fun offlineControlEnvironment(
+    context: android.content.Context,
+    username: String,
+    commander: com.flagshipserver.app.core.BoxCommanding,
+): OfflineControlEnvironment {
     val user = username.lowercase()
     val app = context.applicationContext
     com.flagshipserver.app.core.Variant.rescueEnvironment(app, user)?.let { return it }
@@ -414,19 +415,8 @@ fun offlineControlEnvironment(context: android.content.Context, username: String
         },
         pinnedMldsa = { com.flagshipserver.app.core.ServerKeyPins.shared.record(it)?.mldsa },
         strict = { com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, it) },
-        orderKey = { reason ->
-            val ks = com.flagshipserver.app.keystore.Keystore
-            if (ks.hasAdminRoot()) Triple(ks.adminRootKey(reason), "admin-root", ks.adminRootPubHex().orEmpty())
-            else Triple(ks.deriveIRK(reason), "account-irk", ks.irkPubHex())
-        },
-        pqSignature = { canonical, key, role, pub ->
-            com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(user, role, canonical, key, pub)
-        },
-        accountKek = { id ->
-            com.flagshipserver.app.keystore.Keystore.deriveServerArchiveKey(id, FSStrings.get(R.string.offline_protect_backup))
-        },
-        passcodeSlot = { id, key, passcode ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ServerBackupFormat.passcodeSlot(id, key, passcode) }
+        command = { op, domain, payload, reason ->
+            commander.sign(com.flagshipserver.app.core.BoxCommandRequest(op = op, serverDomain = domain, payload = payload, reason = reason))
         },
         connector = com.flagshipserver.app.core.LiveRescueConnector,
         discovery = { com.flagshipserver.app.core.NsdRescueDiscovery(app) },

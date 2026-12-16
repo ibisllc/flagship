@@ -20,9 +20,11 @@ import com.flagshipserver.app.api.MockScreensClient
 import com.flagshipserver.app.api.PeerRootArchive
 import com.flagshipserver.app.api.PeerRootSummary
 
-import com.flagshipserver.app.core.ServerBackupFormat
+import com.flagshipserver.app.core.pq.AccountBackupRecipient
+import com.flagshipserver.app.core.pq.PqHex
+import com.flagshipserver.app.core.pq.PqHybrid
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import com.flagshipserver.app.keystore.Keystore
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,12 +54,15 @@ class GymPeerBackupTest : GymBase() {
         val body = """{"createdAt":1792000000000,"server":{"name":"home","domain":"$lost","bootUnlockMode":"auto","diskEncryption":"luks"},""" +
             """"apps":[{"serviceId":"smoketest--wiki","name":"Wiki"}],"left":[],"includes":[],"excludes":[],""" +
             """"data":{"fileName":"home.flagship-data","bytes":$bytes,"sha256":"$sha","frameBytes":1048576}}"""
-        val kek = runBlocking { Keystore.deriveServerArchiveKey(archiveId) }
-        val slot = ServerBackupFormat.wrapAccountSlot(archiveId, key, kek, ByteArray(12))
-        val file = ServerBackupFormat.sealFile(archiveId, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })
+        // Its account wrap is to this phone's account key, as the box would have made it.
+        val ids = ServerBackupV3.Ids("11".repeat(16), "0b".repeat(32), archiveId)
+        val pub = PqHybrid.hybridSealKeygen(AccountBackupRecipient.deriveSeed(Keystore.currentUmkSeed())).publicKey
+        val keyId = PqHex.encode(PqHybrid.pqKeyId(PqHybrid.SUITE_HYBRID_SEAL_V1, pub))
+        val slot = ServerBackupV3.sealWrap(ids, "account", keyId, pub, key, 1_792_000_000_000)
+        val file = ServerBackupV3.seal(ids, key, listOf(slot), body.toByteArray(), ByteArray(12) { 1 })
         return PeerRootSummary(
             serverId = lost,
-            archive = PeerRootArchive(archiveId, 1_792_000_000_000, bytes, sha, ServerBackupFormat.serialize(file)),
+            archive = PeerRootArchive(archiveId, 1_792_000_000_000, bytes, sha, ServerBackupV3.serialize(file)),
             holders = 3,
             needed = 2,
             keepUntil = System.currentTimeMillis() + 40L * 24 * 3_600_000,

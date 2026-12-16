@@ -99,21 +99,4 @@ class AddServerVectorsTest {
             }
         }
     }
-
-    @Test fun theRestoreOrderVerifiesOnlyUnderTheAdminRoot() {
-        val r = root.o("restore")
-        val o = r.o("order")
-        val order = ServerBackupFormat.RestoreOrder(
-            serverDomain = o.s("serverDomain"),
-            archiveId = o.s("archiveId"),
-            bytes = o["bytes"]!!.jsonPrimitive.long,
-            sha256 = o.s("sha256"),
-            issuedAt = o["issuedAt"]!!.jsonPrimitive.long,
-        )
-        assertEquals(r.s("canonical"), String(order.canonicalBytes()))
-        assertTrue(verifies("adminRootPubHex", r.s("adminSignatureHex"), order.canonicalBytes()))
-        for (x in r["reject"]!!.jsonArray) {
-            assertFalse(x.jsonObject.s("why"), verifies("adminRootPubHex", x.jsonObject.s("signatureHex"), order.canonicalBytes()))
-        }
-    }
 }

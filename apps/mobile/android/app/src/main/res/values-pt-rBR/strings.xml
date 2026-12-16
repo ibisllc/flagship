@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">Você pode mudar isso a qualquer momento na seção Backups do servidor.</string>
     <string name="no_backups_yet">Ainda não há backups.</string>
     <string name="scheduled_backups_are_off">Os backups agendados estão desativados.</string>
-    <string name="approve_backups_for_this_server">Aprovar backups para este servidor</string>
     <string name="only_on_wi_fi_while_charging">Somente por Wi-Fi e durante o carregamento.</string>
     <string name="delete_this_backup_from_the_server">Excluir este backup do servidor?</string>
     <string name="each_backup_is_one_flagship_file">Cada backup é um arquivo .flagship. Importar um backup no Início o restaura. Ele abre nos seus próprios dispositivos sem código de acesso.</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">expira em %1$s s</string>
     <string name="hold_to_confirm">Mantenha pressionado para confirmar…</string>
     <string name="hold_to_approve">Mantenha pressionado para aprovar</string>
-    <string name="this_server_couldnt_be_prepared_to">Não foi possível preparar este servidor para receber o backup. Tente de novo.</string>
     <string name="mint_start">gerar início</string>
     <string name="name_your_server">Dê um nome ao seu servidor</string>
     <string name="boot_unlock">Desbloqueio na inicialização</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">O backup só abre com o código dele ou nos seus próprios dispositivos, mas qualquer pessoa nesse navegador pode salvar os arquivos.</string>
     <string name="approved_the_downloads_start_in_that">Aprovado. Os downloads começam nesse navegador.</string>
     <string name="dont_approve">Não aprovar</string>
-    <string name="approve_backups_for">Aprovar backups de %1$s</string>
     <string name="choose">Escolher</string>
     <string name="download">Baixar</string>
     <string name="save_3">Salvar…</string>

@@ -126,7 +126,6 @@
     <string name="you_can_change_this_any_time">You can change this any time in the server\'s Backups section.</string>
     <string name="no_backups_yet">No backups yet.</string>
     <string name="scheduled_backups_are_off">Scheduled backups are off.</string>
-    <string name="approve_backups_for_this_server">Approve backups for this server</string>
     <string name="only_on_wi_fi_while_charging">Only on Wi-Fi while charging.</string>
     <string name="delete_this_backup_from_the_server">Delete this backup from the server?</string>
     <string name="each_backup_is_one_flagship_file">Each backup is one .flagship file. Import a backup on Home restores it. It opens on your own devices without a passcode.</string>
@@ -994,7 +993,6 @@
     <string name="expires_in_s">expires in %1$ss</string>
     <string name="hold_to_confirm">Hold to confirm…</string>
     <string name="hold_to_approve">Hold to approve</string>
-    <string name="this_server_couldnt_be_prepared_to">This server couldn\'t be prepared to receive the backup. Try again.</string>
     <string name="mint_start">mint start</string>
     <string name="name_your_server">Name your server</string>
     <string name="boot_unlock">Boot unlock</string>
@@ -1424,7 +1422,6 @@
     <string name="the_backup_opens_only_with_its">The backup opens only with its passcode or on your own devices, but anyone at that browser can save the files.</string>
     <string name="approved_the_downloads_start_in_that">Approved. The downloads start in that browser.</string>
     <string name="dont_approve">Don\'t approve</string>
-    <string name="approve_backups_for">Approve backups for %1$s</string>
     <string name="choose">Choose</string>
     <string name="download">Download</string>
     <string name="save_3">Save…</string>

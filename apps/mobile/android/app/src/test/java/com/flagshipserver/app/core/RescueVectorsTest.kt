@@ -1,5 +1,5 @@
-// Runs packages/protocol/test-vectors/rescue/ (vectors.json, offline-control.json): the hello and
-// session bytes, the phone's hello check, the discovery id and the offline-control orders.
+// Runs packages/protocol/test-vectors/rescue/vectors.json: the hello bytes and digest, the
+// phone's hello check and the discovery id.
 
 package com.flagshipserver.app.core
 
@@ -45,6 +45,7 @@ class RescueVectorsTest {
             assertEquals(c.s("helloCanonical"), String(hello, Charsets.UTF_8))
             val stk = hex(c.s("stkPub"))
             assertTrue(Rescue.verifyEd25519(stk, hex(c.s("helloSignature")), hello))
+            assertEquals(c.s("helloDigest"), x.helloDigest())
             assertEquals(c.s("discoveryId"), Rescue.discoveryId(stk, x.serverDomain))
             assertEquals(c.s("discoveryId"), Rescue.discoveryId(stk, x.serverDomain.uppercase()))
             val seen = c.s("certSha256")
@@ -61,29 +62,17 @@ class RescueVectorsTest {
     }
 
     @Test
-    fun offlineControlOrders() {
-        val v = load("offline-control.json")
-        fun order(o: JsonObject) = Rescue.ControlOrder(o.s("serverDomain"), o.s("sessionNonce"), o.s("action"), o.s("target"), o.s("nonce"), o["issuedAt"]!!.jsonPrimitive.long)
-        for (el in v["cases"]!!.jsonArray) {
-            val c = el.jsonObject
-            val o = order(c["order"]!!.jsonObject)
-            val bytes = o.canonical()
-            assertEquals(c.s("name"), c.s("canonical"), String(bytes, Charsets.UTF_8))
-            assertTrue(c.s("name"), Rescue.verifyEd25519(hex(v.s("irkPub")), hex(c.s("signature")), bytes))
-            assertFalse(Rescue.verifyEd25519(hex(v.s("irkPub")), hex(c.s("signature")), o.copy(issuedAt = o.issuedAt + 1).canonical()))
-        }
-        for (el in v["refused"]!!.jsonArray) {
-            val c = el.jsonObject
-            assertThrows(c.s("name"), IllegalArgumentException::class.java) { order(c["order"]!!.jsonObject).canonical() }
-        }
+    fun theHellosPostQuantumHalfIsNeededOnlyWhenStrict() {
+        val x = exchange(load("vectors.json")["cases"]!!.jsonArray.first().jsonObject)
+        val stk = "11".repeat(32)
+        assertNull(Rescue.checkHelloPq(x, null, null, stk, null, strict = false))
+        assertEquals("strict-requires-hybrid", Rescue.checkHelloPq(x, null, null, stk, null, strict = true))
+        assertEquals("strict-requires-binding", Rescue.checkHelloPq(x, "hybrid-ed25519-mldsa65/v1", "00", stk, null, strict = true))
+        assertEquals("bad-signature", Rescue.checkHelloPq(x, "hybrid-ed25519-mldsa65/v1", "00", stk, "22".repeat(1952), strict = true))
     }
 
     @Test
     fun orderHelpers() {
-        assertTrue(Rescue.isServiceId("alice--notes"))
-        assertTrue(Rescue.isServiceId("notes"))
-        assertFalse(Rescue.isServiceId("a--b--c"))
-        assertFalse(Rescue.isServiceId("Notes"))
         assertEquals(32, Rescue.newNonce().length)
         assertTrue(Rescue.Action.SERVER_RESTART.isServerAction)
         assertFalse(Rescue.Action.APP_STOP.isServerAction)

@@ -117,11 +117,4 @@ class BackupsTextTest {
         assertEquals(2, BackupsText.defaultReserveGb(3 * gb))
         assertEquals(7, BackupsText.defaultReserveGb(31 * gb))
     }
-
-    @Test fun onlyAnAdminDepositsAndOnlyWhenTheBoxAsks() {
-        assertTrue(BackupsText.shouldDeposit(true, SavedBackupsView(keysWanted = 800)))
-        assertFalse(BackupsText.shouldDeposit(true, SavedBackupsView(keysWanted = 0, keysLeft = 300)))
-        assertFalse(BackupsText.shouldDeposit(false, SavedBackupsView(keysWanted = 800)))
-        assertFalse(BackupsText.shouldDeposit(true, null))
-    }
 }

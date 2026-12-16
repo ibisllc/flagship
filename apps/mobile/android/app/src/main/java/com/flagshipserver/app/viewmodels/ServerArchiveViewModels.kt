@@ -15,7 +15,6 @@ import com.flagshipserver.app.api.ServerArchiveStartRequest
 import com.flagshipserver.app.api.ServerArchiveStatus
 import com.flagshipserver.app.api.PeerRootRequest
 import com.flagshipserver.app.api.PeerRootSummary
-import com.flagshipserver.app.api.ServerBackupSlot
 import com.flagshipserver.app.api.ServerRestoreApp
 import com.flagshipserver.app.api.ServerRestoreCommitRequest
 import com.flagshipserver.app.api.ServerRestoreStartRequest
@@ -27,6 +26,9 @@ import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.PeerBackup
 import com.flagshipserver.app.core.ServerArchive
 import com.flagshipserver.app.core.ServerBackupFormat
+import com.flagshipserver.app.core.BoxCommandRefusal
+import com.flagshipserver.app.core.RestoreAuthorizer
+import com.flagshipserver.app.core.pq.ServerBackupV3
 import com.flagshipserver.app.core.ServerLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,20 +56,14 @@ private fun message(t: Throwable, fallback: String): String = when {
     else -> t.userFacing()
 }
 
-/** The server page: the user sets the backup's passcode, this device makes the
- *  content key and its two key slots, the box seals the backup, and this device
- *  downloads its one `.flagship` file for the user to save wherever they like. */
+/** The server page: the user sets the backup's passcode, the box makes and seals
+ *  the backup, and this device downloads its one `.flagship` file for the user to
+ *  save wherever they like. */
 class ServerBackupViewModel(
     val serverFqdn: String,
     private val client: ScreensClient,
-    /** This account's key for a backup (the account slot's KEK; biometric-gated). */
-    private val accountKek: suspend (archiveId: String) -> ByteArray,
     /** Where parts land while downloading (resumes from here) and the files end up. */
     private val downloadDir: () -> File,
-    /** The passcode slot for (archiveId, contentKey, passcode): Argon2id, off the main thread. */
-    private val passcodeSlot: suspend (String, ByteArray, String) -> ServerBackupSlot = { id, key, passcode ->
-        withContext(Dispatchers.Default) { ServerBackupFormat.passcodeSlot(id, key, passcode) }
-    },
     /** The suggested passcode (five groups of four). */
     val suggestedPasscode: String = ServerBackupFormat.generatePasscode(),
     private val pollMs: Long = 1_500,
@@ -140,20 +136,14 @@ class ServerBackupViewModel(
         val passcode = chosenPasscode
         if (!canStart || passcode == null) return
         _phase.value = Phase.Building(FSStrings.get(R.string.protecting_the_backup_with_its_passcode), 0.0)
-        val contentKey = ServerBackupFormat.randomBytes(32)
         try {
-            val id = ServerArchive.newArchiveId()
-            val account = ServerBackupFormat.wrapAccountSlot(id, contentKey, accountKek(id), ServerBackupFormat.randomBytes(12))
-            val pass = passcodeSlot(id, contentKey, passcode)
-            client.serverArchiveStart(ServerArchiveStartRequest(id, HexUtil.encode(contentKey), listOf(pass, account)))
+            client.serverArchiveStart(ServerArchiveStartRequest(ServerArchive.newArchiveId(), passcode))
         } catch (e: CancellationException) {
             _phase.value = Phase.Passcode
             throw e
         } catch (t: Throwable) {
             _phase.value = Phase.Failed(message(t, FSStrings.get(R.string.the_backup_failed)))
             return
-        } finally {
-            contentKey.fill(0)
         }
         follow()
     }
@@ -355,8 +345,12 @@ class ImportBackupViewModel(
     targetFqdn: String? = null,
     /** A screens client for a server, or null while this device has no session there. */
     private val clientFor: suspend (fqdn: String) -> ScreensClient?,
-    private val accountKek: suspend (archiveId: String) -> ByteArray,
-    private val openWithPasscode: suspend (ServerBackupFormat.File, String) -> ServerBackupFormat.Opened = { file, passcode ->
+    private val accountKeys: suspend () -> ServerBackupFormat.AccountKeys,
+    /** Sends the new server the `server.restore` command for the backup. */
+    private val authorizer: RestoreAuthorizer,
+    /** Keeps which server is being made for which backup (archive id → fqdn; null once it is in). */
+    private val rememberTarget: (archiveId: String, fqdn: String?) -> Unit = { _, _ -> },
+    private val openWithPasscode: suspend (ServerBackupV3.BackupFile, String) -> ServerBackupFormat.Opened = { file, passcode ->
         withContext(Dispatchers.Default) { ServerBackupFormat.openWithPasscode(file, passcode) }
     },
     /** The server's backup is in (Home stops showing it waiting). */
@@ -399,11 +393,7 @@ class ImportBackupViewModel(
         val name: String,
         val bootUnlockMode: String,
         val diskEncryption: String,
-        val restore: RestoreTarget,
     )
-
-    /** The backup a new server is made to wait for (its restore order names it). */
-    data class RestoreTarget(val archiveId: String, val bytes: Long, val sha256: String)
 
     private val _phase = MutableStateFlow<Phase>(if (peers != null) Phase.PickLost else Phase.Pick)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
@@ -433,7 +423,7 @@ class ImportBackupViewModel(
     val targetFqdn: String? = targetFqdn?.lowercase()
 
     private val takenNames: Set<String> = takenNames.map { it.lowercase() }.toSet()
-    private var file: ServerBackupFormat.File? = null
+    private var file: ServerBackupV3.BackupFile? = null
     private var picked: PickedFile? = null
     /** The data part of [picked]. */
     private var dataPicked: PickedFile? = null
@@ -497,7 +487,7 @@ class ImportBackupViewModel(
             val id = PeerBackup.normalizeServerId(lost)
             val root = source.describe(id)
             val f = ServerBackupFormat.parse(root.archive.backupFile.toByteArray(Charsets.UTF_8))
-            val o = ServerBackupFormat.openWithAccountKey(f, accountKek(f.archiveId))
+            val o = ServerBackupFormat.openWithAccountKeys(f, accountKeys())
                 ?: throw PeerBackup.PeerBackupException(FSStrings.get(R.string.this_backup_cant_be_opened_with))
             val a = root.archive
             if (f.archiveId != a.archiveId || o.body.data.bytes != a.bytes || o.body.data.sha256 != a.sha256) {
@@ -554,7 +544,7 @@ class ImportBackupViewModel(
         }
         if (opened == null) {
             _phase.value = Phase.Opening
-            when (val r = ServerBackupFormat.openWithAccountSlot(f, { accountKek(f.archiveId) })) {
+            when (val r = ServerBackupFormat.openWithAccountSlot(f, accountKeys)) {
                 is ServerBackupFormat.AccountOpen.Opened -> opened = r.opened
                 else -> {
                     passcodeReason = r
@@ -669,7 +659,6 @@ class ImportBackupViewModel(
             name = ServerLabel.normalized(name),
             bootUnlockMode = o.body.server.bootUnlockMode,
             diskEncryption = o.body.server.diskEncryption,
-            restore = RestoreTarget(o.file.archiveId, o.body.data.bytes, o.body.data.sha256),
         )
         _phase.value = Phase.Creating
     }
@@ -692,6 +681,7 @@ class ImportBackupViewModel(
         if (sendingTo == target && sendJob?.isActive == true) return
         sendJob?.cancel()
         sendingTo = target
+        opened?.let { rememberTarget(it.file.archiveId, target) }
         synchronized(lock) {
             if (_phase.value != Phase.Creating) _phase.value = Phase.Waiting(target)
         }
@@ -740,22 +730,23 @@ class ImportBackupViewModel(
         val data = dataPicked
         if (lostServer == null && data == null) return
         try {
-            // Wait for the server to come online, pair with this device, and say
-            // it waits for this backup.
+            // Wait for the server to come online and join, tell it (server.restore)
+            // to wait for this backup, then send it the data and the key.
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val c = attempt { clientFor(fqdn) }
                 val st = c?.let { attempt { it.serverRestoreStatus() } }
                 if (c != null && st != null) {
                     val waiting = st.waiting
-                    if (waiting?.archiveId == o.file.archiveId) {
-                        if (st.restore?.state == "checking" || st.restore?.state == "restoring") break
+                    if (waiting != null && waiting.archiveId != o.file.archiveId) throw ImportException(ImportException.Kind.OTHER_BACKUP)
+                    if (waiting == null && st.restore?.state == "done") break
+                    if (st.restore?.state == "checking" || st.restore?.state == "restoring") break
+                    val envelope = authorize(fqdn, o)
+                    if (envelope != null) {
                         if (lostServer != null) pullFromPeers(c, fqdn, lostServer) else upload(c, fqdn, data!!, o)
-                        c.serverRestoreCommit(ServerRestoreCommitRequest(HexUtil.encode(o.contentKey)))
+                        commit(c, fqdn, o, envelope)
                         break
                     }
-                    if (waiting == null && st.restore?.state == "done") break
-                    if (waiting != null && waiting.archiveId != o.file.archiveId) throw ImportException(ImportException.Kind.OTHER_BACKUP)
                 }
                 setPhase(Phase.Waiting(fqdn))
                 delay(pollMs)
@@ -767,6 +758,7 @@ class ImportBackupViewModel(
                 val r = c.serverRestoreStatus().restore ?: throw ImportException(ImportException.Kind.VANISHED)
                 if (r.state == "failed") throw ImportException(ImportException.Kind.FAILED, r.reason ?: "unknown reason")
                 if (r.state == "done") {
+                    rememberTarget(o.file.archiveId, null)
                     onRestored(fqdn)
                     setPhase(Phase.Done(fqdn, r.apps))
                     return
@@ -778,6 +770,28 @@ class ImportBackupViewModel(
             throw e
         } catch (t: Throwable) {
             setPhase(Phase.Failed(importMessage(t), keepsWaiting = true))
+        }
+    }
+
+    /** The command for this server; null while it can't take one yet (not joined, or not reachable). */
+    private suspend fun authorize(fqdn: String, o: ServerBackupFormat.Opened): String? = try {
+        authorizer.authorize(fqdn, o, RestoreAuthorizer.NEW_SERVER)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: BoxCommandRefusal) {
+        if (e.code != "not-in-account" && !e.isStale) throw ImportException(ImportException.Kind.FAILED, e.sentence.trimEnd('.', ' '))
+        null
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    /** A box that restarted has forgotten the authorization (not the wait): send the command once more. */
+    private suspend fun commit(c: ScreensClient, fqdn: String, o: ServerBackupFormat.Opened, envelope: String) {
+        try {
+            c.serverRestoreCommit(ServerRestoreCommitRequest(envelope))
+        } catch (e: ScreensError.Http) {
+            if (e.status != 403 || "restore-not-authorized" !in e.body) throw e
+            c.serverRestoreCommit(ServerRestoreCommitRequest(authorizer.authorize(fqdn, o, RestoreAuthorizer.NEW_SERVER)))
         }
     }
 

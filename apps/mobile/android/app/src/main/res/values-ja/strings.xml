@@ -124,7 +124,6 @@
     <string name="you_can_change_this_any_time">これはいつでも、サーバーの「バックアップ」セクションで変更できます。</string>
     <string name="no_backups_yet">バックアップはまだありません。</string>
     <string name="scheduled_backups_are_off">スケジュールされたバックアップはオフです。</string>
-    <string name="approve_backups_for_this_server">このサーバーのバックアップを承認</string>
     <string name="only_on_wi_fi_while_charging">Wi-Fi 接続中かつ充電中のみ。</string>
     <string name="delete_this_backup_from_the_server">このバックアップをサーバーから削除しますか？</string>
     <string name="each_backup_is_one_flagship_file">各バックアップは 1 つの .flagship ファイルです。ホームで「バックアップを読み込む」を使うと復元できます。ご自身のデバイスなら、パスコードなしで開けます。</string>
@@ -991,7 +990,6 @@
     <string name="expires_in_s">あと %1$s 秒で期限切れ</string>
     <string name="hold_to_confirm">長押しで確定…</string>
     <string name="hold_to_approve">長押しで承認</string>
-    <string name="this_server_couldnt_be_prepared_to">このサーバーをバックアップを受け取れる状態にできませんでした。もう一度お試しください。</string>
     <string name="mint_start">開始を生成</string>
     <string name="name_your_server">サーバーに名前を付ける</string>
     <string name="boot_unlock">起動時のロック解除</string>
@@ -1421,7 +1419,6 @@
     <string name="the_backup_opens_only_with_its">バックアップはパスコードか、ご自身のデバイスでのみ開けますが、そのブラウザーを操作できる人は誰でもファイルを保存できます。</string>
     <string name="approved_the_downloads_start_in_that">承認しました。そのブラウザーでダウンロードが始まります。</string>
     <string name="dont_approve">承認しない</string>
-    <string name="approve_backups_for">%1$s のバックアップを承認</string>
     <string name="choose">選択</string>
     <string name="download">ダウンロード</string>
     <string name="save_3">保存…</string>

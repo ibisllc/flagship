@@ -719,21 +719,17 @@ object Keystore {
         return ServerKeys.deriveHouseholdKey(loadOrCreateUmkSeed())
     }
 
-    /** The key that seals one server archive (`ServerArchive.deriveKey`):
-     *  server-id independent, so any device of the account can back up a server
-     *  or import a backup onto a server with a different name. Biometric-gated. */
-    suspend fun deriveServerArchiveKey(archiveId: String, reason: String = FSStrings.get(R.string.authorize_flagship)): ByteArray {
+    /** What this device can open a server backup with (docs/server-backup-and-clone.md): the account key and
+     *  the retired ones, and this phone's own credential for backups it was granted. Biometric-gated. */
+    suspend fun backupAccountKeys(reason: String = FSStrings.get(R.string.authorize_flagship)): com.flagshipserver.app.core.ServerBackupFormat.AccountKeys {
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
-        return com.flagshipserver.app.core.ServerArchive.deriveKey(loadOrCreateUmkSeed(), archiveId)
-            ?: throw IllegalStateException("server archive key")
-    }
-
-    /** [count] fresh archive ids with their account-slot keys, for a box's
-     *  scheduled backups (docs/server-backup-and-clone.md, "Scheduled backups").
-     *  Biometric-gated (the same session as the deposit's signature). */
-    suspend fun mintServerArchiveKeys(count: Int, reason: String = FSStrings.get(R.string.authorize_flagship)): List<com.flagshipserver.app.core.ArchiveKey> {
-        openSession(FSStrings.get(R.string.authorize_flagship), reason)
-        return com.flagshipserver.app.core.ArchiveKeys.mint(loadOrCreateUmkSeed(), count)
+        val retired = runCatching { retiredUmkEpochs().mapNotNull { retiredUmkSeed(it) } }.getOrDefault(emptyList())
+        val store = PhoneCredentialStore.shared
+        val chain = store.chain()
+        val kem = chain?.let { runCatching { store.kemBackupSeed(reason) }.getOrNull() }
+        return com.flagshipserver.app.core.ServerBackupFormat.AccountKeys(
+            umks = listOf(currentUmkSeed()) + retired, credId = chain?.credId, kemBackupSeed = kem, accountId = chain?.accountId,
+        )
     }
 
     /** True when signing a sensitive order now would show the biometric prompt
@@ -1269,15 +1265,6 @@ object Keystore {
 
     /** The UMK this account used in [epoch] (for backups made then); throws while the session is locked. */
     fun retiredUmkSeed(epoch: Long): ByteArray? = readSeed(retiredSlot(epoch))
-
-    /**
-     * The account-slot keys ([com.flagshipserver.app.core.ServerArchive.deriveKey]) of every retired UMK, newest
-     * first, for a backup made before a change of account key. Empty while the session is locked (the caller just
-     * opened it to derive the current key).
-     */
-    fun retiredServerArchiveKeys(archiveId: String): List<ByteArray> = runCatching {
-        retiredUmkEpochs().mapNotNull { e -> retiredUmkSeed(e)?.let { com.flagshipserver.app.core.ServerArchive.deriveKey(it, archiveId) } }
-    }.getOrDefault(emptyList())
 
     // ---- ACME account key (#28, per-user-cert) -------------------------
     //

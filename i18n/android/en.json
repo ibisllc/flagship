@@ -521,10 +521,6 @@
     "en": "Scheduled backups are off.",
     "ctx": "core/BackupsText.kt:61 (prose)"
   },
-  "approve_backups_for_this_server": {
-    "en": "Approve backups for this server",
-    "ctx": "core/BackupsText.kt:62 (prose)"
-  },
   "only_on_wi_fi_while_charging": {
     "en": "Only on Wi-Fi while charging.",
     "ctx": "core/BackupsText.kt:64 (prose)"
@@ -4131,10 +4127,6 @@
     "en": "Hold to approve",
     "ctx": "ui/screens/CompanionRequestsScreen.kt:279 (prose)"
   },
-  "this_server_couldnt_be_prepared_to": {
-    "en": "This server couldn't be prepared to receive the backup. Try again.",
-    "ctx": "ui/screens/CreateServerScreen.kt:138 (prose)"
-  },
   "mint_start": {
     "en": "mint start",
     "ctx": "ui/screens/CreateServerScreen.kt:258 (fragment)"
@@ -5916,11 +5908,6 @@
   "dont_approve": {
     "en": "Don't approve",
     "ctx": "ui/screens/ServerArchiveScreens.kt:701 (arg of Text)"
-  },
-  "approve_backups_for": {
-    "en": "Approve backups for %1$s",
-    "ctx": "ui/screens/ServerBackupsSection.kt:76 (prose)",
-    "args": 1
   },
   "choose": {
     "en": "Choose",
