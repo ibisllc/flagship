@@ -12,18 +12,19 @@ object RecipeAuthPin {
     const val TAG = "flagship/recipe-auth-pin/v1"
 
     /** The signed members: everything but `sig`. [joinKeyId] names the reserved slot the head holds. */
-    fun body(accountId: String, genesisHash: String, headVersion: Long, headHash: String, serverDomain: String, serial: String, joinKeyId: String, issuedAt: Long) =
-        JsonObject(mapOf(
+    fun body(accountId: String, genesisHash: String, headVersion: Long, headHash: String, serverDomain: String, serial: String, joinKeyId: String, issuedAt: Long, blobDigest: String? = null) =
+        JsonObject(listOfNotNull(
             "v" to JsonPrimitive(1), "accountId" to JsonPrimitive(accountId), "genesisHash" to JsonPrimitive(genesisHash),
             "headVersion" to JsonPrimitive(headVersion), "headHash" to JsonPrimitive(headHash),
             "serverDomain" to JsonPrimitive(serverDomain), "serial" to JsonPrimitive(serial),
             "joinKeyId" to JsonPrimitive(joinKeyId), "issuedAt" to JsonPrimitive(issuedAt),
-        ))
+            blobDigest?.let { "blobDigest" to JsonPrimitive(it) },
+        ).toMap())
 
     /** Pins the head [session] verified, for the order [serial] creating [serverDomain]. Only an admin credential signs. */
-    fun make(session: CredentialSession, signer: CredentialSigner, serverDomain: String, serial: String, joinKeyId: String, issuedAt: Long = System.currentTimeMillis()): JsonObject {
+    fun make(session: CredentialSession, signer: CredentialSigner, serverDomain: String, serial: String, joinKeyId: String, blobDigest: String, issuedAt: Long = System.currentTimeMillis()): JsonObject {
         if (!session.isAdmin) throw CredentialSessionException("needs-admin-device")
-        val body = body(session.accountId, session.chain.genesisHash, session.version, session.state.stateHash, serverDomain, serial, joinKeyId, issuedAt)
+        val body = body(session.accountId, session.chain.genesisHash, session.version, session.state.stateHash, serverDomain, serial, joinKeyId, issuedAt, blobDigest)
         val s = Credential.sign(signer, TAG, AuthState.canonicalJson(body).toByteArray(Charsets.UTF_8))
         return JsonObject(body + ("sig" to s.json()))
     }
@@ -36,6 +37,7 @@ object RecipeAuthPin {
         serverDomain: String,
         serial: String,
         join: ServerJoinRequest,
+        blobDigest: String,
         reason: String,
         store: PhoneCredentialStore = PhoneCredentialStore.shared,
         client: AuthStateClient = AuthStateClient(),
@@ -46,6 +48,6 @@ object RecipeAuthPin {
             session, client, { store.signer(reason) }, serverDomain, join.enrolmentSecret, join.expiresAt, join.unlockMode,
             persist = { store.saveChain(it) },
         )
-        return make(session, store.signer(reason), serverDomain, serial, keyId)
+        return make(session, store.signer(reason), serverDomain, serial, keyId, blobDigest)
     }
 }

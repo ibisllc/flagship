@@ -47,6 +47,11 @@ data class InstallBlobBundle(
     // The account pin this phone's admin credential signed for this order (pq-suites.md §31.6), the box's starting
     // point for the account's authorization state. Omitted when null.
     val authPin: kotlinx.serialization.json.JsonObject? = null,
+    // The chain an installer checks from the pinned offline root to this blob (pq-suites.md §31.9): `.com`'s
+    // `recipeAccount` plus [recipeSigner]. Set once `.com` admits the order; omitted when null.
+    val recipeTrust: kotlinx.serialization.json.JsonObject? = null,
+    // This phone's half of [recipeTrust], made while the account key was open. Never serialized.
+    @kotlinx.serialization.Transient val recipeSigner: com.flagshipserver.app.core.pq.RecipeSigner? = null,
     // The owner-signed outbound proxy order (docs/outbound-proxy.md): an
     // UNSIGNED recipe sibling carrying its own signature, which the box checks
     // before it uses the proxy. Omitted when null, so a recipe without a proxy

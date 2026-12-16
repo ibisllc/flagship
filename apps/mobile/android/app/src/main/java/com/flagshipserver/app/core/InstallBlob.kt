@@ -65,6 +65,19 @@ data class InstallBlob(
         diskEncryption?.let { parts.add("de=$it") }
         return parts.joinToString("|").toByteArray()
     }
+
+    /**
+     * The whole install blob as one value: these canonical bytes and the AuthCode's own, each length-prefixed. What a
+     * recipe pin signs (packages/protocol installBlobDigest). Vectors: test-vectors/recipe-producer/.
+     */
+    fun digestHex(): String {
+        val h = java.security.MessageDigest.getInstance("SHA-256")
+        for (part in listOf(canonicalBytes(), authCode.canonicalBytes())) {
+            h.update("${part.size}|".toByteArray())
+            h.update(part)
+        }
+        return HexUtil.encode(h.digest())
+    }
 }
 
 data class AuthCode(

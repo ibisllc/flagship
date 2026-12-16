@@ -161,7 +161,7 @@ class AddServerGateTest {
         val mock = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val refusal = HttpException(403, """{"error":"Only an admin device of this account can add servers.","code":"add-server-admin-only"}""")
         val server = object : FlagshipServerClient by mock {
-            override suspend fun issueAuthCode(req: AuthCodeIssueRequest) { throw refusal }
+            override suspend fun issueAuthCode(req: AuthCodeIssueRequest): kotlinx.serialization.json.JsonObject? { throw refusal }
         }
         val hex32 = "ab".repeat(32)
         val domain = "home.harry.flagship.services"

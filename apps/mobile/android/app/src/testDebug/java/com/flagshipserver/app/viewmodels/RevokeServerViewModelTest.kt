@@ -179,7 +179,7 @@ class RevokeServerViewModelTest {
     private class ThrowingServer(private val error: Throwable) : FlagshipServerClient {
         override suspend fun claimUsername(req: UsernameClaimRequest) { throw error }
         override suspend fun selfDeleteAccount(req: AccountSelfDeleteBundleRequest) { throw error }
-        override suspend fun issueAuthCode(req: AuthCodeIssueRequest) { throw error }
+        override suspend fun issueAuthCode(req: AuthCodeIssueRequest): kotlinx.serialization.json.JsonObject? { throw error }
         override suspend fun registerRck(req: RckRegisterRequest) { throw error }
         override suspend fun revokeAuthCode(req: AuthCodeRevokeRequest) { throw error }
         override suspend fun releaseServerName(req: ReleaseServerNameRequest) { throw error }

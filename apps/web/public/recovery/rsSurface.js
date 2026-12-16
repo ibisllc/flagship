@@ -185,7 +185,7 @@ export function rckRegisterServerRef(subdomain) {
 
 /** The AuthCode's canonical bytes (packages/protocol `canonicalAuthCode`; no admin root: a surface account pins none). */
 export function authCodeCanonicalBytes(c) {
-  return te.encode([TAG_AUTH_CODE, c.version, c.serial, c.username, c.serverName, c.serverDomain, c.delegatedPubKey, c.userPubKey, c.issuedAt, c.expiresAt].join("|"));
+  return te.encode([TAG_AUTH_CODE, c.version, c.serial, c.username, c.serverName, c.serverDomain, c.delegatedPubKey, c.userPubKey, c.issuedAt, c.expiresAt, ...(c.adminRootPubKey ? [`ar=${c.adminRootPubKey}`] : [])].join("|"));
 }
 
 /** `SHA-256("flagship/no-account-key/v1|" ‖ accountId)`: what a surface account's name row holds where the IRK was. */

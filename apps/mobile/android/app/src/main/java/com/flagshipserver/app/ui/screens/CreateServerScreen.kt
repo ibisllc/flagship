@@ -306,14 +306,14 @@ fun CreateServerScreen(
             forStudio = forStudio,
         )
         com.flagshipserver.app.core.ErrorLog.step("create-server", "minted; registering with .com")
-        registerControlPlane(
+        val registered = registerControlPlane(
             flagshipServer = flagshipServer,
             bundle = minted.bundle,
             authCodeUserSig = minted.bundle.blob.authCodeUserSignature,
             keepSigner = keepSigner,
         )
         com.flagshipserver.app.core.ErrorLog.step("create-server", "registered")
-        return minted
+        return minted.copy(bundle = registered)
     }
 
     // Per-server bookkeeping every delivery path runs once the recipe is out:
@@ -652,11 +652,7 @@ fun CreateServerScreen(
                     scope.launch {
                         working = true
                         try {
-                            val plainJson = Json.encodeToString(
-                                InstallBlobBundle.serializer(),
-                                delivery.bundle,
-                            )
-                            val sealed = delivery.session.seal(plainJson.toByteArray())
+                            var registered = delivery.bundle
                             // `.com` must accept the server before the recipe
                             // leaves the phone: a refused AuthCode (a non-admin
                             // device, a rotated root) would otherwise leave the
@@ -664,13 +660,17 @@ fun CreateServerScreen(
                             // register.
                             registerThenDeliver(
                                 register = {
-                                    registerControlPlane(
+                                    registered = registerControlPlane(
                                         flagshipServer = flagshipServer,
                                         bundle = delivery.bundle,
                                         authCodeUserSig = delivery.bundle.blob.authCodeUserSignature,
                                     )
                                 },
-                                deliver = { qrRelay.deliver(sealed.ciphertextB64u, sealed.nonceB64u) },
+                                deliver = {
+                                    val plainJson = Json.encodeToString(InstallBlobBundle.serializer(), registered)
+                                    val sealed = delivery.session.seal(plainJson.toByteArray())
+                                    qrRelay.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
+                                },
                             )
                             // Remember the boot-unlock choice so the approval
                             // screen (deposit-or-not) + server detail (kill
@@ -1451,8 +1451,12 @@ internal suspend fun mintRecipeBundle(
     proxySigner: suspend (reason: String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
     // Reserves the server's join slot and signs the recipe's account pin over the head that holds it (§28.12); a seam
     // because the credential needs the AndroidKeyStore.
-    authPinFor: suspend (serverDomain: String, serial: String, join: com.flagshipserver.app.core.pq.ServerJoinRequest) -> kotlinx.serialization.json.JsonObject? = { d, s, j ->
-        com.flagshipserver.app.core.pq.RecipeAuthPin.forThisPhone(d, s, j, FSStrings.get(R.string.authorize_flagship))
+    authPinFor: suspend (serverDomain: String, serial: String, join: com.flagshipserver.app.core.pq.ServerJoinRequest, blobDigest: String) -> kotlinx.serialization.json.JsonObject? = { d, s, j, b ->
+        com.flagshipserver.app.core.pq.RecipeAuthPin.forThisPhone(d, s, j, b, FSStrings.get(R.string.authorize_flagship))
+    },
+    // This credential's account-key delegation, carried into `recipeTrust` once `.com` answers (§31.9).
+    recipeSignerFor: suspend () -> com.flagshipserver.app.core.pq.RecipeSigner? = {
+        com.flagshipserver.app.core.pq.RecipeSigner.forThisPhone { Keystore.currentUmkSeed() }
     },
 ): MintedBundle {
     // Only an admin device of the account adds servers, and only opening the
@@ -1638,6 +1642,12 @@ internal suspend fun mintRecipeBundle(
         )
     }
 
+    val authPin = authPinFor(serverDomain, serial, com.flagshipserver.app.core.pq.ServerJoinRequest(
+        enrolmentSecret = requireNotNull(HexUtil.decode(enrollment.secretHex)),
+        expiresAt = expiresAt,
+        unlockMode = if (bootUnlockMode == "approve") "approve" else "lease",
+    ), installBlobBytesObj.digestHex())
+
     val bundle = InstallBlobBundle(
         blob = WireBlob(
             serverDomain = serverDomain,
@@ -1668,11 +1678,8 @@ internal suspend fun mintRecipeBundle(
         },
         debugGrant = debugGrantSibling,
         enrollmentKeyHex = enrollment.secretHex,
-        authPin = authPinFor(serverDomain, serial, com.flagshipserver.app.core.pq.ServerJoinRequest(
-            enrolmentSecret = requireNotNull(HexUtil.decode(enrollment.secretHex)),
-            expiresAt = expiresAt,
-            unlockMode = if (bootUnlockMode == "approve") "approve" else "lease",
-        )),
+        authPin = authPin,
+        recipeSigner = if (authPin != null) recipeSignerFor() else null,
         outboundProxy = proxySibling,
         outboundProxyCredentials = proxySibling?.let { outboundProxy?.credentials() },
     )
@@ -1770,7 +1777,8 @@ internal suspend fun registerControlPlane(
     commandsFor: suspend (AuthCodeBytes, String, String, String) -> Pair<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>? =
         { code, subdomain, rckPubHex, reason -> creationCommandsForThisPhone(code, subdomain, rckPubHex, reason) },
     isDemoAccount: Boolean = authCodeUserSig != HexUtil.encode(com.flagshipserver.app.core.ServerCreateCommands.AUTH_CODE_MARKER),
-) {
+): InstallBlobBundle {
+    var recipeTrust: kotlinx.serialization.json.JsonObject? = null
     val now = System.currentTimeMillis()
     val wire = bundle.blob.authCode
     val pinsRoot = wire.adminRootPubKey != null
@@ -1823,7 +1831,8 @@ internal suspend fun registerControlPlane(
         )
         val (create, rck) = commandsFor(code, bundle.blob.serverDomain, bundle.blob.rckPubKey, FSStrings.get(R.string.add_to_your_account, wire.serverName))
             ?: throw com.flagshipserver.app.core.HttpException(403, """{"error":"Only an admin device of this account can add servers.","code":"add-server-admin-only"}""")
-        flagshipServer.issueAuthCode(AuthCodeIssueRequest(code = codeWire, command = create))
+        val recipeAccount = flagshipServer.issueAuthCode(AuthCodeIssueRequest(code = codeWire, command = create))
+        recipeTrust = bundle.recipeSigner?.let { signer -> recipeAccount?.let { signer.trust(it) } }
         flagshipServer.registerRck(RckRegisterRequest(command = rck, subdomain = bundle.blob.serverDomain))
     }
     if (keepSigner != null) {
@@ -1837,4 +1846,5 @@ internal suspend fun registerControlPlane(
     // from it makes a new key, which its enrollment proof and the code then pin; an old pin for the
     // name must not refuse it.
     com.flagshipserver.app.core.ServerKeyPins.shared.forget(bundle.blob.serverDomain)
+    return if (recipeTrust != null) bundle.copy(recipeTrust = recipeTrust) else bundle
 }

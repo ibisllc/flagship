@@ -35,7 +35,8 @@ interface FlagshipServerClient {
      *  the username row is hard-deleted on .com and the name is free; a 403
      *  ("not the last device …") / 404 throws so the caller never wipes. */
     suspend fun selfDeleteAccount(req: AccountSelfDeleteBundleRequest)
-    suspend fun issueAuthCode(req: AuthCodeIssueRequest)
+    /** Returns `.com`'s `recipeAccount` (pq-suites.md §31.9), null while it has no holder-signed CA hybrid key. */
+    suspend fun issueAuthCode(req: AuthCodeIssueRequest): kotlinx.serialization.json.JsonObject?
     suspend fun registerRck(req: RckRegisterRequest)
     /** Revoke an outstanding auth-code so a never-booted server can't
      *  register with this serial. User-facing this is "Cancel order".
@@ -1630,12 +1631,12 @@ class LiveFlagshipServerClient(
         )
     }
 
-    override suspend fun issueAuthCode(req: AuthCodeIssueRequest) {
-        transport.postJson(
+    override suspend fun issueAuthCode(req: AuthCodeIssueRequest): kotlinx.serialization.json.JsonObject? =
+        transport.postJsonForResponse(
             "$base/api/auth-code/issue", req,
             serializer = AuthCodeIssueRequest.serializer(),
-        )
-    }
+            responseSerializer = kotlinx.serialization.json.JsonObject.serializer(),
+        )["recipeAccount"] as? kotlinx.serialization.json.JsonObject
 
     override suspend fun registerRck(req: RckRegisterRequest) {
         transport.postJson(

@@ -170,10 +170,11 @@ class MockFlagshipServerClient(
         _claimedUsernames.remove(req.accountSelfDelete.request.username.lowercase())
     }
 
-    override suspend fun issueAuthCode(req: AuthCodeIssueRequest) {
+    override suspend fun issueAuthCode(req: AuthCodeIssueRequest): kotlinx.serialization.json.JsonObject? {
         tick()
         _issuedAuthCodes[req.code.serial] = req.code
         req.command?.let { _issuedCommands[req.code.serial] = it }
+        return null
     }
 
     override suspend fun registerRck(req: RckRegisterRequest) {
