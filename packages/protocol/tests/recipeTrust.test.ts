@@ -17,6 +17,7 @@ const DAY = 86_400_000;
 
 let input: RecipeTrustInput;
 let classicalLeasePin: CaLeasePqPin;
+let accountKey: ReturnType<typeof generateCredentialSecrets>;
 let otherAccountKey: CredentialSecrets;
 
 beforeAll(async () => {
@@ -44,7 +45,7 @@ beforeAll(async () => {
   const caPq = await signCaKeyPq(makeCaKeyBinding(caEd, caMl, NOW - DAY), holder, sign, holderMl, NOW - DAY);
   const ca: CaHybridSigner = { edSeed: caEd, mldsaSeed: caMl, caPq };
 
-  const accountKey = generateCredentialSecrets("phone");
+  accountKey = generateCredentialSecrets("phone");
   otherAccountKey = generateCredentialSecrets("phone");
   const accountRecord = credentialFromSecrets(accountKey, "phone", "software", NOW).record;
   const phone = generateCredentialSecrets("phone");
@@ -109,6 +110,20 @@ describe("recipe trust chain", () => {
 
   it("never falls back to a classical-only lease, grandfathered or not", () => {
     expect(verdict((i) => { i.trust.leasePq.endorsements = []; i.pins.caLeasePq = classicalLeasePin; })).toBe("ca-lease");
+  });
+
+  it("takes a delegation only from this account's key, for this credential, in its window", () => {
+    const delegated = (over: object, key = accountKey) =>
+      verdict((i) => {
+        const { sig: _sig, ...body } = i.trust.delegation;
+        i.trust.delegation = signRecipeDelegation({ ...body, ...over }, key);
+      });
+    expect(delegated({})).toBe("ok");
+    expect(delegated({}, otherAccountKey)).toBe("account-signature");
+    expect(delegated({ credId: "00".repeat(32) })).not.toBe("ok");
+    expect(delegated({ scope: "admin" })).not.toBe("ok");
+    expect(delegated({ notAfter: NOW })).not.toBe("ok");
+    expect(delegated({ notBefore: NOW + DAY })).not.toBe("ok");
   });
 
   it("binds the settings, the server and the time", () => {
