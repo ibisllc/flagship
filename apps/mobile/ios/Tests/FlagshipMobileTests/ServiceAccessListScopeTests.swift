@@ -42,11 +42,14 @@ final class ServiceAccessListScopeTests: XCTestCase {
         return s
     }
 
+    private let commander = MockBoxCommander()
+
     private func makeVM(_ access: MockServiceAccessClient = MockServiceAccessClient(),
                         screens: MockScreensClient, isAdmin: Bool = true, prompts: Prompts = Prompts(),
                         pods: [String: MockScreensClient] = [:],
                         names: [String: String] = [:]) -> ServiceAccessViewModel {
         let aid = key(5), hh = household, root = adminRoot, d = deviceKey
+        commander.attach(to: screens, perServer: { pods[$0] }, access: access)
         return ServiceAccessViewModel(
             client: access, serverDomain: home, serviceRef: serviceRef, username: "alice",
             controlBase: URL(string: "https://flagshipserver.com")!,
@@ -56,6 +59,7 @@ final class ServiceAccessListScopeTests: XCTestCase {
             serverNames: names,
             isAdminDevice: isAdmin,
             adminSigner: { _ in prompts.admin += 1; return root },
+            commander: commander,
             deviceId: ownDevice,
             deviceSigner: { _ in prompts.device += 1; return d },
             ownDeviceKey: { d },
@@ -214,13 +218,13 @@ final class ServiceAccessListScopeTests: XCTestCase {
         XCTAssertEqual(vm.listScope?.selfFqdn, office)
 
         await vm.setMode(restricted: true)
-        XCTAssertEqual(access.setModeCalls.last?.serverDomain, office, "the mode goes to the picked server")
+        XCTAssertEqual(commander.sent.last(where: { $0.op == "members.access-mode" })?.serverDomain, office, "the mode goes to the picked server")
 
         let me = try XCTUnwrap(vm.members?.account.first)
         let ranked = await vm.setAccountRank(.manager, for: me)
         XCTAssertTrue(ranked)
-        XCTAssertEqual(officeBox.setAppRankCalls.count, 1, "the rank goes to the picked server")
-        XCTAssertTrue(homeBox.setAppRankCalls.isEmpty)
+        let ranks = commander.sent.filter { $0.op == "members.rank" }
+        XCTAssertEqual(ranks.map(\.serverDomain), [office], "the rank goes to the picked server")
 
         let made = await vm.addPerson(name: "Alex", photo: nil)
         let link = try XCTUnwrap(made)

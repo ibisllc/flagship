@@ -765,8 +765,7 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
 
     /// Per-service members the box would list (nil: none yet, default editor).
     public var mockMembers: [String: AppMembersResponse] = [:]
-    public private(set) var setAppRankCalls: [(serviceId: String, req: AppRankRequest)] = []
-    /// Status to answer the next rank change with (e.g. 403), once.
+    /// Status to answer the next rank change with (e.g. 403, or 409 for a stale one), once.
     public var mockMemberRoleStatus: Int?
 
     public func appMembers(serviceId: String) async throws -> AppMembersResponse {
@@ -775,18 +774,14 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
             ?? AppMembersResponse(serviceId: serviceId, mode: "open", defaultRole: "member", members: [], invites: [])
     }
 
-    /// Mirrors the box: records the order and updates the listed rank.
-    public func setAppRank(serviceId: String, _ req: AppRankRequest) async throws -> AppRankResponse {
+    /// The box's `members.rank` executor: updates the listed rank.
+    public func applyRank(serviceId: String, target t: String, rank: String) async throws {
         try await tick()
-        setAppRankCalls.append((serviceId, req))
-        try MockOrderSigners.shared.require(.sensitive, kind: "app-rank", signatureHex: req.signature, over: try? req.order.canonicalBytes())
         if let status = mockMemberRoleStatus {
             mockMemberRoleStatus = nil
-            throw ScreensClientError.http(status: status, message: String(localized: #"{"error":"refused"}"#))
+            throw ScreensClientError.http(status: status, message: status == 409 ? #"{"error":"refused","code":"stale"}"# : #"{"error":"refused"}"#)
         }
         let cur = try await appMembers(serviceId: serviceId)
-        let t = req.order.target
-        let rank = req.order.rank
         var invites = cur.invites
         var members = cur.members
         var account = cur.account
@@ -817,7 +812,6 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                                                    defaultRole: cur.defaultRole, descriptions: cur.descriptions,
                                                    accountMembers: cur.accountMembers == nil ? nil : account,
                                                    members: members, invites: invites)
-        return AppRankResponse(ok: true, target: t, rank: rank)
     }
 
     // MARK: Separate access list per server (Pro)

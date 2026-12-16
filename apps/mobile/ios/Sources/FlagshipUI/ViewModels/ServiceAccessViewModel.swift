@@ -167,6 +167,8 @@ public final class ServiceAccessViewModel {
     /// The admin root, on an admin device, behind a prompt that also opens
     /// the session's account keys, so the AID that follows costs none.
     private let adminSigner: AppAccessSigner
+    /// Sends an admin's `members.*` orders to the shown box (`flagship/command/v1`).
+    private let commander: any BoxCommanding
     /// This device's account device key (non-admin creates and withdrawals).
     private let deviceSigner: AppAccessSigner
     /// The account device key when it is at hand without a prompt.
@@ -186,6 +188,7 @@ public final class ServiceAccessViewModel {
         serverNames: [String: String] = [:],
         isAdminDevice: Bool? = nil,
         adminSigner: AppAccessSigner? = nil,
+        commander: any BoxCommanding = UnavailableBoxCommander(),
         deviceId: String? = nil,
         deviceSigner: AppAccessSigner? = nil,
         ownDeviceKey: (@MainActor () -> Curve25519.Signing.PrivateKey?)? = nil,
@@ -200,6 +203,7 @@ public final class ServiceAccessViewModel {
         self.homeServer = serverDomain
         self.shownServer = serverDomain
         self.isAdminDevice = isAdminDevice ?? Keystore.isAdminDevice
+        self.commander = commander
         self.adminSigner = adminSigner ?? { reason in try await ServerOrderSaver.sensitiveOrderKey(reason: reason) }
         self.deviceId = device
         self.deviceSigner = deviceSigner ?? { reason in
@@ -402,23 +406,23 @@ public final class ServiceAccessViewModel {
         }
     }
 
-    /// One admin-root prompt; a 409 (a newer order landed first) re-signs
-    /// once with the same key.
+    /// One `members.rank` command; a `stale` answer (a newer change landed first) is sent once more.
     private func sendRank(target: String, rank: AppRankValue, reason: String) async throws {
-        guard let screens else { return }
-        let key = try await adminSigner(reason)
-        var issuedAt = now()
         for attempt in 0..<2 {
-            let order = AppRankOrder(serviceRef: serviceRef, target: target, rank: rank.rawValue, issuedAt: issuedAt)
-            let sig = try key.signature(for: try order.canonicalBytes())
             do {
-                _ = try await screens.setAppRank(serviceId: serviceRef,
-                                                 AppRankRequest(order: order, signature: HexUtil.encode(sig)))
+                try await command("members.rank", reason: reason, ["target": target, "rank": rank.rawValue])
                 return
-            } catch ScreensClientError.http(let status, _) where status == 409 && attempt == 0 {
-                issuedAt = max(now(), issuedAt + 1)
+            } catch let e as BoxCommandRefusal where e.code == "stale" && attempt == 0 {
+                continue
             }
         }
+    }
+
+    /// One `members.*` command about this app, to the box whose list is shown.
+    private func command(_ op: String, reason: String, _ fields: [String: String] = [:]) async throws {
+        var payload: [String: JSONValue] = ["ref": .string(serviceRef)]
+        for (k, v) in fields { payload[k] = .string(v) }
+        _ = try await commander.send(BoxCommandRequest(op: op, serverDomain: shownServer, payload: payload, delivery: .box, reason: reason))
     }
 
     // MARK: separate list on each server (Pro)
@@ -578,17 +582,15 @@ public final class ServiceAccessViewModel {
 
     // MARK: mode
 
-    /// Admin-root-sign + POST the mode change. Reverts `restricted` on failure.
+    /// Send `members.access-mode`. Reverts `restricted` on failure.
     public func setMode(restricted want: Bool) async {
         if busyMode || !canChangeMode { return }
         busyMode = true
         defer { busyMode = false }
         do {
-            let key = try await adminSigner(want ? String(localized: "Make \(serviceRef) members only") : String(localized: "Open \(serviceRef) to all"))
-            let order = ServiceAccessModeOrder(serviceRef: serviceRef, restricted: want, issuedAt: now())
-            let sig = try key.signature(for: try order.canonicalBytes())
-            _ = try await client.setAccessMode(serverDomain: shownServer, request: order.request,
-                                               signatureHex: HexUtil.encode(sig))
+            try await command("members.access-mode",
+                              reason: want ? String(localized: "Make \(serviceRef) members only") : String(localized: "Open \(serviceRef) to all"),
+                              ["mode": want ? "members" : "open"])
             // The members list never changes with the mode.
             restricted = want
             phase = .ready
@@ -678,11 +680,13 @@ public final class ServiceAccessViewModel {
         }
     }
 
-    /// Withdraw a person / group: the signed revoke on `.com` (no one new gets
-    /// in) and the same revoke on the box, which drops everyone who joined
-    /// through it unless they hold another invite. An admin also removes
-    /// people the box lists without a grant for it (they joined before grants
-    /// were tracked). One signature for all of it. A failure of any leg
+    /// Withdraw a person / group. An admin device sends `members.invite-withdraw`:
+    /// the box drops everyone who joined through it unless they hold another
+    /// invite, hands the change to the app's other boxes and tells `.com`
+    /// itself; people the box lists without a grant for it (they joined before
+    /// grants were tracked) go with `members.remove`. Any other device signs the
+    /// revoke with its account device key for an invite it made: it goes to
+    /// `.com` (no one new gets in) and to the box. A failure of any leg
     /// surfaces: a lost box leg would leave someone with live access.
     public func remove(inviteId: String) async {
         let person = people.first(where: { $0.inviteId == inviteId })
@@ -695,14 +699,29 @@ public final class ServiceAccessViewModel {
         } : []
 
         let reason = String(localized: "Remove this person from \(serviceRef)")
+        if isAdminDevice {
+            do {
+                try await command("members.invite-withdraw", reason: reason, ["inviteId": inviteId.lowercased()])
+                for aid in legacy { try await command("members.remove", reason: reason, ["target": aid.lowercased()]) }
+            } catch {
+                await refreshPeople()
+                await refreshMembers()
+                phase = .failed(String(localized: "Couldn't remove them. Try again in a moment."))
+                return
+            }
+            async let refreshed: Void = refreshPeople()
+            async let roles: Void = refreshMembers()
+            _ = await (refreshed, roles)
+            return
+        }
         let key: Curve25519.Signing.PrivateKey
         do {
-            key = isAdminDevice ? try await adminSigner(reason) : try await deviceSigner(reason)
+            key = try await deviceSigner(reason)
         } catch {
             phase = .failed(String(localized: "Couldn't remove them. Try again in a moment."))
             return
         }
-        if !isAdminDevice { noteOwnDeviceKey(key) }
+        noteOwnDeviceKey(key)
 
         var revokeFailed = false
         var boxFailed = false
@@ -721,12 +740,6 @@ public final class ServiceAccessViewModel {
         if !aids.isEmpty, !sigHex.isEmpty {
             do {
                 _ = try await client.withdrawInvite(serverDomain: shownServer, revoke: revoke, signatureHex: sigHex)
-                for aid in legacy {
-                    let order = ServiceAllowRemoveOrder(serviceRef: serviceRef, aid: aid.lowercased(), issuedAt: now())
-                    let sig = try key.signature(for: try order.canonicalBytes())
-                    _ = try await client.removeServiceAllow(serverDomain: shownServer, request: order.request,
-                                                            signatureHex: HexUtil.encode(sig))
-                }
             } catch {
                 boxFailed = true
             }

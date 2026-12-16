@@ -380,17 +380,17 @@ final class GymSweepAppTests: GymSweepCase {
         XCTAssertTrue(text(app, containing: "will be able to open it").waitForExistence(timeout: 10))
         cancelDialog(app)
         wait(mode.buttons["Open to all"], "isSelected == true")
-        expectNoProbe(app, "access-mode")
+        expectNoProbe(app, "members.access-mode")
 
         mode.buttons["Members only"].tap()
         dialogButton(app, "Members only").tap()
         wait(mode.buttons["Members only"], "isSelected == true", timeout: 15)
-        expectProbe(app, "signed access-mode by admin-root")
+        expectProbe(app, "signed members.access-mode by credential")
         mode.buttons["Open to all"].tap()
         wait(mode.buttons["Open to all"], "isSelected == true", timeout: 15)
         let status = app.staticTexts["service-access-mode-status"]
         wait(status, "label BEGINSWITH 'Anyone can open it'")
-        XCTAssertEqual(probe(app).components(separatedBy: "signed access-mode by admin-root").count - 1, 2)
+        XCTAssertEqual(probe(app).components(separatedBy: "signed members.access-mode by credential").count - 1, 2)
 
         let rank = app.buttons["service-access-role-jordan-bright-maple--plants"]
         XCTAssertTrue(reveal(app, rank))
@@ -399,7 +399,7 @@ final class GymSweepAppTests: GymSweepCase {
         let manager = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manager")).firstMatch
         XCTAssertTrue(manager.waitForExistence(timeout: 10), "The rank menu lists the ranks.")
         manager.tap()
-        expectProbe(app, "signed app-rank by admin-root")
+        expectProbe(app, "signed members.rank by credential")
         wait(rank, "label CONTAINS 'Manager'")
         shot(app, "access-rank-changed")
     }
@@ -427,7 +427,7 @@ final class GymSweepAppTests: GymSweepCase {
         XCTAssertTrue(reveal(app, create))
         create.tap()
         expectProbe(app, "created invite for bright-maple--plants")
-        expectProbe(app, "signed app-rank by admin-root")
+        expectProbe(app, "signed members.rank by credential")
         let url = app.staticTexts["service-access-share-url"]
         XCTAssertTrue(url.waitForExistence(timeout: 15), "The new link shows to share.")
         XCTAssertTrue(url.label.contains("/invite"), "Got \(url.label)")
@@ -479,7 +479,7 @@ final class GymSweepAppTests: GymSweepCase {
         create.tap()
         expectProbe(app, "created invite for bright-maple--plants")
         XCTAssertTrue(app.staticTexts["service-access-share-url"].waitForExistence(timeout: 15))
-        expectNoProbe(app, "app-rank")
+        expectNoProbe(app, "members.rank")
 
         let remove = app.buttons["service-access-remove-sam-bright-maple--plants"]
         XCTAssertTrue(reveal(app, remove), "This device withdraws the invite it made.")

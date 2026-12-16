@@ -481,9 +481,10 @@ public final class MockBoxCommander: BoxCommanding, @unchecked Sendable {
 
 public extension MockBoxCommander {
     /// Wires the commands a mock box runs to a mock screens client: debug access, the backup policy and "back up now"
-    /// change the state its views read, as the real box's executors do. `perServer` gives a server its own client;
+    /// change the state its views read, as the real box's executors do (`access` takes the `members.*` orders except rank). `perServer` gives a server its own client;
     /// `clock` stamps what the box records.
     func attach(to screens: MockScreensClient, perServer: @escaping @Sendable (String) -> MockScreensClient? = { _ in nil },
+                access: MockServiceAccessClient? = nil,
                 clock: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         handler = { req in
             let box = req.serverDomain.flatMap(perServer) ?? screens
@@ -506,6 +507,13 @@ public extension MockBoxCommander {
                 case "server.backup-now":
                     _ = try await box.savedBackupsRun()
                     return ["started": true]
+                case "members.rank":
+                    try await box.applyRank(serviceId: req.payload["ref"]?.string ?? "", target: req.payload["target"]?.string ?? "",
+                                            rank: req.payload["rank"]?.string ?? "")
+                    return nil
+                case "members.access-mode", "members.remove", "members.invite-withdraw":
+                    access?.applyCommand(op: req.op, payload: req.payload.compactMapValues { $0.string })
+                    return nil
                 default:
                     return nil
                 }

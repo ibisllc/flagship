@@ -31,6 +31,7 @@ public struct ServiceAccessScreen: View {
     @Environment(\.serviceAccessKeys) private var keys
     @Environment(\.flagshipServerClient) private var server
     @Environment(\.podScreensClients) private var podClients
+    @Environment(\.boxCommander) private var commander
     @Environment(AppState.self) private var app
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -760,6 +761,7 @@ public struct ServiceAccessScreen: View {
                                     uniquingKeysWith: { a, _ in a }),
             isAdminDevice: keys?.isAdminDevice ?? AdminOrderGate.allows(app),
             adminSigner: keys?.adminSigner,
+            commander: commander,
             deviceId: deviceId,
             deviceSigner: keys?.deviceSigner,
             ownDeviceKey: keys?.ownDeviceKey,

@@ -60,16 +60,21 @@ final class AppMemberRoleTests: XCTestCase {
         XCTAssertNil(plain.linkChanged)
     }
 
+    private let commander = MockBoxCommander()
+    /// The `members.rank` commands the mock box took, in order.
+    private var rankOrders: [MockBoxCommander.Sent] { commander.sent.filter { $0.op == "members.rank" } }
+
     private func makeVM(_ access: MockServiceAccessClient, _ screens: MockScreensClient,
                         roleKey: Curve25519.Signing.PrivateKey, isAdmin: Bool = true) -> ServiceAccessViewModel {
         let a = key(5); let hh = Data(repeating: 0x33, count: 32); let d = key(0xd0)
         access.listsCreatedInvites = true
+        commander.attach(to: screens, access: access)
         return ServiceAccessViewModel(
             client: access, serverDomain: server, serviceRef: serviceRef, username: "alice",
             controlBase: URL(string: "https://flagshipserver.com")!,
             authorAidKeys: { _ in (a, hh) },
             screens: screens, isAdminDevice: isAdmin,
-            adminSigner: { _ in roleKey }, deviceId: device,
+            adminSigner: { _ in roleKey }, commander: commander, deviceId: device,
             deviceSigner: { _ in d }, ownDeviceKey: { d }, now: { 1_700_000_000_000 })
     }
 
@@ -91,18 +96,18 @@ final class AppMemberRoleTests: XCTestCase {
         XCTAssertTrue(vm.canInvite)
         _ = await vm.addPerson(name: "Club", photo: nil, tier: .group(maxRedemptions: 5, expiresAt: nil), role: .manager)
         XCTAssertEqual(access.createCalls.count, 1)
-        XCTAssertTrue(screens.setAppRankCalls.isEmpty, "a member invite never sends a rank order")
+        XCTAssertTrue(rankOrders.isEmpty, "a member invite never sends a rank order")
         guard let p = vm.people.first else { return XCTFail("no row") }
         let ok = await vm.setRole(.master, for: p)
         XCTAssertFalse(ok)
-        XCTAssertTrue(screens.setAppRankCalls.isEmpty, "a non-admin device never changes a rank")
+        XCTAssertTrue(rankOrders.isEmpty, "a non-admin device never changes a rank")
         guard let me = vm.me else { return XCTFail("this device is listed") }
         let refused = await vm.setAccountRank(.refused, for: me)
         XCTAssertFalse(refused)
-        XCTAssertTrue(screens.setAppRankCalls.isEmpty)
+        XCTAssertTrue(rankOrders.isEmpty)
     }
 
-    func test_adminChangesAndRefusesAccountMembersWithAppRankOrders() async throws {
+    func test_adminChangesAndRefusesAccountMembersWithRankCommands() async throws {
         let access = MockServiceAccessClient()
         let screens = MockScreensClient()
         let share = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
@@ -114,8 +119,7 @@ final class AppMemberRoleTests: XCTestCase {
                 .coManager(shareId: share, label: "Mum", rank: "manager"),
             ],
             members: [], invites: [])
-        let rk = key(7)
-        let vm = makeVM(access, screens, roleKey: rk)
+        let vm = makeVM(access, screens, roleKey: key(7))
         await vm.load()
         let rows = vm.members?.account ?? []
         XCTAssertEqual(rows.count, 2)
@@ -124,13 +128,12 @@ final class AppMemberRoleTests: XCTestCase {
         let masterOK = await vm.setAccountRank(.master, for: rows[1])
         XCTAssertTrue(refusedOK)
         XCTAssertTrue(masterOK)
-        XCTAssertEqual(screens.setAppRankCalls.map(\.req.order.target), ["device:\(other)", "share:\(share)"])
-        XCTAssertEqual(screens.setAppRankCalls.map(\.req.order.rank), ["refused", "master"])
-        for call in screens.setAppRankCalls {
-            let bytes = try call.req.order.canonicalBytes()
-            XCTAssertTrue(String(data: bytes, encoding: .utf8)!.hasPrefix("flagship/app-rank/v1|\(serviceRef)|"))
-            XCTAssertTrue(rk.publicKey.isValidSignature(HexUtil.decode(call.req.signature)!, for: bytes),
-                          "rank orders are signed with the admin root")
+        XCTAssertEqual(rankOrders.compactMap { $0.payload["target"]?.string }, ["device:\(other)", "share:\(share)"])
+        XCTAssertEqual(rankOrders.compactMap { $0.payload["rank"]?.string }, ["refused", "master"])
+        for call in rankOrders {
+            XCTAssertEqual(call.payload["ref"]?.string, serviceRef)
+            XCTAssertEqual(call.serverDomain, server)
+            XCTAssertEqual(call.delivery, .box)
         }
         let after = vm.members?.account ?? []
         XCTAssertTrue(after[0].refused)
@@ -141,7 +144,7 @@ final class AppMemberRoleTests: XCTestCase {
         XCTAssertEqual(vm.members?.account.first?.role, .member)
     }
 
-    func test_staleRankOrderIsSignedAgainOnce() async {
+    func test_staleRankCommandIsSentAgainOnce() async {
         let access = MockServiceAccessClient()
         let screens = MockScreensClient()
         seatThisDevice(screens, admin: true, rank: "master")
@@ -151,8 +154,8 @@ final class AppMemberRoleTests: XCTestCase {
         screens.mockMemberRoleStatus = 409
         let ok = await vm.setAccountRank(.manager, for: me)
         XCTAssertTrue(ok)
-        XCTAssertEqual(screens.setAppRankCalls.count, 2)
-        XCTAssertGreaterThan(screens.setAppRankCalls[1].req.order.issuedAt, screens.setAppRankCalls[0].req.order.issuedAt)
+        XCTAssertNil(screens.mockMemberRoleStatus, "the stale answer was taken once")
+        XCTAssertEqual(rankOrders.count, 1, "and the command went out again")
     }
 
     func test_inviteTierFromTheBox() {
@@ -171,23 +174,21 @@ final class AppMemberRoleTests: XCTestCase {
         XCTAssertNil(decoded?.invites.first?.tier)
     }
 
-    func test_newInviteWithAnotherRoleSendsASignedOrder_defaultSendsNone() async throws {
+    func test_newInviteWithAnotherRoleSendsARankCommand_defaultSendsNone() async throws {
         let access = MockServiceAccessClient()
         let screens = MockScreensClient()
-        let rk = key(7)
-        let vm = makeVM(access, screens, roleKey: rk)
+        let vm = makeVM(access, screens, roleKey: key(7))
         await vm.load()
         XCTAssertNotNil(vm.members)
         _ = await vm.addPerson(name: "Alex", photo: nil, tier: .personalAuto, role: .member)
-        XCTAssertTrue(screens.setAppRankCalls.isEmpty, "the app's default role needs no order")
+        XCTAssertTrue(rankOrders.isEmpty, "the app's default role needs no order")
         _ = await vm.addPerson(name: "Club", photo: nil, tier: .group(maxRedemptions: 5, expiresAt: nil), role: .manager)
-        XCTAssertEqual(screens.setAppRankCalls.count, 1)
-        let sent = screens.setAppRankCalls[0].req
+        XCTAssertEqual(rankOrders.count, 1)
+        let sent = rankOrders[0]
         let inviteId = try XCTUnwrap(access.createCalls.last?.request["inviteId"])
-        XCTAssertEqual(sent.order.target, "invite:\(inviteId)")
-        XCTAssertEqual(sent.order.rank, "manager")
-        XCTAssertEqual(sent.order.serviceRef, serviceRef)
-        XCTAssertTrue(rk.publicKey.isValidSignature(HexUtil.decode(sent.signature)!, for: try sent.order.canonicalBytes()))
+        XCTAssertEqual(sent.payload["target"]?.string, "invite:\(inviteId)")
+        XCTAssertEqual(sent.payload["rank"]?.string, "manager")
+        XCTAssertEqual(sent.payload["ref"]?.string, serviceRef)
     }
 
     func test_modeChangeKeepsTheMembersList() async {

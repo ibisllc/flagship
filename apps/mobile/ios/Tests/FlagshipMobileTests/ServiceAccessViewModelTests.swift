@@ -28,6 +28,9 @@ final class ServiceAccessViewModelTests: XCTestCase {
     private let otherDevice = String(repeating: "1a", count: 16)
 
     /// Counts how often each signer is asked for (each one is a Face ID in production).
+    private let commander = MockBoxCommander()
+    private func sent(_ op: String) -> [MockBoxCommander.Sent] { commander.sent.filter { $0.op == op } }
+
     private final class Prompts { var admin = 0; var aid = 0; var device = 0 }
 
     /// A box that lists this device in Account members at `rank` (nil = an
@@ -56,12 +59,15 @@ final class ServiceAccessViewModelTests: XCTestCase {
         now: @escaping () -> Int64 = { 1700 }
     ) -> ServiceAccessViewModel {
         let a = aid(); let hh = household; let root = adminRoot(); let d = deviceKey()
+        let boxScreens = screens ?? box(isAdmin: isAdmin, rank: rank)
+        commander.attach(to: boxScreens, access: mock)
         return ServiceAccessViewModel(
             client: mock, serverDomain: server, serviceRef: serviceRef, username: username, controlBase: control,
             authorAidKeys: { _ in prompts.aid += 1; return (a, hh) },
-            screens: screens ?? box(isAdmin: isAdmin, rank: rank),
+            screens: boxScreens,
             isAdminDevice: isAdmin,
             adminSigner: { _ in prompts.admin += 1; return root },
+            commander: commander,
             deviceId: deviceId ?? ownDevice.uppercased(),
             deviceSigner: { _ in prompts.device += 1; return d },
             ownDeviceKey: { d },
@@ -266,7 +272,7 @@ final class ServiceAccessViewModelTests: XCTestCase {
         XCTAssertEqual(mock.withdrawCalls.count, 1, "the box drops who joined through it at once")
         XCTAssertEqual(mock.withdrawCalls[0].revoke["inviteId"], mine)
         XCTAssertEqual(mock.withdrawCalls[0].signatureHex, mock.revokeCalls[0].signatureHex, "the same signed revoke")
-        XCTAssertTrue(mock.removeAllowCalls.isEmpty, "removing people one by one is an admin's")
+        XCTAssertTrue(sent("members.remove").isEmpty, "removing people one by one is an admin's")
     }
 
     func testDemotedDeviceCanNoLongerWithdrawItsInvite() async {
@@ -280,7 +286,7 @@ final class ServiceAccessViewModelTests: XCTestCase {
         XCTAssertTrue(mock.revokeCalls.isEmpty)
     }
 
-    func testAdminMayRemoveAnyRowAndSignsTheRevokeWithTheAdminRoot() async {
+    func testAdminMayRemoveAnyRowWithAWithdrawCommand() async {
         let mock = MockServiceAccessClient()
         let theirs = "a3" + String(repeating: "0", count: 62)
         mock.rows = [row(theirs, "Kai", tier: "member", device: otherDevice)]
@@ -290,8 +296,8 @@ final class ServiceAccessViewModelTests: XCTestCase {
         XCTAssertTrue(vm.canRemove(vm.people[0]))
         XCTAssertTrue(vm.canChangeRanks)
         await vm.remove(inviteId: theirs)
-        XCTAssertEqual(mock.revokeCalls.map(\.inviteId), [theirs])
-        XCTAssertEqual(prompts.admin, 1)
+        XCTAssertEqual(sent("members.invite-withdraw").compactMap { $0.payload["inviteId"]?.string }, [theirs])
+        XCTAssertEqual(prompts.admin, 0)
     }
 
     func testLiveClientReadsCreatorFieldsAndSendsDeviceId() async throws {
@@ -347,19 +353,19 @@ final class ServiceAccessViewModelTests: XCTestCase {
         XCTAssertEqual(vm.allowCount, 3)
     }
 
-    func testAdminSetsModeWithAV2OrderUnderTheAdminRoot() async throws {
+    func testAdminSetsModeWithAMembersAccessModeCommand() async throws {
         let mock = MockServiceAccessClient()
         let vm = makeVM(mock, isAdmin: true, rank: "master")
         await vm.setMode(restricted: true)
         XCTAssertTrue(vm.restricted)
-        XCTAssertEqual(mock.setModeCalls.count, 1)
-        let call = mock.setModeCalls[0]
-        XCTAssertEqual(call.request["mode"], "restricted")
-        XCTAssertEqual(call.request["serviceRef"], serviceRef)
-        XCTAssertNil(call.request["serverId"], "v2 names the app, not the server")
-        let bytes = try ServiceAccessModeOrder(serviceRef: serviceRef, restricted: true, issuedAt: 1700).canonicalBytes()
-        XCTAssertEqual(String(data: bytes, encoding: .utf8), "flagship/service-access-mode/v2|alice--notes|restricted|1700")
-        XCTAssertTrue(adminRoot().publicKey.isValidSignature(sig(call.signatureHex), for: bytes))
+        let modes = sent("members.access-mode")
+        XCTAssertEqual(modes.count, 1)
+        XCTAssertEqual(modes[0].payload["mode"]?.string, "members")
+        XCTAssertEqual(modes[0].payload["ref"]?.string, serviceRef, "the command names the app, not the server")
+        XCTAssertEqual(modes[0].serverDomain, server)
+        XCTAssertEqual(modes[0].delivery, .box)
+        await vm.setMode(restricted: false)
+        XCTAssertEqual(sent("members.access-mode").last?.payload["mode"]?.string, "open")
     }
 
     func testNonAdminCannotChangeTheMode() async {
@@ -369,7 +375,7 @@ final class ServiceAccessViewModelTests: XCTestCase {
         XCTAssertFalse(vm.canChangeMode)
         await vm.setMode(restricted: true)
         XCTAssertFalse(vm.restricted)
-        XCTAssertTrue(mock.setModeCalls.isEmpty)
+        XCTAssertTrue(sent("members.access-mode").isEmpty)
         XCTAssertEqual(prompts.admin + prompts.device, 0)
     }
 
@@ -483,13 +489,14 @@ final class ServiceAccessViewModelTests: XCTestCase {
         let mock = MockServiceAccessClient()
         let vm = makeVM(mock, isAdmin: true, rank: "master")
         await vm.remove(inviteId: "deadbeef")
-        XCTAssertEqual(mock.revokeCalls.count, 1)
-        XCTAssertEqual(mock.revokeCalls[0].inviteId, "deadbeef")
-        XCTAssertTrue(mock.withdrawCalls.isEmpty, "nobody joined, so nothing to drop on the box")
-        XCTAssertTrue(mock.removeAllowCalls.isEmpty)
+        XCTAssertEqual(sent("members.invite-withdraw").compactMap { $0.payload["inviteId"]?.string }, ["deadbeef"],
+                       "the box withdraws it and tells .com itself")
+        XCTAssertTrue(mock.revokeCalls.isEmpty)
+        XCTAssertTrue(mock.withdrawCalls.isEmpty)
+        XCTAssertTrue(sent("members.remove").isEmpty)
     }
 
-    func testAdminRemoveWithdrawsOnTheBoxUnderOneSignature() async throws {
+    func testAdminRemoveSendsOneWithdrawCommand() async throws {
         let mock = MockServiceAccessClient()
         mock.state = ServiceAccessState(mode: "restricted", allowCount: 1)
         let id = "aa" + String(repeating: "0", count: 62)
@@ -501,15 +508,14 @@ final class ServiceAccessViewModelTests: XCTestCase {
         let vm = makeVM(mock, isAdmin: true, screens: screens, prompts: prompts)
         await vm.load()
         await vm.remove(inviteId: id)
-        XCTAssertEqual(prompts.admin, 1)
-        XCTAssertEqual(mock.revokeCalls.count, 1)
-        XCTAssertEqual(mock.withdrawCalls.count, 1)
-        let bytes = try ServiceInvite.canonicalRevoke(inviteId: id, issuedAt: 1700)
-        XCTAssertTrue(adminRoot().publicKey.isValidSignature(sig(mock.withdrawCalls[0].signatureHex), for: bytes))
-        XCTAssertTrue(mock.removeAllowCalls.isEmpty, "the withdraw covers a person who joined through it")
+        XCTAssertEqual(prompts.admin, 0, "the command is signed by the phone's credential")
+        XCTAssertEqual(sent("members.invite-withdraw").compactMap { $0.payload["inviteId"]?.string }, [id])
+        XCTAssertEqual(sent("members.invite-withdraw").first?.serverDomain, server)
+        XCTAssertTrue(mock.revokeCalls.isEmpty && mock.withdrawCalls.isEmpty, "no signed POSTs any more")
+        XCTAssertTrue(sent("members.remove").isEmpty, "the withdraw covers a person who joined through it")
     }
 
-    func testAdminRemovesAPersonWhoJoinedBeforeGrantsWithAV2Order() async throws {
+    func testAdminRemovesAPersonWhoJoinedBeforeGrantsWithAMembersRemoveCommand() async throws {
         let mock = MockServiceAccessClient()
         let id = "aa" + String(repeating: "0", count: 62)
         let friendAID = "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
@@ -519,13 +525,8 @@ final class ServiceAccessViewModelTests: XCTestCase {
         let vm = makeVM(mock, isAdmin: true, screens: screens)
         await vm.load()
         await vm.remove(inviteId: id)
-        XCTAssertEqual(mock.removeAllowCalls.count, 1)
-        let call = mock.removeAllowCalls[0]
-        XCTAssertEqual(call.request["aid"], friendAID)
-        XCTAssertNil(call.request["serverId"])
-        let bytes = try ServiceAllowRemoveOrder(serviceRef: serviceRef, aid: friendAID, issuedAt: 1700).canonicalBytes()
-        XCTAssertTrue(adminRoot().publicKey.isValidSignature(sig(call.signatureHex), for: bytes),
-                      "the removal is an admin-root-signed v2 order")
+        XCTAssertEqual(sent("members.remove").compactMap { $0.payload["target"]?.string }, [friendAID])
+        XCTAssertEqual(sent("members.remove").first?.payload["ref"]?.string, serviceRef)
     }
 
     func testRemoveGroupWithdrawsEveryoneInOneCall() async {
@@ -543,8 +544,8 @@ final class ServiceAccessViewModelTests: XCTestCase {
         let vm = makeVM(mock, isAdmin: true, rank: "master")
         await vm.load()
         await vm.remove(inviteId: id)
-        XCTAssertEqual(mock.revokeCalls.count, 1)
-        XCTAssertEqual(mock.withdrawCalls.count, 1, "one withdraw drops the whole group")
+        XCTAssertEqual(sent("members.invite-withdraw").count, 1, "one withdraw drops the whole group")
+        XCTAssertTrue(sent("members.remove").isEmpty)
     }
 
     func testRemoveBoxFailureSurfaces() async {
@@ -554,17 +555,15 @@ final class ServiceAccessViewModelTests: XCTestCase {
         mock.rows = [row(id, "Alex", bound: "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c")]
         let vm = makeVM(mock, isAdmin: true, rank: "master")
         await vm.load()
-        mock.withdrawError = ScreensClientError.http(status: 403, message: "bad sig")
+        commander.nextError = BoxCommandRefusal(code: "op-failed", status: 403)
         await vm.remove(inviteId: id)
-        XCTAssertEqual(mock.revokeCalls.count, 1)
-        XCTAssertEqual(mock.withdrawCalls.count, 1, "the box leg was attempted")
         if case .failed = vm.phase {} else { XCTFail("a box failure must surface") }
     }
 
     func testSetModeFailureSurfaces() async {
         let mock = MockServiceAccessClient()
-        mock.nextError = ScreensClientError.http(status: 403, message: "bad sig")
         let vm = makeVM(mock, isAdmin: true, rank: "master")
+        commander.nextError = BoxCommandRefusal(code: "op-failed", status: 403)
         await vm.setMode(restricted: true)
         if case .failed = vm.phase {} else { XCTFail("expected .failed") }
     }

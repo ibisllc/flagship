@@ -287,9 +287,6 @@ public protocol ScreensClient: Sendable {
     /// `GET /api/screens/services/<id>/members`: the account's devices and
     /// co-managers, the members, their grants and ranks.
     func appMembers(serviceId: String) async throws -> AppMembersResponse
-    /// `POST …/members/rank`: an admin's signed `flagship/app-rank/v1` order.
-    /// 403 = not an admin, 409 = a newer order already applied (sign again).
-    func setAppRank(serviceId: String, _ req: AppRankRequest) async throws -> AppRankResponse
     /// `GET /api/screens/services/<id>/list-scope`: one access list on every
     /// server, or a separate one on each (a Pro option). An older box answers 404.
     func appListScope(serviceId: String) async throws -> AppListScopeState
@@ -676,9 +673,6 @@ public extension ScreensClient {
         throw ScreensClientError.notImplemented("app database")
     }
     func appMembers(serviceId: String) async throws -> AppMembersResponse {
-        throw ScreensClientError.notImplemented("app members")
-    }
-    func setAppRank(serviceId: String, _ req: AppRankRequest) async throws -> AppRankResponse {
         throw ScreensClientError.notImplemented("app members")
     }
     func appListScope(serviceId: String) async throws -> AppListScopeState {

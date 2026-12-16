@@ -478,10 +478,6 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func appMembers(serviceId: String) async throws -> AppMembersResponse {
         try await request("/api/screens/services/\(segment(serviceId))/members")
     }
-    public func setAppRank(serviceId: String, _ req: AppRankRequest) async throws -> AppRankResponse {
-        let body = try JSONEncoder().encode(req)
-        return try await request("/api/screens/services/\(segment(serviceId))/members/rank", method: "POST", body: body)
-    }
     public func appListScope(serviceId: String) async throws -> AppListScopeState {
         try await request("/api/screens/services/\(segment(serviceId))/list-scope")
     }

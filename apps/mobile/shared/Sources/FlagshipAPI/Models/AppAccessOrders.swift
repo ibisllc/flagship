@@ -108,27 +108,6 @@ public struct AppRankOrder: Codable, Equatable, Sendable {
     }
 }
 
-/// `POST /api/screens/services/<id>/members/rank` body.
-public struct AppRankRequest: Codable, Equatable, Sendable {
-    public let order: AppRankOrder
-    public let signature: String
-    public init(order: AppRankOrder, signature: String) {
-        self.order = order
-        self.signature = signature
-    }
-}
-
-public struct AppRankResponse: Codable, Equatable, Sendable {
-    public let ok: Bool
-    public let target: String
-    public let rank: String
-    public init(ok: Bool, target: String, rank: String) {
-        self.ok = ok
-        self.target = target
-        self.rank = rank
-    }
-}
-
 /// `flagship/service-access-mode/v2`: open to all, or members only.
 public struct ServiceAccessModeOrder: Equatable, Sendable {
     public static let canonicalTag = "flagship/service-access-mode/v2"

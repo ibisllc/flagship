@@ -22,17 +22,10 @@ import Foundation
 public protocol ServiceAccessClient: Sendable {
     // box
     func getAccessState(serverDomain: String, serviceRef: String) async throws -> ServiceAccessState
-    func setAccessMode(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> String
-    /// Admin prune of one person's id from a service allow-list. The `request`
-    /// dict is already built (serviceRef/aid/issuedAt); `signatureHex` is the
-    /// admin root's sig over the canonical `service-allow-remove/v2` bytes.
-    /// Returns whether an entry was actually removed (idempotent — a no-op
-    /// prune still returns 200). 403 when not an admin's, 409 when stale.
-    func removeServiceAllow(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> RemoveAllowResult
     /// The box half of withdrawing an invite: the same signed revoke `.com`
     /// takes (`{inviteId, issuedAt}`), so the box drops everyone who joined
-    /// through it at once. An admin's, or the creating device's own while it
-    /// is manager-class in the app. Returns how many people it removed.
+    /// through it at once. The creating device's own, while it is manager-class
+    /// in the app (an admin's goes as a `members.invite-withdraw` command). Returns how many people it removed.
     func withdrawInvite(serverDomain: String, revoke: [String: Any], signatureHex: String) async throws -> Int
     func redeemInvite(serverDomain: String, secretHex: String, visitorAidHex: String, aidSigHex: String, redeemedAt: Int64) async throws -> RedeemResult
     /// MANUAL-approve finalize (v2 tier 2): the AUTHOR POSTs ONLY the consumer's
@@ -96,17 +89,6 @@ public struct ServiceAccessState: Equatable, Sendable {
         self.allowCount = allowCount
     }
     public var isRestricted: Bool { mode == "restricted" }
-}
-
-/// Result of an owner-IRK allow-list prune. `removed` is false when the AID was
-/// already absent (the box treats the prune as idempotent + still returns 200).
-public struct RemoveAllowResult: Equatable, Sendable {
-    public let ok: Bool
-    public let removed: Bool
-    public init(ok: Bool, removed: Bool) {
-        self.ok = ok
-        self.removed = removed
-    }
 }
 
 public struct RedeemResult: Equatable, Sendable {
@@ -261,37 +243,6 @@ public final class LiveServiceAccessClient: ServiceAccessClient, @unchecked Send
         let mode = (obj?["mode"] as? String) ?? "open"
         let count = (obj?["allowCount"] as? Int) ?? ((obj?["allowCount"] as? NSNumber)?.intValue ?? 0)
         return ServiceAccessState(mode: mode, allowCount: count)
-    }
-
-    public func setAccessMode(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> String {
-        guard let url = URL(string: Self.boxBase(serverDomain) + "/api/service-access") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["request": request, "signature": signatureHex], options: [])
-        let (data, status) = try await send(req, on: boxSession)
-        let body = try ok(data, status)
-        let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
-        return (obj?["mode"] as? String) ?? ((request["mode"] as? String) ?? "open")
-    }
-
-    public func removeServiceAllow(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> RemoveAllowResult {
-        guard let url = URL(string: Self.boxBase(serverDomain) + "/api/service-access/allow-remove") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["request": request, "signature": signatureHex], options: [])
-        let (data, status) = try await send(req, on: boxSession)
-        let body = try ok(data, status)
-        let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
-        return RemoveAllowResult(
-            ok: (obj?["ok"] as? Bool) ?? false,
-            removed: (obj?["removed"] as? Bool) ?? false
-        )
     }
 
     public func withdrawInvite(serverDomain: String, revoke: [String: Any], signatureHex: String) async throws -> Int {
@@ -496,8 +447,6 @@ public final class LiveServiceAccessClient: ServiceAccessClient, @unchecked Send
 /// In-memory mock for tests + previews: records writes, returns configurable
 /// state / invite rows, and mock-binds on redeem.
 public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Sendable {
-    public struct SetModeCall: Sendable { public let serverDomain: String; public let request: [String: String]; public let signatureHex: String }
-    public struct RemoveAllowCall: Sendable { public let serverDomain: String; public let request: [String: String]; public let signatureHex: String }
     public struct CreateCall: Sendable { public let username: String; public let request: [String: String]; public let signatureHex: String }
     public struct RevokeCall: Sendable { public let username: String; public let inviteId: String; public let signatureHex: String }
     public struct WithdrawCall: Sendable { public let serverDomain: String; public let revoke: [String: String]; public let signatureHex: String }
@@ -509,8 +458,8 @@ public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Send
     public struct CloseSessionCall: Sendable { public let serverDomain: String; public let secretId: String }
 
     private let lock = NSLock()
-    private var _setMode: [SetModeCall] = []
-    private var _removeAllow: [RemoveAllowCall] = []
+    private var _removed: [String] = []
+    private var _withdrawnIds: [String] = []
     private var _create: [CreateCall] = []
     private var _revoke: [RevokeCall] = []
     private var _withdraw: [WithdrawCall] = []
@@ -520,8 +469,10 @@ public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Send
     private var _authorizeKnock: [AuthorizeKnockCall] = []
     private var _sessionStatus: [SessionStatusCall] = []
     private var _closeSession: [CloseSessionCall] = []
-    public var setModeCalls: [SetModeCall] { lock.withLock { _setMode } }
-    public var removeAllowCalls: [RemoveAllowCall] { lock.withLock { _removeAllow } }
+    /// The people (their ids) a `members.remove` command took off, in order.
+    public var removedTargets: [String] { lock.withLock { _removed } }
+    /// The invites an admin's `members.invite-withdraw` command withdrew, in order.
+    public var withdrawnInviteIds: [String] { lock.withLock { _withdrawnIds } }
     public var createCalls: [CreateCall] { lock.withLock { _create } }
     public var revokeCalls: [RevokeCall] { lock.withLock { _revoke } }
     public var withdrawCalls: [WithdrawCall] { lock.withLock { _withdraw } }
@@ -533,7 +484,6 @@ public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Send
     public var closeSessionCalls: [CloseSessionCall] { lock.withLock { _closeSession } }
 
     public var state = ServiceAccessState(mode: "open", allowCount: 0)
-    public var removeAllowResult = RemoveAllowResult(ok: true, removed: true)
     public var rows: [ServiceInviteRow] = []
     public var redeemResult = RedeemResult(serviceRef: "alice--notes", boundAidHex: "00", firstBind: true)
     /// Gym: the keys a visitor may present (public key hex → a name), so the
@@ -561,9 +511,6 @@ public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Send
     )
     public var sessionStatusResult: SecuredSessionStatus = .online
     public var nextError: Error?
-    /// Targets ONLY the box allow-list prune (so a test can fail the prune leg
-    /// while the `.com` revoke succeeds). Thrown once, then cleared.
-    public var removeAllowError: Error?
     /// When true, a created invite shows up in the next list (like `.com`).
     public var listsCreatedInvites = false
     /// The tier a listed created invite records (`.com` decides it from the signer).
@@ -583,27 +530,21 @@ public final class MockServiceAccessClient: ServiceAccessClient, @unchecked Send
 
     public func getAccessState(serverDomain: String, serviceRef: String) async throws -> ServiceAccessState { try maybeThrow(); return state }
 
-    public func setAccessMode(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> String {
-        try maybeThrow()
-        try MockOrderSigners.shared.require(.sensitive, kind: "access-mode", signatureHex: signatureHex,
-                       over: try? ServiceAccessModeOrder(serviceRef: request["serviceRef"] as? String ?? "",
-                                                         mode: request["mode"] as? String ?? "",
-                                                         issuedAt: Self.int64(request["issuedAt"])).canonicalBytes())
-        lock.withLock { _setMode.append(SetModeCall(serverDomain: serverDomain, request: flatten(request), signatureHex: signatureHex)) }
-        let mode = (request["mode"] as? String) ?? "open"
-        state = ServiceAccessState(mode: mode, allowCount: state.allowCount)
-        return mode
-    }
-
-    public func removeServiceAllow(serverDomain: String, request: [String: Any], signatureHex: String) async throws -> RemoveAllowResult {
-        try MockOrderSigners.shared.require(.sensitive, kind: "allow-remove", signatureHex: signatureHex,
-                       over: try? ServiceAllowRemoveOrder(serviceRef: request["serviceRef"] as? String ?? "",
-                                                          aid: request["aid"] as? String ?? "",
-                                                          issuedAt: Self.int64(request["issuedAt"])).canonicalBytes())
-        lock.withLock { _removeAllow.append(RemoveAllowCall(serverDomain: serverDomain, request: flatten(request), signatureHex: signatureHex)) }
-        if let e = removeAllowError { removeAllowError = nil; throw e }
-        try maybeThrow()
-        return removeAllowResult
+    /// The box's `members.access-mode`, `members.remove` and `members.invite-withdraw` executors.
+    public func applyCommand(op: String, payload: [String: String]) {
+        switch op {
+        case "members.access-mode":
+            let mode = payload["mode"] == "members" ? "restricted" : "open"
+            state = ServiceAccessState(mode: mode, allowCount: state.allowCount)
+        case "members.remove":
+            lock.withLock { _removed.append(payload["target"] ?? "") }
+        case "members.invite-withdraw":
+            let id = (payload["inviteId"] ?? "").lowercased()
+            lock.withLock { _withdrawnIds.append(id) }
+            rows.removeAll { $0.inviteId.lowercased() == id }
+        default:
+            break
+        }
     }
 
     /// Targets ONLY the box withdraw (thrown once, then cleared).

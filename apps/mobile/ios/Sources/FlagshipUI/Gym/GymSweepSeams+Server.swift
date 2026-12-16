@@ -42,7 +42,8 @@ extension GymSweepSeams {
         let commander = mocks.commander
         commander.allowed = Keystore.isAdminDevice
         commander.nextError = nil
-        commander.attach(to: mocks.screens, perServer: { GymSweepSeams.podClient(forFqdn: $0) as? MockScreensClient })
+        commander.attach(to: mocks.screens, perServer: { GymSweepSeams.podClient(forFqdn: $0) as? MockScreensClient },
+                         access: mocks.access)
     }
 
     /// Server seams for GymSweepServerTests.
