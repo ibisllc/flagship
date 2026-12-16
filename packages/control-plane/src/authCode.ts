@@ -6,6 +6,9 @@ import {
   type AuthCode,
   type AuthCodeRevocation,
 } from "@flagship/protocol";
+import type { Command } from "@flagship/protocol";
+import { loadAuthHead } from "./authStateService.js";
+import { buildRecipeAccount, type RecipeCa } from "./recipeAccount.js";
 import { sha256 } from "@noble/hashes/sha256";
 import type { CommandReplayStore } from "@flagship/protocol";
 import type { AuthCodeStorage, AuthStateStorage, DeviceCapabilityGrantStorage, UsernameStorage } from "@flagship/storage";
@@ -47,6 +50,8 @@ export interface AuthCodeDeps {
   now?: () => number;
   /** The account's authorization state, for `com.server-create` commands (pq-suites.md §36.3). */
   authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
+  /** Signs the recipe's account attestation for an admitted `com.server-create` (recipeAccount.ts). */
+  recipeCa?: RecipeCa;
 }
 
 /**
@@ -246,7 +251,20 @@ async function issueByCommand(
           const userZone = userZoneOf(code.serverDomain, deps.apex ?? "flagship.services");
           if (userZone) await clearLegacyAccountDns(deps.dns, userZone);
         }
-        reply = ok({ ok: true, serial: code.serial, expiresAt: code.expiresAt });
+        const head = deps.recipeCa ? await loadAuthHead(store, accountId) : null;
+        const recipeAccount =
+          deps.recipeCa && head
+            ? buildRecipeAccount(deps.recipeCa, {
+                head,
+                credId: (command as unknown as Command).sig!.cred,
+                username: code.username,
+                serverDomain: code.serverDomain,
+                serial: code.serial,
+                expiresAt: code.expiresAt,
+                now,
+              })
+            : null;
+        reply = ok({ ok: true, serial: code.serial, expiresAt: code.expiresAt, ...(recipeAccount ? { recipeAccount } : {}) });
       }
     }
     return { status: reply.status, body: reply.body };

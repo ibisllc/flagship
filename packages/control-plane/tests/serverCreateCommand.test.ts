@@ -3,6 +3,8 @@ import { sha256 } from "@noble/hashes/sha256";
 import { InMemoryCommandReplayStore, authCodeCanonicalBytes, ed, signServerRegister, type AuthCode, type Keypair } from "@flagship/protocol";
 import { InMemoryAuthStateStorage, InMemoryStorage } from "@flagship/storage";
 import { accountCommand, lifecycleAccount, seedLifecycleAccount } from "./support/lifecycleAccount.js";
+import type { RecipeAccountPart } from "../src/recipeAccount.js";
+import { testRecipeCa } from "./support/recipeCa.js";
 import { COMMAND_AUTH_CODE_SIGNATURE, handleAuthCodeIssue, type AuthCodeDeps } from "../src/authCode.js";
 import { handleServerRegister } from "../src/serverRegister.js";
 
@@ -50,6 +52,18 @@ describe("com.server-create", () => {
     expect((await storage.authCodes.get(c.serial))?.userSignatureHex).toBe(COMMAND_AUTH_CODE_SIGNATURE);
     const reg = await handleServerRegister({ authCodes: storage.authCodes, servers: storage.servers, usernames: storage.usernames, now: () => NOW }, registerBody(c));
     expect(reg.status).toBe(200);
+  });
+
+  it("returns the account attestation only when a CA with a PQ lease can sign it", async () => {
+    const { deps } = await setup();
+    const r = await handleAuthCodeIssue(deps, create(code()));
+    expect((r.body as { recipeAccount?: unknown }).recipeAccount).toBeUndefined();
+    const { ca, pins, lease } = await testRecipeCa(NOW);
+    const signed = await handleAuthCodeIssue({ ...deps, recipeCa: ca }, create(code("cmdserial02")));
+    const part = (signed.body as { recipeAccount: RecipeAccountPart }).recipeAccount;
+    expect(part.lease.endorsementId).toBe(lease.endorsementId);
+    expect(part.account).toMatchObject({ username: "fresh-poppy", serial: "cmdserial02", credId: ACCOUNT.lifecycle.id, expiresAt: NOW + 3_600_000 });
+    expect(pins.caLeasePq.keyIds).toContain(ca.pin!.keyIds[0]);
   });
 
   it("refuses a credential without admin, a stranger, a foreign account and another code", async () => {

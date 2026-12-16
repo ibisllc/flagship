@@ -412,6 +412,7 @@ import {
   handleDeleteLeasesV3,
   handleListPendingV3,
   type BootUnlockV3Deps,
+  type RecipeCa,
 } from "@flagship/control-plane";
 import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
@@ -443,6 +444,14 @@ import { PHONE_ROUTE_PREFIX, tryPhoneRouteRoute } from "./phoneRoute.js";
 import { tryIssuanceRoute } from "./certificateIssuance.js";
 import { outcomeOf, recordTotpOutcome, type TotpOutcomeEndpoint } from "./totpOutcomeLog.js";
 import { directAccessDeps, directNameFollowsCrown, fetchProber, publishPendingNow, type DirectNamesEnv } from "./directNames.js";
+
+/** The CA's hybrid key and public chain for recipe attestations; absent until its holder statement is committed. */
+function recipeCaOf(env: Parameters<typeof caHybridFromEnv>[0]): { recipeCa?: RecipeCa } {
+  const signer = caHybridFromEnv(env, workerCaKeysPq());
+  if (!signer) return {};
+  const m = caTrustChainPublicMaterial();
+  return { recipeCa: { signer, mandates: m.mandates, caEndorsements: m.caEndorsements, caLeasePq: m.caLeasePq } };
+}
 
 export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   /** The private relay (apps/com/src/ohttpRoutes.ts): gateway keys and the relays the apps are told about. */
@@ -1803,6 +1812,7 @@ export async function tryControlPlane(
           grants: storage.deviceCapabilityGrants,
           apex: env.SERVICES_APEX,
           authState: authStateDeps(storage, env),
+          ...recipeCaOf(env),
           // The zone's root wildcard answers the new box's name; this only
           // clears the account's legacy records, which would stop it.
           ...(() => {
