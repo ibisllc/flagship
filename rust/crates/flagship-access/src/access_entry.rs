@@ -6,10 +6,6 @@
 //! Shared verdicts: `packages/server-daemon/test-vectors/access-entries.json`, written by the TypeScript applier.
 
 use crate::access_journal::AccessEntry;
-use flagship_crypto::access_orders::{
-    ServiceAccessModeOrder, ServiceAllowRemoveOrder, verify_service_access_mode,
-    verify_service_allow_remove,
-};
 use flagship_crypto::server_share::{
     AppAidRollover, ServerShareGrant, ServerShareLeave, ServerShareRevoke, ShareMemberRollover,
     verify_app_aid_rollover, verify_grant, verify_leave, verify_member_rollover, verify_revoke,
@@ -66,14 +62,6 @@ pub struct VerifiedCreate {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
-    Mode {
-        mode: String,
-        issued_at: u64,
-    },
-    Remove {
-        aid: String,
-        issued_at: u64,
-    },
     /// A withdraw is always kept (a later join through the invite is refused once its creator is known); whether an
     /// admin signed it decides which apps it may prune.
     Withdraw {
@@ -372,54 +360,12 @@ pub fn verify_entry(entry: &AccessEntry, service_ref: &str, t: &EntryTrust) -> V
     let e = entry.as_json();
     let installed = t.installed.iter().any(|s| s == service_ref);
     let verified = match e.get("kind").and_then(Value::as_str) {
-        Some("rank") => return Verdict::Skipped,
+        // An admin's orders are box commands, checked against the account history (writes.rs): without it, refused.
+        Some("rank" | "mode" | "remove" | "withdraw-order") => return Verdict::Refused,
         Some("share") => (installed).then(|| verify_share(e, t)).flatten(),
         Some("aid-rollover") => (installed)
             .then(|| verify_aid_rollover(e, service_ref))
             .flatten(),
-        Some("mode") => (|| {
-            let o = obj(e.get("order")?)?;
-            if o.contains_key("serverId") {
-                return None;
-            }
-            let order = ServiceAccessModeOrder {
-                service_ref: text(o, "serviceRef")?.to_string(),
-                mode: text(o, "mode")?.to_string(),
-                issued_at: int(o, "issuedAt")?,
-            };
-            let sig = text(e.as_object()?, "signature")?;
-            if order.service_ref != service_ref
-                || !installed
-                || !admin_signed(t, |k| verify_service_access_mode(&order, sig, k))
-            {
-                return None;
-            }
-            Some(Verified::Mode {
-                mode: order.mode,
-                issued_at: order.issued_at,
-            })
-        })(),
-        Some("remove") => (|| {
-            let o = obj(e.get("order")?)?;
-            if o.contains_key("serverId") {
-                return None;
-            }
-            let order = ServiceAllowRemoveOrder {
-                service_ref: text(o, "serviceRef")?.to_string(),
-                aid: text(o, "aid")?.to_string(),
-                issued_at: int(o, "issuedAt")?,
-            };
-            let sig = text(e.as_object()?, "signature")?;
-            if order.service_ref != service_ref
-                || !admin_signed(t, |k| verify_service_allow_remove(&order, sig, k))
-            {
-                return None;
-            }
-            Some(Verified::Remove {
-                aid: order.aid,
-                issued_at: order.issued_at,
-            })
-        })(),
         Some("withdraw") => (|| {
             let r = obj(e.get("revoke")?)?;
             let revoke = RevokeServiceInvite {

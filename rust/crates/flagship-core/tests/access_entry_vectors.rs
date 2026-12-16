@@ -50,7 +50,7 @@ fn every_case_gets_the_typescript_verdict() {
     let v = vectors();
     let t = trust(&v);
     let cases = v["cases"].as_array().unwrap();
-    assert!(cases.len() >= 25);
+    assert!(cases.len() >= 16);
     for c in cases {
         let name = c["name"].as_str().unwrap();
         let entry = parse_entry(&c["entry"]);
@@ -87,10 +87,6 @@ fn a_verified_entry_says_what_was_verified() {
         )
     };
 
-    assert!(
-        matches!(verdict(&find("a mode order signed by the admin root")), Verdict::Verified(Verified::Mode { ref mode, .. }) if mode == "restricted")
-    );
-    assert!(matches!(verdict(&find("a rank entry")), Verdict::Skipped));
     match verdict(&find("a join through an admin-signed create")) {
         Verdict::Verified(Verified::Join {
             create,
@@ -141,5 +137,17 @@ fn a_withdraw_not_signed_by_an_admin_is_kept_but_says_so() {
             "a creator-signed withdraw is judged by the store, which knows the creator"
         ),
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_bare_signed_admin_order_is_no_longer_an_entry() {
+    for kind in ["mode", "remove", "rank"] {
+        let e = serde_json::json!({
+            "kind": kind,
+            "order": { "serviceRef": "alice--club", "mode": "open", "aid": "a".repeat(64), "target": "x", "rank": "member", "issuedAt": 1 },
+            "signature": "a".repeat(128),
+        });
+        assert!(parse_entry(&e).is_none(), "{kind}");
     }
 }

@@ -692,9 +692,11 @@ impl Store {
     pub fn note_withdrawn(&mut self, r: &str, invite_id: &str, at: u64, sig: &str) {
         let e = self.entry(r);
         // A verified command replaces a tombstone this box could not check.
-        if e.roles.withdrawn.get(invite_id).is_some_and(|v| {
-            !v.is_empty() && !(sig == "cmd" && !v.ends_with(":cmd"))
-        }) {
+        if e.roles
+            .withdrawn
+            .get(invite_id)
+            .is_some_and(|v| !v.is_empty() && !(sig == "cmd" && !v.ends_with(":cmd")))
+        {
             return;
         }
         e.roles

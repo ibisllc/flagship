@@ -4,9 +4,7 @@
 //! box that pins no admin root takes the owner IRK. The hybrid (ML-DSA) half of the strict profile
 //! is not checked here yet.
 
-use flagship_crypto::access_orders::{AppRankOrder, app_rank_canonical};
 use flagship_crypto::entitlements::verify;
-use serde_json::Value;
 
 const DEVICE_SCOPES: [&str; 9] = [
     "browse",
@@ -134,36 +132,4 @@ pub fn admin_signer(canonical: &str, signature_hex: &str, t: &AdminTrust) -> Opt
         .map(|g| g.device_pub_hex.to_ascii_lowercase())
         .filter(|k| lower_hex(k, 64))
         .find(|k| verify(canonical, signature_hex, k) && holds_admin_grant(k, &root, t))
-}
-
-/// A handed-over `rank` journal entry's order: well formed, for this app, installed here, and
-/// signed by an admin this box trusts. Applying it (newest per target wins) stays with the store.
-#[must_use]
-pub fn verify_rank_entry(
-    order: &Value,
-    signature_hex: &str,
-    service_ref: &str,
-    installed: bool,
-    t: &AdminTrust,
-) -> bool {
-    let (Some(sr), Some(target), Some(rank)) = (
-        order.get("serviceRef").and_then(Value::as_str),
-        order.get("target").and_then(Value::as_str),
-        order.get("rank").and_then(Value::as_str),
-    ) else {
-        return false;
-    };
-    let Some(issued_at) = order.get("issuedAt").and_then(Value::as_u64) else {
-        return false;
-    };
-    if sr != service_ref || !installed || !lower_hex(&signature_hex.to_ascii_lowercase(), 128) {
-        return false;
-    }
-    let o = AppRankOrder {
-        service_ref: sr.to_owned(),
-        target: target.to_owned(),
-        rank: rank.to_owned(),
-        issued_at,
-    };
-    app_rank_canonical(&o).is_ok_and(|c| admin_signer(&c, signature_hex, t).is_some())
 }

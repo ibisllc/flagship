@@ -79,7 +79,8 @@ fn is_num(v: Option<&Value>) -> bool {
 pub fn parse_entry(v: &Value) -> Option<AccessEntry> {
     let r = v.as_object()?;
     let ok = match r.get("kind").and_then(Value::as_str)? {
-        kind @ ("rank" | "mode" | "remove" | "withdraw-order") if r.contains_key("command") => {
+        // An admin's order travels only as the box command that carried it.
+        kind @ ("rank" | "mode" | "remove" | "withdraw-order") => {
             let command = r.get("command")?;
             let (parsed, _) = flagship_crypto::command::parse_command(command).ok()?;
             let want = match kind {
@@ -89,23 +90,6 @@ pub fn parse_entry(v: &Value) -> Option<AccessEntry> {
                 _ => "members.invite-withdraw",
             };
             r.len() == 3 && parsed.op == want && parsed.has_sig && obj(r.get("receipt")).is_some()
-        }
-        kind @ ("rank" | "mode" | "remove") => {
-            let o = obj(r.get("order"))?;
-            if !is_sig(r.get("signature"))
-                || !is_str(o.get("serviceRef"))
-                || !is_num(o.get("issuedAt"))
-            {
-                return None;
-            }
-            match kind {
-                "rank" => is_str(o.get("target")) && is_str(o.get("rank")),
-                "mode" => matches!(
-                    o.get("mode").and_then(Value::as_str),
-                    Some("open" | "restricted")
-                ),
-                _ => is_str(o.get("aid")),
-            }
         }
         "join" => {
             let d = obj(r.get("redeem"));
@@ -232,11 +216,11 @@ fn entry_time(e: &AccessEntry) -> f64 {
                 .and_then(Value::as_f64)
                 .unwrap_or_else(|| field("order", "issuedAt"))
         }
-        "withdraw-order" => e
-            .0
-            .pointer("/command/issuedAt")
-            .and_then(Value::as_f64)
-            .unwrap_or(f64::NAN),
+        "withdraw-order" => {
+            e.0.pointer("/command/issuedAt")
+                .and_then(Value::as_f64)
+                .unwrap_or(f64::NAN)
+        }
         "join" => field("redeem", "redeemedAt"),
         "accept" => field("accept", "acceptedAt"),
         "withdraw" => field("revoke", "issuedAt"),

@@ -93,7 +93,8 @@ fn hash_vectors() {
 }
 
 fn rank(target: &str, issued: u64) -> Value {
-    json!({"kind":"rank","order":{"serviceRef":"svc","target":target,"rank":"member","issuedAt":issued},"signature":"a".repeat(128)})
+    let signer = "cc".repeat(32);
+    json!({"kind":"rank","command":{"v":1,"op":"members.rank","accountId":"aa".repeat(16),"serverId":"bb".repeat(32),"signer":signer,"authVersion":3,"stateHash":"dd".repeat(32),"nonce":format!("{issued:032x}"),"issuedAt":issued,"expiresAt":issued+600_000,"payload":{"opId":"ee".repeat(16),"ref":"alice--svc","target":target,"rank":"member"},"sig":{"cred":signer,"ed":"aa".repeat(64),"mldsa":"99".repeat(32)}},"receipt":{}})
 }
 
 #[test]
@@ -148,7 +149,7 @@ fn load_round_trips_and_marks_a_damaged_file_lost() {
 
     // an entry in the file that no longer passes the shape check is dropped, not trusted
     let mut tampered: Value = serde_json::from_str(&text).unwrap();
-    tampered["svc"]["entries"]["rank:t1"]["signature"] = json!("short");
+    tampered["svc"]["entries"]["rank:t1"]["receipt"] = json!("short");
     back.load(Some(&tampered.to_string()));
     assert!(back.keys("svc").is_empty());
     assert!(back.forget("svc"));

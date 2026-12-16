@@ -10,11 +10,9 @@ use crate::access_entry::{
 use crate::access_journal::{AccessEntry, entry_hash};
 use crate::people::{People, Person, Tier};
 use crate::store::{CoManagerRecord, RoleTarget, Store, ladder_role};
-use flagship_crypto::access_orders::{
-    AppRankOrder, AppRankTarget, app_rank_canonical, parse_app_rank_target, verify_app_rank,
-};
+use flagship_crypto::access_orders::{AppRankOrder, AppRankTarget, parse_app_rank_target};
 use flagship_crypto::service_invite::{RevokeServiceInvite, verify_revoke as verify_invite_revoke};
-use serde_json::{Number, Value};
+use serde_json::Number;
 
 /// What applying a handed-over entry did (`EntryResult`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,12 +52,6 @@ pub struct View<'a> {
     pub store: &'a Store,
     pub people: &'a People,
     pub catching_up: &'a [String],
-}
-
-fn lower_hex(s: &str, n: usize) -> bool {
-    s.len() == n
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn rank_key(p: &Person) -> String {
@@ -359,52 +351,6 @@ fn join(
     EntryResult::Applied
 }
 
-/// The rank applier (`buildRankEntryApplier`): an admin-signed `flagship/app-rank/v1` order for an installed app.
-fn apply_rank(
-    store: &mut Store,
-    people: &People,
-    f: &Facts<'_>,
-    r: &str,
-    e: &Value,
-) -> EntryResult {
-    let Some(o) = e.get("order") else {
-        return EntryResult::Refused;
-    };
-    let (Some(sr), Some(target), Some(rank), Some(at)) = (
-        o.get("serviceRef").and_then(Value::as_str),
-        o.get("target").and_then(Value::as_str),
-        o.get("rank").and_then(Value::as_str),
-        o.get("issuedAt").and_then(Value::as_u64),
-    ) else {
-        return EntryResult::Refused;
-    };
-    let order = AppRankOrder {
-        service_ref: sr.to_owned(),
-        target: target.to_owned(),
-        rank: rank.to_owned(),
-        issued_at: at,
-    };
-    let Ok(canonical) = app_rank_canonical(&order) else {
-        return EntryResult::Refused;
-    };
-    let sig = e
-        .get("signature")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if sr != r || !f.installed || !lower_hex(&sig.to_ascii_lowercase(), 128) {
-        return EntryResult::Refused;
-    }
-    if !people.admin_signed_at(
-        |k| verify_app_rank(&order, sig, k),
-        f.now_ms,
-        people.anchors.strict,
-    ) {
-        return EntryResult::Refused;
-    }
-    let evidence = format!("{}:{canonical}", sig.to_ascii_lowercase());
-    apply_verified_rank(store, people, f, &order, Some(&evidence))
-}
-
 pub(crate) fn apply_verified_rank(
     store: &mut Store,
     people: &People,
@@ -470,7 +416,7 @@ pub(crate) fn apply_verified_rank(
     }
 }
 
-/// Apply one handed-over entry for app `r` (`sync.apply`: rank entries to the rank applier, the rest to `applyEntry`).
+/// Apply one handed-over entry for app `r` (`sync.apply`).
 pub fn apply_entry(
     store: &mut Store,
     people: &People,
@@ -478,10 +424,6 @@ pub fn apply_entry(
     r: &str,
     entry: &AccessEntry,
 ) -> EntryResult {
-    let e = entry.as_json();
-    if e.get("kind").and_then(Value::as_str) == Some("rank") {
-        return apply_rank(store, people, f, r, e);
-    }
     let trust = View {
         store: &*store,
         people,
@@ -496,20 +438,6 @@ pub fn apply_entry(
         }
         Verdict::Skipped => EntryResult::Skipped,
         Verdict::Verified(v) => match v {
-            Verified::Mode { mode, issued_at } => {
-                if store.apply_mode_order(r, mode == "restricted", issued_at) == "ok" {
-                    EntryResult::Applied
-                } else {
-                    EntryResult::Stale
-                }
-            }
-            Verified::Remove { aid, issued_at } => {
-                match store.apply_remove_order(r, &aid, issued_at) {
-                    "stale" => EntryResult::Stale,
-                    "removed" => EntryResult::Applied,
-                    _ => EntryResult::Unchanged,
-                }
-            }
             Verified::Withdraw {
                 invite_id,
                 issued_at,
@@ -612,17 +540,6 @@ pub fn admissible(
     r: &str,
     entry: &AccessEntry,
 ) -> bool {
-    let e = entry.as_json();
-    if e.get("kind").and_then(Value::as_str) == Some("rank") {
-        let t = people.admin_trust(f.now_ms);
-        let sig = e
-            .get("signature")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        return e
-            .get("order")
-            .is_some_and(|o| crate::rank::verify_rank_entry(o, sig, r, f.installed, &t));
-    }
     let trust = View {
         store,
         people,
