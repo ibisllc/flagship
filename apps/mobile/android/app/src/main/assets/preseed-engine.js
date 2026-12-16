@@ -659,7 +659,6 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
   // src/preseedEngine.ts
   function optionsFromRecipeJson(recipeJson) {
     var burn = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
-    var _a, _b;
     var parsed = JSON.parse(recipeJson);
     if (!parsed || _typeof(parsed) !== "object") throw new Error("recipe is not an object");
     var siblings = readSiblings(parsed);
@@ -669,8 +668,10 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
         blobSignatureHex: parsed.blobSignature
       });
     }
-    if (obj.kind === "org" || ((_a = parsed.blob) == null ? void 0 : _a.kind) === "org") {
-      var org = parseOrgInstallBlob((_b = parsed.blob) != null ? _b : obj);
+    var nested = parsed.blob;
+    var orgEnvelope = (nested == null ? void 0 : nested.kind) === "org" && parsed.serverDomain === void 0 && parsed.authCode === void 0;
+    if (obj.kind === "org" || orgEnvelope) {
+      var org = parseOrgInstallBlob(orgEnvelope ? nested : obj);
       if (!org) throw new Error("org InstallBlob fields incomplete/malformed");
       return __spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
         blob: org.view,

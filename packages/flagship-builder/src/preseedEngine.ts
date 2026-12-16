@@ -57,9 +57,13 @@ export function optionsFromRecipeJson(recipeJson: string, burn: EngineBurnOption
   if (parsed.blob && typeof parsed.blob === "object" && typeof parsed.blobSignature === "string") {
     obj = { ...(parsed.blob as Record<string, unknown>), blobSignatureHex: parsed.blobSignature };
   }
-  if (obj.kind === "org" || (parsed.blob as Record<string, unknown> | undefined)?.kind === "org") {
+  // An org blob counts only when it is the whole recipe: beside a signed recipe's own fields it would be installed
+  // while the Studio shows the fields it verified.
+  const nested = parsed.blob as Record<string, unknown> | undefined;
+  const orgEnvelope = nested?.kind === "org" && parsed.serverDomain === undefined && parsed.authCode === undefined;
+  if (obj.kind === "org" || orgEnvelope) {
     // An org recipe carries org approvals instead of an IRK signature (the box verifies them).
-    const org = parseOrgInstallBlob((parsed.blob as Record<string, unknown> | undefined) ?? obj);
+    const org = parseOrgInstallBlob(orgEnvelope ? nested : obj);
     if (!org) throw new Error("org InstallBlob fields incomplete/malformed");
     return {
       blob: org.view,

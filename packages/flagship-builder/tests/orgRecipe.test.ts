@@ -19,6 +19,8 @@ describe("org recipe in the preseed engine", () => {
     expect(opts.blob.serverDomain).toBe(blob.serverDomain);
     expect(JSON.parse(buildInstallBlobJsonFromRecipe(recipe))).toEqual(blob);
     expect(() => optionsFromRecipeJson(JSON.stringify({ blob: { ...blob, approvals: [] } }))).toThrow(/org InstallBlob/);
+    // Beside a recipe's own fields the org blob is ignored, not installed in their place.
+    expect(() => optionsFromRecipeJson(JSON.stringify({ serverDomain: "home.alice.flagship.services", authCode: {}, blob }))).toThrow(/^(?!.*org InstallBlob)/);
   });
 
   it("the bootstrap reads the code's serial and strips the org registration route", () => {

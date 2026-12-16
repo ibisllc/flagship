@@ -3551,8 +3551,7 @@ custody is weaker than the Ed25519 root's.
 `loadBlob.ts` (CLI and Linux Studio) and Windows Studio (the same verifier bundled for Jint,
 `engine/recipe-verify.js`; about 15 s there) for a recipe with no account-key signature, each after the person confirms
 the account. Android emits the chain too. Not yet done: the iOS producer; Mac Studio; demo provisioning emitting
-`recipeTrust`; requiring the chain for phone recipes (after both phones emit it). The engine's preseed path still reads an org `blob` beside a flat recipe; the box checks
-org approvals itself.
+`recipeTrust`; requiring the chain for phone recipes (after both phones emit it). The engine takes an org `blob` only when it is the whole recipe.
 
 ## 32. Recovery authority (D4)
 
