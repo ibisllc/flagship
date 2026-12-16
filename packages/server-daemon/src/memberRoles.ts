@@ -150,12 +150,13 @@ export function rankCommandExecutor(opts: RankOptions & {
       throw new CommandEffectError("bad-target", "only a device or a co-manager can be refused");
     }
     const receipt = opts.recordExecution?.(cmd);
-    const refused = await core.applyRank(p.ref, { target: p.target, rank: p.rank, issuedAt: cmd.issuedAt });
+    const entry: AccessOrderEntry = { kind: "rank", command: cmd, ...(receipt ? { receipt } : {}) };
+    const refused = await core.applyRank(p.ref, { target: p.target, rank: p.rank, issuedAt: cmd.issuedAt }, undefined, receipt ? entry : undefined);
     if (refused) {
       const detail = (JSON.parse(refused.body as string) as { error?: string }).error ?? "refused";
       throw new CommandEffectError(refused.status === 409 ? "stale" : "target-refused", detail);
     }
-    await opts.onEntry?.(p.ref, { kind: "rank", command: cmd, ...(receipt ? { receipt } : {}) });
+    await opts.onEntry?.(p.ref, entry);
     opts.log?.(`[members] ${p.ref}: ${p.target.split(":")[0]} rank set to ${p.rank}`);
     return { outcome: { target: p.target, rank: p.rank } };
   };
@@ -169,6 +170,7 @@ function rankCore(opts: RankOptions, flags: { anyShare?: boolean } = {}) {
     role: string,
     issuedAt: number,
     evidence?: string,
+    replication?: AccessOrderEntry,
   ): Promise<HttpResponse | null> {
     const rank = ladderRole(role);
     if (!rank || !(MEMBER_ROLE_LADDER as readonly string[]).includes(role)) {
@@ -183,7 +185,7 @@ function rankCore(opts: RankOptions, flags: { anyShare?: boolean } = {}) {
     if (target.kind === "grant" && !opts.store.grants(serviceId, target.aid).includes(target.inviteId)) {
       return err(422, "they didn't join through that invite");
     }
-    const r = await opts.store.setRole(serviceId, target, targetKey, rank, issuedAt, evidence);
+    const r = await opts.store.setRole(serviceId, target, targetKey, rank, issuedAt, evidence, replication);
     if (r === "stale") return err(409, "a newer change was already made: sign it again");
     return null;
   }
@@ -196,7 +198,7 @@ function rankCore(opts: RankOptions, flags: { anyShare?: boolean } = {}) {
   }
 
   /** Apply a verified app-rank order; null when applied. */
-  async function applyRank(serviceId: string, order: { target: string; rank: string; issuedAt: number }, evidence?: string): Promise<HttpResponse | null> {
+  async function applyRank(serviceId: string, order: { target: string; rank: string; issuedAt: number }, evidence?: string, replication?: AccessOrderEntry): Promise<HttpResponse | null> {
     const target = parseAppRankTarget(order.target)!;
     if (target.kind === "device" || target.kind === "share") {
       const p = target.kind === "device" ? opts.store.principal(target.pub) : null;
@@ -205,11 +207,11 @@ function rankCore(opts: RankOptions, flags: { anyShare?: boolean } = {}) {
         return err(422, "not an account that co-manages this server");
       }
       const key = target.kind === "device" ? rankKey(p!) : order.target;
-      const r = await opts.store.setAccountRank(serviceId, key, order.rank as AccountRank, order.issuedAt, evidence);
+      const r = await opts.store.setAccountRank(serviceId, key, order.rank as AccountRank, order.issuedAt, evidence, replication);
       if (r === "stale") return err(409, "a newer change was already made: sign it again");
       return null;
     }
-    return applyInvitedTarget(serviceId, target, order.target, order.rank, order.issuedAt, evidence);
+    return applyInvitedTarget(serviceId, target, order.target, order.rank, order.issuedAt, evidence, replication);
   }
 
   return { applyInvitedTarget, applyRank };

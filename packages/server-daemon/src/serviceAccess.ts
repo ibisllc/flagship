@@ -2071,10 +2071,11 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     const p = cmd.payload as { ref: string; mode: "open" | "members" };
     if (!opts.serviceInstalled(p.ref)) throw new CommandEffectError("no-such-app", "unknown service");
     const receipt = opts.recordExecution?.(cmd);
-    if ((await opts.store.applyModeOrder(p.ref, p.mode === "members" ? "restricted" : "open", cmd.issuedAt)) === "stale") {
+    // The proof is stored with the change, so a box that dies before journaling it still hands it on.
+    const entry: AccessOrderEntry = { kind: "mode", command: cmd, ...(receipt ? { receipt } : {}) };
+    if ((await opts.store.applyModeOrder(p.ref, p.mode === "members" ? "restricted" : "open", cmd.issuedAt, receipt ? entry : undefined)) === "stale") {
       throw new CommandEffectError("stale", "a newer change was already made: sign it again");
     }
-    const entry: AccessOrderEntry = { kind: "mode", command: cmd, ...(receipt ? { receipt } : {}) };
     if (opts.onOrderEntry) await opts.onOrderEntry(p.ref, entry);
     else opts.onEntry?.(p.ref, entry);
     return { outcome: { ref: p.ref, mode: opts.store.mode(p.ref) } };
@@ -2083,9 +2084,9 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
   async function executeRemove(cmd: Command): Promise<CommandExecution> {
     const p = cmd.payload as { ref: string; target: string };
     const receipt = opts.recordExecution?.(cmd);
-    const r = await opts.store.applyRemoveOrder(p.ref, p.target, cmd.issuedAt);
-    if (r === "stale") throw new CommandEffectError("stale", "a newer change was already made: sign it again");
     const entry: AccessOrderEntry = { kind: "remove", command: cmd, ...(receipt ? { receipt } : {}) };
+    const r = await opts.store.applyRemoveOrder(p.ref, p.target, cmd.issuedAt, receipt ? entry : undefined);
+    if (r === "stale") throw new CommandEffectError("stale", "a newer change was already made: sign it again");
     if (opts.onOrderEntry) await opts.onOrderEntry(p.ref, entry);
     else opts.onEntry?.(p.ref, entry);
     // Idempotent: a no-op prune (AID already absent) still succeeds. The next request from that AID is denied

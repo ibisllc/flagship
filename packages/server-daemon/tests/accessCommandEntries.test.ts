@@ -140,3 +140,39 @@ describe("another box applies a relayed command only when its own history check 
     expect(await t.access.applyEntry(APP, modeEntry("members", NOW))).toBe("refused");
   });
 });
+
+// Q01 P33: a box that dies after changing its list but before journaling keeps the command's proof with the change.
+describe("an access command whose journal write never happens", () => {
+  it("leaves the proof on disk for mode and removal, and none when there is no keyd receipt", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "cmd-crash-")), "s.json");
+    const box = async (receipt: boolean) => {
+      const store = new ServiceAccessStore(path, { ownerAidHex: "0a".repeat(32) });
+      await store.load();
+      const access = buildServiceAccessHttp({
+        serverId: "home.alice.flagship.services",
+        ownerIrkPub: new Uint8Array(32),
+        store,
+        serviceInstalled: (r) => r === APP,
+        controlPlaneBaseUrl: "https://flagshipserver.com",
+        ...(receipt ? { recordExecution: () => ({ v: 1, executedAt: 1, headReceipt: {}, receiptKey: {}, signature: "s" }) as never } : {}),
+        onOrderEntry: async () => { throw new Error("died before the journal"); },
+        now: () => NOW,
+      });
+      return { store, access };
+    };
+    const kinds = async () => {
+      const again = new ServiceAccessStore(path, { ownerAidHex: "0a".repeat(32) });
+      await again.load();
+      return again.recordedAccessOrders().map((o) => o.entry.kind).sort();
+    };
+
+    await expect((await box(false)).access.executeMode(modeCommand(APP, "members", NOW))).rejects.toThrow("died");
+    expect(await kinds()).toEqual([]);
+
+    const b = await box(true);
+    await expect(b.access.executeMode(modeCommand(APP, "open", NOW + 1))).rejects.toThrow("died");
+    await expect(b.access.executeRemove(removeCommand(APP, FRIEND, NOW + 2))).rejects.toThrow("died");
+    expect(await kinds()).toEqual(["mode", "remove"]);
+  });
+});
+
