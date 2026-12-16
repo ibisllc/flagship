@@ -9,8 +9,8 @@
 > reconnect. The box's hello, the key-bound TLS and the discovery id are unchanged. The admin-root and IRK language
 > below, the 24-hour cooling of a new admin device, and the offline revocation and rotation delivery
 > (`/api/rescue/revoke`, `/api/rescue/admin-root-rotation`) describe the old design; the last two are gone (a box adopts
-> account-history hops only under a head receipt). The iOS and Android rescue screens still sign the old forms until
-> P31/P32.
+> account-history hops only under a head receipt). Both phone apps sign the commands. Neither calls the box's history
+> catch-up (`/api/rescue/history`) yet, so a phone whose account copy is behind the box's head is refused.
 
 > **In 0.3 (landed on `release/0.3` as plan items A3 and A4, 2026-10-25).**
 > The box half (the rescue session in `packages/server-daemon/src/rescue/`,
