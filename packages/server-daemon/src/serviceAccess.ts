@@ -295,7 +295,7 @@ function readRoles(v: unknown): MemberRoles {
   }
   for (const [k, v] of Object.entries(out.creators)) if (!/^[0-9a-f]{64}$/.test(v)) delete out.creators[k];
   for (const [k, v] of Object.entries(out.evidence)) if (!/^[0-9a-f]{128}:flagship\/app-rank\/v1\|/.test(v) || v.length > 4400) delete out.evidence[k];
-  for (const [k, v] of Object.entries(out.withdrawn)) if (!/^\d+:[0-9a-f]{128}$/.test(v)) delete out.withdrawn[k];
+  for (const [k, v] of Object.entries(out.withdrawn)) if (!/^\d+:([0-9a-f]{128}|cmd)$/.test(v)) delete out.withdrawn[k];
   for (const [k, v] of Object.entries(out.redeemed)) if (!/^[^/]+\/[0-9a-f]{64}$/.test(k) || !/^\d+:[0-9a-f]{64}$/.test(v)) delete out.redeemed[k];
   for (const [k, v] of Object.entries(out.ranks)) {
     if (!/^(device:[0-9a-f]{64}|share:[0-9a-f]{32})$/.test(k) || accountRank(v) === null) delete out.ranks[k];
@@ -950,9 +950,15 @@ export class ServiceAccessStore {
   }
 
   /** Keep a withdraw of an invite (even one not seen here yet), first one wins. */
-  private async ts_noteWithdrawn(serviceRef: string, inviteId: string, issuedAt: number, signatureHex: string): Promise<void> {
+  private async ts_noteWithdrawn(serviceRef: string, inviteId: string, issuedAt: number, signatureHex: string, replication?: AccessOrderEntry): Promise<void> {
     const e = this.entry(serviceRef);
-    if (e.roles.withdrawn[inviteId]) return;
+    this.retainOrder(serviceRef, replication);
+    const held = e.roles.withdrawn[inviteId];
+    // A verified command replaces a tombstone this box could not check (a revoke `.com` only reported).
+    if (held && !(signatureHex === WITHDRAWN_BY_COMMAND && !held.endsWith(`:${WITHDRAWN_BY_COMMAND}`))) {
+      if (replication) await this.persist();
+      return;
+    }
     e.roles.withdrawn[inviteId] = `${issuedAt}:${signatureHex.toLowerCase()}`;
     await this.persist();
   }
@@ -960,7 +966,7 @@ export class ServiceAccessStore {
   /** A withdraw this box holds for an invite (unverified: the caller checks the signature). */
   withdrawn(serviceRef: string, inviteId: string): { issuedAt: number; signature: string } | null {
     const v = this.byService.get(serviceRef)?.roles.withdrawn[inviteId];
-    const m = v ? /^(\d+):([0-9a-f]{128})$/.exec(v) : null;
+    const m = v ? /^(\d+):([0-9a-f]{128}|cmd)$/.exec(v) : null;
     return m ? { issuedAt: Number(m[1]), signature: m[2]! } : null;
   }
 
@@ -1311,8 +1317,8 @@ export class ServiceAccessStore {
     return this.write("revokeGroup", { inviteId, serviceRef }, () => this.ts_revokeGroup(inviteId, serviceRef)) as Promise<number>;
   }
 
-  async noteWithdrawn(serviceRef: string, inviteId: string, issuedAt: number, signatureHex: string): Promise<void> {
-    return this.write("noteWithdrawn", { serviceRef, inviteId, issuedAt, signature: signatureHex }, () => this.ts_noteWithdrawn(serviceRef, inviteId, issuedAt, signatureHex)) as Promise<void>;
+  async noteWithdrawn(serviceRef: string, inviteId: string, issuedAt: number, signatureHex: string, replication?: AccessOrderEntry): Promise<void> {
+    return this.write("noteWithdrawn", { serviceRef, inviteId, issuedAt, signature: signatureHex, replication }, order => this.ts_noteWithdrawn(serviceRef, inviteId, issuedAt, signatureHex, order)) as Promise<void>;
   }
 
   async setInviteTier(serviceRef: string, inviteId: string, tier: InviteTier): Promise<void> {
@@ -1617,6 +1623,9 @@ export type AccessDecision =
   | { allow: true; reason: "open" | "allow-listed" | "cookie" }
   | { allow: false; reason: "no-proof" | "bad-proof" | "not-allowed" | "stale-proof" };
 
+/** The tombstone "signature" of a withdrawal that arrived as a verified command. */
+const WITHDRAWN_BY_COMMAND = "cmd";
+
 export interface ServiceAccessHttpOptions {
   /** The box fqdn — the `serverId` the owner/visitor envelopes are bound to. */
   serverId: string;
@@ -1653,6 +1662,8 @@ export interface ServiceAccessHttpOptions {
   verifyCommand?: (command: unknown, receipt: unknown) => Command | null;
   recordExecution?: (command: Command) => AccessOrderEntry["receipt"];
   onOrderEntry?: (serviceRef: string, entry: AccessOrderEntry) => Promise<void>;
+  /** A command withdrawal took effect here: tell `.com` so the link stops redeeming. */
+  onWithdrawn?: (serviceRef: string, inviteId: string) => void | Promise<void>;
   /** `.com`'s word on a rollover key (the box's CA chain and trusted clock); absent: app id rollovers are refused. */
   verifyRolloverAttestation?: (s: SignedRollover<AppAidRollover>) => { ok: true } | { ok: false; reason: string };
   /** Someone new joined an app through an invite redeemed on this box (an Activity entry for the owner). */
@@ -1788,6 +1799,7 @@ export interface ServiceAccessHttp {
   /** The effects of the admin's `members.access-mode` and `members.remove` commands (box command gate executors). */
   executeMode: (cmd: Command) => Promise<CommandExecution>;
   executeRemove: (cmd: Command) => Promise<CommandExecution>;
+  executeWithdraw: (cmd: Command) => Promise<CommandExecution>;
   /** The browser-session store, when the cookie seam is enabled (else undefined). */
   sessions?: ServiceSessionStore;
 }
@@ -2079,6 +2091,20 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     // Idempotent: a no-op prune (AID already absent) still succeeds. The next request from that AID is denied
     // regardless (decide re-checks the list).
     return { outcome: { ref: p.ref, removed: r === "removed" } };
+  }
+
+  /** The effect of an admin's `members.invite-withdraw`: prune who joined, keep a tombstone, hand the order on. */
+  async function executeWithdraw(cmd: Command): Promise<CommandExecution> {
+    const p = cmd.payload as { ref: string; inviteId: string };
+    if (!opts.serviceInstalled(p.ref)) throw new CommandEffectError("no-such-app", "unknown service");
+    const receipt = opts.recordExecution?.(cmd);
+    const entry: AccessOrderEntry = { kind: "withdraw-order", command: cmd, ...(receipt ? { receipt } : {}) };
+    const pruned = await opts.store.revokeGroup(p.inviteId, p.ref);
+    await opts.store.noteWithdrawn(p.ref, p.inviteId, cmd.issuedAt, WITHDRAWN_BY_COMMAND, receipt ? entry : undefined);
+    if (opts.onOrderEntry) await opts.onOrderEntry(p.ref, entry);
+    else opts.onEntry?.(p.ref, entry);
+    await opts.onWithdrawn?.(p.ref, p.inviteId);
+    return { outcome: { ref: p.ref, pruned } };
   }
 
   async function handleApproveRestored(req: HttpRequest): Promise<HttpResponse> {
@@ -2443,6 +2469,8 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
   function withdrawnHere(serviceRef: string, inviteId: string, creatorPub: string): boolean {
     const t = opts.store.withdrawn(serviceRef, inviteId);
     if (!t) return false;
+    // A command withdrawal was verified (command and authority) before it was stored.
+    if (t.signature === WITHDRAWN_BY_COMMAND) return true;
     const r: RevokeServiceInvite = { inviteId, issuedAt: t.issuedAt };
     let sig: Uint8Array;
     try {
@@ -2532,6 +2560,14 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
         const r = await opts.store.applyRemoveOrder(serviceRef, c.payload.target as string, c.issuedAt);
         return r === "stale" ? "stale" : r === "removed" ? "applied" : "unchanged";
       }
+      case "withdraw-order": {
+        const c = opts.verifyCommand?.(e.command, e.receipt);
+        if (!c || c.op !== "members.invite-withdraw" || c.payload.ref !== serviceRef) return "refused";
+        const inviteId = c.payload.inviteId as string;
+        // Kept even for an invite not seen here: a later join through it is refused.
+        await opts.store.noteWithdrawn(serviceRef, inviteId, c.issuedAt, WITHDRAWN_BY_COMMAND);
+        return (await opts.store.revokeGroup(inviteId, serviceRef)) > 0 ? "applied" : "unchanged";
+      }
       case "withdraw": {
         const r: RevokeServiceInvite = { inviteId: e.revoke.inviteId, issuedAt: e.revoke.issuedAt };
         const sig = hexToBytes(e.signature);
@@ -2614,7 +2650,7 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     return bad(403, "the device that sent this invite can no longer invite people to this app: ask for a new link");
   }
 
-  return { handle, decide, decryptBundle, store: opts.store, sessions: opts.sessions, verifyWithdraw: withdraw, applyEntry, executeMode, executeRemove };
+  return { handle, decide, decryptBundle, store: opts.store, sessions: opts.sessions, verifyWithdraw: withdraw, applyEntry, executeMode, executeRemove, executeWithdraw };
 
   // Local: verify the AID sig over the redeem tuple (mirrors .com's check; the
   // box does it first so it never relays a forged binding request upstream).

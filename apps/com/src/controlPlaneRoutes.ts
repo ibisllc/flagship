@@ -2285,6 +2285,7 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           grants: storage.deviceCapabilityGrants,
           identities: storage.deviceIdentities,
+          servers: storage.servers,
         },
         decodeURIComponent(m[1]!),
         await readJson(request),

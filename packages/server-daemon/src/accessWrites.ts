@@ -14,6 +14,7 @@
  * resolution verified; the people are read and verified by Rust from the box's own files, never sent by the daemon.
  */
 import type { AccessEntry } from "./accessJournal.js";
+import { isOrderEntry } from "./accessJournal.js";
 import type { EntryResult } from "./serviceAccess.js";
 import { brokerCall } from "./rustStack/brokerClient.js";
 import { ACCESS_SOCKET } from "./accessAuthority.js";
@@ -159,7 +160,7 @@ export class AccessWrites {
   async journalAdd(serviceRef: string, entry: AccessEntry, facts: AppFacts): Promise<{ kept: boolean; peers: string[] }> {
     const r = await this.ask<{ result: string; app: { peers: string[] } }>("journal-add", { serviceRef, entry, ...facts, compact: true });
     if (r.result === "kept" || r.result === "held") return { kept: r.result === "kept", peers: r.app.peers };
-    if (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") {
+    if (isOrderEntry(entry)) {
       throw new Error("the access authority did not verify the recorded order");
     }
     return { kept: false, peers: r.app.peers };

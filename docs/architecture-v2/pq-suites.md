@@ -2803,7 +2803,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `app.chat-approval` | server | `order:apps` | F, except `—` for `deny` and `revoke` | R | `{ ref, sender: h32, decision: "allow" \| "always" \| "deny" \| "revoke", opId }` **[P30b]** `ref` is the receiving app (the sending app for an outgoing request); `sender` is SHA-256 of the held request's id, or, for `revoke`, of `<author>/<slug>` of the claimed sender (64 zeros: every sender) |
 | `app.gpu-approval` | server | `order:apps` | F, except `—` for `withdraw` | R | `{ ref, device: string ≤ 64, decision: "allow" \| "withdraw", opId }` |
 | `members.invite` | com | `order:members` (rank `member`) / `admin` (higher) | com | R | `{ ref, server: sid, inviteId: id16, rank: "member" \| "manager" \| "master", bundleDigest: h32, opId }` |
-| `members.invite-withdraw` | com | `order:members` (own invites) / `admin` | com | R | `{ ref, inviteId: id16, opId }` |
+| `members.invite-withdraw` | server | `admin` | F | R | `{ ref, inviteId: h32, opId }`. **[0.5, owner 2026-12-16]** box-targeted: the box prunes, keyd issues the execution receipt, the journal carries it, and the box relays the revoke to `.com` under its STK. A non-admin's own invites are withdrawn by the creator-signed route until `members.invite` is a command. |
 | `members.rank` | server | `admin` | F | R | `{ ref, target: string ≤ 200 (**[P30]** `device:<pub>`, `share:<id>`, `aid:<hex>`, `invite:<id>` or `grant:<invite>/<aid>`, as the access page names them), rank: "member" \| "manager" \| "master" \| "refused", opId }` |
 | `members.access-mode` | server | `admin` | F | R | `{ ref, mode: "open" \| "members", opId }` |
 | `members.remove` | server | `admin` | F | R | `{ ref, target: h32, opId }` |

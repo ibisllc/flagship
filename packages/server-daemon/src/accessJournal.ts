@@ -20,11 +20,12 @@ import { keepCorruptAside, withFileLock } from "./durableFile.js";
 import type { AccessExecutionReceipt, Command } from "@flagship/protocol";
 import type { AccessWrites, AppFacts } from "./accessWrites.js";
 
-export type AccessOrderEntry = { kind: "rank" | "mode" | "remove"; command: Command; receipt?: AccessExecutionReceipt };
+export type AccessOrderEntry = { kind: "rank" | "mode" | "remove" | "withdraw-order"; command: Command; receipt?: AccessExecutionReceipt };
 
 export type AccessEntry =
   /**
-   * An owner's admin command (`members.rank`, `members.access-mode`, `members.remove`, Q01 P30) the lead server ran and
+   * An owner's admin command (`members.rank`, `members.access-mode`, `members.remove`,
+   * `members.invite-withdraw`, Q01 P30) the lead server ran and
    * relays: each box checks the command itself against the account history at the state it names
    * (`authState/holder.ts` `verifyRelayedBoxCommand`), so a sibling never takes the lead's word for who the admin is.
    */
@@ -73,6 +74,11 @@ export type ShareEnd =
   | { kind: "revoke"; revoke: Record<string, unknown>; signature: string }
   | { kind: "leave"; leave: Record<string, unknown>; signature: string };
 
+/** An owner command entry, which carries the box's execution receipt. */
+export function isOrderEntry(e: AccessEntry): e is AccessOrderEntry {
+  return e.kind === "rank" || e.kind === "mode" || e.kind === "remove" || e.kind === "withdraw-order";
+}
+
 /** Which entry an entry supersedes (one per key) and how it orders against it. */
 export function entryKey(e: AccessEntry): string {
   switch (e.kind) {
@@ -82,6 +88,8 @@ export function entryKey(e: AccessEntry): string {
       return "mode";
     case "remove":
       return `remove:${String(e.command.payload.target)}`;
+    case "withdraw-order":
+      return `withdraw:${String(e.command.payload.inviteId)}`;
     case "join":
       return `join:${String(e.create.inviteId)}/${e.redeem.visitorAID.toLowerCase()}`;
     case "accept":
@@ -101,6 +109,7 @@ function entryTime(e: AccessEntry): number {
     case "rank":
     case "mode":
     case "remove":
+    case "withdraw-order":
       return e.command.issuedAt;
     case "join":
       return e.redeem.redeemedAt;
@@ -144,14 +153,16 @@ export function parseEntry(v: unknown): AccessEntry | null {
   switch (r.kind) {
     case "rank":
     case "mode":
-    case "remove": {
+    case "remove":
+    case "withdraw-order": {
       const c = r.command;
       if (!obj(c) || typeof c.op !== "string" || !obj(c.payload) || typeof c.issuedAt !== "number" || typeof c.serverId !== "string" || !obj(c.sig)) return null;
-      const want = r.kind === "rank" ? "members.rank" : r.kind === "mode" ? "members.access-mode" : "members.remove";
+      const want = r.kind === "rank" ? "members.rank" : r.kind === "mode" ? "members.access-mode" : r.kind === "remove" ? "members.remove" : "members.invite-withdraw";
       const receipt = r.receipt;
       if (c.op !== want || typeof c.payload.ref !== "string" || (receipt !== undefined && !obj(receipt))) return null;
       if (Object.keys(r).length !== (receipt === undefined ? 2 : 3)) return null;
-      if (r.kind !== "mode" && typeof c.payload.target !== "string") return null;
+      if ((r.kind === "rank" || r.kind === "remove") && typeof c.payload.target !== "string") return null;
+      if (r.kind === "withdraw-order" && typeof c.payload.inviteId !== "string") return null;
       return r as unknown as AccessEntry;
     }
     case "join": {

@@ -47,3 +47,4 @@ export async function run(exec: (cmd: Command, beside: { attachment?: string }) 
 export const rankCommand = (ref: string, target: string, rank: string, issuedAt: number) => fakeCommand("members.rank", { ref, target, rank }, issuedAt);
 export const modeCommand = (ref: string, mode: "open" | "members", issuedAt: number) => fakeCommand("members.access-mode", { ref, mode }, issuedAt);
 export const removeCommand = (ref: string, target: string, issuedAt: number) => fakeCommand("members.remove", { ref, target }, issuedAt);
+export const withdrawCommand = (ref: string, inviteId: string, issuedAt: number) => fakeCommand("members.invite-withdraw", { ref, inviteId }, issuedAt);

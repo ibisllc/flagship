@@ -79,13 +79,14 @@ fn is_num(v: Option<&Value>) -> bool {
 pub fn parse_entry(v: &Value) -> Option<AccessEntry> {
     let r = v.as_object()?;
     let ok = match r.get("kind").and_then(Value::as_str)? {
-        kind @ ("rank" | "mode" | "remove") if r.contains_key("command") => {
+        kind @ ("rank" | "mode" | "remove" | "withdraw-order") if r.contains_key("command") => {
             let command = r.get("command")?;
             let (parsed, _) = flagship_crypto::command::parse_command(command).ok()?;
             let want = match kind {
                 "rank" => "members.rank",
                 "mode" => "members.access-mode",
-                _ => "members.remove",
+                "remove" => "members.remove",
+                _ => "members.invite-withdraw",
             };
             r.len() == 3 && parsed.op == want && parsed.has_sig && obj(r.get("receipt")).is_some()
         }
@@ -200,6 +201,10 @@ pub fn entry_key(e: &AccessEntry) -> String {
             js_string(field("accept", "contactAID")).to_lowercase()
         ),
         "withdraw" => format!("withdraw:{}", js_string(field("revoke", "inviteId"))),
+        "withdraw-order" => format!(
+            "withdraw:{}",
+            js_string(v.pointer("/command/payload/inviteId"))
+        ),
         "share" => format!("share:{}", js_string(field("grant", "shareId"))),
         "aid-rollover" => format!(
             "aid-rollover:{}",
@@ -227,6 +232,11 @@ fn entry_time(e: &AccessEntry) -> f64 {
                 .and_then(Value::as_f64)
                 .unwrap_or_else(|| field("order", "issuedAt"))
         }
+        "withdraw-order" => e
+            .0
+            .pointer("/command/issuedAt")
+            .and_then(Value::as_f64)
+            .unwrap_or(f64::NAN),
         "join" => field("redeem", "redeemedAt"),
         "accept" => field("accept", "acceptedAt"),
         "withdraw" => field("revoke", "issuedAt"),

@@ -5,7 +5,7 @@
  * Five surfaces over the `service_invites` directory:
  *   - create        POST /api/users/:u/service-invites           (admin, or any device at Member)
  *   - redeem        POST /api/service-invites/redeem             (friend AID-signed)
- *   - revoke        POST /api/users/:u/service-invites/revoke     (admin, or the invite's creator key)
+ *   - revoke        POST /api/users/:u/service-invites/revoke     (admin, the invite's creator key, or a box's STK)
  *   - list          GET  /api/users/:u/service-invites            (owner-SIGNED — v2 §C2)
  *   - revoked-since GET  /api/users/:u/service-invites/revoked-since (owner-SIGNED)
  *
@@ -50,6 +50,7 @@ import {
   verifyRedeemServiceInvite,
   verifyRevokeServiceInvite,
   verifyServiceInviteCoManagerRelay,
+  verifyServiceInviteBoxRevoke,
   verifyServiceInviteCreateQuery,
   verifyServiceInviteListQuery,
   type CreateServiceInvite,
@@ -627,6 +628,8 @@ async function revokedByCreator(
 interface RevokeBody {
   request?: { inviteId?: unknown; issuedAt?: unknown };
   signature?: unknown;
+  /** Set when one of the account's boxes relays an admin's withdraw command: `signature` is then its STK's. */
+  serverDomain?: unknown;
 }
 
 export async function handleRevokeServiceInvite(
@@ -668,22 +671,33 @@ export async function handleRevokeServiceInvite(
   } catch {
     return malformed("invalid signature hex");
   }
-  // Revoke: an admin (the gate; on an account with no admin root, the
-  // account key as before), or the key that created this member invite (a
-  // device may withdraw its own invite), while it is still the account's.
-  const revokeAuthz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: userV.label,
-      userRec,
-      verifyWith: (pub) => verifyRevokeServiceInvite(revoke, sig, hexToBytes(pub)),
-      alsoAcceptAid: true,
-      now,
-    },
-  );
-  const signerPubHex = revokeAuthz.ok
-    ? revokeAuthz.signerPubHex.toLowerCase()
-    : await revokedByCreator(deps, userV.label, existing, (pub) => verifyRevokeServiceInvite(revoke, sig, pub));
+  let signerPubHex: string | null = null;
+  if (body.serverDomain !== undefined) {
+    // The box ran and checked the admin's command; revoking only ever takes access away.
+    const domain = typeof body.serverDomain === "string" ? body.serverDomain.toLowerCase() : "";
+    if (!domain || domain.length > 253) return malformed("malformed revoke body");
+    const stkPub = await resolveServerStk(deps, userV.label, domain);
+    if (stkPub && verifyServiceInviteBoxRevoke({ username: userV.label, serverDomain: domain, ...revoke }, sig, stkPub)) {
+      signerPubHex = Array.from(stkPub, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+  } else {
+    // Revoke: an admin (the gate; on an account with no admin root, the
+    // account key as before), or the key that created this member invite (a
+    // device may withdraw its own invite), while it is still the account's.
+    const revokeAuthz = await authorizeSensitiveComOp(
+      { grants: deps.grants, now: deps.now },
+      {
+        username: userV.label,
+        userRec,
+        verifyWith: (pub) => verifyRevokeServiceInvite(revoke, sig, hexToBytes(pub)),
+        alsoAcceptAid: true,
+        now,
+      },
+    );
+    signerPubHex = revokeAuthz.ok
+      ? revokeAuthz.signerPubHex.toLowerCase()
+      : await revokedByCreator(deps, userV.label, existing, (pub) => verifyRevokeServiceInvite(revoke, sig, pub));
+  }
   if (!signerPubHex) return forbidden("invalid signature");
 
   await deps.invites.revoke(r.inviteId, now, {

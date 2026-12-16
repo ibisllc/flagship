@@ -21,6 +21,7 @@ import {
   serviceInviteSecretHash,
   signCreateServiceInvite,
   signRevokeServiceInvite,
+  signServiceInviteBoxRevoke,
   signServiceInviteCoManagerRelay,
   type CreateServiceInvite,
   type Keypair,
@@ -198,6 +199,23 @@ describe("co-manager invite withdraw", () => {
     const revoke = { inviteId, issuedAt: NOW };
     const other = deriveShareMemberKey({ seed: new Uint8Array(32).fill(78) }, SHARE_ID);
     expect((await handleRevokeServiceInvite(deps, USER, { request: revoke, signature: hex(signRevokeServiceInvite(revoke, other)) })).status).toBe(403);
+  });
+
+  it("an account box relays an admin's withdraw under its STK; a stranger key or another domain can't", async () => {
+    const { deps, s } = await seed();
+    const { inviteId, body } = coCreate();
+    await handleCreateServiceInvite(deps, USER, body);
+    const revoke = { inviteId, issuedAt: NOW };
+    const relay = (signer: Keypair, serverDomain = DOMAIN) =>
+      handleRevokeServiceInvite(deps, USER, {
+        request: revoke,
+        serverDomain,
+        signature: hex(signServiceInviteBoxRevoke({ username: USER, serverDomain, ...revoke }, signer)),
+      });
+    expect((await relay(otherStk)).status).toBe(403);
+    expect((await relay(stk, "home.mallory.flagship.services")).status).toBe(403);
+    expect((await relay(stk)).status).toBe(200);
+    expect((await s.serviceInvites.get(inviteId))?.revokedAt).toBe(NOW);
   });
 
   it("an admin still withdraws a co-manager's invite", async () => {

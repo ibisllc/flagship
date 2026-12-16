@@ -17,7 +17,7 @@ public enum CommandV1 {
         "server.front-page": "F", "server.journal-read": "F",
         "debug.revoke": "-", "app.install": "F", "app.uninstall": "F", "app.env": "F", "app.copy": "F", "app.egress": "F",
         "app.access-list": "F", "app.api-key-create": "F", "app.api-key-revoke": "-", "app.db-write": "F",
-        "app.chat-approval": "F", "app.gpu-approval": "F", "members.invite": "com", "members.invite-withdraw": "com",
+        "app.chat-approval": "F", "app.gpu-approval": "F", "members.invite": "com", "members.invite-withdraw": "F",
         "members.rank": "F", "members.access-mode": "F", "members.remove": "F", "keys.swk-deliver": "F",
         "keys.cgk-deliver": "F", "share.update": "F", "server.op-ack": "F", "server.equivocation-ack": "-", "com.read-token": "com", "com.server-create": "com",
         "com.rck-register": "com", "com.lock-clear": "com", "com.voici-name": "com", "com.recovery-totp": "com",
@@ -49,7 +49,7 @@ public enum CommandV1 {
             "app.egress": ("order:apps", R), "app.access-list": ("order:apps", R), "app.api-key-create": ("order:apps", R),
             "app.api-key-revoke": ("order:apps", R), "app.db-write": ("order:apps", R), "app.chat-approval": ("order:apps", R),
             "app.gpu-approval": ("order:apps", R), "members.invite": ("order:members (rank member) / admin (higher)", R),
-            "members.invite-withdraw": ("order:members (own invites) / admin", R), "members.rank": ("admin", R),
+            "members.invite-withdraw": ("admin", R), "members.rank": ("admin", R),
             "members.access-mode": ("admin", R), "members.remove": ("admin", R), "keys.swk-deliver": ("admin", D),
             "keys.cgk-deliver": ("admin", D), "share.update": ("order:lifecycle (share credential)", R), "server.op-ack": ("admin", R), "server.equivocation-ack": ("admin", R),
             "com.read-token": ("any unexpired credential", R), "com.server-create": ("admin", R), "com.rck-register": ("admin", R),
@@ -67,7 +67,6 @@ public enum CommandV1 {
         switch op {
         case "server.restore": return ["restore-to:\(serverId)"]
         case "members.invite": return [payload["rank"]?.string == "member" ? "order:members" : "admin"]
-        case "members.invite-withdraw": return ["order:members", "admin"]
         case "share.update": return ["order:lifecycle"]
         case "com.read-token", "com.push-token": return nil
         case "com.lease-deposit": return ["lease:\(payload["server"]?.string ?? "")"]

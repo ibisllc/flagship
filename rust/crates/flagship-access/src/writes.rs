@@ -215,6 +215,17 @@ fn apply_execution(
                 _ => EntryResult::Unchanged,
             }
         }
+        "members.invite-withdraw" => {
+            let Some(invite_id) = command.payload.get("inviteId").and_then(Value::as_str) else {
+                return EntryResult::Refused;
+            };
+            store.note_withdrawn(service_ref, invite_id, command.issued_at, "cmd");
+            if store.revoke_group(invite_id, Some(service_ref)) > 0 {
+                EntryResult::Applied
+            } else {
+                EntryResult::Unchanged
+            }
+        }
         _ => EntryResult::Refused,
     }
 }
@@ -240,7 +251,7 @@ pub fn handle_apply_entry(p: &WritePaths, a: &Value) -> Result<Value, String> {
     let mut store = before.clone();
     let result = match a.get("entry").and_then(parse_entry) {
         Some(e)
-            if matches!(e.kind(), "rank" | "mode" | "remove")
+            if matches!(e.kind(), "rank" | "mode" | "remove" | "withdraw-order")
                 && a.pointer("/anchors/authState").is_some() =>
         {
             let pin = a.pointer("/anchors/authState").unwrap_or(&Value::Null);
@@ -485,7 +496,7 @@ pub fn handle_journal_add(p: &WritePaths, a: &Value) -> Result<Value, String> {
         return finish_journal(p, a, false, &j, r, json!("malformed"));
     };
     let accepted = match a.pointer("/anchors/authState") {
-        Some(pin) if matches!(e.kind(), "rank" | "mode" | "remove") => {
+        Some(pin) if matches!(e.kind(), "rank" | "mode" | "remove" | "withdraw-order") => {
             f.installed && verify_order(e.as_json(), &p.auth_chain, pin, r, now_ms()).is_some()
         }
         _ => admissible(&store, &people, &f, r, &e),

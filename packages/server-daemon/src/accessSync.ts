@@ -41,7 +41,7 @@ import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { ServiceAccessStore, EntryResult } from "./serviceAccess.js";
-import { entryHash, entryKey, parseEntry, type AccessEntry, type AccessOrderEntry, type AccessJournal } from "./accessJournal.js";
+import { isOrderEntry, entryHash, entryKey, parseEntry, type AccessEntry, type AccessOrderEntry, type AccessJournal } from "./accessJournal.js";
 import { parseAppListScopeOrder, type AppListScopeOrder } from "@flagship/protocol";
 
 export const ACCESS_SYNC_TAG = "flagship/access-sync/v1";
@@ -305,10 +305,10 @@ export function buildAccessSync(opts: AccessSyncOptions): AccessSync {
   async function recordDurable(ref: string, entry: AccessEntry): Promise<void> {
     entry = structuredClone(entry);
     const kept = await opts.journal.add(ref, entry);
-    const recordedOrder = (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") && entry.receipt;
+    const recordedOrder = isOrderEntry(entry) && entry.receipt;
     if (recordedOrder && !opts.journal.containsOrSupersedes(ref, entry)) throw new Error("access-journal-uncommitted");
     if (kept) background(forward(ref, [entry]).catch(failed(ref)));
-    if (opts.installed(ref) && (entry.kind === "rank" || entry.kind === "mode" || entry.kind === "remove") && entry.receipt) {
+    if (opts.installed(ref) && isOrderEntry(entry) && entry.receipt) {
       await opts.store.acknowledgeRecordedOrder?.(ref, entry);
     }
   }

@@ -11,7 +11,7 @@ pub type RecordedOrders = BTreeMap<String, BTreeMap<String, AccessEntry>>;
 fn recorded_order(value: &Value, reference: &str) -> Result<AccessEntry, String> {
     let entry = parse_entry(value).ok_or("access-order-recovery: malformed")?;
     let at = value.pointer("/command/issuedAt").and_then(Value::as_f64);
-    if !matches!(entry.kind(), "rank" | "mode" | "remove")
+    if !matches!(entry.kind(), "rank" | "mode" | "remove" | "withdraw-order")
         || !value.get("receipt").is_some_and(Value::is_object)
         || value
             .pointer("/command/payload/ref")
@@ -53,6 +53,9 @@ pub fn mutation_order(method: &str, args: &Value) -> Result<Option<AccessEntry>,
                 _ => false,
             },
             "applyRemoveOrder" if entry.kind() == "remove" => target == field("aid"),
+            "noteWithdrawn" if entry.kind() == "withdraw-order" => {
+                payload.get("inviteId").and_then(Value::as_str) == field("inviteId")
+            }
             "setRole" if entry.kind() == "rank" => {
                 target == field("targetKey")
                     && payload.get("rank").and_then(Value::as_str) == field("role")

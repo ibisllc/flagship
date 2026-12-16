@@ -1,5 +1,5 @@
 import {parseCommand} from "@flagship/protocol";
-import {entryHash, entryKey, JOURNAL_CAP, parseEntry, type AccessOrderEntry} from "./accessJournal.js";
+import {entryHash, entryKey, JOURNAL_CAP, parseEntry, isOrderEntry, type AccessOrderEntry} from "./accessJournal.js";
 
 export const ACCESS_ORDERS_ROW = "__access_orders_v1";
 const MAX_ORDER_BYTES = 256 * 1024;
@@ -8,7 +8,7 @@ export type RecordedAccessOrders = Map<string, Map<string, AccessOrderEntry>>;
 /** Shape only. A recovered entry must still pass the receiving box's command and keyd-receipt verification. */
 function recordedOrder(value: unknown, ref: string): AccessOrderEntry {
   const entry = parseEntry(value);
-  if (!entry || !["rank", "mode", "remove"].includes(entry.kind) || !("command" in entry) || !entry.receipt ||
+  if (!entry || !isOrderEntry(entry) || !entry.receipt ||
       entry.command.payload.ref !== ref || !parseCommand(entry.command).ok || !Number.isSafeInteger(entry.command.issuedAt) || entry.command.issuedAt < 0 || Buffer.byteLength(JSON.stringify(entry)) > MAX_ORDER_BYTES) throw new Error("access-order-recovery: malformed");
   return structuredClone(entry);
 }
@@ -21,6 +21,7 @@ export function replicationOrderForMutation(method: string, args: Record<string,
   const matches = command.issuedAt === args.issuedAt && (
     (method === "applyModeOrder" && (args.mode === "open" || args.mode === "restricted") && entry.kind === "mode" && p.mode === (args.mode === "restricted" ? "members" : "open")) ||
     (method === "applyRemoveOrder" && entry.kind === "remove" && p.target === args.aid) ||
+    (method === "noteWithdrawn" && entry.kind === "withdraw-order" && p.inviteId === args.inviteId) ||
     (method === "setRole" && entry.kind === "rank" && p.target === args.targetKey && p.rank === args.role) ||
     (method === "setAccountRank" && entry.kind === "rank" && p.target === args.targetKey && p.rank === args.rank)
   );

@@ -134,7 +134,7 @@ const TABLE: Record<string, CommandOpSpec> = {
     sensitive: true,
     routineWhen: { field: "rank", values: ["member"] },
   }),
-  "members.invite-withdraw": op("com", "order:members (own invites) / admin", R, "com", { ref, inviteId: id16 }),
+  "members.invite-withdraw": op("server", "admin", R, "F", { ref, inviteId: h32 }),
   // P30: `target` is the rank target string of the app's access page (`device:<pub>`, `share:<id>`, `aid:<hex>`,
   // `invite:<id>`, `grant:<invite>:<aid>`, appAccessOrders.ts `parseAppRankTarget`), not only a bare digest.
   "members.rank": op("server", "admin", R, "F", { ref, target: { t: "str", max: 200 }, rank: { t: "enum", v: [...RANKS, "refused"] } }),

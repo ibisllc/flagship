@@ -75,7 +75,10 @@ pub fn access_execution_verdict<S: AsRef<str>>(
     (!op_id_expired(op_id, verified.spec, executed_at)
         && matches!(
             verified.command.op.as_str(),
-            "members.rank" | "members.access-mode" | "members.remove"
+            "members.rank"
+                | "members.access-mode"
+                | "members.remove"
+                | "members.invite-withdraw"
         ))
     .then_some(verified.command)
 }

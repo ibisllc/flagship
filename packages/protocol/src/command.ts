@@ -312,8 +312,6 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
       return [`restore-to:${cmd.serverId}`];
     case "members.invite":
       return [p.rank === "member" ? "order:members" : "admin"];
-    case "members.invite-withdraw":
-      return ["order:members", "admin"];
     case "share.update":
       return ["order:lifecycle"];
     case "com.read-token":

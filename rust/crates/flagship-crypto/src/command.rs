@@ -584,13 +584,13 @@ pub const OPS: &[OpSpec] = &[
     },
     OpSpec {
         op: "members.invite-withdraw",
-        target: Target::Com,
-        permission: "order:members (own invites) / admin",
+        target: Target::Server,
+        permission: "admin",
         window: WINDOW_R,
-        fresh: Fresh::Com,
-        sensitive: false,
+        fresh: Fresh::F,
+        sensitive: true,
         routine_when: None,
-        fields: &[("ref", Ref, false), ("inviteId", Id16, false)],
+        fields: &[("ref", Ref, false), ("inviteId", H32, false)],
     },
     OpSpec {
         op: "members.rank",
@@ -1447,7 +1447,6 @@ fn required_permissions(spec: &OpSpec, c: &Command) -> Option<Vec<String>> {
             }
             .to_owned(),
         ],
-        "members.invite-withdraw" => vec!["order:members".to_owned(), "admin".to_owned()],
         "share.update" => vec!["order:lifecycle".to_owned()],
         "com.read-token" | "com.push-token" => return None,
         "com.lease-deposit" => vec![format!("lease:{server}")],

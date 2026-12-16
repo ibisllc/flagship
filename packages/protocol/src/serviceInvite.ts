@@ -698,6 +698,44 @@ export function verifyServiceInviteCoManagerRelay(r: ServiceInviteCoManagerRelay
   }
 }
 
+// ──────────────────────────────────────────────────────────────────────
+// A box relays an admin's withdraw command to `.com`, which then refuses the
+// link. Signed by the box's STK; only boxes sign it.
+// ──────────────────────────────────────────────────────────────────────
+
+export const TAG_SERVICE_INVITE_BOX_REVOKE = "flagship/service-invite-box-revoke/v1";
+
+export interface ServiceInviteBoxRevoke {
+  /** The owner's account (the `.com` path segment), lowercase. */
+  username: string;
+  /** The box that ran the command and signs this. */
+  serverDomain: string;
+  inviteId: string;
+  issuedAt: number;
+}
+
+export function serviceInviteBoxRevokeCanonicalBytes(r: ServiceInviteBoxRevoke): Bytes {
+  validateNoSepCtrl("username", r.username);
+  validateNoSepCtrl("serverDomain", r.serverDomain);
+  validateNoSepCtrl("inviteId", r.inviteId);
+  if (!Number.isSafeInteger(r.issuedAt) || r.issuedAt < 0) throw new Error("issuedAt must be a non-negative integer");
+  return new TextEncoder().encode(
+    [TAG_SERVICE_INVITE_BOX_REVOKE, r.username, r.serverDomain, r.inviteId, r.issuedAt].join("|"),
+  );
+}
+
+export function signServiceInviteBoxRevoke(r: ServiceInviteBoxRevoke, stk: Keypair): Bytes {
+  return ed.sign(serviceInviteBoxRevokeCanonicalBytes(r), stk.privateKey);
+}
+
+export function verifyServiceInviteBoxRevoke(r: ServiceInviteBoxRevoke, sig: Bytes, stkPub: Bytes): boolean {
+  try {
+    return ed.verify(sig, serviceInviteBoxRevokeCanonicalBytes(r), stkPub);
+  } catch {
+    return false;
+  }
+}
+
 /** The canonical create string (for vectors and ports). */
 export function createServiceInviteCanonicalBytes(c: CreateServiceInvite): Bytes {
   return canonicalCreate(c);

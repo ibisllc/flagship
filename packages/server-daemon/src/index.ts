@@ -1,3 +1,4 @@
+import { buildInviteRevokeRelay } from "./inviteRevokeRelay.js";
 import { languageFor } from "./i18n/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { setDockerRepairedHook } from "./dockerHealth.js";
@@ -6800,7 +6801,19 @@ async function wireOwnerHandlers(deps: {
     if (!sync) throw new CommandEffectError("access-unavailable", "the access journal is unavailable");
     await sync.recordDurable(ref, entry);
   };
+  const inviteRevokes = buildInviteRevokeRelay({
+    path: `${accessDataDir}/data/flagship-access/pending-invite-revokes.json`,
+    controlPlaneBaseUrl: env.controlPlaneBaseUrl,
+    username: cfg.userId,
+    serverDomain: env.serverFqdn,
+    stk: identityKeypair,
+    log: (m) => console.warn(m),
+  });
+  inviteRevokes.start();
+  process.once("SIGTERM", () => inviteRevokes.stop());
+  process.once("SIGINT", () => inviteRevokes.stop());
   const access = buildServiceAccessHttp({
+    onWithdrawn: (_ref, inviteId) => inviteRevokes.add(inviteId),
     verifyCommand: verifyBoxCommandEntry,
     recordExecution: recordAccessExecution,
     onOrderEntry: recordAccessEntry,
@@ -6854,6 +6867,7 @@ async function wireOwnerHandlers(deps: {
     commandRouterRef.current?.register("members.rank", rankCommandExecutor({ ...rankOpts, recordExecution: recordAccessExecution, onEntry: recordAccessEntry }));
     commandRouterRef.current?.register("members.access-mode", (cmd) => access.executeMode(cmd));
     commandRouterRef.current?.register("members.remove", (cmd) => access.executeRemove(cmd));
+    commandRouterRef.current?.register("members.invite-withdraw", (cmd) => access.executeWithdraw(cmd));
     // Separate lists per server (feat/marketplace): honoured only while the
     // box holds a CA-signed attestation that the account is Pro.
     const selfRepo = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";

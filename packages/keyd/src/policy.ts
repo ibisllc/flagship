@@ -24,6 +24,7 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/service-invite-list/v1",
   "flagship/service-invite-create-fetch/v1",
   "flagship/service-invite-co-manager/v1",
+  "flagship/service-invite-box-revoke/v1",
   "flagship/server-revoke-by-self/v1",
   "flagship/server-migration-attach/v1",
   "flagship/server-migration-ack/v1",

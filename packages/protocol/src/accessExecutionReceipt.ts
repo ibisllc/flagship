@@ -9,7 +9,7 @@ import { canonicalJsonBytes, hexToBytes, isLowerHex } from "./webEnvelope.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_ACCESS_EXECUTION = "flagship/access-execution/v1";
-const ACCESS_OPS = new Set(["members.rank", "members.access-mode", "members.remove"]);
+const ACCESS_OPS = new Set(["members.rank", "members.access-mode", "members.remove", "members.invite-withdraw"]);
 const STK_MLDSA_BYTES = 1952;
 const encoder = new TextEncoder();
 

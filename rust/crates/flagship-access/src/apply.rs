@@ -307,7 +307,8 @@ fn join(
             invite_id: c.invite_id.clone(),
             issued_at,
         };
-        if withdraw_admin_signed(people, &rv, &sig, f.now_ms)
+        if sig == "cmd"
+            || withdraw_admin_signed(people, &rv, &sig, f.now_ms)
             || verify_invite_revoke(&rv, &sig, &c.creator_pub)
         {
             return EntryResult::Refused;

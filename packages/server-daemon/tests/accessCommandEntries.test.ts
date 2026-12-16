@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { AccessJournal, entryKey, parseEntry, type AccessEntry } from "../src/accessJournal.js";
 import { buildRankEntryApplier } from "../src/memberRoles.js";
 import { buildServiceAccessHttp, ServiceAccessStore } from "../src/serviceAccess.js";
-import { ADMIN, fakeCommand, modeCommand, rankCommand, removeCommand } from "./helpers/accessCommands.js";
+import { ADMIN, fakeCommand, modeCommand, rankCommand, removeCommand, withdrawCommand } from "./helpers/accessCommands.js";
 
 const APP = "alice--club";
 const FRIEND = "f1".repeat(32);
@@ -85,6 +85,45 @@ describe("another box applies a relayed command only when its own history check 
     const t = await box(admin);
     expect(await t.access.applyEntry(APP, removeEntry(FRIEND, NOW))).toBe("applied");
     expect(t.store.isAllowed(APP, FRIEND)).toBe(false);
+  });
+
+  it("a verified withdraw removes who joined through the invite and keeps a tombstone", async () => {
+    const t = await box(admin);
+    const invite = "c3".repeat(32);
+    await t.store.addAllowed(APP, "f2".repeat(32), invite);
+    await t.store.noteWithdrawn(APP, invite, NOW - 1, "a".repeat(128)); // only reported, never checked
+    const entry: AccessEntry = { kind: "withdraw-order", command: withdrawCommand(APP, invite, NOW) };
+    expect(parseEntry(entry)).not.toBeNull();
+    expect(entryKey(entry)).toBe(`withdraw:${invite}`);
+    expect(await t.access.applyEntry(APP, entry)).toBe("applied");
+    expect(t.store.isAllowed(APP, "f2".repeat(32))).toBe(false);
+    expect(t.store.withdrawn(APP, invite)).toEqual({ issuedAt: NOW, signature: "cmd" });
+    const forged: AccessEntry = { kind: "withdraw-order", command: fakeCommand("members.invite-withdraw", { ref: APP, inviteId: invite }, NOW + 1, { signer: "9".repeat(64) }) };
+    expect(await t.access.applyEntry(APP, forged)).toBe("refused");
+  });
+
+  it("the box that runs a withdraw prunes, hands it on and tells the relay", async () => {
+    const store = new ServiceAccessStore(join(mkdtempSync(join(tmpdir(), "cmd-withdraw-")), "s.json"), { ownerAidHex: "0a".repeat(32) });
+    await store.load();
+    const invite = "c3".repeat(32);
+    await store.addAllowed(APP, FRIEND, invite);
+    const handed: unknown[] = [];
+    const relayed: string[] = [];
+    const access = buildServiceAccessHttp({
+      serverId: "home.alice.flagship.services",
+      ownerIrkPub: new Uint8Array(32),
+      store,
+      serviceInstalled: (r) => r === APP,
+      controlPlaneBaseUrl: "https://flagshipserver.com",
+      onOrderEntry: async (_r, e) => void handed.push(e.kind),
+      onWithdrawn: (_r, id) => void relayed.push(id),
+      now: () => NOW,
+    });
+    const done = await access.executeWithdraw(withdrawCommand(APP, invite, NOW));
+    expect(done.outcome).toEqual({ ref: APP, pruned: 1 });
+    expect(store.isAllowed(APP, FRIEND)).toBe(false);
+    expect(handed).toEqual(["withdraw-order"]);
+    expect(relayed).toEqual([invite]);
   });
 
   it("a verified rank command applies through the rank applier; an unverified one does not", async () => {

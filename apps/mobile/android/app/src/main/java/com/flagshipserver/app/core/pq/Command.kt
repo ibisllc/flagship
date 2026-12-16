@@ -29,7 +29,7 @@ object CommandV1 {
         "debug.revoke" to "-", "app.install" to "F", "app.uninstall" to "F", "app.env" to "F", "app.copy" to "F",
         "app.egress" to "F", "app.access-list" to "F", "app.api-key-create" to "F", "app.api-key-revoke" to "-",
         "app.db-write" to "F", "app.chat-approval" to "F", "app.gpu-approval" to "F", "members.invite" to "com",
-        "members.invite-withdraw" to "com", "members.rank" to "F", "members.access-mode" to "F", "members.remove" to "F",
+        "members.invite-withdraw" to "F", "members.rank" to "F", "members.access-mode" to "F", "members.remove" to "F",
         "keys.swk-deliver" to "F", "keys.cgk-deliver" to "F", "share.update" to "F", "server.op-ack" to "F", "server.equivocation-ack" to "-", "com.read-token" to "com",
         "com.server-create" to "com", "com.rck-register" to "com", "com.lock-clear" to "com", "com.voici-name" to "com",
         "com.recovery-totp" to "com", "com.assurance-connector" to "com", "com.lease-deposit" to "com",
@@ -66,7 +66,7 @@ object CommandV1 {
             "app.api-key-create" to ("order:apps" to r), "app.api-key-revoke" to ("order:apps" to r), "app.db-write" to ("order:apps" to r),
             "app.chat-approval" to ("order:apps" to r), "app.gpu-approval" to ("order:apps" to r),
             "members.invite" to ("order:members (rank member) / admin (higher)" to r),
-            "members.invite-withdraw" to ("order:members (own invites) / admin" to r), "members.rank" to ("admin" to r),
+            "members.invite-withdraw" to ("admin" to r), "members.rank" to ("admin" to r),
             "members.access-mode" to ("admin" to r), "members.remove" to ("admin" to r), "keys.swk-deliver" to ("admin" to d),
             "keys.cgk-deliver" to ("admin" to d), "share.update" to ("order:lifecycle (share credential)" to r), "server.op-ack" to ("admin" to r), "server.equivocation-ack" to ("admin" to r),
             "com.read-token" to ("any unexpired credential" to r), "com.server-create" to ("admin" to r), "com.rck-register" to ("admin" to r),
@@ -87,7 +87,6 @@ object CommandV1 {
         return when (op) {
             "server.restore" -> listOf("restore-to:$serverId")
             "members.invite" -> listOf(if (payloadStr(payload, "rank") == "member") "order:members" else "admin")
-            "members.invite-withdraw" -> listOf("order:members", "admin")
             "share.update" -> listOf("order:lifecycle")
             "com.read-token", "com.push-token" -> null
             "com.lease-deposit" -> listOf("lease:${payloadStr(payload, "server") ?: ""}")

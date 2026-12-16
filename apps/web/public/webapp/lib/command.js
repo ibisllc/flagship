@@ -35,8 +35,8 @@ export const COMMAND_OP_RULES = Object.freeze({
   "app.api-key-revoke": ["server", "order:apps", R, "-"], "app.db-write": ["server", "order:apps", R, "F"],
   "app.chat-approval": ["server", "order:apps", R, "F"], "app.gpu-approval": ["server", "order:apps", R, "F"],
   "members.invite": ["com", "order:members (rank member) / admin (higher)", R, "com"],
-  "members.invite-withdraw": ["com", "order:members (own invites) / admin", R, "com"],
   "members.rank": ["server", "admin", R, "F"], "members.access-mode": ["server", "admin", R, "F"], "members.remove": ["server", "admin", R, "F"],
+  "members.invite-withdraw": ["server", "admin", R, "F"],
   "keys.swk-deliver": ["server", "admin", D, "F"], "keys.cgk-deliver": ["account", "admin", D, "F"],
   "share.update": ["server", "order:lifecycle (share credential)", R, "F"], "server.op-ack": ["server", "admin", R, "F"],
   "server.equivocation-ack": ["server", "admin", R, "-"],
@@ -75,8 +75,6 @@ export function requiredPermissions(op, serverId, payload) {
       return [`restore-to:${serverId}`];
     case "members.invite":
       return [payload?.rank === "member" ? "order:members" : "admin"];
-    case "members.invite-withdraw":
-      return ["order:members", "admin"];
     case "share.update":
       return ["order:lifecycle"];
     case "com.read-token":
