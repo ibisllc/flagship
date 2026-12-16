@@ -2904,8 +2904,12 @@
           "status": "present",
           "anchors": [
             [
-              "apps/mobile/shared/Sources/FlagshipCore/ServerBackupFormat.swift",
-              "flagship/server-restore/v1"
+              "apps/mobile/shared/Sources/FlagshipCore/ServerBackupV3.swift",
+              "flagship/server-backup-wrap/v3"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/RestoreAuthorizer.swift",
+              "server\\.restore"
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerArchiveScreens.swift",
@@ -3388,11 +3392,7 @@
           "anchors": [
             [
               "apps/mobile/shared/Sources/FlagshipCore/ScheduledBackups.swift",
-              "enum ArchiveKeys"
-            ],
-            [
-              "apps/mobile/shared/Sources/FlagshipAPI/Models/SavedBackupModels.swift",
-              "flagship/server-archive-keys/v1"
+              "extension BackupPolicyOrder"
             ],
             [
               "apps/mobile/shared/Sources/FlagshipAPI/Models/SavedBackupModels.swift",
@@ -3405,10 +3405,6 @@
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift",
               "struct ServerBackupsSection"
-            ],
-            [
-              "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift",
-              "Approve backups for this server"
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ServerBackupsViewModel.swift",
