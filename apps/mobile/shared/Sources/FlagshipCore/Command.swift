@@ -96,6 +96,7 @@ public enum CommandV1 {
     static let sensitiveNonFOps: Set<String> = [
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
         "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write", "server.equivocation-ack",
+        "com.migration-control", "server.offline-control", "server.rescue",
     ]
 
     /// The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive.
