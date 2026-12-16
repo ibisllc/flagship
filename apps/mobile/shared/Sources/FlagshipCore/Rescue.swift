@@ -10,15 +10,13 @@ import FlagshipAPI
 ///
 /// The owner's answers are commands, not orders of their own: a `server.rescue` command opens the session and a
 /// `server.offline-control` command runs one action, each naming the hello it answers by `helloDigest` (the SHA-256
-/// of the hello's canonical bytes). A phone's credential also signs `flagship/rescue-history/v1|<helloDigest>|<after>`
-/// to ask for the account history it lacks.
+/// of the hello's canonical bytes).
 ///
 /// The phone trusts the box by its PINNED key (ServerKeyPins), never by DNS or a certificate
 /// authority: the hello names the leaf certificate the connection presented, so a machine in the
 /// middle (which must present another one) is caught before the phone signs anything.
 public enum Rescue {
     public static let helloTag = "flagship/rescue-hello/v1"
-    public static let historyTag = "flagship/rescue-history/v1"
     static let discoveryTag = "flagship/lan-discovery/v1"
     /// A hello and the order that answers it are good for this long.
     public static let helloTtlMs: Int64 = 2 * 60_000
@@ -97,11 +95,6 @@ public enum Rescue {
         guard clean(serverDomain) else { return nil }
         let mac = HMAC<SHA256>.authenticationCode(for: Data("\(discoveryTag)|\(serverDomain.lowercased())".utf8), using: SymmetricKey(data: stkPub))
         return Data(mac).prefix(8).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// What a credential signs to ask for the account history after `after`, bound to one hello.
-    public static func historyBytes(helloDigest: String, after: Int) -> Data {
-        Data("\(historyTag)|\(helloDigest)|\(after)".utf8)
     }
 
     public static func newNonce() -> String {

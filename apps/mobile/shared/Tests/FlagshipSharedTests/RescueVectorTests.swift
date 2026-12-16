@@ -69,8 +69,6 @@ final class RescueVectorTests: XCTestCase {
         XCTAssertTrue(OfflineControlAction.serverRestart.isServerAction)
         XCTAssertFalse(OfflineControlAction.appStop.isServerAction)
         XCTAssertEqual(OfflineControlAction.allCases.map(\.rawValue), ["app-start", "app-stop", "app-restart", "server-restart", "server-shutdown"])
-        let digest = String(repeating: "ab", count: 32)
-        XCTAssertEqual(String(decoding: Rescue.historyBytes(helloDigest: digest, after: 7), as: UTF8.self), "flagship/rescue-history/v1|\(digest)|7")
     }
 
     func testAHelloWithoutAHybridHalfIsRefusedOnlyWhenStrict() throws {
