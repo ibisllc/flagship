@@ -631,6 +631,28 @@ object AuthState {
         }
     }
 
+    /**
+     * §28.13: what a `change` may do to the server list. A server enters it only by a `server-join`, so a `change` adds
+     * none and alters no key of one; it may drop a server and switch its `unlockMode`: to `approve` (no credential keeps
+     * `lease:<serverId>`), or to `lease` (only the signer's own credential gains it).
+     */
+    private fun checkServersChange(prev: JsonObject, next: JsonObject, signer: String) {
+        val held = arr(prev, "servers").associateBy { s(it, "serverId") }
+        fun leaseHolders(b: JsonObject, id: String) =
+            arr(b, "credentials").filter { "lease:$id" in perms(it) }.map { s(it, "id") }.toSet()
+        for (server in arr(next, "servers")) {
+            val id = s(server, "serverId")
+            val old = held[id]
+            if (old == null || !same(without(old, "unlockMode"), without(server, "unlockMode"))) no("auth-state-scope")
+            if (s(old, "unlockMode") == s(server, "unlockMode")) continue
+            if (s(server, "unlockMode") == "approve") {
+                if (leaseHolders(next, id).isNotEmpty()) no("auth-state-scope")
+            } else if (leaseHolders(next, id).any { it != signer && it !in leaseHolders(prev, id) }) {
+                no("auth-state-scope")
+            }
+        }
+    }
+
     /** §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state. */
     private fun checkKindsAndPeople(b: JsonObject) {
         val ids = arr(b, "servers").map { s(it, "serverId") }.toSet()
@@ -693,6 +715,7 @@ object AuthState {
                     if (!same(prevPeople[s(q, "id")]?.get("recovery"), q["recovery"])) no("auth-state-scope")
                 }
                 checkNewSlots(prev, b, credCred)
+                checkServersChange(prev, b, credCred)
             }
             "umk-rotate" -> {
                 keep("servers", "slots", "policy", "recoveryDelaySec", "people")

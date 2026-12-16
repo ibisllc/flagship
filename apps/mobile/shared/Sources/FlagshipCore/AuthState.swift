@@ -585,6 +585,33 @@ public enum AuthState {
         }
     }
 
+    /// §28.13: what a `change` may do to the server list. A server enters it only by a `server-join`, so a `change` adds
+    /// none and alters no key of one; it may drop a server and switch its `unlockMode`: to `approve` (no credential keeps
+    /// `lease:<serverId>`), or to `lease` (only the signer's own credential gains it).
+    static func checkServersChange(_ prev: JSONValue, _ next: JSONValue, _ signer: String) throws {
+        var held: [String: JSONValue] = [:]
+        for s in arr(prev, "servers") { held[str(s, "serverId")] = s }
+        func leaseHolders(_ b: JSONValue, _ id: String) -> Set<String> {
+            Set(arr(b, "credentials").filter { perms($0).contains("lease:\(id)") }.map { str($0, "id") })
+        }
+        func withoutMode(_ v: JSONValue) -> JSONValue {
+            var o = v.object ?? [:]
+            o["unlockMode"] = nil
+            return .object(o)
+        }
+        for server in arr(next, "servers") {
+            let id = str(server, "serverId")
+            guard let old = held[id], same(withoutMode(old), withoutMode(server)) else { throw Refusal("auth-state-scope") }
+            if str(old, "unlockMode") == str(server, "unlockMode") { continue }
+            if str(server, "unlockMode") == "approve" {
+                if !leaseHolders(next, id).isEmpty { throw Refusal("auth-state-scope") }
+            } else {
+                let before = leaseHolders(prev, id)
+                if leaseHolders(next, id).contains(where: { $0 != signer && !before.contains($0) }) { throw Refusal("auth-state-scope") }
+            }
+        }
+    }
+
     /// §28.4 kind limits, the people rules of §28.1 and `servers` references; shared by every full state.
     static func checkKindsAndPeople(_ b: JSONValue) throws {
         let ids = Set(arr(b, "servers").map { str($0, "serverId") })
@@ -651,6 +678,7 @@ public enum AuthState {
                 if !same(prevPeople[str(q, "id")]?["recovery"], q["recovery"]) { throw Refusal("auth-state-scope") }
             }
             try checkNewSlots(p, b, credCred)
+            try checkServersChange(p, b, credCred)
         case "umk-rotate":
             try keep(["servers", "slots", "policy", "recoveryDelaySec", "people"])
             if int(b, "umkEpoch") != int(p, "umkEpoch") + 1 || str(b["umkProofKey"], "id") == str(p["umkProofKey"], "id") ||
