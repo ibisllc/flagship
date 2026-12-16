@@ -3868,10 +3868,6 @@
     "en": "Anyone with this key can read everything on this server while it's on. It turns off by itself 7 days from now.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CreateServerViewModel.swift:155"
   },
-  "This server couldn't be prepared to receive the backup. Try again.": {
-    "en": "This server couldn't be prepared to receive the backup. Try again.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CreateServerViewModel.swift:184"
-  },
   "Turn on debug access for %@": {
     "en": "Turn on debug access for %@",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CreateServerViewModel.swift:473"
@@ -6137,10 +6133,6 @@
     "en": "Suggested passcode",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OfflineControlScreen.swift:333"
   },
-  "Protect this backup with your account key": {
-    "en": "Protect this backup with your account key",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/OfflineControlViewModel.swift:65"
-  },
   "%@ didn't answer on this network. Check that this phone is on the same Wi-Fi as the server, or enter its address.": {
     "en": "%@ didn't answer on this network. Check that this phone is on the same Wi-Fi as the server, or enter its address.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/OfflineControlViewModel.swift:207"
@@ -6232,10 +6224,6 @@
   "The two don't match.": {
     "en": "The two don't match.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/OfflineControlViewModel.swift:322"
-  },
-  "Protecting the backup with its passcode…": {
-    "en": "Protecting the backup with its passcode…",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/OfflineControlViewModel.swift:332"
   },
   "Backing up %@ (%lld of %lld)…": {
     "en": "Backing up %@ (%lld of %lld)…",
@@ -7947,14 +7935,6 @@
     "en": "Change",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/OutboundProxyViewModel.swift:23"
   },
-  "Approve backups for this server": {
-    "en": "Approve backups for this server",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift:260"
-  },
-  "One Face ID approves about a year of backups. The server can seal new backups with them, never open old ones.": {
-    "en": "One Face ID approves about a year of backups. The server can seal new backups with them, never open old ones.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift:265"
-  },
   "Save…": {
     "en": "Save…",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift:327"
@@ -8018,10 +7998,6 @@
   "Each backup is one .flagship file. Import a backup on Home restores it. It opens on your own devices without a passcode.": {
     "en": "Each backup is one .flagship file. Import a backup on Home restores it. It opens on your own devices without a passcode.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ServerBackupsViewModel.swift:71"
-  },
-  "Approve backups for %@": {
-    "en": "Approve backups for %@",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ServerBackupsViewModel.swift:175"
   },
   "Change the backup policy of %@": {
     "en": "Change the backup policy of %@",
@@ -19285,5 +19261,13 @@
   "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.": {
     "en": "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Components/PassphraseStrengthNote.swift:12"
+  },
+  "Restore a backup on %@": {
+    "en": "Restore a backup on %@",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/RestoreAuthorizer.swift"
+  },
+  "Authorize Flagship": {
+    "en": "Authorize Flagship",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CreateServerViewModel.swift"
   }
 }

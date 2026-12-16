@@ -38883,47 +38883,6 @@
         }
       }
     },
-    "This server couldn't be prepared to receive the backup. Try again.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo preparar este servidor para recibir la copia de seguridad. Inténtalo de nuevo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce serveur n’a pas pu être préparé pour recevoir la sauvegarde. Réessayez."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Server konnte nicht darauf vorbereitet werden, das Backup zu empfangen. Versuche es erneut."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível preparar este servidor para receber o backup. Tente de novo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このサーバーをバックアップを受け取れる状態にできませんでした。もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法让此服务器准备好接收备份。请重试。"
-          }
-        }
-      }
-    },
     "Turn on debug access for %@": {
       "extractionState": "manual",
       "localizations": {
@@ -61884,47 +61843,6 @@
         }
       }
     },
-    "Protect this backup with your account key": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proteger esta copia de seguridad con la clave de tu cuenta"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protéger cette sauvegarde avec la clé de votre compte"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Backup mit deinem Kontoschlüssel schützen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proteger este backup com a chave da sua conta"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このバックアップをアカウントキーで保護"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用你的账户密钥保护此备份"
-          }
-        }
-      }
-    },
     "%@ didn't answer on this network. Check that this phone is on the same Wi-Fi as the server, or enter its address.": {
       "extractionState": "manual",
       "localizations": {
@@ -62864,47 +62782,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "两者不一致。"
-          }
-        }
-      }
-    },
-    "Protecting the backup with its passcode…": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protegiendo la copia de seguridad con su código…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protection de la sauvegarde par son code d’accès…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Backup wird mit seinem Passcode geschützt …"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protegendo o backup com o código dele…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "バックアップをパスコードで保護しています…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在用密码保护备份…"
           }
         }
       }
@@ -80129,88 +80006,6 @@
         }
       }
     },
-    "Approve backups for this server": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aprobar copias de seguridad para este servidor"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approuver les sauvegardes pour ce serveur"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups für diesen Server genehmigen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aprovar backups para este servidor"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このサーバーのバックアップを承認"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批准此服务器的备份"
-          }
-        }
-      }
-    },
-    "One Face ID approves about a year of backups. The server can seal new backups with them, never open old ones.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un solo Face ID aprueba alrededor de un año de copias de seguridad. Con esa aprobación, el servidor puede sellar copias nuevas, pero nunca abrir las antiguas."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un seul Face ID approuve environ un an de sauvegardes. Grâce à cette approbation, le serveur peut sceller de nouvelles sauvegardes, mais jamais ouvrir les anciennes."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein Face ID genehmigt etwa ein Jahr an Backups. Der Server kann damit neue Backups versiegeln, aber nie alte öffnen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um Face ID aprova cerca de um ano de backups. Com essa aprovação, o servidor pode selar backups novos, mas nunca abrir os antigos."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID を 1 回使うと、約 1 年分のバックアップを承認できます。サーバーはそれで新しいバックアップを封印できますが、古いものを開くことはできません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一次 Face ID 即可批准约一年的备份。服务器可以用它们密封新备份，但永远无法打开旧备份。"
-          }
-        }
-      }
-    },
     "Save…": {
       "extractionState": "manual",
       "localizations": {
@@ -80863,47 +80658,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "每份备份是一个 .flagship 文件。在首页导入备份即可恢复。在你自己的设备上无需密码即可打开。"
-          }
-        }
-      }
-    },
-    "Approve backups for %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aprobar copias de seguridad de %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approuver les sauvegardes de %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups für %@ genehmigen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aprovar backups de %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ のバックアップを承認"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批准 %@ 的备份"
           }
         }
       }
@@ -186862,6 +186616,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个口令很容易被猜到。你仍然可以使用它，但随机的几个词更安全。此检查仅在这台设备上进行。"
+          }
+        }
+      }
+    },
+    "Restore a backup on %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar una copia de seguridad en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer une sauvegarde sur %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup auf %@ wiederherstellen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar um backup em %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ にバックアップを復元"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上恢复备份"
+          }
+        }
+      }
+    },
+    "Authorize Flagship": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizar Flagship"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser Flagship"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flagship autorisieren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizar o Flagship"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flagship を承認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权 Flagship"
           }
         }
       }
