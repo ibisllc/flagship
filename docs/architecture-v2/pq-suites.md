@@ -3505,6 +3505,53 @@ from peers needs the UMK (admin phone or recovery surface).
 - Open: the recipe's admin signature and receipt (steps 2 and 3) need the recipe format change. That is P10's (and the
   creating apps'), not P23's.
 
+### 31.9 Recipe trust chain **[owner, 2026-12-16]**
+
+The installer (Studio, engine) applies a recipe's settings only after it has verified one compact chain from the root
+built into it (`recipeTrust.ts`). No account history travels. Phone and browser recipes use the same chain.
+
+| Link | Signed by | What is checked |
+|---|---|---|
+| ca mandate log | ca-track holders (Ed25519) | forward from the pinned mandate hash |
+| CA lease + PQ companion | ca-track holder, hybrid | companion key id is in `CA_LEASE_PQ_PIN`; lease window covers now. **Grandfathered classical leases do not count** |
+| CA hybrid key | ca-track holder, hybrid (`flagship/ca-key-pq/v1`) | the lease authorizes this CA key |
+| `flagship/recipe-account/v1` | `.com`'s CA, hybrid | account, username, account key, credential, server, serial, head; at most 24 h. Message: `<tag>|canonicalJson(body)` |
+| `flagship/recipe-signer-delegation/v1` | the account key (`umkProofKey`), hybrid | this credential record may sign recipes; an admin kind only |
+| recipe pin (`authPin`, §31.6) with `blobDigest` | that credential, hybrid | the install blob and its whole AuthCode; server, serial, head, account |
+
+There is no classical fallback at any link. Recipe fields: `recipeTrust = { v: 1, mandates, lease, leasePq, account,
+delegation, credential }` beside `authPin`.
+
+The delegation is made once, while the account key is open (account creation, credential enrolment), and kept with the
+credential: a browser surface does not hold the account key when it creates a server.
+
+**Another legitimate account.** Anyone with an account can make a recipe that verifies. The chain proves which
+account, not that it is the reader's. So the installer must learn the account outside the recipe: a paired Studio
+takes it from the phone over the SAS-compared channel (`expected.accountKeyId`); a recipe opened from a file shows the
+username and server and needs the person to confirm, or `--account <username>` in the engine. That also covers a
+compromised `.com` that attests a false account key, but only on the paired path.
+
+**Revocation.** An offline installer cannot learn of a revocation after `.com` signed. The exposure ends with the
+attestation (24 h) or the recipe's own expiry. `.com` refuses to attest a credential that no longer holds `admin`; the
+box still checks the live head (§31.6) and refuses it, but only after the installer has written the disk. The
+installer's clock is trusted for the windows.
+
+**Root rotation.** A new ca-track holder by mandate succession verifies forward from the same pin. A new PQ key needs
+its key id in the pin, so a new installer build: ship old and new ids together before the old key is retired. A lost
+or stolen root needs a new pin and new builds; recipes from the old root keep verifying on old builds until its
+leases lapse.
+
+**Post-quantum security of the root.** The root is a YubiKey Ed25519 key, which a quantum computer would break. The
+mandate log is Ed25519 only. What holds against that is the pinned ML-DSA-65 key id on the lease, CA-key statement and
+every link below. That ML-DSA key is a software key, encrypted at rest to the YubiKeys (`pq-release-key.md`): its
+custody is weaker than the Ed25519 root's.
+
+**Status.** The verifier and its tests exist in TypeScript. Not yet done: `.com` issuing the attestation; the
+delegation at enrolment; phones, the browser surface and demo provisioning emitting `recipeTrust` and `blobDigest`;
+the engine, Studios and `loadBlob.ts` requiring it (they stay fail-closed for credential recipes meanwhile); Swift,
+Kotlin and C# verification and shared vectors. Production also needs the CA-key statement (`ca-pq/ca-keys`, owner
+ceremony).
+
 ## 32. Recovery authority (D4)
 
 ### 32.1 Recovery records v4: one per admin person **[R2: per individual]**

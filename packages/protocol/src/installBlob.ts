@@ -10,6 +10,7 @@
  * byte-identical.
  */
 import { ed } from "./edSync.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { hex, legacyFieldGuard } from "./canonicalBase.js";
 import type { Bytes, Keypair } from "./types.js";
 
@@ -314,6 +315,17 @@ export function verifyAuthCodeAdmin(c: AuthCode, sig: Bytes, pub: Bytes): boolea
 
 export function authCodeCanonicalBytes(c: AuthCode): Bytes {
   return canonicalAuthCode(c);
+}
+
+/**
+ * SHA-256 over the blob's canonical bytes and its whole AuthCode (the blob's own bytes carry only the AuthCode's
+ * serial and user key), each length-prefixed. What a recipe pin signs (recipeTrust.ts).
+ */
+export function installBlobDigest(b: InstallBlob): string {
+  const parts = [canonicalInstallBlob(b), canonicalAuthCode(b.authCode)];
+  const out = sha256.create();
+  for (const p of parts) out.update(new TextEncoder().encode(`${p.length}|`)).update(p);
+  return hex(out.digest());
 }
 
 export function signInstallBlob(b: InstallBlob, irk: Keypair): Bytes {

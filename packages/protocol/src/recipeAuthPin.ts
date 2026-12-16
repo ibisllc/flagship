@@ -25,6 +25,8 @@ export interface RecipeAuthPinBody {
   /** The id of the join slot's key, derived from this recipe's enrolment secret (serverJoin.ts). */
   joinKeyId: string;
   issuedAt: number;
+  /** `installBlobDigest` of the install blob this pin authorizes (recipeTrust.ts). An installer requires it. */
+  blobDigest?: string;
 }
 export type RecipeAuthPin = RecipeAuthPinBody & { sig: CredentialSig };
 
@@ -48,7 +50,7 @@ export function parseRecipeAuthPin(x: unknown): RecipeAuthPin | RecipeAuthPinRef
   if (p.v !== 1) return "unsupported-version";
   const ints = [p.headVersion, p.issuedAt].every((n) => Number.isSafeInteger(n) && (n as number) >= 1);
   if (!ints || !HEX(p.accountId, 16) || !HEX(p.genesisHash, 32) || !HEX(p.headHash, 32) || !HEX(p.joinKeyId, 32) || typeof p.serverDomain !== "string" ||
-      !p.serverDomain || typeof p.serial !== "string" || !p.serial || !p.sig || typeof p.sig !== "object") {
+      !p.serverDomain || typeof p.serial !== "string" || !p.serial || (p.blobDigest !== undefined && !HEX(p.blobDigest, 32)) || !p.sig || typeof p.sig !== "object") {
     return "bad-encoding";
   }
   return p as unknown as RecipeAuthPin;
