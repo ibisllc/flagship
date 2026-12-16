@@ -1001,6 +1001,7 @@
     <string name="enter_a_subdomain">サブドメインを入力してください。</string>
     <string name="recipe_copied">レシピをコピーしました。</string>
     <string name="delivered_watch_home_for_the_new">送信しました。ホームで新しいサーバーを確認してください。</string>
+    <string name="your_setup_file_couldnt_be_signed">セットアップファイルにまだ署名できませんでした。しばらくしてからもう一度お試しください。</string>
     <string name="step_of">ステップ %1$s／%2$s</string>
     <string name="server_name">サーバー名</string>
     <string name="short_description_optional">簡単な説明（任意）</string>

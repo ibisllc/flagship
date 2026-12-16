@@ -1,7 +1,7 @@
 /**
  * The desktop Studios' check of a recipe's trust chain (pq-suites.md §31.9), as one script their JavaScript engines run
  * (JavaScriptCore, Jint): the same `verifyRecipeTrust` the CLI uses, so there is no second implementation. A recipe
- * with no account-key signature is applied only after this says ok for the account the person confirmed.
+ * is applied only after this says ok and the person has confirmed its account.
  */
 import { verifyRecipeTrust } from "@flagship/protocol";
 import { parseInstallBlob } from "./installBlobParse.js";

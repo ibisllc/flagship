@@ -20,7 +20,7 @@ public class RecipeChainTests
     {
         var (json, pins, now) = Fixture();
         var recipe = RecipeLoader.Load(Encoding.UTF8.GetBytes(json), DateTimeOffset.FromUnixTimeMilliseconds(now), pins);
-        Assert.True(recipe.NeedsAccountConfirmation);
+        Assert.False(recipe.HasAccountSignature);
         Assert.Equal("alice", recipe.Username);
     }
 

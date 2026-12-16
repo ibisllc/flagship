@@ -1001,6 +1001,7 @@
     <string name="enter_a_subdomain">Introduce un subdominio.</string>
     <string name="recipe_copied">Receta copiada.</string>
     <string name="delivered_watch_home_for_the_new">Entregado. Mira Inicio para ver el servidor nuevo.</string>
+    <string name="your_setup_file_couldnt_be_signed">Tu archivo de configuración aún no se pudo firmar. Inténtalo más tarde.</string>
     <string name="step_of">Paso %1$s de %2$s</string>
     <string name="server_name">Nombre del servidor</string>
     <string name="short_description_optional">Descripción breve (opcional)</string>

@@ -63,11 +63,8 @@ public sealed record Recipe
     /// </summary>
     public bool EncryptsDisk => DiskEncryption != "none";
 
-    /// <summary>
-    /// A browser-made recipe carries no account-key signature: it is verified through its chain to the pinned root
-    /// (pq-suites.md §31.9), and the person confirms the account it names before it is applied.
-    /// </summary>
-    public bool NeedsAccountConfirmation => BlobSignatureHex.Length == 128 && BlobSignatureHex.All(c => c == '0');
+    /// <summary>A browser holds no account key, so its recipe carries an all-zero signature.</summary>
+    public bool HasAccountSignature => !(BlobSignatureHex.Length == 128 && BlobSignatureHex.All(c => c == '0'));
 
     public DateTimeOffset ExpiresAtDate =>
         DateTimeOffset.FromUnixTimeMilliseconds(AuthCode.ExpiresAt);
@@ -105,13 +102,13 @@ public static class RecipeLoader
         long nowMs = at.ToUnixTimeMilliseconds();
         if (nowMs > recipe.AuthCode.ExpiresAt)
             throw new RecipeException(Strings.F("thisRecipeExpired", recipe.ExpiresAtDate.LocalDateTime));
-        if (recipe.NeedsAccountConfirmation)
-        {
-            if (RecipeChain.Verify(Encoding.UTF8.GetString(data), nowMs, trustPins) is string refusal)
-                throw new RecipeException(Strings.T("thisRecipeCouldntBeChecked"), $"recipe chain: {refusal}");
-        }
-        else if (!VerifySignature(recipe))
+        // A phone also signs the blob with the account key; that is cheap, so it goes first.
+        if (recipe.HasAccountSignature && !VerifySignature(recipe))
             throw new RecipeException(Strings.T("theRecipesSignatureDoesntVerifyIt"));
+        // Every recipe needs the chain to the pinned root (pq-suites.md §31.9); the person confirms its account
+        // before it is applied.
+        if (RecipeChain.Verify(Encoding.UTF8.GetString(data), nowMs, trustPins) is string refusal)
+            throw new RecipeException(Strings.T("thisRecipeCouldntBeChecked"), $"recipe chain: {refusal}");
         return recipe;
     }
 

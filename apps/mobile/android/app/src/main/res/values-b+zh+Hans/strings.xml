@@ -1001,6 +1001,7 @@
     <string name="enter_a_subdomain">请输入子域名。</string>
     <string name="recipe_copied">配方已复制。</string>
     <string name="delivered_watch_home_for_the_new">已送达。请在主页查看新服务器。</string>
+    <string name="your_setup_file_couldnt_be_signed">暂时无法为你的设置文件签名。请稍后再试。</string>
     <string name="step_of">第 %1$s 步，共 %2$s 步</string>
     <string name="server_name">服务器名称</string>
     <string name="short_description_optional">简短描述（可选）</string>

@@ -449,6 +449,7 @@ async function cmdWrite(rest: string[]): Promise<void> {
   }
   const result = await runWriteCommand({
     recipePath,
+    account,
     isoPath,
     device,
     yes,

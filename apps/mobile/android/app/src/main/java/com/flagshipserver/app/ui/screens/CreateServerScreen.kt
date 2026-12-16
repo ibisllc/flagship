@@ -268,6 +268,7 @@ fun CreateServerScreen(
     suspend fun mintAndRegister(
         forStudio: Boolean = false,
         keepSigner: ((com.flagshipserver.app.core.RetailClaimSigner) -> Unit)? = null,
+        needsChain: Boolean = false,
     ): MintedBundle {
         com.flagshipserver.app.core.ErrorLog.step("create-server", FSStrings.get(R.string.mint_start))
         val username = app.currentUser.value ?: throw IllegalStateException("not paired yet")
@@ -298,6 +299,7 @@ fun CreateServerScreen(
             bundle = minted.bundle,
             authCodeUserSig = minted.bundle.blob.authCodeUserSignature,
             keepSigner = keepSigner,
+            needsChain = needsChain,
         )
         com.flagshipserver.app.core.ErrorLog.step("create-server", "registered")
         return minted.copy(bundle = registered)
@@ -323,7 +325,7 @@ fun CreateServerScreen(
             // debug-consent round-trip (the debug grant rides the
             // recipe). Byte-identical recipe to share/copy/burn.
             mint = {
-                val minted = mintAndRegister(forStudio = true)
+                val minted = mintAndRegister(forStudio = true, needsChain = true)
                 val json = Json.encodeToString(InstallBlobBundle.serializer(), minted.bundle)
                 BuilderPairController.MintedRecipe(json, minted.serverDomain, minted.serial, minted.studioConfirmKeyHex)
             },
@@ -516,7 +518,7 @@ fun CreateServerScreen(
                     scope.launch {
                         working = true
                         try {
-                            val minted = mintAndRegister()
+                            val minted = mintAndRegister(needsChain = true)
                             val json = Json.encodeToString(InstallBlobBundle.serializer(), minted.bundle)
                             shareRecipeFile(context, name, json)
                             recordDelivered(minted.serverDomain)
@@ -534,7 +536,7 @@ fun CreateServerScreen(
                     scope.launch {
                         working = true
                         try {
-                            val minted = mintAndRegister()
+                            val minted = mintAndRegister(needsChain = true)
                             val json = Json.encodeToString(InstallBlobBundle.serializer(), minted.bundle)
                             copyRecipeToClipboard(context, json)
                             toasts.success(FSStrings.get(R.string.recipe_copied))
@@ -650,6 +652,7 @@ fun CreateServerScreen(
                                         flagshipServer = flagshipServer,
                                         bundle = delivery.bundle,
                                         authCodeUserSig = delivery.bundle.blob.authCodeUserSignature,
+                                        needsChain = true,
                                     )
                                 },
                                 deliver = {
@@ -1739,6 +1742,8 @@ internal suspend fun registerControlPlane(
     authCodeUserSig: String,
     /** A retail claim keeps the key that signs here for the box key registration (one biometric). */
     keepSigner: ((com.flagshipserver.app.core.RetailClaimSigner) -> Unit)? = null,
+    /** The recipe leaves this phone for a computer, which refuses one without the trust chain (§31.9). */
+    needsChain: Boolean = false,
     /** The two create commands, signed by this phone's credential; null on a phone with none (a seam for tests). */
     commandsFor: suspend (AuthCodeBytes, String, String, String) -> Pair<kotlinx.serialization.json.JsonElement, kotlinx.serialization.json.JsonElement>? =
         { code, subdomain, rckPubHex, reason -> creationCommandsForThisPhone(code, subdomain, rckPubHex, reason) },
@@ -1799,6 +1804,9 @@ internal suspend fun registerControlPlane(
             ?: throw com.flagshipserver.app.core.HttpException(403, """{"error":"Only an admin device of this account can add servers.","code":"add-server-admin-only"}""")
         val recipeAccount = flagshipServer.issueAuthCode(AuthCodeIssueRequest(code = codeWire, command = create))
         recipeTrust = bundle.recipeSigner?.let { signer -> recipeAccount?.let { signer.trust(it) } }
+        if (needsChain && bundle.recipeSigner != null && recipeTrust == null) {
+            throw IllegalStateException(FSStrings.get(R.string.your_setup_file_couldnt_be_signed))
+        }
         flagshipServer.registerRck(RckRegisterRequest(command = rck, subdomain = bundle.blob.serverDomain))
     }
     if (keepSigner != null) {

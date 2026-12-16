@@ -11,6 +11,10 @@ import {
   type AuthCode,
   type InstallBlob,
 } from "@flagship/protocol";
+import { testRecipeChain } from "./helpers/recipeChain.js";
+
+const chain = await testRecipeChain();
+const vouched = { account: "alice", trustPins: chain.pins };
 
 let workDir: string;
 
@@ -33,7 +37,7 @@ async function makeFakeRecipe(): Promise<string> {
     serial: "auth-1",
     username: "alice",
     serverName: "primary",
-    serverDomain: "alice.flagship.services",
+    serverDomain: "primary.alice.flagship.services",
     delegatedPubKey: delegatedPub,
     userPubKey: irk.publicKey,
     issuedAt: Date.now(),
@@ -41,7 +45,7 @@ async function makeFakeRecipe(): Promise<string> {
   };
   const blob: InstallBlob = {
     version: 2,
-    serverDomain: "alice.flagship.services",
+    serverDomain: "primary.alice.flagship.services",
     username: "alice",
     serverName: "primary",
     phoneDelegatedPubKey: delegatedPub,
@@ -73,6 +77,7 @@ async function makeFakeRecipe(): Promise<string> {
     installerGitRef: blob.installerGitRef,
     rckPubKey: bytesToHex(blob.rckPubKey),
     blobSignatureHex: bytesToHex(sigBytes),
+    ...chain.siblings(blob),
   };
   const recipePath = join(workDir, "recipe.json");
   await writeFile(recipePath, JSON.stringify(recipeJson));
@@ -99,6 +104,7 @@ describe("runWriteCommand — early gates", () => {
   it("refuses on non-root (clear sudo message)", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/nope.iso",
       isRoot: () => false,
@@ -113,6 +119,7 @@ describe("runWriteCommand — early gates", () => {
   it("refuses on win32 with a clear unsupported-platform message", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/nope.iso",
       isRoot: () => true,
@@ -128,6 +135,7 @@ describe("runWriteCommand — early gates", () => {
     await writeFile(bad, "not json");
     let writeCalled = false;
     const r = await runWriteCommand({
+      ...vouched,
       recipePath: bad,
       isoPath: "/nonexistent",
       isRoot: () => true,
@@ -166,6 +174,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     let writeCalls = 0;
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",
@@ -201,6 +210,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     let preseed = "";
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",
@@ -225,6 +235,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("--keep-recipe preserves the recipe file on success", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",
@@ -254,6 +265,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     let writeCalled = false;
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sda",
@@ -283,6 +295,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("refuses --device that isn't in the enumeration", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdz",
@@ -308,6 +321,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("refuses --device that's not an absolute /dev path", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "sdb",
@@ -324,6 +338,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("--device auto with 0 eligible refuses", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "auto",
@@ -340,6 +355,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("--device auto with >1 eligible refuses (ambiguous)", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "auto",
@@ -374,6 +390,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     // Device DOES exist in enumeration but is marked too-small.
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",
@@ -400,6 +417,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     const prompts: string[] = [];
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       yes: true,
@@ -432,6 +450,7 @@ describe("runWriteCommand — happy path + device gates", () => {
   it("interactive: invalid picker selection fails cleanly", async () => {
     const recipePath = await makeFakeRecipe();
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       yes: true,
@@ -458,6 +477,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     let writeCalled = false;
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",
@@ -492,6 +512,7 @@ describe("runWriteCommand — happy path + device gates", () => {
     const recipePath = await makeFakeRecipe();
     let writeCalls = 0;
     const r = await runWriteCommand({
+      ...vouched,
       recipePath,
       isoPath: "/tmp/ignored.iso",
       device: "/dev/sdb",

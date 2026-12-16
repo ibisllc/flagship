@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -60,10 +61,36 @@ public class RecipeTests
 
     private static byte[] D(string s) => Encoding.UTF8.GetBytes(s);
 
+    // fixtures/recipe-chain.json "phone": the chain siblings for each golden above, under test roots
+    // (packages/flagship-builder/tests/loadBlobChain.test.ts writes them from this file).
+    private static (string Json, string Pins, DateTimeOffset Now) Vouched(string golden)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Resources", "recipe-chain.json")));
+        var root = doc.RootElement;
+        using var recipe = JsonDocument.Parse(golden);
+        var domain = recipe.RootElement.GetProperty("serverDomain").GetString()!;
+        var siblings = root.GetProperty("phone").GetProperty(domain).GetRawText();
+        var json = golden.TrimEnd().TrimEnd('}') + "," + siblings.TrimStart().Substring(1);
+        return (json, root.GetProperty("pins").GetRawText(), DateTimeOffset.FromUnixTimeMilliseconds(root.GetProperty("now").GetInt64()));
+    }
+
+    private static Recipe LoadVouched(string golden)
+    {
+        var (json, pins, now) = Vouched(golden);
+        return RecipeLoader.Load(D(json), now, pins);
+    }
+
+    [Fact]
+    public void ASignedRecipeWithoutAChainIsRefused()
+    {
+        var ex = Assert.Throws<RecipeException>(() => RecipeLoader.Load(D(GoldenJson)));
+        Assert.StartsWith("recipe chain: ", ex.Detail);
+    }
+
     [Fact]
     public void AcceptsGoldenRecipe()
     {
-        var r = RecipeLoader.Load(D(GoldenJson));
+        var r = LoadVouched(GoldenJson);
         Assert.Equal("home.golden.flagship.services", r.ServerDomain);
         Assert.Equal("golden", r.Username);
         Assert.Equal("home", r.ServerName);
@@ -75,7 +102,8 @@ public class RecipeTests
     {
         // .com / the website hand out { blob, blobSignature }; the builder must
         // accept it, not only the flattened form.
-        using var doc = JsonDocument.Parse(GoldenJson);
+        var (vouched, pins, now) = Vouched(GoldenJson);
+        using var doc = JsonDocument.Parse(vouched);
         var root = doc.RootElement;
         using var ms = new System.IO.MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -85,14 +113,18 @@ public class RecipeTests
             w.WriteStartObject();
             foreach (var p in root.EnumerateObject())
             {
-                if (p.NameEquals("blobSignatureHex")) continue;
+                if (p.NameEquals("blobSignatureHex") || p.NameEquals("authPin") || p.NameEquals("recipeTrust")) continue;
                 p.WriteTo(w);
             }
             w.WriteEndObject();
             w.WriteString("blobSignature", root.GetProperty("blobSignatureHex").GetString());
+            w.WritePropertyName("authPin");
+            root.GetProperty("authPin").WriteTo(w);
+            w.WritePropertyName("recipeTrust");
+            root.GetProperty("recipeTrust").WriteTo(w);
             w.WriteEndObject();
         }
-        var r = RecipeLoader.Load(ms.ToArray());
+        var r = RecipeLoader.Load(ms.ToArray(), now, pins);
         Assert.Equal("home.golden.flagship.services", r.ServerDomain);
         Assert.Equal("01GOLDENTEST", r.AuthCode.Serial);
     }
@@ -142,7 +174,7 @@ public class RecipeTests
     [Fact]
     public void AcceptsApproveModeRecipe()
     {
-        var r = RecipeLoader.Load(D(ApproveGoldenJson));
+        var r = LoadVouched(ApproveGoldenJson);
         Assert.Equal("approve", r.BootUnlockMode);
         Assert.Equal("approve", r.EffectiveBootUnlockMode);
     }
@@ -161,7 +193,7 @@ public class RecipeTests
     [Fact]
     public void AcceptsDiskEncryptionNoneRecipe()
     {
-        var r = RecipeLoader.Load(D(DiskEncryptionNoneGoldenJson));
+        var r = LoadVouched(DiskEncryptionNoneGoldenJson);
         Assert.Equal("home.denone.flagship.services", r.ServerDomain);
         Assert.Equal("none", r.DiskEncryption);
         // The builder consumes this: "none" ⇒ skip LUKS.
@@ -189,7 +221,7 @@ public class RecipeTests
     {
         // The original golden recipe carries no diskEncryption ⇒ null ⇒ the box
         // encrypts (EncryptsDisk == true). Backward compatibility.
-        var r = RecipeLoader.Load(D(GoldenJson));
+        var r = LoadVouched(GoldenJson);
         Assert.Null(r.DiskEncryption);
         Assert.True(r.EncryptsDisk);
     }
@@ -207,7 +239,7 @@ public class RecipeTests
     {
         // Re-deriving canonical bytes from the parsed recipe re-verifies — i.e.
         // a box receiving this recipe would accept it.
-        var r = RecipeLoader.Load(D(GoldenJson));
+        var r = LoadVouched(GoldenJson);
         Assert.Equal("home.golden.flagship.services", r.ServerDomain);
         Assert.True(RecipeLoader.VerifySignature(r));
     }

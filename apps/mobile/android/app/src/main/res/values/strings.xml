@@ -1004,6 +1004,7 @@
     <string name="enter_a_subdomain">Enter a subdomain.</string>
     <string name="recipe_copied">Recipe copied.</string>
     <string name="delivered_watch_home_for_the_new">Delivered. Watch Home for the new server.</string>
+    <string name="your_setup_file_couldnt_be_signed">Your setup file couldn’t be signed yet. Try again later.</string>
     <string name="step_of">Step %1$s of %2$s</string>
     <string name="server_name">Server name</string>
     <string name="short_description_optional">Short description (optional)</string>

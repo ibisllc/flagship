@@ -14,6 +14,9 @@ import {
 } from "@flagship/protocol";
 import { ed } from "@flagship/protocol";
 import { BuilderLoadError, loadBlobFromString } from "../src/loadBlob.js";
+import { testRecipeChain } from "./helpers/recipeChain.js";
+
+const chain = await testRecipeChain();
 
 function makeKeypair(seedByte: number) {
   const sk = new Uint8Array(32).fill(seedByte);
@@ -90,15 +93,27 @@ function buildSignedRecipe(opts: {
     rckPubKey: bytesToHex(blob.rckPubKey),
     ...(opts.bootUnlockMode ? { bootUnlockMode: opts.bootUnlockMode } : {}),
     blobSignatureHex: bytesToHex(sig),
+    // An expired recipe is refused before its chain is looked at.
+    ...(opts.authExpiresAt > Date.now() ? chain.siblings(blob) : {}),
   });
   return { json, userPubKey: irk.publicKey };
 }
 
+const load = (json: string) => loadBlobFromString(json, { kind: "stdin" }, { account: "harry", trustPins: chain.pins });
+
 describe("loadBlobFromString", () => {
+  it("refuses a phone-signed recipe without a chain, and a chain under other roots", () => {
+    const { json } = buildSignedRecipe({ authExpiresAt: Date.now() + 60 * 60_000 });
+    const bare = JSON.parse(json) as Record<string, unknown>;
+    delete bare.recipeTrust;
+    expect(() => load(JSON.stringify(bare))).toThrow(/trust-missing/);
+    expect(() => loadBlobFromString(json, { kind: "stdin" }, { account: "harry" })).toThrow(/signature chain/);
+  });
+
   it("accepts a signed v2 blob whose authCode is still fresh", () => {
     const future = Date.now() + 6 * 60 * 60_000; // 6h ahead
     const { json } = buildSignedRecipe({ authExpiresAt: future });
-    const loaded = loadBlobFromString(json);
+    const loaded = load(json);
     expect(loaded.blob.version).toBe(2);
     expect(loaded.blob.serverDomain).toBe("home.harry.flagship.services");
     expect(loaded.blob.authCode.expiresAt).toBe(future);
@@ -112,14 +127,14 @@ describe("loadBlobFromString", () => {
       authExpiresAt: future,
       bootUnlockMode: "approve",
     });
-    const loaded = loadBlobFromString(json);
+    const loaded = load(json);
     expect(loaded.blob.bootUnlockMode).toBe("approve");
   });
 
   it("accepts and preserves an admin-root-gated auth code", () => {
     const future = Date.now() + 6 * 60 * 60_000;
     const { json } = buildSignedRecipe({ authExpiresAt: future, adminRoot: true });
-    const loaded = loadBlobFromString(json);
+    const loaded = load(json);
     expect(loaded.blob.authCode.adminRootPubKey).toEqual(makeKeypair(10).publicKey);
   });
 
@@ -129,8 +144,9 @@ describe("loadBlobFromString", () => {
     const flat = JSON.parse(json) as Record<string, unknown>;
     const blobSignature = flat.blobSignatureHex as string;
     delete flat.blobSignatureHex;
-    const envelope = JSON.stringify({ blob: flat, blobSignature });
-    const loaded = loadBlobFromString(envelope);
+    const { authPin, recipeTrust, ...blob } = flat;
+    const envelope = JSON.stringify({ blob, blobSignature, authPin, recipeTrust });
+    const loaded = load(envelope);
     expect(loaded.blob.serverDomain).toBe("home.harry.flagship.services");
     expect(loaded.blobSignatureHex).toBe(blobSignature);
   });
@@ -138,9 +154,9 @@ describe("loadBlobFromString", () => {
   it("refuses a blob whose authCode is expired", () => {
     const past = Date.now() - 60 * 60_000; // 1h ago
     const { json } = buildSignedRecipe({ authExpiresAt: past });
-    expect(() => loadBlobFromString(json)).toThrow(BuilderLoadError);
+    expect(() => load(json)).toThrow(BuilderLoadError);
     try {
-      loadBlobFromString(json);
+      load(json);
     } catch (e) {
       expect((e as BuilderLoadError).code).toBe("expired");
     }
@@ -150,7 +166,7 @@ describe("loadBlobFromString", () => {
     const future = Date.now() + 60 * 60_000;
     const { json } = buildSignedRecipe({ authExpiresAt: future });
     const v1 = json.replace('"version":2', '"version":1');
-    expect(() => loadBlobFromString(v1)).toThrow(BuilderLoadError);
+    expect(() => load(v1)).toThrow(BuilderLoadError);
   });
 
   it("refuses a blob whose blobSignatureHex doesn't verify", () => {
@@ -158,25 +174,25 @@ describe("loadBlobFromString", () => {
     const { json } = buildSignedRecipe({ authExpiresAt: future });
     // Flip one byte in the signature.
     const tampered = json.replace(/"blobSignatureHex":"([0-9a-f]{4})/, '"blobSignatureHex":"ffff');
-    expect(() => loadBlobFromString(tampered)).toThrow(BuilderLoadError);
+    expect(() => load(tampered)).toThrow(BuilderLoadError);
     try {
-      loadBlobFromString(tampered);
+      load(tampered);
     } catch (e) {
       expect((e as BuilderLoadError).code).toBe("bad-signature");
     }
   });
 
   it("refuses malformed JSON", () => {
-    expect(() => loadBlobFromString("{")).toThrow(BuilderLoadError);
-    expect(() => loadBlobFromString("[]")).toThrow(BuilderLoadError);
-    expect(() => loadBlobFromString("null")).toThrow(BuilderLoadError);
+    expect(() => load("{")).toThrow(BuilderLoadError);
+    expect(() => load("[]")).toThrow(BuilderLoadError);
+    expect(() => load("null")).toThrow(BuilderLoadError);
   });
 
   it("refuses a blob missing blobSignatureHex", () => {
     const future = Date.now() + 60 * 60_000;
     const { json } = buildSignedRecipe({ authExpiresAt: future });
     const noSig = json.replace(/,"blobSignatureHex":"[0-9a-f]+"/, "");
-    expect(() => loadBlobFromString(noSig)).toThrow(BuilderLoadError);
+    expect(() => load(noSig)).toThrow(BuilderLoadError);
   });
 });
 

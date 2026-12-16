@@ -999,6 +999,7 @@
   "enter_a_subdomain": "サブドメインを入力してください。",
   "recipe_copied": "レシピをコピーしました。",
   "delivered_watch_home_for_the_new": "送信しました。ホームで新しいサーバーを確認してください。",
+  "your_setup_file_couldnt_be_signed": "セットアップファイルにまだ署名できませんでした。しばらくしてからもう一度お試しください。",
   "step_of": "ステップ %1$s／%2$s",
   "server_name": "サーバー名",
   "short_description_optional": "簡単な説明（任意）",

@@ -2,23 +2,21 @@
  * Load + verify a signed InstallBlob from local input.
  *
  * The Builder NEVER fetches from .com. The blob comes from the user's
- * web flow (the QR-scan path) — by the time it reaches the Builder the
- * phone has already signed it with the user's IRK, and that signature
- * is the trust root.
+ * web flow (the QR-scan path). Every recipe carries a chain from the root
+ * built into this installer (recipeTrust.ts, pq-suites.md §31.9); a phone's
+ * IRK signature on the blob is checked as well.
  *
  * Inputs accepted:
  *   - file path to a `.flagship-recipe.json` saved from the website
  *   - copy-pasted JSON via stdin
  *
- * Outputs the parsed + signature-verified InstallBlob plus the hex
- * signature. Throws BuilderLoadError on any malformed input or bad
+ * Outputs the parsed + verified InstallBlob plus the hex signature.
+ * Throws BuilderLoadError on any malformed input, bad chain or bad
  * signature — never returns a partially-trusted blob.
  *
  * Why no fallback to fetching from .com: fetching would require
- * trusting .com both for availability AND for honesty. The phone's
- * signature on the blob is what gives the Builder everything it needs
- * to authorize an install. .com's involvement in the burn step is
- * a non-feature.
+ * trusting .com both for availability AND for honesty. The chain in the
+ * recipe gives the Builder everything it needs to check an install offline.
  */
 import { verifyInstallBlob, verifyOfflineSecrets, verifyRecipeTrust, type InstallBlob, type RecipeTrustInput } from "@flagship/protocol";
 import { readFile } from "node:fs/promises";
@@ -102,7 +100,7 @@ export class BuilderLoadError extends Error {
       | "expired"
       | "bad-signature"
       | "unsigned-secret"
-      /** A verified chain recipe whose account the person hasn't confirmed; the message is the username. */
+      /** A verified recipe whose account the person hasn't confirmed; the message is the username. */
       | "confirm-account"
       | "io",
   ) {
@@ -113,7 +111,7 @@ export class BuilderLoadError extends Error {
 
 /** Load from a JSON file (the website's download-recipe button). */
 export interface LoadBlobOptions {
-  /** The account the person says this server belongs to. Required for a recipe verified by its chain. */
+  /** The account the person says this server belongs to. Required before a recipe is applied. */
   account?: string;
   /** Only tests pass this: the roots a recipe chain is checked from. */
   trustPins?: RecipeTrustInput["pins"];
@@ -148,6 +146,21 @@ export async function loadBlobFromStdin(opts: LoadBlobOptions = {}): Promise<Loa
 
 /** Load from a JSON string (copy-paste flow). */
 export function loadBlobFromString(
+  raw: string,
+  source: LoadedBlob["source"] = { kind: "stdin" },
+  opts: LoadBlobOptions = {},
+): LoadedBlob {
+  const loaded = verifyRecipeFromString(raw, source, opts);
+  // Anyone with an account can make a recipe that verifies, so the person names the account.
+  if (opts.account === undefined) throw new BuilderLoadError(loaded.blob.username, "confirm-account");
+  return loaded;
+}
+
+/**
+ * Every check but the person's account confirmation: for a caller that only keeps the recipe (pairing)
+ * and leaves confirming to the step that applies it. Nothing may be applied from this alone.
+ */
+export function verifyRecipeFromString(
   raw: string,
   source: LoadedBlob["source"] = { kind: "stdin" },
   opts: LoadBlobOptions = {},
@@ -227,28 +240,20 @@ export function loadBlobFromString(
       "expired",
     );
   }
-  // A recipe nobody holds an account key for carries zero signatures (a browser-made one): its
-  // authority is the chain from the root built into this installer (recipeTrust.ts).
-  if (/^0{128}$/.test(sigHex)) {
-    const chain = verifyRecipeTrust({
-      trust: (parsed as Record<string, unknown>).recipeTrust,
-      authPin: (parsed as Record<string, unknown>).authPin,
-      blob,
-      now: Date.now(),
-      ...(opts.account !== undefined ? { expected: { username: opts.account } } : {}),
-      ...(opts.trustPins ? { pins: opts.trustPins } : {}),
-    });
-    if (!chain.ok) {
-      throw new BuilderLoadError(`the recipe's signature chain does not verify (${chain.reason})`, "bad-signature");
-    }
-    if (opts.account === undefined) throw new BuilderLoadError(chain.username, "confirm-account");
-  } else if (!verifyInstallBlob(blob, sigBytes, blob.authCode.userPubKey)) {
-    // The phone signed the blob's canonical bytes with the user's IRK, checked against the userPubKey
-    // embedded in the blob (itself bound to the username at .com, so a forged one fails at registration).
-    throw new BuilderLoadError(
-      "signature does not verify under embedded user pubkey",
-      "bad-signature",
-    );
+  const chain = verifyRecipeTrust({
+    trust: (parsed as Record<string, unknown>).recipeTrust,
+    authPin: (parsed as Record<string, unknown>).authPin,
+    blob,
+    now: Date.now(),
+    ...(opts.account !== undefined ? { expected: { username: opts.account } } : {}),
+    ...(opts.trustPins ? { pins: opts.trustPins } : {}),
+  });
+  if (!chain.ok) {
+    throw new BuilderLoadError(`the recipe's signature chain does not verify (${chain.reason})`, "bad-signature");
+  }
+  // A phone also signs the blob with the account's IRK; a browser holds no account key and sends zeros.
+  if (!/^0{128}$/.test(sigHex) && !verifyInstallBlob(blob, sigBytes, blob.authCode.userPubKey)) {
+    throw new BuilderLoadError("signature does not verify under embedded user pubkey", "bad-signature");
   }
   // SEC-RECIPE-001: a workload key in the recipe file is only as trustworthy as the file, so it
   // must be committed to by the owner's account key for THIS server and order.

@@ -32,7 +32,10 @@ import {
 import { buildDebianPreseed } from "../src/index.js";
 import { hexToBytes } from "../src/installBlobParse.js";
 import { optionsFromRecipeJson } from "../src/preseedEngine.js";
-import { loadBlobFromString } from "../src/loadBlob.js";
+import { loadBlobFromString, parseInstallBlob } from "../src/loadBlob.js";
+import { testRecipeChain } from "./helpers/recipeChain.js";
+
+const chain = await testRecipeChain();
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The COMMITTED bundle the native builders ship (Android assets / iOS resource).
@@ -196,8 +199,9 @@ describe("preseed engine bundle", () => {
   }
 
   it("engine path matches the canonical CLI path (loadBlobFromString → buildDebianPreseed)", () => {
-    const recipe = buildSignedRecipe({ diskEncryption: "luks", swkHex: "cd".repeat(32) });
-    const loaded = loadBlobFromString(recipe);
+    const unvouched = JSON.parse(buildSignedRecipe({ diskEncryption: "luks", swkHex: "cd".repeat(32) })) as Record<string, unknown>;
+    const recipe = JSON.stringify({ ...unvouched, ...chain.siblings(parseInstallBlob(unvouched)!) });
+    const loaded = loadBlobFromString(recipe, { kind: "stdin" }, { account: "harry", trustPins: chain.pins });
     const viaCli = buildDebianPreseed({
       blob: loaded.blob,
       blobSignatureHex: loaded.blobSignatureHex,
@@ -205,6 +209,7 @@ describe("preseed engine bundle", () => {
       swkHex: loaded.swkHex,
       debugGrant: loaded.debugGrant,
       offlineSecrets: loaded.offlineSecrets,
+      authPin: loaded.authPin,
     });
     expect(engine.buildPreseed(recipe, "{}")).toBe(viaCli);
   });

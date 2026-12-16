@@ -1001,6 +1001,7 @@
     <string name="enter_a_subdomain">Gib eine Subdomain ein.</string>
     <string name="recipe_copied">Rezept kopiert.</string>
     <string name="delivered_watch_home_for_the_new">Zugestellt. Behalte den Startbildschirm im Auge, um den neuen Server zu sehen.</string>
+    <string name="your_setup_file_couldnt_be_signed">Deine Einrichtungsdatei konnte noch nicht signiert werden. Versuch es später erneut.</string>
     <string name="step_of">Schritt %1$s von %2$s</string>
     <string name="server_name">Servername</string>
     <string name="short_description_optional">Kurzbeschreibung (optional)</string>

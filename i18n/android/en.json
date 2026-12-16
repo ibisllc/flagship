@@ -4171,6 +4171,10 @@
     "en": "Delivered. Watch Home for the new server.",
     "ctx": "ui/screens/CreateServerScreen.kt:615 (prose)"
   },
+  "your_setup_file_couldnt_be_signed": {
+    "en": "Your setup file couldn’t be signed yet. Try again later.",
+    "ctx": "ui/screens/CreateServerScreen.kt"
+  },
   "step_of": {
     "en": "Step %1$s of %2$s",
     "ctx": "ui/screens/CreateServerScreen.kt:688 (arg of Text)",

@@ -11,6 +11,9 @@ import {
 import { installBlobToJson } from "../src/userdata.js";
 import { hexToBytes } from "../src/installBlobParse.js";
 import { loadBlobFromString } from "../src/loadBlob.js";
+import { testRecipeChain } from "./helpers/recipeChain.js";
+
+const chain = await testRecipeChain();
 
 // SWK provisioning: the phone embeds `swkHex` (= deriveSWK(umk, serverId)) as an
 // UNSIGNED top-level recipe sibling, exactly like `pairingOrder`. The builder
@@ -95,11 +98,14 @@ describe("installBlobToJson — swkHex sibling", () => {
   });
 });
 
+const load = (json: string) => loadBlobFromString(json, { kind: "stdin" }, { account: "demoalice", trustPins: chain.pins });
+
 describe("loadBlobFromString — swkHex passthrough", () => {
   it("reads a valid top-level swkHex sibling (lowercased) off the recipe", () => {
     const { blob, blobSignatureHex } = signedBlob();
     const obj = {
       ...installBlobToJson(blob, blobSignatureHex, undefined, SWK.toUpperCase()),
+      ...chain.siblings(blob),
       offlineSecrets: signOfflineSecrets(
         {
           serverDomain: blob.serverDomain,
@@ -110,27 +116,27 @@ describe("loadBlobFromString — swkHex passthrough", () => {
         makeKeypair(7),
       ),
     };
-    const loaded = loadBlobFromString(JSON.stringify(obj));
+    const loaded = load(JSON.stringify(obj));
     expect(loaded.swkHex).toBe(SWK);
     expect(loaded.offlineSecrets).toBeDefined();
   });
 
   it("refuses a workload key the owner did not sign for", () => {
     const { blob, blobSignatureHex } = signedBlob();
-    const recipe = JSON.stringify(installBlobToJson(blob, blobSignatureHex, undefined, SWK));
-    expect(() => loadBlobFromString(recipe)).toThrow(/did not sign/);
+    const recipe = JSON.stringify({ ...installBlobToJson(blob, blobSignatureHex, undefined, SWK), ...chain.siblings(blob) });
+    expect(() => load(recipe)).toThrow(/did not sign/);
   });
 
   it("is undefined when the recipe carries no swkHex", () => {
     const { blob, blobSignatureHex } = signedBlob();
-    const recipe = JSON.stringify(installBlobToJson(blob, blobSignatureHex));
-    expect(loadBlobFromString(recipe).swkHex).toBeUndefined();
+    const recipe = JSON.stringify({ ...installBlobToJson(blob, blobSignatureHex), ...chain.siblings(blob) });
+    expect(load(recipe).swkHex).toBeUndefined();
   });
 
   it("ignores a malformed swkHex sibling", () => {
     const { blob, blobSignatureHex } = signedBlob();
-    const obj = installBlobToJson(blob, blobSignatureHex) as Record<string, unknown>;
+    const obj = { ...installBlobToJson(blob, blobSignatureHex), ...chain.siblings(blob) } as Record<string, unknown>;
     obj.swkHex = "deadbeef"; // wrong length
-    expect(loadBlobFromString(JSON.stringify(obj)).swkHex).toBeUndefined();
+    expect(load(JSON.stringify(obj)).swkHex).toBeUndefined();
   });
 });

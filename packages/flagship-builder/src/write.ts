@@ -31,7 +31,7 @@ import { stdin as input, stdout as output } from "node:process";
 import { createHash } from "node:crypto";
 import { tmpdir, platform } from "node:os";
 import { join } from "node:path";
-import { loadBlobFromFile } from "./loadBlob.js";
+import { loadBlobFromFile, type LoadBlobOptions } from "./loadBlob.js";
 import { buildDebianPreseed } from "./preseed.js";
 import { bootHostForControlHost } from "./userdata.js";
 import {
@@ -49,6 +49,10 @@ import {
 
 export interface WriteCommandOpts {
   recipePath: string;
+  /** The account the person says the recipe is for (--account). Refused without it. */
+  account?: string;
+  /** Only tests pass this: the roots a recipe chain is checked from. */
+  trustPins?: LoadBlobOptions["trustPins"];
   isoPath: string;
   /** `/dev/diskN`, "auto" (single removable USB), or undefined (picker). */
   device?: string;
@@ -117,7 +121,7 @@ export async function runWriteCommand(opts: WriteCommandOpts): Promise<WriteComm
 
   let loaded;
   try {
-    loaded = await loadBlobFromFile(opts.recipePath);
+    loaded = await loadBlobFromFile(opts.recipePath, { account: opts.account, trustPins: opts.trustPins });
   } catch (e) {
     return { ok: false, reason: `load recipe failed: ${(e as Error).message}`, exitCode: 1 };
   }

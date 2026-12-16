@@ -999,6 +999,7 @@
   "enter_a_subdomain": "Saisissez un sous-domaine.",
   "recipe_copied": "Recette copiée.",
   "delivered_watch_home_for_the_new": "Remis. Surveillez l’accueil pour voir le nouveau serveur.",
+  "your_setup_file_couldnt_be_signed": "Votre fichier d’installation n’a pas encore pu être signé. Réessayez plus tard.",
   "step_of": "Étape %1$s sur %2$s",
   "server_name": "Nom du serveur",
   "short_description_optional": "Courte description (facultatif)",

@@ -1070,7 +1070,7 @@ public sealed class Wizard : INotifyPropertyChanged
             }
             catch (Exception e) { return (null, e.Message); }
         });
-        if (result.recipe is { NeedsAccountConfirmation: true } chain && !ConfirmRecipeAccount(chain.Username))
+        if (result.recipe is Recipe loaded && !ConfirmRecipeAccount(loaded.Username))
         {
             _parsedRecipe = null;
             Verified = null;
@@ -1249,18 +1249,9 @@ public sealed class Wizard : INotifyPropertyChanged
     /// bootstrap will download it (ArtifactPreflight). true = go ahead. <paramref name="arch"/> is the guest's.</summary>
     private async Task<bool> BoxReleaseIsPublishedAsync(string arch, CancellationToken ct)
     {
-        var recipe = _parsedRecipe;
-        if (recipe is null)
-        {
-            try { recipe = await Task.Run(() => RecipeLoader.Load(_recipePath!)); }
-            catch (Exception e)
-            {
-                AppendLog(LogStream.Stderr, e.Message);
-                return false;
-            }
-        }
         // Only a recipe whose account the person confirmed (RunVerifyAsync keeps it) may be applied.
-        if (_parsedRecipe is null && recipe.NeedsAccountConfirmation) return false;
+        var recipe = _parsedRecipe;
+        if (recipe is null) return false;
         if (OlderAppRecipe.Refusal(recipe) is string olderApp)
         {
             AppendLog(LogStream.Stderr, olderApp);

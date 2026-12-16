@@ -44,7 +44,7 @@ import {
   verifyDebugAccessGrant,
   type Bytes,
 } from "@flagship/protocol";
-import { loadBlobFromString } from "./loadBlob.js";
+import { verifyRecipeFromString, type LoadBlobOptions } from "./loadBlob.js";
 
 /** A minimal duplex transport so `runPair` is testable without a real socket. */
 export interface PairTransport {
@@ -59,6 +59,8 @@ export interface PairTransport {
 export type PairTransportFactory = (url: string) => PairTransport;
 
 export interface PairOptions {
+  /** Only tests pass this: the roots a recipe chain is checked from. */
+  trustPins?: LoadBlobOptions["trustPins"];
   host?: string; // control host; default flagshipserver.com (env FLAGSHIP_CONTROL_HOST)
   out?: string; // where to save the received recipe JSON
   insecure?: boolean; // ws:// instead of wss:// (local relay testing)
@@ -378,7 +380,8 @@ export async function runPair(opts: PairOptions = {}): Promise<PairResult> {
           try {
             const plaintext = openDelivered(ct, nonce, aeadKey);
             const text = new TextDecoder().decode(plaintext);
-            const loaded = loadBlobFromString(text, { kind: "stdin" });
+            // Checked here, applied later: the step that applies it has the person confirm the account.
+            const loaded = verifyRecipeFromString(text, { kind: "stdin" }, opts.trustPins ? { trustPins: opts.trustPins } : {});
             recipeText = text;
             recipeDomain = loaded.blob.serverDomain;
             // The per-server key Studio confirms the server's code with, sealed like the recipe. One that

@@ -3547,11 +3547,14 @@ mandate log is Ed25519 only. What holds against that is the pinned ML-DSA-65 key
 every link below. That ML-DSA key is a software key, encrypted at rest to the YubiKeys (`pq-release-key.md`): its
 custody is weaker than the Ed25519 root's.
 
-**Status.** Built: the verifier, `.com`'s attestation, the browser surface as producer, and the check in
-`loadBlob.ts` (CLI and Linux Studio) and Windows Studio (the same verifier bundled for Jint,
-`engine/recipe-verify.js`; about 15 s there) for a recipe with no account-key signature, each after the person confirms
-the account. Android emits the chain too. Not yet done: the iOS producer; Mac Studio; demo provisioning emitting
-`recipeTrust`; requiring the chain for phone recipes (after both phones emit it). The engine takes an org `blob` only when it is the whole recipe.
+**Status.** Built: the verifier, `.com`'s attestation, the producers (browser surface, Android, iOS) and the check,
+required for **every** recipe, in `loadBlob.ts` (CLI, Linux Studio) and Windows Studio (the same verifier bundled for
+Jint, `engine/recipe-verify.js`; about 15 s there, remembered for ten minutes), each after the person confirms the
+account. A phone's account-key blob signature is checked as well. Mac Studio still requires the chain only for a
+recipe without that signature. Pairing keeps a delivered recipe after every check but the confirmation, which the
+step that applies it asks. No producer chains a demo account's recipe (it holds no credential), so no desktop tool
+applies one. A retail box checks a claimed recipe by its own rules (`retailClaim/recipe.ts`), not the chain. A phone
+writing a stick itself needs no chain. The engine takes an org `blob` only when it is the whole recipe.
 
 ## 32. Recovery authority (D4)
 

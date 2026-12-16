@@ -30,6 +30,9 @@ import {
   type DebugAccessGrant,
 } from "@flagship/protocol";
 import { runPair, type PairTransport } from "../src/pair.js";
+import { testRecipeChain } from "./helpers/recipeChain.js";
+
+const chain = await testRecipeChain();
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const hex = (b: Uint8Array) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -90,6 +93,7 @@ function buildSignedRecipe(): { json: string; ownerIrk: { privateKey: Uint8Array
     installerGitRef: blob.installerGitRef,
     rckPubKey: hex(blob.rckPubKey),
     blobSignatureHex: hex(sig),
+    ...chain.siblings(blob),
   });
   return { json, ownerIrk: irk };
 }
@@ -134,6 +138,7 @@ describe("runPair transport glue", () => {
     const harness = fakeTransport();
 
     const p = runPair({
+      trustPins: chain.pins,
       out,
       quiet: true,
       codeBytes: newCodeBytes(),
@@ -176,7 +181,7 @@ describe("runPair transport glue", () => {
     const { json: recipeJson } = buildSignedRecipe();
     const harness = fakeTransport();
 
-    const p = runPair({ out, quiet: true, keypair: builderKp, transport: () => harness.transport });
+    const p = runPair({ trustPins: chain.pins, out, quiet: true, keypair: builderKp, transport: () => harness.transport });
     harness.open();
     harness.inject({ kind: "peer-joined" });
     await tick();
@@ -203,6 +208,7 @@ describe("runPair transport glue", () => {
     const harness = fakeTransport();
 
     const p = runPair({
+      trustPins: chain.pins,
       out,
       quiet: true,
       debug: true,
@@ -259,7 +265,7 @@ describe("runPair transport glue", () => {
     const { json: recipeJson } = buildSignedRecipe();
     const harness = fakeTransport();
 
-    const p = runPair({ out, quiet: true, debug: true, consentTimeoutMs: 5_000, keypair: builderKp, transport: () => harness.transport });
+    const p = runPair({ trustPins: chain.pins, out, quiet: true, debug: true, consentTimeoutMs: 5_000, keypair: builderKp, transport: () => harness.transport });
     harness.open();
     harness.inject({ kind: "peer-joined" });
     await tick();
@@ -289,6 +295,7 @@ describe("runPair transport glue", () => {
     const events: Array<Record<string, unknown>> = [];
 
     const p = runPair({
+      trustPins: chain.pins,
       out,
       quiet: true,
       keypair: builderKp,
@@ -335,7 +342,7 @@ describe("runPair transport glue", () => {
     const { json: recipeJson } = buildSignedRecipe();
     const harness = fakeTransport();
     const events: Array<Record<string, unknown>> = [];
-    const p = runPair({ out, quiet: true, keypair: builderKp, transport: () => harness.transport, emitEvents: (ev) => events.push(ev as unknown as Record<string, unknown>) });
+    const p = runPair({ trustPins: chain.pins, out, quiet: true, keypair: builderKp, transport: () => harness.transport, emitEvents: (ev) => events.push(ev as unknown as Record<string, unknown>) });
     await tick();
     harness.open();
     harness.inject({ kind: "peer-joined" });
@@ -358,6 +365,7 @@ describe("runPair transport glue", () => {
     const harness = fakeTransport();
     const events: Array<Record<string, unknown>> = [];
     const p = runPair({
+      trustPins: chain.pins,
       out: join(tmpdir(), "never.json"),
       quiet: true,
       keypair: builderKp,
@@ -375,6 +383,7 @@ describe("runPair transport glue", () => {
     const harness = fakeTransport();
     const events: Array<Record<string, unknown>> = [];
     const p = runPair({
+      trustPins: chain.pins,
       out: join(tmpdir(), "never.json"),
       quiet: true,
       keypair: builderKp,
@@ -392,7 +401,7 @@ describe("runPair transport glue", () => {
   it("rejects when the relay session expires before any recipe", async () => {
     const builderKp = newBuilderKeypair();
     const harness = fakeTransport();
-    const p = runPair({ out: join(tmpdir(), "never.json"), quiet: true, keypair: builderKp, transport: () => harness.transport });
+    const p = runPair({ trustPins: chain.pins, out: join(tmpdir(), "never.json"), quiet: true, keypair: builderKp, transport: () => harness.transport });
     harness.open();
     harness.inject({ kind: "expired" });
     await expect(p).rejects.toThrow(/timed out/);
@@ -407,7 +416,7 @@ describe("runPair transport glue", () => {
     const { json: recipeJson } = buildSignedRecipe();
     const harness = fakeTransport();
 
-    const p = runPair({ out, quiet: true, keypair: builderKp, transport: () => harness.transport });
+    const p = runPair({ trustPins: chain.pins, out, quiet: true, keypair: builderKp, transport: () => harness.transport });
     harness.open();
     harness.inject({ kind: "peer-joined" });
     await tick();

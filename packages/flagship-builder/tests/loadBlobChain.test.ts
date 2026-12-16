@@ -1,46 +1,22 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  credentialFromSecrets,
-  generateCredentialSecrets,
-  installBlobDigest,
-  signRecipeAuthPin,
-  signRecipeDelegation,
-  type InstallBlob,
-} from "@flagship/protocol";
-import { buildRecipeAccount } from "../../control-plane/src/recipeAccount.js";
-import { testRecipeCa } from "../../control-plane/tests/support/recipeCa.js";
-import { loadBlobFromString } from "../src/loadBlob.js";
+import type { InstallBlob } from "@flagship/protocol";
+import { loadBlobFromString, parseInstallBlob } from "../src/loadBlob.js";
+import { testRecipeChain } from "./helpers/recipeChain.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (n: number) => new Uint8Array(32).fill(n);
 
 /** A browser-made recipe: no account-key signature, the chain beside it. */
 async function chainRecipe(now = Date.now()) {
-  const { ca, pins } = await testRecipeCa(now);
-  const accountKey = generateCredentialSecrets("phone");
-  const key = credentialFromSecrets(accountKey, "phone", "software", now);
-  const signer = generateCredentialSecrets("key-surface");
-  const cred = credentialFromSecrets(signer, "key-surface", "software", now);
-  const accountId = "ab".repeat(16), headHash = "cd".repeat(32), serial = "01ABCDEF", serverDomain = "home.alice.flagship.services";
+  const chain = await testRecipeChain(now);
+  const serial = "01ABCDEF", serverDomain = "home.alice.flagship.services";
   const authCode = { version: 1, serial, username: "alice", serverName: "home", serverDomain, delegatedPubKey: seed(5), userPubKey: seed(6), issuedAt: now, expiresAt: now + 3_600_000 };
   const blob = {
     version: 2, serverDomain, username: "alice", serverName: "home", phoneDelegatedPubKey: seed(5),
     registrationUrl: "https://flagshipserver.com/api/server/register", authCode,
     authCodeUserSignature: new Uint8Array(64), installerGitRef: "a".repeat(40), rckPubKey: seed(7),
   } as InstallBlob;
-  const part = buildRecipeAccount(ca, {
-    head: { body: { accountId, umkEpoch: 1, version: 2, umkProofKey: { id: key.credId, edPub: key.record.edPub, mldsaPub: key.record.mldsaPub } } as never, stateHash: headHash },
-    credId: cred.credId, username: "alice", serverDomain, serial, expiresAt: authCode.expiresAt, now,
-  })!;
-  const delegation = signRecipeDelegation(
-    { v: 1, accountId, accountKeyId: key.credId, credId: cred.credId, recordHash: cred.recordHash, scope: "recipe-sign", notBefore: now - 1000, notAfter: now + 3_600_000 },
-    accountKey,
-  );
-  const authPin = signRecipeAuthPin(
-    { v: 1, accountId, genesisHash: "ef".repeat(32), headVersion: 2, headHash, serverDomain, serial, joinKeyId: "12".repeat(32), issuedAt: now, blobDigest: installBlobDigest(blob) },
-    signer,
-  );
   const json = JSON.stringify({
     blob: {
       ...blob,
@@ -50,10 +26,9 @@ async function chainRecipe(now = Date.now()) {
       rckPubKey: hex(blob.rckPubKey),
     },
     blobSignature: "00".repeat(64),
-    authPin,
-    recipeTrust: { ...part, delegation, credential: cred.record },
+    ...chain.siblings(blob),
   });
-  return { json, pins, now };
+  return { json, pins: chain.pins, now };
 }
 
 const code = (f: () => unknown) => {
@@ -66,7 +41,7 @@ const code = (f: () => unknown) => {
 };
 const source = { kind: "stdin" } as const;
 
-describe("a recipe verified by its chain", () => {
+describe("the recipe chain", () => {
   it("loads only once the person has named its account", async () => {
     const { json, pins } = await chainRecipe();
     expect(code(() => loadBlobFromString(json, source, { trustPins: pins }))).toEqual({ code: "confirm-account", message: "alice" });
@@ -89,8 +64,20 @@ describe("a recipe verified by its chain", () => {
 it("writes the Windows Studio's fixture when asked to", async () => {
   if (!process.env.FLAGSHIP_WRITE_FIXTURES) return;
   const r = await chainRecipe(1_800_000_000_000);
+  // The same roots vouch for the phone-signed recipes RecipeTests.cs pins.
+  const chain = await testRecipeChain(r.now);
+  const cs = readFileSync(new URL("../../../apps/builder-windows/tests/RecipeTests.cs", import.meta.url), "utf8");
+  const goldens = [
+    /GoldenJson = """([\s\S]*?)""";/.exec(cs)![1]!,
+    JSON.parse(/ApproveGoldenJson =\s*(".*");/.exec(cs)![1]!) as string,
+    JSON.parse(/DiskEncryptionNoneGoldenJson =\s*(".*");/.exec(cs)![1]!) as string,
+  ];
+  const phone = Object.fromEntries(goldens.map((text) => {
+    const blob = parseInstallBlob(JSON.parse(text))!;
+    return [blob.serverDomain, chain.siblings(blob)];
+  }));
   writeFileSync(
     new URL("../../../apps/builder-windows/tests/fixtures/recipe-chain.json", import.meta.url),
-    JSON.stringify({ recipe: r.json, pins: r.pins, now: r.now }, null, 2) + "\n",
+    JSON.stringify({ recipe: r.json, pins: chain.pins, now: r.now, phone }, null, 2) + "\n",
   );
 }, 60_000);
