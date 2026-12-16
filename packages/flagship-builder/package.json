@@ -18,6 +18,7 @@
     "build": "tsc -b",
     "bundle": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/flagship-build.mjs --banner:js='import{createRequire}from\"module\";const require=createRequire(import.meta.url);'",
     "bundle:engine": "esbuild src/preseedEngine.ts --bundle --platform=neutral --format=iife --target=es2017 --outfile=dist/preseed-engine.raw.js --legal-comments=none && babel dist/preseed-engine.raw.js --config-file ./engine.babel.json -o engine/preseed-engine.js",
+    "bundle:recipe-verify": "node scripts/bundle-recipe-verify.mjs",
     "test": "vitest run --dir tests"
   },
   "dependencies": {
