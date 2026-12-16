@@ -58,10 +58,10 @@ import {
 } from "../keystore.js";
 import { sensitiveSigner } from "../lib/adminRoot.js";
 import { confirmFreshUnlock } from "../lib/freshUnlock.js";
+import { withdrawAppInvite } from "../lib/appCommands.js";
 import {
   createInvite,
   listInvites,
-  removeServiceAllow,
   revokeInvite,
   setServiceAccessMode,
   withdrawInviteOnBox,
@@ -76,7 +76,6 @@ import {
   accountMemberLine,
   accountMemberName,
   accountMemberTarget,
-  aidsToPrune,
   alsoInText,
   canRevokeInvite,
   linkChangedFor,
@@ -1096,20 +1095,24 @@ export function peopleRowHtml(i, members, labelOf, ctx = { isAdmin: false, devic
 
 /**
  * The remove CORE — DOM-free + dependency-injected, so it's testable under
- * Node (mirrors webappCompanionRequestsView's `runApprove`). Leg 1 records the
+ * Node (mirrors webappCompanionRequestsView's `runApprove`). An admin device
+ * sends one `members.invite-withdraw` command to the box, which prunes, hands
+ * it to the app's other servers and tells `.com`. Any other device: leg 1 records the
  * revocation on `.com` (signed by `revokeSigner`: the admin root, or this
  * device's key for its own invite); leg 2 hands the same signed revoke to the
- * BOX, which drops the invite's grants and whoever is left with none. On an
- * admin device leg 3 also prunes the bound AID(s) (v2, admin-signed): for a
- * GROUP every bound AID, but only those for whom it was their last grant.
+ * BOX, which drops the invite's grants and whoever is left with none.
  * Returns `{ ok, prunedBox }`. A box failure throws a `box-prune-failed`-tagged
  * error (the `.com` revoke already ran, so the device must know access may
  * persist until the box next checks).
  */
 export async function runRemovePerson(
-  { serviceRef, inviteId, boundAID, boundAIDs, isGroup, members, isAdmin = true },
-  { getSession, controlApex, podBaseUrl, signWithIrk, revokeSigner, humanError, revokeInvite, removeServiceAllow, withdrawInviteOnBox },
+  { serviceRef, inviteId, isAdmin = true },
+  { getSession, controlApex, podBaseUrl, revokeSigner, humanError, revokeInvite, withdrawInviteOnBox, withdrawAppInvite },
 ) {
+  if (isAdmin) {
+    await withdrawAppInvite({ ref: serviceRef, inviteId, baseUrl: podBaseUrl() });
+    return { ok: true, prunedBox: true };
+  }
   const session = getSession();
   const signed = await revokeInvite({
     comBase: controlApex(),
@@ -1124,39 +1127,13 @@ export async function runRemovePerson(
       const w = await withdrawInviteOnBox({ baseUrl: podBaseUrl(), revoke: signed.revoke, signature: signed.signature });
       withdrew = (w?.pruned ?? 0) > 0;
     } catch (e) {
-      if (!isAdmin) {
-        throw err(
-          tr("Withdrawn on flagshipserver.com, but your server didn't take it yet ({0}). Anyone who joined keeps access until it next checks.", humanError(e)),
-          "box-prune-failed",
-        );
-      }
-    }
-  }
-  if (!isAdmin) return { ok: true, prunedBox: withdrew };
-  // The AIDs to prune on the box: the whole group set, else the single bound
-  // AID — but only those for whom this was their last grant. Someone who also
-  // holds another invite keeps it: the withdraw (or the box's revocation
-  // poller) drops just this grant.
-  const bound = isGroup && Array.isArray(boundAIDs) ? boundAIDs : boundAID ? [boundAID] : [];
-  const aids = members === undefined ? bound : aidsToPrune(inviteId, bound, members);
-  if (aids.length === 0) return { ok: true, prunedBox: withdrew };
-  for (const aid of aids) {
-    try {
-      await removeServiceAllow({
-        baseUrl: podBaseUrl(),
-        serviceRef,
-        aid,
-        umk: session.umk,
-        signWithIrk,
-      });
-    } catch (e) {
       throw err(
-        tr("Revoked on flagshipserver.com, but couldn't remove their access on your server ({0}). They may still have access — try again.", humanError(e)),
+        tr("Withdrawn on flagshipserver.com, but your server didn't take it yet ({0}). Anyone who joined keeps access until it next checks.", humanError(e)),
         "box-prune-failed",
       );
     }
   }
-  return { ok: true, prunedBox: true };
+  return { ok: true, prunedBox: withdrew };
 }
 
 async function onRemovePerson(serviceRef, inviteId, name, boundAID, isGroup) {
@@ -1165,7 +1142,6 @@ async function onRemovePerson(serviceRef, inviteId, name, boundAID, isGroup) {
   const me = myAccountMember(lastMembers, { devicePub: lastDevicePub, deviceId: thisDeviceId() });
   const managerClass = !!me && !me.refused && isManagerClass(me.rank);
   if (!canRevokeInvite(row, { isAdmin, deviceId: thisDeviceId(), devicePub: lastDevicePub, managerClass, members: lastMembers })) return;
-  const boundAIDs = isGroup ? (row && Array.isArray(row.boundAIDs) ? row.boundAIDs : []) : null;
   const restricted = (lastMembers?.mode ?? lastKnownMode(serviceRef)) === "restricted";
   const { inlineConfirm } = await import("../lib/modal.js");
   const ok = await inlineConfirm({
@@ -1183,17 +1159,16 @@ async function onRemovePerson(serviceRef, inviteId, name, boundAID, isGroup) {
   if (!ok) return;
   try {
     await runRemovePerson(
-      { serviceRef, inviteId, boundAID, boundAIDs, isGroup, members: lastMembers ?? undefined, isAdmin },
+      { serviceRef, inviteId, isAdmin },
       {
         getSession,
         controlApex,
         podBaseUrl,
-        signWithIrk: sensitiveSigner(),
         revokeSigner: inviteSigner(),
         humanError,
         revokeInvite,
-        removeServiceAllow,
         withdrawInviteOnBox,
+        withdrawAppInvite,
       },
     );
   } catch (e) {

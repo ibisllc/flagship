@@ -47,9 +47,8 @@ describe("service-access admin view", () => {
     expect(r.body).toContain("createInvite");
     expect(r.body).toContain("listInvites");
     expect(r.body).toContain("revokeInvite");
-    // Remove must ALSO prune the bound AID on the box (the .com revoke alone
-    // never reaches the box). The Remove button carries the bound AID.
-    expect(r.body).toContain("removeServiceAllow");
+    // An admin removal is one withdraw command to the box. The Remove button carries the bound AID.
+    expect(r.body).toContain("withdrawAppInvite");
     expect(r.body).toContain("data-aid=");
     // Identity derivations come from the keystore (AID + household).
     expect(r.body).toContain("deriveAccountIdFromSeed");
@@ -214,156 +213,46 @@ describe("service-access friend redeem view + deep-link", () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────
-// runRemovePerson — the two-leg remove behavior (dependency-injected, no DOM).
-// Mirrors webappCompanionRequestsView's runApprove pattern: the view exports the
-// pure-core the click handler calls so the .com revoke + box prune are testable.
+// runRemovePerson (dependency-injected, no DOM): an admin sends one withdraw
+// command to the box; any other device uses the creator-signed two-leg path.
 // ──────────────────────────────────────────────────────────────────────
-describe("service-access — runRemovePerson (revoke .com + prune box)", () => {
+describe("service-access — runRemovePerson", () => {
   const SERVICE = "alice-notes";
-  const AID = "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c";
-  const baseDeps = () => ({
+  const revoke = { inviteId: "inv-5", issuedAt: 1_700_000_000_000 };
+  const deps = () => ({
     getSession: () => ({ username: "alice", umk: new Uint8Array(32).fill(0x0b) }),
     controlApex: () => "https://flagshipserver.com",
     podBaseUrl: () => "https://home.alice.flagship.services",
-    signWithIrk: async () => new Uint8Array(64),
-    // The .com revoke: the admin root, or this device's key for its own invite.
     revokeSigner: async () => new Uint8Array(64),
     humanError: (e: unknown) => String((e as Error)?.message ?? e),
+    revokeInvite: vi.fn(async () => ({ revoked: true, revoke, signature: "cd".repeat(64) })),
+    withdrawInviteOnBox: vi.fn(async () => ({ ok: true, pruned: 1 })),
+    withdrawAppInvite: vi.fn(async () => ({ state: "done" })),
   });
 
-  it("a BOUND person → revokes on .com AND fires the box prune with the right serviceRef + aid", async () => {
+  it("an admin sends one withdraw command to the box and nothing to .com", async () => {
     const mod = await loadServiceAccessModule();
-    const revokeInvite = vi.fn(async () => ({ revoked: true }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "inv-1", boundAID: AID },
-      { ...baseDeps(), revokeInvite, removeServiceAllow },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: true });
-    // Leg 1: .com revoke, by inviteId, signed by the revoke signer.
-    expect(revokeInvite).toHaveBeenCalledTimes(1);
-    expect(revokeInvite.mock.calls[0]![0]).toMatchObject({ username: "alice", inviteId: "inv-1" });
-    expect(typeof (revokeInvite.mock.calls[0]![0] as { signWithAccountId: unknown }).signWithAccountId).toBe("function");
-    // Leg 3 (admin): the box prune, with the exact serviceRef + bound AID, admin-signed.
-    expect(removeServiceAllow).toHaveBeenCalledTimes(1);
-    const pruneArg = removeServiceAllow.mock.calls[0]![0] as { baseUrl: string; serviceRef: string; aid: string; signWithIrk: unknown };
-    expect(pruneArg.serviceRef).toBe(SERVICE);
-    expect(pruneArg.aid).toBe(AID);
-    expect(pruneArg.baseUrl).toBe("https://home.alice.flagship.services");
-    expect(typeof pruneArg.signWithIrk).toBe("function");
+    const d = deps();
+    expect(await mod.runRemovePerson({ serviceRef: SERVICE, inviteId: "inv-5" }, d)).toEqual({ ok: true, prunedBox: true });
+    expect(d.withdrawAppInvite).toHaveBeenCalledWith({ ref: SERVICE, inviteId: "inv-5", baseUrl: "https://home.alice.flagship.services" });
+    expect(d.revokeInvite).not.toHaveBeenCalled();
+    expect(d.withdrawInviteOnBox).not.toHaveBeenCalled();
   });
 
-  it("a GROUP revoke → one .com revoke AND a box prune for EVERY bound AID", async () => {
+  it("a refused command surfaces to the caller", async () => {
     const mod = await loadServiceAccessModule();
-    const revokeInvite = vi.fn(async () => ({ revoked: true }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const aids = ["aa".repeat(32), "bb".repeat(32), "cc".repeat(32)];
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "grp-1", boundAID: null, boundAIDs: aids, isGroup: true },
-      { ...baseDeps(), revokeInvite, removeServiceAllow },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: true });
-    expect(revokeInvite).toHaveBeenCalledTimes(1);
-    // One prune per bound member.
-    expect(removeServiceAllow).toHaveBeenCalledTimes(3);
-    expect(removeServiceAllow.mock.calls.map((c) => (c[0] as { aid: string }).aid)).toEqual(aids);
+    const d = { ...deps(), withdrawAppInvite: vi.fn(async () => { throw new Error("refused"); }) };
+    await expect(mod.runRemovePerson({ serviceRef: SERVICE, inviteId: "inv-5" }, d)).rejects.toThrow("refused");
   });
 
-  it("prunes on the box only the AIDs for whom this was their last grant", async () => {
+  it("a non-admin device revokes on .com and hands the box the same signed revoke", async () => {
     const mod = await loadServiceAccessModule();
-    const revokeInvite = vi.fn(async () => ({ revoked: true }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const [a, b, c] = ["aa".repeat(32), "bb".repeat(32), "cc".repeat(32)];
-    const members = {
-      members: [
-        { aid: a, role: "member", grants: [{ inviteId: "grp-1", role: "member" }], direct: null },
-        { aid: b, role: "master", grants: [{ inviteId: "grp-1", role: "member" }, { inviteId: "sam", role: "master" }], direct: null },
-      ],
-    };
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "grp-1", boundAID: null, boundAIDs: [a, b, c], isGroup: true, members },
-      { ...baseDeps(), revokeInvite, removeServiceAllow },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: true });
-    // b keeps their personal invite; c isn't listed by the box (nothing to keep).
-    expect(removeServiceAllow.mock.calls.map((x) => (x[0] as { aid: string }).aid)).toEqual([a, c]);
-    // A person whose only other grant is elsewhere: no box prune at all.
-    removeServiceAllow.mockClear();
-    const solo = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "sam", boundAID: b, members },
-      { ...baseDeps(), revokeInvite, removeServiceAllow },
-    );
-    expect(solo).toEqual({ ok: true, prunedBox: false });
-    expect(removeServiceAllow).not.toHaveBeenCalled();
-  });
-
-  it("an UNREDEEMED invite (no boundAID) → only the .com revoke, no box prune", async () => {
-    const mod = await loadServiceAccessModule();
-    const revokeInvite = vi.fn(async () => ({ revoked: true }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "inv-2", boundAID: null },
-      { ...baseDeps(), revokeInvite, removeServiceAllow },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: false });
-    expect(revokeInvite).toHaveBeenCalledTimes(1);
-    expect(removeServiceAllow).not.toHaveBeenCalled();
-  });
-
-  it("a box-prune failure throws a tagged error (the box is what enforces — access may persist)", async () => {
-    const mod = await loadServiceAccessModule();
-    const revokeInvite = vi.fn(async () => ({ revoked: true }));
-    const removeServiceAllow = vi.fn(async () => {
-      const e = new Error("request failed (403): bad sig");
-      throw e;
-    });
-    await expect(
-      mod.runRemovePerson(
-        { serviceRef: SERVICE, inviteId: "inv-3", boundAID: AID },
-        { ...baseDeps(), revokeInvite, removeServiceAllow },
-      ),
-    ).rejects.toMatchObject({ code: "box-prune-failed" });
-    // The .com revoke still ran (leg 1 succeeds before the box prune fails).
-    expect(revokeInvite).toHaveBeenCalledTimes(1);
-  });
-
-  it("hands the box the same signed revoke as a withdraw", async () => {
-    const mod = await loadServiceAccessModule();
-    const revoke = { inviteId: "inv-4", issuedAt: 1_700_000_000_000 };
-    const revokeInvite = vi.fn(async () => ({ revoked: true, revoke, signature: "ab".repeat(64) }));
-    const withdrawInviteOnBox = vi.fn(async () => ({ ok: true, pruned: 1 }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "inv-4", boundAID: AID },
-      { ...baseDeps(), revokeInvite, removeServiceAllow, withdrawInviteOnBox },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: true });
-    expect(withdrawInviteOnBox).toHaveBeenCalledWith({ baseUrl: "https://home.alice.flagship.services", revoke, signature: "ab".repeat(64) });
-    expect(removeServiceAllow).toHaveBeenCalledTimes(1);
-  });
-
-  it("a non-admin device withdraws through the box only, never an allow-remove", async () => {
-    const mod = await loadServiceAccessModule();
-    const revoke = { inviteId: "inv-5", issuedAt: 1_700_000_000_000 };
-    const revokeInvite = vi.fn(async () => ({ revoked: true, revoke, signature: "cd".repeat(64) }));
-    const withdrawInviteOnBox = vi.fn(async () => ({ ok: true, pruned: 1 }));
-    const removeServiceAllow = vi.fn(async () => ({ ok: true, removed: true }));
-    const out = await mod.runRemovePerson(
-      { serviceRef: SERVICE, inviteId: "inv-5", boundAID: AID, isAdmin: false },
-      { ...baseDeps(), revokeInvite, removeServiceAllow, withdrawInviteOnBox },
-    );
-    expect(out).toEqual({ ok: true, prunedBox: true });
-    expect(removeServiceAllow).not.toHaveBeenCalled();
-    const failing = vi.fn(async () => {
-      throw new Error("request failed (403): only an admin");
-    });
-    await expect(
-      mod.runRemovePerson(
-        { serviceRef: SERVICE, inviteId: "inv-5", boundAID: AID, isAdmin: false },
-        { ...baseDeps(), revokeInvite, removeServiceAllow, withdrawInviteOnBox: failing },
-      ),
-    ).rejects.toMatchObject({ code: "box-prune-failed" });
-    expect(removeServiceAllow).not.toHaveBeenCalled();
+    const d = deps();
+    expect(await mod.runRemovePerson({ serviceRef: SERVICE, inviteId: "inv-5", isAdmin: false }, d)).toEqual({ ok: true, prunedBox: true });
+    expect(d.withdrawInviteOnBox).toHaveBeenCalledWith({ baseUrl: "https://home.alice.flagship.services", revoke, signature: "cd".repeat(64) });
+    expect(d.withdrawAppInvite).not.toHaveBeenCalled();
+    const failing = { ...deps(), withdrawInviteOnBox: vi.fn(async () => { throw new Error("request failed (403)"); }) };
+    await expect(mod.runRemovePerson({ serviceRef: SERVICE, inviteId: "inv-5", isAdmin: false }, failing)).rejects.toMatchObject({ code: "box-prune-failed" });
   });
 });
 

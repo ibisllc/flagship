@@ -1,5 +1,5 @@
 // The owner's app and member orders as command v1 (docs/architecture-v2/pq-suites.md §29.5; Q01 P30): `app.install`,
-// `app.uninstall`, `app.env`, `members.rank`, `members.access-mode`, `members.remove`. The browser signs with the
+// `app.uninstall`, `app.env`, `members.rank`, `members.access-mode`, `members.remove`, `members.invite-withdraw`. The browser signs with the
 // session's credential and hands the command straight to the box (`POST /api/commands`), which verifies it on its own
 // effective head and runs it once. The manifest of an install and the value of an env change ride beside the command
 // as its attachment (hex of the UTF-8 text); the signed payload carries only their digests.
@@ -57,3 +57,5 @@ export const setAppMode = ({ ref, mode, baseUrl, deps }) =>
 export const setAppRankCommand = ({ ref, target, rank, baseUrl, deps }) => commandApp("members.rank", { ref, target, rank }, { baseUrl, deps });
 
 export const removeAppMember = ({ ref, target, baseUrl, deps }) => commandApp("members.remove", { ref, target: String(target).toLowerCase() }, { baseUrl, deps });
+
+export const withdrawAppInvite = ({ ref, inviteId, baseUrl, deps }) => commandApp("members.invite-withdraw", { ref, inviteId: String(inviteId).toLowerCase() }, { baseUrl, deps });
