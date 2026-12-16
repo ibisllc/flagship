@@ -3547,11 +3547,12 @@ mandate log is Ed25519 only. What holds against that is the pinned ML-DSA-65 key
 every link below. That ML-DSA key is a software key, encrypted at rest to the YubiKeys (`pq-release-key.md`): its
 custody is weaker than the Ed25519 root's.
 
-**Status.** Built: the verifier, `.com`'s attestation, the browser surface as producer, and `loadBlob.ts` requiring
-the chain for a recipe with no account-key signature (`--account <username>` confirms it). Not yet done: phones and
-demo provisioning emitting `recipeTrust`; requiring the chain for phone recipes (after the phones do); the desktop
-Studios and the engine; Swift, Kotlin and C# vectors. Production also needs the CA-key statement (`ca-pq/ca-keys`, owner
-ceremony).
+**Status.** Built: the verifier, `.com`'s attestation, the browser surface as producer, and the check in
+`loadBlob.ts` (CLI and Linux Studio) and Windows Studio (the same verifier bundled for Jint,
+`engine/recipe-verify.js`; about 15 s there) for a recipe with no account-key signature, each after the person confirms
+the account. Not yet done: Mac Studio; demo provisioning emitting `recipeTrust`; requiring the chain for phone recipes
+(after the phones emit it). The engine's preseed path still reads an org `blob` beside a flat recipe; the box checks
+org approvals itself.
 
 ## 32. Recovery authority (D4)
 

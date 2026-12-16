@@ -185,5 +185,9 @@
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "Esta versão do Flagship Studio está desatualizada. Baixe a nova em flagshipserver.com/studio e pareie de novo.",
   "Download the new Studio": "Baixar o novo Studio",
   "Flagship couldn't start pairing. The details are in the log.": "O Flagship não conseguiu iniciar o pareamento. Os detalhes estão no registro.",
-  "Try again": "Tentar de novo"
+  "Try again": "Tentar de novo",
+  "This recipe sets up a server for the account “{0}”. Is that your account?": "Esta receita configura um servidor para a conta “{0}”. Essa conta é sua?",
+  "The recipe wasn’t used because it’s for another account.": "A receita não foi usada porque é de outra conta.",
+  "Yes": "Sim",
+  "No": "Não"
 }

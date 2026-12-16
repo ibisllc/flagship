@@ -245,6 +245,9 @@ class WizardState:
     log_lines: list[LogLine] = field(default_factory=list)
     recipe_error: Optional[str] = None
     verified: Optional[VerifyInfo] = None
+    # A browser-made recipe names its account: asked about, then passed to the CLI as --account.
+    account_to_confirm: Optional[str] = None
+    confirmed_account: Optional[str] = None
     out_iso_path: Optional[Path] = None
     is_finished: bool = False
     # Simple = server-manifest Debian base; Advanced = user-supplied ISO.
@@ -332,6 +335,9 @@ class WizardState:
                 else tr("Preparing a new server…")
             ),
         }.get(self.phase or "")
+
+
+CONFIRM_ACCOUNT_LINE = re.compile(r"^verify failed \(confirm-account\): (.+)$")
 
 
 def stage_pasted_recipe(text: str, tmp_dir: Optional[Path] = None) -> Path:
@@ -482,6 +488,7 @@ class WizardModel:
 
     def accept_recipe_file(self, path: Path) -> None:
         self.state.recipe_error = None
+        self._forget_account()
         self.state.recipe_path = path
         self._notify()
         threading.Thread(target=self._run_verify_sync, daemon=True).start()
@@ -499,6 +506,7 @@ class WizardModel:
             self._notify()
             return
         self.state.pasted_recipe_staging = staged
+        self._forget_account()
         self.state.recipe_path = staged
         self._notify()
         threading.Thread(target=self._run_verify_sync, daemon=True).start()
@@ -552,7 +560,31 @@ class WizardModel:
             return
         def build(entry: str) -> list[str]:
             return args_verify(entry, str(self.state.recipe_path))
+        before = len(self.state.log_lines)
         self._run_cli(build, on_success=self._on_verify_ok)
+        for line in self.state.log_lines[before:]:
+            asked = CONFIRM_ACCOUNT_LINE.match(line.text)
+            if asked:
+                self.state.verified = None
+                self.state.account_to_confirm = asked.group(1)
+                self._notify()
+
+    def _forget_account(self) -> None:
+        self.state.account_to_confirm = None
+        self.state.confirmed_account = None
+
+    def answer_account(self, is_mine: bool) -> None:
+        """The person's answer to whether the recipe's account is theirs."""
+        account, self.state.account_to_confirm = self.state.account_to_confirm, None
+        if account is None:
+            return
+        if is_mine:
+            self.state.confirmed_account = account
+            self.run_verify()
+        else:
+            self.state.verified = None
+            self.state.recipe_error = tr('The recipe wasn’t used because it’s for another account.')
+        self._notify()
 
     def _on_verify_ok(self, stdout_text: str) -> None:
         parsed = parse_verify_json(stdout_text)
@@ -890,6 +922,7 @@ class WizardModel:
         self.state.destination = None
         self.state.recipe_path = None
         self.state.pasted_recipe_staging = None
+        self._forget_account()
         self.state.verified = None
         self.state.recipe_error = None
         self.state.is_finished = False
@@ -1455,6 +1488,8 @@ class WizardModel:
             self._append_log("stderr", tr('CLI locate failed: {0}').format(e))
             return
         args = build_args(resolved.entry_path)
+        if self.state.confirmed_account:
+            args = args + ["--account", self.state.confirmed_account]
         runner = CLIRunner(
             node_path=resolved.node_path,
             arguments=args,
@@ -2342,6 +2377,21 @@ def build_window(application, model: Optional[WizardModel] = None):
     log_buf = log_view.get_buffer()
 
     # ---- Sync state -> view ----
+    asked_about: dict = {}
+
+    def _confirm_account(account: str) -> None:
+        dialog = Adw.MessageDialog(
+            transient_for=window,
+            heading=tr("Flagship Studio"),
+            body=tr("This recipe sets up a server for the account “{0}”. Is that your account?").format(account),
+        )
+        dialog.add_response("no", tr("No"))
+        dialog.add_response("yes", tr("Yes"))
+        dialog.set_default_response("no")
+        dialog.set_close_response("no")
+        dialog.connect("response", lambda _d, response: wizard_model.answer_account(response == "yes"))
+        dialog.present()
+
     def _render() -> None:
         s = wizard_model.state
         # main pane (priority mirrors Wizard.cs)
@@ -2429,6 +2479,12 @@ def build_window(application, model: Optional[WizardModel] = None):
         # The section title only makes sense once there is a list to title; an
         # empty machine shows just the "None yet" message, no header.
         sidebar_title.set_visible(wizard_model.has_hosted_servers)
+        if s.account_to_confirm and asked_about.get("account") != s.account_to_confirm:
+            asked_about["account"] = s.account_to_confirm
+            _confirm_account(s.account_to_confirm)
+        elif not s.account_to_confirm:
+            asked_about.clear()
+
         # recipe status
         if s.recipe_error:
             recipe_status.set_text(s.recipe_error)

@@ -851,5 +851,21 @@
   "Try again": {
     "en": "Try again",
     "ctx": "wizard.py (pairing cover)"
+  },
+  "This recipe sets up a server for the account “{0}”. Is that your account?": {
+    "en": "This recipe sets up a server for the account “{0}”. Is that your account?",
+    "ctx": "wizard.py (prose)"
+  },
+  "The recipe wasn’t used because it’s for another account.": {
+    "en": "The recipe wasn’t used because it’s for another account.",
+    "ctx": "wizard.py (prose)"
+  },
+  "Yes": {
+    "en": "Yes",
+    "ctx": "wizard.py (prose)"
+  },
+  "No": {
+    "en": "No",
+    "ctx": "wizard.py (prose)"
   }
 }

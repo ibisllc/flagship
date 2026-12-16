@@ -797,3 +797,20 @@ msgstr "Flagship 无法开始配对。详细信息见日志。"
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "重试"
+
+#: wizard.py (prose)
+#, python-brace-format
+msgid "This recipe sets up a server for the account “{0}”. Is that your account?"
+msgstr "此配方将为账户“{0}”设置服务器。这是你的账户吗？"
+
+#: wizard.py (prose)
+msgid "The recipe wasn’t used because it’s for another account."
+msgstr "该配方属于另一个账户，因此未予使用。"
+
+#: wizard.py (prose)
+msgid "Yes"
+msgstr "是"
+
+#: wizard.py (prose)
+msgid "No"
+msgstr "否"

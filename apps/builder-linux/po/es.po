@@ -797,3 +797,20 @@ msgstr "Flagship no pudo iniciar la vinculación. Los detalles están en el regi
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "Reintentar"
+
+#: wizard.py (prose)
+#, python-brace-format
+msgid "This recipe sets up a server for the account “{0}”. Is that your account?"
+msgstr "Esta receta configura un servidor para la cuenta «{0}». ¿Es tu cuenta?"
+
+#: wizard.py (prose)
+msgid "The recipe wasn’t used because it’s for another account."
+msgstr "La receta no se ha usado porque es de otra cuenta."
+
+#: wizard.py (prose)
+msgid "Yes"
+msgstr "Sí"
+
+#: wizard.py (prose)
+msgid "No"
+msgstr "No"

@@ -796,3 +796,20 @@ msgstr ""
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr ""
+
+#: wizard.py (prose)
+#, python-brace-format
+msgid "This recipe sets up a server for the account “{0}”. Is that your account?"
+msgstr ""
+
+#: wizard.py (prose)
+msgid "The recipe wasn’t used because it’s for another account."
+msgstr ""
+
+#: wizard.py (prose)
+msgid "Yes"
+msgstr ""
+
+#: wizard.py (prose)
+msgid "No"
+msgstr ""

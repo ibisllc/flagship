@@ -485,3 +485,24 @@ def test_verify_accepts_a_recipe_naming_an_exact_commit():
                                     "signatureValid": True}))
     assert model.state.verified is not None
     assert model.state.recipe_error is None
+
+
+def test_a_browser_recipe_is_applied_only_after_its_account_is_confirmed(tmp_path):
+    """The CLI asks by name; the yes is passed back as --account until another recipe is chosen."""
+    model = WizardModel(locate_fn=lambda: Resolved(node_path="/bin/sh", entry_path=str(tmp_path / "cli.sh")))
+    (tmp_path / "cli.sh").write_text(
+        'case "$*" in *"--account alice"*) echo \'{"ok": true, "serverDomain": "home.alice.flagship.services", '
+        '"installerGitRef": "' + "a" * 40 + '"}\';; *) echo "verify failed (confirm-account): alice" >&2; exit 1;; esac\n'
+    )
+    model.state.recipe_path = tmp_path / "recipe.json"
+    model._run_verify_sync()
+    assert model.state.account_to_confirm == "alice"
+    assert model.state.verified is None
+
+    model.run_verify = model._run_verify_sync
+    model.answer_account(True)
+    assert model.state.confirmed_account == "alice"
+    assert model.state.verified.server_domain == "home.alice.flagship.services"
+
+    model.accept_recipe_text('{"other": 1}')
+    assert model.state.confirmed_account is None

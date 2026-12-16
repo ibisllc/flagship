@@ -185,5 +185,9 @@
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "此版本的 Flagship Studio 已过时。请从 flagshipserver.com/studio 下载新版本，然后重新配对。",
   "Download the new Studio": "下载新版 Studio",
   "Flagship couldn't start pairing. The details are in the log.": "Flagship 无法开始配对。详细信息见日志。",
-  "Try again": "重试"
+  "Try again": "重试",
+  "This recipe sets up a server for the account “{0}”. Is that your account?": "此配方将为账户“{0}”设置服务器。这是你的账户吗？",
+  "The recipe wasn’t used because it’s for another account.": "该配方属于另一个账户，因此未予使用。",
+  "Yes": "是",
+  "No": "否"
 }

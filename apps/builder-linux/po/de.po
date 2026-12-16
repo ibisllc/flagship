@@ -797,3 +797,20 @@ msgstr "Flagship konnte die Kopplung nicht starten. Details stehen im Protokoll.
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "Erneut versuchen"
+
+#: wizard.py (prose)
+#, python-brace-format
+msgid "This recipe sets up a server for the account “{0}”. Is that your account?"
+msgstr "Dieses Rezept richtet einen Server für das Konto „{0}“ ein. Ist das Ihr Konto?"
+
+#: wizard.py (prose)
+msgid "The recipe wasn’t used because it’s for another account."
+msgstr "Das Rezept wurde nicht verwendet, weil es für ein anderes Konto ist."
+
+#: wizard.py (prose)
+msgid "Yes"
+msgstr "Ja"
+
+#: wizard.py (prose)
+msgid "No"
+msgstr "Nein"
