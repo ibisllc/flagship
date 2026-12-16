@@ -20,7 +20,7 @@
  * to authorize an install. .com's involvement in the burn step is
  * a non-feature.
  */
-import { verifyInstallBlob, verifyOfflineSecrets, type InstallBlob } from "@flagship/protocol";
+import { verifyInstallBlob, verifyOfflineSecrets, verifyRecipeTrust, type InstallBlob, type RecipeTrustInput } from "@flagship/protocol";
 import { readFile } from "node:fs/promises";
 import { readProxySiblings } from "./proxySiblings.js";
 import { hexToBytes, parseInstallBlob } from "./installBlobParse.js";
@@ -102,6 +102,8 @@ export class BuilderLoadError extends Error {
       | "expired"
       | "bad-signature"
       | "unsigned-secret"
+      /** A verified chain recipe whose account the person hasn't confirmed; the message is the username. */
+      | "confirm-account"
       | "io",
   ) {
     super(message);
@@ -110,14 +112,21 @@ export class BuilderLoadError extends Error {
 }
 
 /** Load from a JSON file (the website's download-recipe button). */
-export async function loadBlobFromFile(path: string): Promise<LoadedBlob> {
+export interface LoadBlobOptions {
+  /** The account the person says this server belongs to. Required for a recipe verified by its chain. */
+  account?: string;
+  /** Only tests pass this: the roots a recipe chain is checked from. */
+  trustPins?: RecipeTrustInput["pins"];
+}
+
+export async function loadBlobFromFile(path: string, opts: LoadBlobOptions = {}): Promise<LoadedBlob> {
   let raw: string;
   try {
     raw = await readFile(path, "utf-8");
   } catch (e) {
     throw new BuilderLoadError(`cannot read ${path}: ${(e as Error).message}`, "io");
   }
-  return loadBlobFromString(raw, { kind: "file", path });
+  return loadBlobFromString(raw, { kind: "file", path }, opts);
 }
 
 /**
@@ -125,7 +134,7 @@ export async function loadBlobFromFile(path: string): Promise<LoadedBlob> {
  * The webapp offers a recipe download; this is the CLI
  * counterpart to the Mac app's "Paste certificate".
  */
-export async function loadBlobFromStdin(): Promise<LoadedBlob> {
+export async function loadBlobFromStdin(opts: LoadBlobOptions = {}): Promise<LoadedBlob> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -134,13 +143,14 @@ export async function loadBlobFromStdin(): Promise<LoadedBlob> {
   if (!raw.trim()) {
     throw new BuilderLoadError("no recipe on stdin", "io");
   }
-  return loadBlobFromString(raw, { kind: "stdin" });
+  return loadBlobFromString(raw, { kind: "stdin" }, opts);
 }
 
 /** Load from a JSON string (copy-paste flow). */
 export function loadBlobFromString(
   raw: string,
   source: LoadedBlob["source"] = { kind: "stdin" },
+  opts: LoadBlobOptions = {},
 ): LoadedBlob {
   let parsed: unknown;
   try {
@@ -217,11 +227,24 @@ export function loadBlobFromString(
       "expired",
     );
   }
-  // The phone signed canonical-bytes of the blob with the user's IRK.
-  // We verify against the userPubKey embedded in the blob (which is
-  // itself bound to the username at .com — so a forged userPubKey
-  // would fail upstream when the daemon tries to register).
-  if (!verifyInstallBlob(blob, sigBytes, blob.authCode.userPubKey)) {
+  // A recipe nobody holds an account key for carries zero signatures (a browser-made one): its
+  // authority is the chain from the root built into this installer (recipeTrust.ts).
+  if (/^0{128}$/.test(sigHex)) {
+    const chain = verifyRecipeTrust({
+      trust: (parsed as Record<string, unknown>).recipeTrust,
+      authPin: (parsed as Record<string, unknown>).authPin,
+      blob,
+      now: Date.now(),
+      ...(opts.account !== undefined ? { expected: { username: opts.account } } : {}),
+      ...(opts.trustPins ? { pins: opts.trustPins } : {}),
+    });
+    if (!chain.ok) {
+      throw new BuilderLoadError(`the recipe's signature chain does not verify (${chain.reason})`, "bad-signature");
+    }
+    if (opts.account === undefined) throw new BuilderLoadError(chain.username, "confirm-account");
+  } else if (!verifyInstallBlob(blob, sigBytes, blob.authCode.userPubKey)) {
+    // The phone signed the blob's canonical bytes with the user's IRK, checked against the userPubKey
+    // embedded in the blob (itself bound to the username at .com, so a forged one fails at registration).
     throw new BuilderLoadError(
       "signature does not verify under embedded user pubkey",
       "bad-signature",

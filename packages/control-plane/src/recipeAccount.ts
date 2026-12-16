@@ -26,7 +26,7 @@ export interface RecipeCa {
   pin?: CaLeasePqPin;
 }
 
-export type RecipeAccountPart = Pick<RecipeTrust, "mandates" | "lease" | "leasePq" | "account">;
+export type RecipeAccountPart = Pick<RecipeTrust, "v" | "mandates" | "lease" | "leasePq" | "account">;
 
 export function buildRecipeAccount(
   ca: RecipeCa,
@@ -66,5 +66,5 @@ export function buildRecipeAccount(
     ca.signer,
   );
   const companions = (ca.caLeasePq.endorsements as Array<{ endorsementId?: unknown }>).filter((c) => c.endorsementId === lease.endorsementId);
-  return { mandates: [...ca.mandates], lease, leasePq: { bindings: ca.caLeasePq.bindings, endorsements: companions }, account };
+  return { v: 1, mandates: [...ca.mandates], lease, leasePq: { bindings: ca.caLeasePq.bindings, endorsements: companions }, account };
 }

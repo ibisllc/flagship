@@ -9,6 +9,8 @@
  *   flagship-build write <recipe.json> <iso>            raw-write ISO + CIDATA to USB
  *   flagship-build distros                              list supported distros
  *
+ * `--account <username>` confirms whose server a browser-made recipe sets up.
+ *
  * The recipe is the signed InstallBlob the website produces after the
  * user scans the QR with their phone. The Builder NEVER fetches it from
  * flagshipserver.com — the phone's signature is the trust root and
@@ -49,12 +51,15 @@ import { BOX_RELEASE } from "./boxReleaseConfig.js";
 import { resolveWifiPassword } from "./wifiArgs.js";
 
 const args = process.argv.slice(2);
+// A browser-made recipe names its account; the person confirms it here (pq-suites.md §31.9).
+const accountAt = args.indexOf("--account");
+const account = accountAt >= 0 ? args.splice(accountAt, 2)[1] : undefined;
 const subcommand = args[0];
 
 // A recipe path of "-" means "read the JSON from stdin" (copy-paste flow:
 // `pbpaste | flagship-build verify -`). Otherwise it's a file path.
 const loadRecipe = (path: string) =>
-  path === "-" ? loadBlobFromStdin() : loadBlobFromFile(path);
+  path === "-" ? loadBlobFromStdin({ account }) : loadBlobFromFile(path, { account });
 
 async function main(): Promise<void> {
   switch (subcommand) {
