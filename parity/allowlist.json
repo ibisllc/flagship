@@ -1140,26 +1140,6 @@
       "reason": "Q01 P19: the iPhone answers start-up on unlock v3 and deleted the IRK-signed v2 reply and lease. Android's mock-gym coordinator (P21 watch path) and the webapp's legacy bootUnlockV2.js still carry them; the legacy sweep (P43) deletes them with the TS forms."
     },
     {
-      "check": "signed-tags",
-      "key": "web:flagship/rescue-session/v1",
-      "reason": "The webapp and Android keep only the box's hello: the owner's answer is a server.rescue command (Q01 P29c, pq-suites §29.5). iOS still signs the old session order until it ports its rescue screens; then this tag goes."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/rescue-session/v1",
-      "reason": "The webapp and Android keep only the box's hello: the owner's answer is a server.rescue command (Q01 P29c, pq-suites §29.5). iOS still signs the old session order until it ports its rescue screens; then this tag goes."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/offline-control/v1",
-      "reason": "The offline controls are server.offline-control commands (Q01 P29c). iOS still signs the old orders; then this tag goes."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/offline-control/v1",
-      "reason": "The offline controls are server.offline-control commands (Q01 P29c). iOS still signs the old orders; then this tag goes."
-    },
-    {
       "check": "test-vectors",
       "key": "swift:tunnel-hello-v3",
       "reason": "The tunnel hello is spoken only by the box daemon to the relay (TS and Rust verify it against these vectors); no phone, Studio or browser sends or checks it (pq-suites.md §36)."
