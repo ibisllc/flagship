@@ -245,12 +245,6 @@ public final class RealAccountLoginViewModel {
             return
         }
         adoptRegisteredIrk(seed: seed, registeredPubHex: recoveryVM.registeredIrkPubHex)
-        // The admin root `.com` held back: ask for it now, while the recovery proof is fresh. It comes back after a
-        // wait any admin device can stop (Trusted devices shows it). Best effort.
-        if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
-            await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
-                                                digestHex: recoveryVM.adminRootDigestHex)
-        }
 
         // Task #29 / Recovery Phase A vs B — the decision the whole
         // sign-out → recover → instant-repair round-trip rests on. Derive
@@ -434,11 +428,6 @@ public final class RealAccountLoginViewModel {
             return
         }
         adoptRegisteredIrk(seed: seed, registeredPubHex: recoveryVM.registeredIrkPubHex)
-        if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
-            await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
-                                                digestHex: recoveryVM.adminRootDigestHex)
-        }
-
         do {
             let resp = try await initiateTakeoverRePair(
                 username: username,

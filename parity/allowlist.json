@@ -853,46 +853,6 @@
     },
     {
       "check": "signed-tags",
-      "key": "android:flagship/admin-root-recovery/v1",
-      "reason": "Android's admin-key recovery is deleted: .com and the protocol module are gone (Q01 P25). iOS still carries it and must delete it too."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/admin-root-recovery-veto/v1",
-      "reason": "Android's admin-key recovery is deleted: .com and the protocol module are gone (Q01 P25). iOS still carries it and must delete it too."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/admin-root-recovery-cancel/v1",
-      "reason": "Android's admin-key recovery is deleted: .com and the protocol module are gone (Q01 P25). iOS still carries it and must delete it too."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/admin-root-recovery-release/v1",
-      "reason": "Android's admin-key recovery is deleted: .com and the protocol module are gone (Q01 P25). iOS still carries it and must delete it too."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/admin-root-recovery/v1",
-      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/admin-root-recovery-veto/v1",
-      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/admin-root-recovery-cancel/v1",
-      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/admin-root-recovery-release/v1",
-      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
-    },
-    {
-      "check": "signed-tags",
       "key": "web:flagship/recovery-acme-wrap/v1",
       "reason": "Record v3's escrow wrap salts left the recovery surface with record v3 (Q01 P12); the native v3 escrow is deleted with the native recovery flows in P26."
     },

@@ -24,7 +24,6 @@ public struct SettingsTab: View {
     @State private var pqLabels: [String: String] = [:]
     @State private var vm: SettingsViewModel?
     /// Recovering the admin key after its device is lost (docs/account-key-rotation.md).
-    @State private var adminKeyRecovery: AdminKeyRecoveryModel?
     @State private var replaceVm: ReplaceDeviceViewModel?
     /// "Set up cloud recovery again" from the quiet Settings row (a record from before the passkey check).
     @State private var recoveryUpdate: RecoveryUpdateViewModel?
@@ -299,9 +298,7 @@ public struct SettingsTab: View {
                         guard let user = app.currentUser else { return }
                         recoveryUpdate = RecoveryUpdateViewModel(username: user, client: server,
                                                                  webAuthn: RecoveryWebAuthn.provider(username: user))
-                    },
-                    adminKeyRecovery: app.isDemoAccount ? nil : adminKeyRecovery,
-                    onLostAdminKeyRotate: { device in openChangeAccountKey(for: device, removedHoldsRoot: true) }
+                    }
                 )
                 .sheet(isPresented: Binding(get: { keyfileTakeoverVm != nil }, set: { if !$0 { keyfileTakeoverVm = nil } })) {
                     if let model = keyfileTakeoverVm {
@@ -356,11 +353,6 @@ public struct SettingsTab: View {
                 )
             }
             if case .idle = vm?.browserSessions { await vm?.load() }
-            if adminKeyRecovery == nil, let user = app.currentUser {
-                let srv = server
-                adminKeyRecovery = AdminKeyRecoveryModel(server: srv, username: user, isAdmin: { Keystore.isAdminDevice },
-                                                         accountHasAdminRoot: { ((try? await srv.pinnedAdminRoot(username: user)) ?? nil).map { !$0.isEmpty && $0 != "none" } ?? false })
-            }
         }
         .task {
             await refreshCompanionPendingCount()

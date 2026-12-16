@@ -204,9 +204,7 @@ public struct SettingsScreen: View {
     /// "Save my account key first": opens the account-key export. Removes nothing.
     var onSaveDataFirst: () -> Void = {}
     /// Recovering the admin key after its device is lost (docs/account-key-rotation.md); nil hides the card.
-    var adminKeyRecovery: AdminKeyRecoveryModel? = nil
     /// After the admin key came back: the account-key change with this (lost) device removed and the admin key rotating.
-    var onLostAdminKeyRotate: (SettingsViewModel.DirectoryDevice) -> Void = { _ in }
 
     public init(
         username: String,
@@ -266,12 +264,8 @@ public struct SettingsScreen: View {
         keyBackedUp: Bool = false,
         onSaveDataFirst: @escaping () -> Void = {},
         recoveryNeedsUpdate: Bool = false,
-        onUpdateRecovery: @escaping () -> Void = {},
-        adminKeyRecovery: AdminKeyRecoveryModel? = nil,
-        onLostAdminKeyRotate: @escaping (SettingsViewModel.DirectoryDevice) -> Void = { _ in }
+        onUpdateRecovery: @escaping () -> Void = {}
     ) {
-        self.adminKeyRecovery = adminKeyRecovery
-        self.onLostAdminKeyRotate = onLostAdminKeyRotate
         self.recoveryNeedsUpdate = recoveryNeedsUpdate
         self.onUpdateRecovery = onUpdateRecovery
         self.username = username
@@ -624,10 +618,6 @@ public struct SettingsScreen: View {
                     keyfileTakeoverCard(takeover, c: c)
                 } else {
                     recoveryReviewCard(c: c)
-                }
-                if let model = adminKeyRecovery {
-                    AdminKeyRecoveryCard(model: model, devices: (trustedDevices.value ?? []).filter { !$0.isCurrent },
-                                         onRotate: onLostAdminKeyRotate)
                 }
                 if keyfileTakeover == nil { pendingRePairBanner(c: c) }
                 Text("Phones and tablets that hold your account keys.")
