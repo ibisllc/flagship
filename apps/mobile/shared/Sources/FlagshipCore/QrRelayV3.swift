@@ -1,4 +1,5 @@
 import Foundation
+import FlagshipAPI
 
 /// The relay leg of QR pipe v3 (docs/architecture-v2/pq-suites.md §34.1, §34.3): `/qr-pipe/<sid>?role=…&v=3` on the
 /// control apex, a two-way pipe for one session (apps/com/src/buildRelay.ts "v3"). The displayer connects as
@@ -79,7 +80,7 @@ public final class LiveQrRelayV3: QrRelayV3Pipe, @unchecked Sendable {
         guard let url = URL(string: "\(secure ? "wss" : "ws")://\(controlHost)/qr-pipe/\(QrPipeV3.b64u(sid))?role=\(r)&v=3") else {
             throw QrPipeError("bad-encoding")
         }
-        let pipe = LiveQrRelayV3(task: session.webSocketTask(with: url))
+        let pipe = LiveQrRelayV3(task: try session.gatedWebSocketTask(with: url))
         try await pipe.start()
         return pipe
     }

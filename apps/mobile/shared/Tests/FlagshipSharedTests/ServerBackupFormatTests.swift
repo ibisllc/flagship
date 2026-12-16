@@ -4,6 +4,7 @@ import CryptoKit
 import FlagshipAPI
 
 /// Pins `ServerBackupFormat` to packages/protocol/test-vectors/server-backup
+/// (the passcode rules; the file and slot vectors moved to server-backup-v3, pinned in ServerBackupV3VectorTests)
 /// and server-restore (the passcode's Argon2id is pinned in the iOS package's
 /// ServerBackupPasscodeTests; here the vectors' passcode key is the input).
 final class ServerBackupFormatTests: XCTestCase {
@@ -20,69 +21,6 @@ final class ServerBackupFormatTests: XCTestCase {
     }
 
     private func hex(_ v: Any?) throws -> Data { try XCTUnwrap(HexUtil.decode(try XCTUnwrap(v as? String))) }
-
-    func testRecreatesTheSlotsAndOpensTheFileBothWays() throws {
-        let b = try vectors("packages/protocol/test-vectors/server-backup/vectors.json")
-        let id = b["archiveId"] as! String
-        let key = try hex(b["contentKeyHex"])
-        let accountKek = try hex(b["accountKekHex"])
-        XCTAssertEqual(ServerArchive.deriveKey(umkSeed: try hex(b["umkSeedHex"]), archiveId: id), accountKek)
-        let n = b["slotNonces"] as! [String: Any]
-        let slots = b["slots"] as! [String: Any]
-        let passSlot = try XCTUnwrap(ServerBackupFormat.parseSlot(slots["passcode"]))
-        let acctSlot = try XCTUnwrap(ServerBackupFormat.parseSlot(slots["account"]))
-        let passKek = try hex(b["passcodeKekHex"])
-        XCTAssertEqual(try ServerBackupFormat.wrapPasscodeSlot(archiveId: id, contentKey: key, kek: passKek, kdf: passSlot.kdf!, nonce: try hex(n["passcodeNonceHex"])), passSlot)
-        XCTAssertEqual(try ServerBackupFormat.wrapAccountSlot(archiveId: id, contentKey: key, kek: accountKek, nonce: try hex(n["accountNonceHex"])), acctSlot)
-
-        let file = try ServerBackupFormat.parse(Data((b["file"] as! String).utf8))
-        let viaAccount = try XCTUnwrap(try ServerBackupFormat.openWithAccountKey(file, kek: accountKek))
-        XCTAssertEqual(viaAccount.contentKey, key)
-        let viaPass = try ServerBackupFormat.openWithPasscodeKey(file, kek: passKek)
-        XCTAssertEqual(viaPass.body, viaAccount.body)
-        let body = b["body"] as! [String: Any]
-        XCTAssertEqual(viaPass.body.server.name, (body["server"] as! [String: Any])["name"] as? String)
-        XCTAssertEqual(viaPass.body.server.bootUnlockMode, "approve")
-        XCTAssertEqual(viaPass.body.apps.map(\.name), ["Notes", "Chess Club"])
-        XCTAssertEqual(viaPass.body.left.count, 1)
-        XCTAssertEqual(viaPass.body.data.bytes, 123_456_789)
-        XCTAssertEqual(viaPass.body.data.sha256, String(repeating: "ab", count: 32))
-
-        // Another account's key opens nothing; a wrong passcode key is refused.
-        let other = try XCTUnwrap(ServerArchive.deriveKey(umkSeed: try hex(b["wrongUmkSeedHex"]), archiveId: id))
-        XCTAssertNil(try ServerBackupFormat.openWithAccountKey(file, kek: other))
-        XCTAssertThrowsError(try ServerBackupFormat.openWithPasscodeKey(file, kek: Data(count: 32))) {
-            XCTAssertEqual($0 as? ServerBackupFormat.FormatError, .wrongPasscode)
-        }
-    }
-
-    func testRefusesTamperedAndMalformedFiles() throws {
-        let b = try vectors("packages/protocol/test-vectors/server-backup/vectors.json")
-        let accountKek = try hex(b["accountKekHex"])
-        let passKek = try hex(b["passcodeKekHex"])
-        for t in b["tampered"] as! [[String: Any]] {
-            let why = t["why"] as! String
-            let f = try ServerBackupFormat.parse(Data((t["file"] as! String).utf8))
-            XCTAssertThrowsError(try ServerBackupFormat.openWithPasscodeKey(f, kek: passKek), why)
-            let acct: ServerBackupFormat.Opened? = (try? ServerBackupFormat.openWithAccountKey(f, kek: accountKek)) ?? nil
-            if why == "passcode params changed" {
-                XCTAssertEqual(acct?.via, "account", why)
-            } else {
-                XCTAssertNil(acct, why)
-            }
-        }
-        for m in b["malformed"] as! [[String: Any]] {
-            let why = m["why"] as! String
-            XCTAssertThrowsError(try ServerBackupFormat.parse(Data((m["file"] as! String).utf8)), why) { e in
-                let fe = e as? ServerBackupFormat.FormatError
-                if m["code"] as? String == "version" {
-                    XCTAssertTrue(fe == .newerVersion || fe == .olderVersion, why)
-                } else {
-                    XCTAssertTrue(fe == .notABackup || fe == .damaged, why)
-                }
-            }
-        }
-    }
 
     func testPasscodeRulesAndGenerator() throws {
         let b = try vectors("packages/protocol/test-vectors/server-backup/vectors.json")

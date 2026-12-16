@@ -20,7 +20,7 @@ public struct AuthStateClient: Sendable {
     public init(baseUrl: @escaping @Sendable () -> URL = { Endpoints.controlBaseUrl }, transport: Transport? = nil) {
         self.baseUrl = baseUrl
         self.transport = transport ?? { req in
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await URLSession.shared.gatedData(for: req)
             guard let http = resp as? HTTPURLResponse else { throw Refused(code: "bad-response", status: 0) }
             return (data, http)
         }
