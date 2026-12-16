@@ -45,7 +45,7 @@ fun CompanionSurfaces(app: AppState, mailbox: SecretMailboxClient, inForeground:
 
 /** The watch's Approve, answered with the phone's own approval: never a
  *  biometric prompt, only while this session is unlocked and Quick approve
- *  is on, signed with the watch-delegate key. Before the session's first
+ *  is on. Before the session's first
  *  biometric it leaves the app an ask to show once in front. */
 fun watchResponder(app: AppState, mailbox: SecretMailboxClient, inForeground: () -> Boolean): WatchApprovalResponder =
     WatchApprovalResponder(
@@ -70,9 +70,6 @@ fun watchResponder(app: AppState, mailbox: SecretMailboxClient, inForeground: ()
                     mailbox = mailbox,
                     username = user,
                     irk = SessionIrkAccess(),
-                    watchDelegate = { SessionIrkAccess.watchDelegate() },
-                    ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(user, m) },
-                    strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
                 ).asWatchApprovalSource()
             }
         },

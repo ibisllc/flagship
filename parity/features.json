@@ -4235,17 +4235,9 @@
           "anchors": []
         },
         "android": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/SecretRequestCoordinator.kt",
-              "lease\\.sign\\(material\\.signer\\)"
-            ],
-            [
-              "apps/mobile/android/app/src/testDebug/java/com/flagshipserver/app/core/AutoUnlockLeaseSignerTest.kt",
-              "anAdminRootDeviceSignsTheLeaseWithTheIrk"
-            ]
-          ]
+          "status": "na",
+          "reason": "Q01 P20: start-up unlock and its unattended lease are on unlock v3; the IRK-signed lease deposit is deleted.",
+          "anchors": []
         },
         "web": {
           "status": "present",

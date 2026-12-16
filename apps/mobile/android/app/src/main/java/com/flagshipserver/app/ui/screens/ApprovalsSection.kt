@@ -45,7 +45,6 @@ import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalSecretMailboxClient
 import com.flagshipserver.app.core.LocalToastCenter
 import com.flagshipserver.app.core.BootLockStateStore
-import com.flagshipserver.app.core.PendingLeaseStore
 import com.flagshipserver.app.core.SecretPurpose
 import com.flagshipserver.app.core.SecretRequestCoordinator
 import com.flagshipserver.app.core.ServerSettingsStore
@@ -83,11 +82,6 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
                 username = it,
                 irk = KeystoreIrkAccess(),
                 adminSigner = { r -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null },
-                pendingLeases = PendingLeaseStore.from(context),
-                servingLockBound = store::servingLockBound,
-                lockedServer = BootLockStateStore.from(context)::lastKnownSuspended,
-                ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(it, m) },
-                strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(it, d) },
             )
         }
         ApprovalsModel(
@@ -95,9 +89,6 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
             idOf = { it.id },
             fetch = {
                 val coord = coordinator ?: error(FSStrings.get(R.string.sign_in_to_approve_a_server))
-                // Opening the list is the next foreground: send again any lease the
-                // worker could not take earlier, so a restart self-unlocks.
-                runCatching { coord.retryPendingLeases().forEach { (server, id) -> store.setLeaseId(server, id) } }
                 // Start-up unlocks come from the credential's own list (unlock v3, Q01 P20); the old mailbox
                 // keeps the serve authorizations.
                 if (unlockV3 == null) {
@@ -116,7 +107,7 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
                 } else {
                     // The serve authorization (entitlement) stays on the coordinator.
                     (coordinator ?: error(FSStrings.get(R.string.sign_in_to_approve_a_server)))
-                        .confirmAndRespond(req, depositAutoLease = false)
+                        .confirmAndRespond(req)
                 }
             },
             loadFailure = { UserErrorText.of(it, FSStrings.get(R.string.couldnt_load_requests)) },

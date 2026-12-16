@@ -39,7 +39,6 @@ class BootKeyTest {
     private val bootPubHex = HexUtil.encode(bootKp.publicKey)
     private val otherSeed = ByteArray(32) { 0x0c }
     private val nonceHex = "ab".repeat(32)
-    private val luksKey = ByteArray(64) { it.toByte() }
 
     // ── the shared vectors ───────────────────────────────────────────────────
 
@@ -135,54 +134,15 @@ class BootKeyTest {
         val store = ServerKeyPins(InMemoryServerKeyPinStore())
         val pins = if (pin) pinned(store) else BoxKeyPins(store)
         return SecretRequestCoordinator(
-            diskKeyFor = { luksKey.copyOf() },
             mailbox = mailbox, username = user, irk = irkAccess,
             now = { issuedAt }, nonceGen = { ByteArray(32) { 1 } },
-            leaseRetryDelaysMs = listOf(0L, 0L), pins = pins,
+            pins = pins,
             firstContact = FirstContact(store, null),
         )
     }
 
     private fun opensTo(sealed: ByteArray, seed: ByteArray): ByteArray? =
         runCatching { SecretSeal.openWithEd25519Seed(sealed, seed) }.getOrNull()
-
-    @Test fun anUnlockSignedByTheBoundBootKeyIsSealedToIt() {
-        val mock = world(request(bootSeed))
-        val c = coordinator(withBinding(mock, binding()))
-        val leaseId = runBlocking {
-            val req = c.fetchVerifiedRequests().single()
-            assertEquals(bootPubHex, req.recipientPubHex)
-            assertEquals(stkPubHex, req.stkPubHex)
-            c.confirmAndRespond(req, depositAutoLease = true)
-        }
-        assertNotNull(leaseId)
-        val reply = HexUtil.decode(mock.postedResponses.single().first.sealed)!!
-        assertArrayEquals(luksKey, opensTo(reply, bootSeed)!!.takeLast(64).toByteArray())
-        assertNull("the STK can't open the reply", opensTo(reply, stkSeed))
-
-        val lease = mock.deposited.single().first
-        assertEquals("the lease names the boot key", bootPubHex, lease.stkPub)
-        assertArrayEquals(luksKey, opensTo(HexUtil.decode(lease.sealedKey)!!, bootSeed))
-        assertTrue("still IRK-signed", mock.secondBoot(domain))
-
-        // The serve authorization stays bound to the STK.
-        val ent = mock.entitlementDeposits.single().second.deposit
-        assertEquals(stkPubHex, ent.stkPub)
-    }
-
-    @Test fun aFirstSightUnlockByTheBootKeyPinsTheStkOnApproveAndSealsToTheBootKey() {
-        val mock = world(request(bootSeed))
-        val c = coordinator(withBinding(mock, binding()), pin = false)
-        runBlocking {
-            val req = c.fetchRequests().single()
-            assertEquals("the code is the STK's", stkPubHex, req.firstLook?.stkPubHex)
-            assertEquals(bootPubHex, req.recipientPubHex)
-            assertTrue(c.fetchVerifiedRequests().isEmpty())
-            c.confirmAndRespond(req)
-        }
-        val reply = HexUtil.decode(mock.postedResponses.single().first.sealed)!!
-        assertArrayEquals(luksKey, opensTo(reply, bootSeed)!!.takeLast(64).toByteArray())
-    }
 
     @Test fun anUnpinnedServerNeverTakesABootKeyItsListedStkDidNotBind() = runBlocking {
         val req = coordinator(withBinding(world(request(bootSeed)), binding(signer = otherSeed)), pin = false).fetchRequests().single()
@@ -199,16 +159,4 @@ class BootKeyTest {
         assertTrue(coordinator(withBinding(world(request(otherSeed)), binding())).fetchVerifiedRequests().isEmpty())
     }
 
-    @Test fun aBoxWithoutABootKeyStillGetsTheStk() {
-        val mock = world(request(stkSeed))
-        val c = coordinator(withBinding(mock, null))
-        runBlocking {
-            val req = c.fetchVerifiedRequests().single()
-            assertEquals(stkPubHex, req.recipientPubHex)
-            c.confirmAndRespond(req, depositAutoLease = true)
-        }
-        val reply = HexUtil.decode(mock.postedResponses.single().first.sealed)!!
-        assertNotNull(opensTo(reply, stkSeed))
-        assertEquals(stkPubHex, mock.deposited.single().first.stkPub)
-    }
 }

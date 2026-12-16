@@ -24,15 +24,15 @@ import com.flagshipserver.companion.ApproveReply
  *  [SecretRequestCoordinator] built with the session IRK and the delegate key. */
 interface WatchApprovalSource {
     suspend fun fetchVerifiedRequests(): List<SecretRequestCoordinator.VerifiedRequest>
-    suspend fun confirmAndRespond(verified: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Boolean): String?
+    suspend fun confirmAndRespond(verified: SecretRequestCoordinator.VerifiedRequest)
 }
 
 fun SecretRequestCoordinator.asWatchApprovalSource(): WatchApprovalSource {
     val coordinator = this
     return object : WatchApprovalSource {
         override suspend fun fetchVerifiedRequests() = coordinator.fetchRequests()
-        override suspend fun confirmAndRespond(verified: SecretRequestCoordinator.VerifiedRequest, depositAutoLease: Boolean) =
-            coordinator.confirmAndRespond(verified, depositAutoLease)
+        override suspend fun confirmAndRespond(verified: SecretRequestCoordinator.VerifiedRequest) =
+            coordinator.confirmAndRespond(verified)
     }
 }
 
@@ -104,9 +104,8 @@ class WatchApprovalResponder(
             // The watch can't show the code box: a first sight is approved on the phone, a refusal is said.
             req.refusal?.let { return fail(it.message()) }
             if (req.firstLook != null) return fail(FSStrings.get(R.string.server_first_approval_on_phone))
-            // No auto-unlock lease: that deposit is an owner order, and the
-            // delegate's approval covers this unlock alone.
-            source.confirmAndRespond(req, depositAutoLease = false)
+            // Refused: a start-up unlock needs a credential, and the watch has none yet (Q01 P21).
+            source.confirmAndRespond(req)
             ApproveReply(cmd.serverFqdn, ok = true)
         } catch (e: Throwable) {
             if ((e as? HttpException)?.status == 423) return fail(LOCKED)

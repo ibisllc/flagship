@@ -60,22 +60,6 @@ object QuantumSafetyService {
     fun isStrict(username: String, serverDomain: String): Boolean =
         com.flagshipserver.app.core.pq.AssurancePolicy.genesisStrict(com.flagshipserver.app.core.pq.AssurancePolicy.Scope("installation", serverDomain.lowercase()))
 
-    /**
-     * Boot unlock v2: the account key's (IRK) hybrid half on this phone as the coordinator's owner
-     * signer, whatever the policy; null when this phone holds no ML-DSA key for it.
-     */
-    fun ownerPqSigner(username: String, irk: com.flagshipserver.app.core.IrkMaterial): com.flagshipserver.app.core.SecretRequestCoordinator.OwnerPqSigner? {
-        val keys = pqKeys ?: return null
-        // The derived half (§25), or a pre-0.5 key this phone bound; null when another device's old key is bound.
-        val entry = runCatching { keys.adoptAccountIrk(username.lowercase(), irk.pubHex, irk.seed, System.currentTimeMillis()) }.getOrNull()
-            ?: return null
-        if (entry.ed25519PubHex != irk.pubHex.lowercase()) return null
-        val pub = PqHex.decode(entry.ed25519PubHex + entry.mldsaPubHex) ?: return null
-        return com.flagshipserver.app.core.SecretRequestCoordinator.OwnerPqSigner(pub) { purpose, payload ->
-            keys.sign(entry, purpose, payload) { m -> irk.signer.sign(m) }
-        }
-    }
-
     /** This phone's device binding and hybrid signer, from keys the unlocked session holds. */
     fun deviceIdentity(user: String, deviceId: String): PqChannelInterceptor.Identity? {
         if (!SessionIrkAccess.isSessionUnlocked() || !Keystore.hasUmkSeed()) return null

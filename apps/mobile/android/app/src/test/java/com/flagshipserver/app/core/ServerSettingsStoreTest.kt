@@ -66,7 +66,7 @@ class ServerSettingsStoreTest {
         store.recordServing("Home.Alice.Flagship.Services", ServingOnLapse.LOCK_SERVER, ServingGrace.SEVEN_DAYS, 42L)
         assertEquals(true, store.servingLocks(d))
         assertEquals(42L, store.servingUntil(d))
-        assertEquals(SecretRequestCoordinator.ServingLockBound(true, 42L), store.servingLockBound(d))
+        assertEquals(ServingLockBound(true, 42L), store.servingLockBound(d))
         store.recordServing(d, ServingOnLapse.STOP_APPS, ServingGrace.INDEFINITE, null)
         org.junit.Assert.assertFalse(store.servingLocks(d))
         assertNull(store.servingUntil(d))

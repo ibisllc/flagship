@@ -330,7 +330,6 @@
     <string name="didnt_resolve_reaching_it_through_the">%1$s didn\'t resolve; reaching it through the relay (%2$s)</string>
     <string name="relay_certificate_expired">Relay certificate expired · %1$s</string>
     <string name="no_sealed_disk_key_is_on">No sealed disk key is on file for this server yet.</string>
-    <string name="couldnt_unseal_the_disk_key_with">Couldn\'t unseal the disk key with this phone\'s keys.</string>
     <string name="unsupported_secret_request_type">Unsupported secret request type: %1$s.</string>
     <string name="check_for_servers_waiting_for_approval">Check for servers waiting for approval</string>
     <string name="approve_your_servers_boot_secret">Approve your server\'s boot secret</string>
@@ -4881,4 +4880,5 @@
     <string name="unlock_v3_no_start_key">This server hasn\'t published its start-up key yet.</string>
     <string name="unlock_v3_wrong_server">This isn\'t one of your servers.</string>
     <string name="passphrase_easy_to_guess">This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.</string>
+    <string name="start_up_unlock_uses_credential">Approve this start-up from the server\'s page. It uses this phone\'s own key.</string>
 </resources>

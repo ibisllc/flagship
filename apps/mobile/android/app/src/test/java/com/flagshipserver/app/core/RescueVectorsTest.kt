@@ -36,20 +36,15 @@ class RescueVectorsTest {
     private fun exchange(c: JsonObject) = Rescue.Exchange(c.s("serverDomain"), c.s("clientNonce"), c.s("boxNonce"), c.s("certSha256"), c["issuedAt"]!!.jsonPrimitive.long)
 
     @Test
-    fun helloSessionAndDiscovery() {
+    fun helloAndDiscovery() {
         val v = load("vectors.json")
         for (el in v["cases"]!!.jsonArray) {
             val c = el.jsonObject
             val x = exchange(c)
             val hello = x.helloCanonical()
-            val session = x.sessionCanonical()
             assertEquals(c.s("helloCanonical"), String(hello, Charsets.UTF_8))
-            assertEquals(c.s("sessionCanonical"), String(session, Charsets.UTF_8))
             val stk = hex(c.s("stkPub"))
             assertTrue(Rescue.verifyEd25519(stk, hex(c.s("helloSignature")), hello))
-            assertTrue(Rescue.verifyEd25519(hex(v.s("irkPub")), hex(c.s("sessionSignature")), session))
-            // Distinct tags: a hello's signature never stands for a session order.
-            assertFalse(Rescue.verifyEd25519(stk, hex(c.s("helloSignature")), session))
             assertEquals(c.s("discoveryId"), Rescue.discoveryId(stk, x.serverDomain))
             assertEquals(c.s("discoveryId"), Rescue.discoveryId(stk, x.serverDomain.uppercase()))
             val seen = c.s("certSha256")
@@ -57,12 +52,12 @@ class RescueVectorsTest {
             val sig = hex(c.s("helloSignature"))
             assertNull(Rescue.checkHello(x, sig, stk, x.serverDomain, x.clientNonce, seen, now))
             assertEquals("cert-mismatch", Rescue.checkHello(x, sig, stk, x.serverDomain, x.clientNonce, "cd".repeat(32), now))
-            assertEquals("bad-signature", Rescue.checkHello(x, sig, hex(v.s("irkPub")), x.serverDomain, x.clientNonce, seen, now))
+            assertEquals("bad-signature", Rescue.checkHello(x, sig, hex("7".repeat(64)), x.serverDomain, x.clientNonce, seen, now))
             assertEquals("wrong-server", Rescue.checkHello(x, sig, stk, "x.other.flagship.services", x.clientNonce, seen, now))
             assertEquals("wrong-nonce", Rescue.checkHello(x, sig, stk, x.serverDomain, "9".repeat(32), seen, now))
             assertEquals("not-yet-valid", Rescue.checkHello(x, sig, stk, x.serverDomain, x.clientNonce, seen, now - 10 * 60_000))
         }
-        for (el in v["invalid"]!!.jsonArray) assertThrows(IllegalArgumentException::class.java) { exchange(el.jsonObject).sessionCanonical() }
+        for (el in v["invalid"]!!.jsonArray) assertThrows(IllegalArgumentException::class.java) { exchange(el.jsonObject).helloCanonical() }
     }
 
     @Test

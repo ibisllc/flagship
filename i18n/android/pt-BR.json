@@ -325,7 +325,6 @@
   "didnt_resolve_reaching_it_through_the": "%1$s não foi resolvido; acessando pelo relay (%2$s)",
   "relay_certificate_expired": "Certificado do relay expirado · %1$s",
   "no_sealed_disk_key_is_on": "Ainda não há uma chave de disco selada registrada para este servidor.",
-  "couldnt_unseal_the_disk_key_with": "Não foi possível abrir a chave do disco com as chaves deste celular.",
   "unsupported_secret_request_type": "Tipo de solicitação de segredo sem suporte: %1$s.",
   "check_for_servers_waiting_for_approval": "Verificar servidores aguardando aprovação",
   "approve_your_servers_boot_secret": "Aprovar o segredo de inicialização do seu servidor",
@@ -4871,5 +4870,6 @@
   "unlock_v3_share_stale": "A chave de inicialização deste servidor mudou. Aguarde um momento e tente novamente.",
   "unlock_v3_no_start_key": "Este servidor ainda não publicou sua chave de inicialização.",
   "unlock_v3_wrong_server": "Este não é um dos seus servidores.",
-  "passphrase_easy_to_guess": "Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo."
+  "passphrase_easy_to_guess": "Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo.",
+  "start_up_unlock_uses_credential": "Aprove esta inicialização na página do servidor. Ela usa a chave própria deste telefone."
 }

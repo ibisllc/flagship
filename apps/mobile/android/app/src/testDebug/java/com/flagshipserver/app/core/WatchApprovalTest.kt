@@ -29,13 +29,11 @@ class WatchApprovalTest {
     private val issuedAt = 1_750_000_000_000L
     private val irkSeed = ByteArray(32) { 7 }
     private val irkKp = Ed25519Sign.KeyPair.newKeyPairFromSeed(irkSeed)
-    private val delegateKp = Ed25519Sign.KeyPair.newKeyPairFromSeed(ByteArray(32) { 3 })
     private val stkKp = Ed25519Sign.KeyPair.newKeyPairFromSeed(ByteArray(32) { 5 })
     private val stkPubHex = HexUtil.encode(stkKp.publicKey)
     /** Blessed on this phone before: first contact and the seal checks share one pin store. */
     private val trusted = PinnedServers(domain to stkPubHex)
     private val nonceHex = "ab".repeat(32)
-    private val luksKey = ByteArray(64) { it.toByte() }
 
     private fun mailbox(pendingDomain: String = domain) = MockSecretMailboxClient().apply {
         directory = listOf(PodDirectoryEntry(serverDomain = domain, identityPubKey = stkPubHex))
@@ -58,8 +56,7 @@ class WatchApprovalTest {
             IrkMaterial(Ed25519Sign(irkKp.privateKey), irkSeed, HexUtil.encode(irkKp.publicKey))
     }
 
-    private fun coordinator(mock: MockSecretMailboxClient, delegate: Boolean = true) = SecretRequestCoordinator(
-        diskKeyFor = { luksKey.copyOf() },
+    private fun coordinator(mock: MockSecretMailboxClient) = SecretRequestCoordinator(
         firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
         mailbox = mock,
         username = user,
@@ -67,9 +64,6 @@ class WatchApprovalTest {
         adminSigner = { error("a watch approval mints no owner order") },
         now = { issuedAt },
         nonceGen = { ByteArray(32) { 1 } },
-        watchDelegate = {
-            if (delegate) WatchDelegateSigner(Ed25519Sign(delegateKp.privateKey), HexUtil.encode(delegateKp.publicKey)) else null
-        },
     )
 
     private fun responder(
@@ -93,32 +87,17 @@ class WatchApprovalTest {
             String(java.util.Base64.getUrlDecoder().decode(auth.removePrefix("Flagship-Boot-v1 "))),
         ).jsonObject
 
-    @Test fun approveSignsTheBootResponseWithTheDelegateKey() = runBlocking {
+    /** The watch holds no credential yet (Q01 P21): its approval of a start-up unlock answers nothing. */
+    @Test fun aStartUpUnlockIsNeverAnsweredFromHere() = runBlocking {
         val mock = mailbox()
         val reply = responder(mock).respond(ApproveCommand(serverFqdn = domain))
-        assertTrue(reply.errorMessage, reply.ok)
-
-        val (body, auth) = mock.postedResponses.single()
-        assertEquals("unlock-key", body.purpose)
-        assertEquals(nonceHex, body.requestNonceHex)
-        val h = header(auth)
-        assertEquals("delegate", h["role"]!!.jsonPrimitive.content)
-        assertEquals("/api/boot/response", h["path"]!!.jsonPrimitive.content)
-        assertEquals(HexUtil.encode(delegateKp.publicKey), h["pubKeyHex"]!!.jsonPrimitive.content)
-        val canon = BootAuth.canonicalBytes(
-            "delegate", domain, "POST", "/api/boot/response",
-            h["pubKeyHex"]!!.jsonPrimitive.content, h["nonceHex"]!!.jsonPrimitive.content, h["issuedAt"]!!.jsonPrimitive.long,
-        )
-        Ed25519Verify(delegateKp.publicKey).verify(HexUtil.decode(h["signatureHex"]!!.jsonPrimitive.content)!!, canon)
-        // The delegate can't authorize serving: no owner entitlement rides along.
+        assertFalse(reply.ok)
+        assertTrue(reply.errorMessage, reply.errorMessage!!.contains(SecretRequestCoordinator.CoordinatorException.UnlockUsesCredential.message!!))
+        assertTrue(mock.postedResponses.isEmpty())
         assertTrue(mock.entitlementDeposits.isEmpty())
-        assertTrue(mock.deposited.isEmpty())
     }
 
-    @Test fun theRequestIdMustBeTheBoxs() = runBlocking {
-        val mock = mailbox()
-        val reply = responder(mock).respond(ApproveCommand(requestId = "$domain#$nonceHex", serverFqdn = domain))
-        assertTrue(reply.ok)
+    @Test fun anotherServersRequestIsGone() = runBlocking {
         val other = responder(mailbox()).respond(ApproveCommand(serverFqdn = "attic.alice.flagship.services"))
         assertFalse(other.ok)
         assertEquals(WatchApprovalResponder.GONE, other.errorMessage)
@@ -206,16 +185,4 @@ class WatchApprovalTest {
         assertTrue(WatchApprovalPrompt.message(null).contains("a server's start-up"))
     }
 
-    @Test fun thePhonesOwnApproveStaysOwnerSigned() = runBlocking {
-        val mock = mailbox()
-        val coord = SecretRequestCoordinator(
-        diskKeyFor = { luksKey.copyOf() },
-        firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
-            mailbox = mock, username = user, irk = irkAccess,
-            now = { issuedAt }, nonceGen = { ByteArray(32) { 1 } },
-        )
-        coord.approvePendingUnlock(domain)
-        assertEquals("owner", header(mock.postedResponses.single().second)["role"]!!.jsonPrimitive.content)
-        assertEquals(1, mock.entitlementDeposits.size)
-    }
 }

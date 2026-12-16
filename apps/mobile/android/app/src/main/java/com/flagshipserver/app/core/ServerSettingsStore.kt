@@ -84,7 +84,7 @@ class ServerSettingsStore(private val prefs: SharedPreferences) {
 
     /** The serving lock for one server, as [ServingLockLeaseBound] needs it. */
     fun servingLockBound(serverDomain: String) =
-        SecretRequestCoordinator.ServingLockBound(servingLocks(serverDomain), servingUntil(serverDomain))
+        ServingLockBound(servingLocks(serverDomain), servingUntil(serverDomain))
 
     private fun modeKey(d: String) = "$MODE_PREFIX${d.lowercase()}"
     private fun leaseKey(d: String) = "$LEASE_PREFIX${d.lowercase()}"
@@ -102,3 +102,6 @@ class ServerSettingsStore(private val prefs: SharedPreferences) {
             ServerSettingsStore(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
     }
 }
+
+/** A serving policy's lock for one server, as [ServingLockLeaseBound] needs it. */
+data class ServingLockBound(val locks: Boolean, val until: Long?)

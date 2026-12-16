@@ -325,7 +325,6 @@
   "didnt_resolve_reaching_it_through_the": "7b9ecc5f99a1",
   "relay_certificate_expired": "2acfe437acf7",
   "no_sealed_disk_key_is_on": "015b11e139cd",
-  "couldnt_unseal_the_disk_key_with": "ad8c805d6c70",
   "unsupported_secret_request_type": "923c570037ce",
   "check_for_servers_waiting_for_approval": "34c3e6bc4eeb",
   "approve_your_servers_boot_secret": "19896d603519",
@@ -4784,5 +4783,6 @@
   "unlock_v3_share_stale": "524649f5b786",
   "unlock_v3_no_start_key": "c63429784541",
   "unlock_v3_wrong_server": "0c3dc211fad6",
-  "passphrase_easy_to_guess": "0f2193660778"
+  "passphrase_easy_to_guess": "0f2193660778",
+  "start_up_unlock_uses_credential": "d9275e09f9e3"
 }

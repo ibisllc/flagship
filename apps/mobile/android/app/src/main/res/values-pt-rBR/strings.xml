@@ -327,7 +327,6 @@
     <string name="didnt_resolve_reaching_it_through_the">%1$s não foi resolvido; acessando pelo relay (%2$s)</string>
     <string name="relay_certificate_expired">Certificado do relay expirado · %1$s</string>
     <string name="no_sealed_disk_key_is_on">Ainda não há uma chave de disco selada registrada para este servidor.</string>
-    <string name="couldnt_unseal_the_disk_key_with">Não foi possível abrir a chave do disco com as chaves deste celular.</string>
     <string name="unsupported_secret_request_type">Tipo de solicitação de segredo sem suporte: %1$s.</string>
     <string name="check_for_servers_waiting_for_approval">Verificar servidores aguardando aprovação</string>
     <string name="approve_your_servers_boot_secret">Aprovar o segredo de inicialização do seu servidor</string>
@@ -4874,4 +4873,5 @@
     <string name="unlock_v3_no_start_key">Este servidor ainda não publicou sua chave de inicialização.</string>
     <string name="unlock_v3_wrong_server">Este não é um dos seus servidores.</string>
     <string name="passphrase_easy_to_guess">Esta frase secreta é fácil de adivinar. Você ainda pode usá-la, mas algumas palavras aleatórias são mais seguras. Esta verificação foi feita somente neste dispositivo.</string>
+    <string name="start_up_unlock_uses_credential">Aprove esta inicialização na página do servidor. Ela usa a chave própria deste telefone.</string>
 </resources>

@@ -325,7 +325,6 @@
   "didnt_resolve_reaching_it_through_the": "%1$s ließ sich nicht auflösen; Zugriff über das Relay (%2$s)",
   "relay_certificate_expired": "Relay-Zertifikat abgelaufen · %1$s",
   "no_sealed_disk_key_is_on": "Für diesen Server liegt noch kein versiegelter Datenträgerschlüssel vor.",
-  "couldnt_unseal_the_disk_key_with": "Der Datenträgerschlüssel ließ sich mit den Schlüsseln dieses Telefons nicht entsiegeln.",
   "unsupported_secret_request_type": "Nicht unterstützter Geheimnis-Anfragetyp: %1$s.",
   "check_for_servers_waiting_for_approval": "Nach Servern suchen, die auf Genehmigung warten",
   "approve_your_servers_boot_secret": "Das Boot-Geheimnis deines Servers genehmigen",
@@ -4871,5 +4870,6 @@
   "unlock_v3_share_stale": "Der Startschlüssel dieses Servers hat sich geändert. Warte einen Moment und versuche es erneut.",
   "unlock_v3_no_start_key": "Dieser Server hat seinen Startschlüssel noch nicht veröffentlicht.",
   "unlock_v3_wrong_server": "Das ist keiner deiner Server.",
-  "passphrase_easy_to_guess": "Diese Passphrase ist leicht zu erraten. Du kannst sie trotzdem verwenden, aber ein paar zufällige Wörter sind sicherer. Diese Prüfung lief nur auf diesem Gerät."
+  "passphrase_easy_to_guess": "Diese Passphrase ist leicht zu erraten. Du kannst sie trotzdem verwenden, aber ein paar zufällige Wörter sind sicherer. Diese Prüfung lief nur auf diesem Gerät.",
+  "start_up_unlock_uses_credential": "Genehmige diesen Start auf der Seite des Servers. Dafür wird der eigene Schlüssel dieses Telefons verwendet."
 }

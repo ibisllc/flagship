@@ -30,7 +30,6 @@ class FirstContactCoordinatorTest {
     private val otherHex = HexUtil.encode(otherKp.publicKey)
     private val serial = "AC-7Q2M-91XZ"
     private val secret = ByteArray(32) { 0x77 }
-    private val luksKey = ByteArray(64) { it.toByte() }
 
     private val pins = ServerKeyPins(InMemoryServerKeyPinStore())
     private val secrets = InMemoryEnrollmentSecretStore()
@@ -70,7 +69,6 @@ class FirstContactCoordinatorTest {
     }
 
     private fun coordinator(m: MockSecretMailboxClient) = SecretRequestCoordinator(
-        diskKeyFor = { luksKey.copyOf() },
         mailbox = m,
         username = user,
         irk = object : IrkAccess {
@@ -120,7 +118,7 @@ class FirstContactCoordinatorTest {
         WildcardGrants.deliver = { _, _, _ -> false }
         val m = mailbox(request(SecretPurpose.ENTITLEMENT))
         val c = coordinator(m)
-        c.confirmAndRespond(c.fetchRequests().single(), depositAutoLease = false)
+        c.confirmAndRespond(c.fetchRequests().single())
         val waiting = assertNotNullOf(outbox.get(domain))
         assertEquals(stkHex, waiting.stkPubHex)
     }
@@ -153,43 +151,13 @@ class FirstContactCoordinatorTest {
         assertEquals(stkHex, pins.pinnedHex(domain))
     }
 
-    @Test fun afterThePinTheReplyIsSealedToThePinNotToTheList() = runBlocking {
-        pins.recordFirstSeen(domain, stkHex)
-        val m = mailbox(request(SecretPurpose.UNLOCK_KEY), listed = otherHex)
-        val c = coordinator(m)
-        val r = c.fetchVerifiedRequests().single()
-        assertNull(r.firstLook)
-        c.confirmAndRespond(r)
-        val sealed = HexUtil.decode(m.postedResponses.single().first.sealed)!!
-        // Only the pinned key's holder opens it.
-        val payload = SecretSeal.openWithEd25519Seed(sealed, ByteArray(32) { 5 })
-        val ctx = SealedSecretResponse.context("ab".repeat(32), SecretPurpose.UNLOCK_KEY)
-        assertTrue(payload.copyOfRange(4 + ctx.size, payload.size).contentEquals(luksKey))
-        assertTrue("no grant: this was not a first blessing", delivered.isEmpty())
-    }
-
-    @Test fun anUnlockFromAServerCreatedHereDoesNotPinOrHandOutAnEntitlement() = runBlocking {
-        createdHere()
-        val m = mailbox(request(SecretPurpose.UNLOCK_KEY))
-        val c = coordinator(m)
-        val r = c.fetchRequests().single()
-        assertNotNull(r.firstLook)
-        c.approvePendingUnlock(domain, acceptFirstSightKey = stkHex)
-        assertEquals(1, m.postedResponses.size)
-        assertNull("the proof comes with the entitlement request", pins.pinnedHex(domain))
-        assertTrue("the box asks for its entitlement with the proof", m.entitlementDeposits.isEmpty())
-        assertTrue(secrets.get(domain) != null)
-    }
-
     @Test fun anExistingServerPinsOnFirstSightAtItsNextApprovalOnce() = runBlocking {
-        val m = mailbox(request(SecretPurpose.UNLOCK_KEY))
-        val c = coordinator(m)
-        c.approvePendingUnlock(domain, acceptFirstSightKey = stkHex)
+        val m = mailbox(request(SecretPurpose.ENTITLEMENT))
+        coordinator(m).approvePendingEntitlement(domain, acceptFirstSightKey = stkHex)
         assertEquals(stkHex, pins.pinnedHex(domain))
-        assertEquals(1, m.entitlementDeposits.size)
         assertEquals(1, delivered.size)
         // A second request from the same key is simply pinned now: no code box, no second grant.
-        val m2 = mailbox(request(SecretPurpose.UNLOCK_KEY, nonce = "cd".repeat(32)))
+        val m2 = mailbox(request(SecretPurpose.ENTITLEMENT, nonce = "cd".repeat(32)))
         val again = coordinator(m2).fetchRequests().single()
         assertNull(again.firstLook)
         assertEquals(ServerKeyPins.Record.AlreadyPinned, pins.recordFirstSeen(domain, stkHex))

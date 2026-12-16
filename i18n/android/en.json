@@ -1384,10 +1384,6 @@
     "en": "No sealed disk key is on file for this server yet.",
     "ctx": "core/SecretRequestCoordinator.kt:97 (prose)"
   },
-  "couldnt_unseal_the_disk_key_with": {
-    "en": "Couldn't unseal the disk key with this phone's keys.",
-    "ctx": "core/SecretRequestCoordinator.kt:99 (prose)"
-  },
   "unsupported_secret_request_type": {
     "en": "Unsupported secret request type: %1$s.",
     "ctx": "core/SecretRequestCoordinator.kt:103 (prose)",
@@ -19976,5 +19972,9 @@
   "passphrase_easy_to_guess": {
     "en": "This passphrase is easy to guess. You can still use it, but a few random words are safer. This check ran on this device only.",
     "ctx": "PassphraseStrengthNote (ui/components)"
+  },
+  "start_up_unlock_uses_credential": {
+    "en": "Approve this start-up from the server's page. It uses this phone's own key.",
+    "ctx": "core/SecretRequestCoordinator.kt (prose)"
   }
 }

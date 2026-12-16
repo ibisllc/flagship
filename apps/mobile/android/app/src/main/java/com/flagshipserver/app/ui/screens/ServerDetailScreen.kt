@@ -123,7 +123,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.flagshipserver.app.core.SecretPurpose
 import com.flagshipserver.app.core.SecretRequestCoordinator
-import com.flagshipserver.app.core.PendingLeaseStore
 import com.flagshipserver.app.api.ServerDetailResponse
 import com.flagshipserver.app.core.BootLock
 import com.flagshipserver.app.core.BootLockOutcome
@@ -676,17 +675,9 @@ private fun BootUnlockApprovalCard(
                             // RootEntitlement (owner decision: ADMIN-ROOT — a
                             // reburned admin-pinned box rejects an IRK-signed one),
                             // signed with the admin master root when held. The
-                            // auto-unlock lease is NOT one of these: the boot
-                            // worker verifies it against the owner IRK, so it signs
-                            // with the IRK (SecretRequestCoordinator.depositAutoUnlockLease).
-                            adminSigner = { r ->
+                                                        adminSigner = { r ->
                                 if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null
                             },
-                            pendingLeases = PendingLeaseStore.from(context),
-                            servingLockBound = store::servingLockBound,
-                            lockedServer = BootLockStateStore.from(context)::lastKnownSuspended,
-                            ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(user, m) },
-                            strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
                         ),
                     )
                     // A start-up unlock is answered on unlock v3 with this phone's own credential (Q01 P20); the

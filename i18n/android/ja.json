@@ -325,7 +325,6 @@
   "didnt_resolve_reaching_it_through_the": "%1$s を名前解決できませんでした。リレー経由で接続します（%2$s）",
   "relay_certificate_expired": "リレーの証明書が期限切れ · %1$s",
   "no_sealed_disk_key_is_on": "このサーバーには、封印されたディスクキーがまだ保存されていません。",
-  "couldnt_unseal_the_disk_key_with": "このスマートフォンの鍵では、ディスクキーの封印を解けませんでした。",
   "unsupported_secret_request_type": "サポートされていないシークレットリクエストの種類：%1$s。",
   "check_for_servers_waiting_for_approval": "承認待ちのサーバーを確認",
   "approve_your_servers_boot_secret": "サーバーの起動用シークレットを承認",
@@ -4870,5 +4869,6 @@
   "unlock_v3_share_stale": "このサーバーの起動キーが変わりました。少し待ってからもう一度お試しください。",
   "unlock_v3_no_start_key": "このサーバーはまだ起動キーを公開していません。",
   "unlock_v3_wrong_server": "これはあなたのサーバーではありません。",
-  "passphrase_easy_to_guess": "このパスフレーズは推測されやすいです。そのまま使うこともできますが、ランダムな数語の組み合わせのほうが安全です。この確認はこの端末の中だけで行われました。"
+  "passphrase_easy_to_guess": "このパスフレーズは推測されやすいです。そのまま使うこともできますが、ランダムな数語の組み合わせのほうが安全です。この確認はこの端末の中だけで行われました。",
+  "start_up_unlock_uses_credential": "この起動はサーバーのページから承認してください。このスマートフォン自身のキーを使います。"
 }

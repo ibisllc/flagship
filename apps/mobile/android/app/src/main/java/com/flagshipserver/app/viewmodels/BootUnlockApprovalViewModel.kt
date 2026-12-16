@@ -42,10 +42,14 @@ interface ApprovalSource {
 class CoordinatorApprovalSource(
     private val coordinator: SecretRequestCoordinator,
 ) : ApprovalSource {
-    override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?): String? =
-        coordinator.approvePendingUnlock(serverDomain, depositAutoLease, acceptFirstSightKey)
-    override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?): String? =
+    override suspend fun approvePendingUnlock(serverDomain: String, depositAutoLease: Boolean, acceptFirstSightKey: String?): String? {
+        coordinator.approvePendingUnlock(serverDomain, acceptFirstSightKey)
+        return null
+    }
+    override suspend fun approvePendingEntitlement(serverDomain: String, acceptFirstSightKey: String?): String? {
         coordinator.approvePendingEntitlement(serverDomain, acceptFirstSightKey)
+        return null
+    }
 }
 
 /**
