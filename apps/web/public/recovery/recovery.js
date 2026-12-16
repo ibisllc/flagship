@@ -553,7 +553,7 @@ async function create() {
     const start = await nextMessage("flagship-recovery-create");
     setStatus("create-status", "", null);
     const out = await runServerCreate({ account: String(start.account ?? ""), request: start.msg, confirm: confirmCreate, deps, tx });
-    post({ type: "flagship-recovery-created", authPin: out.authPin, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash });
+    post({ type: "flagship-recovery-created", authPin: out.authPin, delegation: out.delegation, credential: out.credential, blob: out.blob, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash });
     setStatus("create-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
     setStatus("create-status", refusalText(e), "err");

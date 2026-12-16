@@ -14,6 +14,11 @@ import { canonicalJson, hex, hexToBytes, hybridOpen, hybridSeal, hybridSealWithR
 import { deriveSubRoots } from "./lib/enrolmentV3.js";
 import { mldsaPublicKey } from "./lib/mldsaWasm.js";
 
+const concatBytes = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
+  return out;
+};
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
 export const TAG_COMMAND_V1 = "flagship/command/v1";
 export const TAG_RECOVERY_ARGON2_V4 = "flagship/recovery-argon2/v4";
@@ -211,10 +216,35 @@ export async function buildSlotsChange({ prev, ks, slots, now }) {
  * The recipe's account pin (§28.5, §31.6): this surface's admin credential signs the state the new server starts from,
  * for this one order. `head` already holds the reserved slot named by `joinKeyId`.
  */
-export async function signRecipeAuthPin({ head, genesisHash, ks, serverDomain, serial, joinKeyId, now }) {
-  const body = { v: 1, accountId: head.body.accountId, genesisHash, headVersion: head.body.version, headHash: head.stateHash, serverDomain, serial, joinKeyId, issuedAt: now };
+export async function signRecipeAuthPin({ head, genesisHash, ks, serverDomain, serial, joinKeyId, blobDigest, now }) {
+  const body = { v: 1, accountId: head.body.accountId, genesisHash, headVersion: head.body.version, headHash: head.stateHash, serverDomain, serial, joinKeyId, issuedAt: now, blobDigest };
   const s = await signCredential({ edSeed: ks.secrets.edSeed, mldsaSeed: ks.secrets.mldsaSeed }, TAG_RECIPE_AUTH_PIN, te.encode(canonicalJson(body)));
   return { ...body, sig: { cred: ks.credId, ed: s.ed, mldsa: s.mldsa } };
+}
+
+/** `installBlobDigest` (packages/protocol installBlob.ts) of the recipe's wire blob. */
+export function installBlobDigest(b) {
+  const blob = [
+    "flagship/install-blob/v1", b.version, b.serverDomain, b.username, b.serverName, b.phoneDelegatedPubKey, b.registrationUrl,
+    b.authCode.serial, b.authCode.userPubKey, b.authCodeUserSignature, b.installerGitRef, b.rckPubKey,
+    ...(b.bootUnlockMode !== undefined ? [b.bootUnlockMode] : []),
+    ...(b.diskEncryption !== undefined ? [`de=${b.diskEncryption}`] : []),
+  ].join("|");
+  const parts = [te.encode(blob), authCodeCanonicalBytes(b.authCode)];
+  return hex(sha256(concatBytes(...parts.flatMap((p) => [te.encode(`${p.length}|`), p]))));
+}
+
+/**
+ * The account key's word that this credential may sign the recipe (§31.9), for one order's day. Throws if the key this
+ * surface holds isn't the one the account names now.
+ */
+export async function signRecipeDelegation({ head, umk, ks, now }) {
+  const key = { edSeed: umkDerive(umk, "flagship/umk-proof/ed25519/v1"), mldsaSeed: umkDerive(umk, "flagship/umk-proof/mldsa65/v1") };
+  const held = await signerKey(key.edSeed, key.mldsaSeed);
+  if (held.id !== head.body.umkProofKey.id) throw new SurfaceRefusal("recovery-mismatch");
+  const body = { v: 1, accountId: head.body.accountId, accountKeyId: held.id, credId: ks.credId, recordHash: ks.recordHash, scope: "recipe-sign", notBefore: now - 300_000, notAfter: now + 86_400_000 };
+  const s = await signCredential(key, "flagship/recipe-signer-delegation/v1", te.encode(canonicalJson(body)));
+  return { ...body, sig: { cred: held.id, ed: s.ed, mldsa: s.mldsa } };
 }
 
 // ── names sealed under the directory key (§28.1.1; webapp lib/subRoots.js and accountMetadata.js) ─────────────

@@ -274,7 +274,7 @@ export async function createServerThroughSurface({ account, create, win, timeout
     };
     unsubscribe = win.onMessage((m) => {
       if (m?.type === "flagship-recovery-ready") win.post({ type: "flagship-recovery-create", account, msg });
-      else if (m?.type === "flagship-recovery-created") finish(null, { authPin: m.authPin, serverCreate: m.serverCreate, rckRegister: m.rckRegister, authCode: m.authCode, version: m.version, stateHash: m.stateHash });
+      else if (m?.type === "flagship-recovery-created") finish(null, { authPin: m.authPin, delegation: m.delegation, credential: m.credential, blob: m.blob, serverCreate: m.serverCreate, rckRegister: m.rckRegister, authCode: m.authCode, version: m.version, stateHash: m.stateHash });
       else if (m?.type === "flagship-recovery-status" && m.ok === false) finish(new RecoverySurfaceError(typeof m.code === "string" ? m.code : "refused"));
     });
   });

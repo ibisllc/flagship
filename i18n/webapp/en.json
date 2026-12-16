@@ -18648,5 +18648,9 @@
   "Choose another": {
     "en": "Choose another",
     "ctx": "webapp/lib/localPassphrase.js"
+  },
+  "Your setup file couldn’t be signed yet. Try again later.": {
+    "en": "Your setup file couldn’t be signed yet. Try again later.",
+    "ctx": "webapp/lib/browserCreate.js:73"
   }
 }

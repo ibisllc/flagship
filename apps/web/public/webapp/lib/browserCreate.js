@@ -5,14 +5,14 @@
 // page makes the keys that are public or one-time (the box's delegated key, its routing key, the recipe's enrolment
 // secret and the slot key derived from it), sends the two commands to `.com`, and writes the recipe.
 //
-// OPEN (owner/reviewer): an account made on the recovery surface has no account key (IRK), so the recipe's AuthCode
-// carries the account's no-key marker as `userPubKey` and 64 zero bytes as both signatures. Studio verifies the blob
-// signature under `userPubKey`; until a rule says how an IRK-less recipe is authenticated (docs/runbooks/0.5-RESUME.md
-// §10 "Q01 server creation by command"), Studio refuses it.
+// An account made on the recovery surface has no account key (IRK), so the recipe carries zero signatures. Studio
+// verifies it through its chain instead (pq-suites.md §31.9): `.com`'s attestation from the issue reply, and the
+// delegation and pin the surface signed.
 
 import { ed25519, hkdf, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
 import { mldsaPublicKey } from "./mldsaWasm.js";
 import { controlApex } from "./apex.js";
+import { tr } from "./i18n.js";
 import { createServerWithRecoverySurface } from "./recoverySurface.js";
 import { BOX_RELEASE_COMMIT } from "./boxRelease.js";
 import { hex } from "./voiciCore.js";
@@ -42,7 +42,7 @@ const serial = () => `01${hex(rand(10)).toUpperCase()}`.slice(0, 26);
 
 async function postJson(fetchImpl, url, body) {
   const r = await fetchImpl(url, { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (r.ok) return;
+  if (r.ok) return r.json().catch(() => ({}));
   const j = await r.json().catch(() => ({}));
   throw Object.assign(new Error(typeof j.code === "string" ? j.code : `http-${r.status}`), { code: typeof j.code === "string" ? j.code : `http-${r.status}`, status: r.status, body: j });
 }
@@ -62,24 +62,17 @@ export async function mintBrowserRecipe({ session, inputs, createWithSurface = c
   const rckPub = hex(ed25519.getPublicKey(rand(32)));
   const created = await createWithSurface({
     account,
-    create: { name: inputs.serverName, serial: serial(), delegatedPubKey, issuedAt, expiresAt, unlockMode, joinKey: await joinKeyPublic(enrolmentSecret), rckPub },
+    create: {
+      name: inputs.serverName, serial: serial(), delegatedPubKey, issuedAt, expiresAt, unlockMode, joinKey: await joinKeyPublic(enrolmentSecret), rckPub,
+      installerGitRef: commit, ...(inputs.diskEncryption === "none" ? { diskEncryption: "none" } : {}),
+    },
   });
   const code = created.authCode;
-  await postJson(fetchImpl, `${apex}/api/auth-code/issue`, { code: { ...code }, command: created.serverCreate });
+  const issued = await postJson(fetchImpl, `${apex}/api/auth-code/issue`, { code: { ...code }, command: created.serverCreate });
+  // Without `.com`'s attestation Studio would refuse the recipe, so say so now rather than write it.
+  if (!issued?.recipeAccount) throw Object.assign(new Error("recipe-unattested"), { code: "recipe-unattested", userMessage: tr("Your setup file couldn’t be signed yet. Try again later.") });
   await postJson(fetchImpl, `${apex}/api/routing/register-rck`, { command: created.rckRegister, subdomain: code.serverDomain });
-  const blob = {
-    version: 2,
-    serverDomain: code.serverDomain,
-    username: code.username,
-    serverName: code.serverName,
-    phoneDelegatedPubKey: code.delegatedPubKey,
-    registrationUrl: `${apex}/api/server/register`,
-    authCode: { ...code },
-    authCodeUserSignature: ZERO_SIGNATURE_HEX,
-    installerGitRef: commit,
-    rckPubKey: rckPub,
-  };
-  if (unlockMode === "approve") blob.bootUnlockMode = "approve";
-  if (inputs.diskEncryption === "none") blob.diskEncryption = "none";
-  return { blob, blobSignature: ZERO_SIGNATURE_HEX, enrollmentKeyHex: hex(enrolmentSecret), authPin: created.authPin };
+  const recipeTrust = { ...issued.recipeAccount, delegation: created.delegation, credential: created.credential };
+  // The surface built the blob: it is what the pin signed.
+  return { blob: created.blob, blobSignature: ZERO_SIGNATURE_HEX, enrollmentKeyHex: hex(enrolmentSecret), authPin: created.authPin, recipeTrust };
 }

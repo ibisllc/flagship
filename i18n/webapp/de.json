@@ -4588,5 +4588,6 @@
   "This passphrase is easy to guess": "Diese Passphrase ist leicht zu erraten",
   "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "Wer eine Kopie der Daten dieses Browsers erhält, könnte sie schnell ausprobieren. Ein paar zufällige Wörter sind viel sicherer. Diese Prüfung lief nur auf diesem Gerät.",
   "Use it anyway": "Trotzdem verwenden",
-  "Choose another": "Andere wählen"
+  "Choose another": "Andere wählen",
+  "Your setup file couldn’t be signed yet. Try again later.": "Deine Einrichtungsdatei konnte noch nicht signiert werden. Versuch es später erneut."
 }

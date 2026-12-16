@@ -23,14 +23,14 @@ describe("browser server creation, the webapp's side", () => {
     const calls: Array<{ url: string; body: any }> = [];
     const fetchImpl = async (url: string, init: { body: string }) => {
       calls.push({ url, body: JSON.parse(init.body) });
-      return new Response("{}", { status: 200 });
+      return new Response(JSON.stringify(url.endsWith("/issue") ? { recipeAccount: { v: 1, account: {} } } : {}), { status: 200 });
     };
     let asked: any;
     const code = { version: 1, serial: "01ABCDEF0123456789", username: "quiet-harbour", serverName: "home", serverDomain: "home.quiet-harbour.flagship.services", delegatedPubKey: "11".repeat(32), userPubKey: "ab".repeat(32), issuedAt: 1, expiresAt: 2 };
     const recipe = await mintBrowserRecipe({
       session: { username: "quiet-harbour", credential: {} },
       inputs: { serverName: "home", bootUnlockMode: "approve", recipeTtlMs: 3_600_000 },
-      createWithSurface: async (a: any) => ((asked = a), { authPin: { v: 1 }, serverCreate: { op: "com.server-create" }, rckRegister: { op: "com.rck-register" }, authCode: code }),
+      createWithSurface: async (a: any) => ((asked = a), { authPin: { v: 1 }, delegation: { v: 1 }, credential: { v: 1 }, blob: { authCode: code, serverDomain: code.serverDomain }, serverCreate: { op: "com.server-create" }, rckRegister: { op: "com.rck-register" }, authCode: code }),
       fetchImpl: fetchImpl as never,
       apex: "https://flagshipserver.com",
       commit: "c".repeat(40),
@@ -45,7 +45,9 @@ describe("browser server creation, the webapp's side", () => {
     // The secret the slot key came from rides the recipe, and the slot key the surface reserved derives from it.
     expect(await joinKeyPublic(Uint8Array.from(Buffer.from(recipe.enrollmentKeyHex, "hex")))).toEqual(asked.create.joinKey);
     expect(recipe.authPin).toEqual({ v: 1 });
-    expect(recipe.blob).toMatchObject({ version: 2, serverDomain: code.serverDomain, bootUnlockMode: "approve", authCodeUserSignature: ZERO_SIGNATURE_HEX, rckPubKey: asked.create.rckPub });
+    expect(asked.create.installerGitRef).toBe("c".repeat(40));
+    expect(recipe.blob).toEqual({ authCode: code, serverDomain: code.serverDomain });
+    expect(recipe.recipeTrust).toEqual({ v: 1, account: {}, delegation: { v: 1 }, credential: { v: 1 } });
     expect(recipe.blobSignature).toBe(ZERO_SIGNATURE_HEX);
   });
 

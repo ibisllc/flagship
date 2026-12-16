@@ -40,7 +40,9 @@ import {
   noAccountKeyMarker,
   rckRegisterServerRef,
   reserveJoinSlots,
+  installBlobDigest,
   signRecipeAuthPin,
+  signRecipeDelegation,
   SurfaceRefusal,
   TX_WINDOW_MS,
   buildCredentialChange,
@@ -559,7 +561,8 @@ function checkCreateRequest(msg, saved, deps) {
     typeof msg.serial === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(msg.serial) && HEXN(32).test(msg.delegatedPubKey ?? "") &&
     Number.isSafeInteger(msg.issuedAt) && Number.isSafeInteger(msg.expiresAt) && msg.expiresAt > msg.issuedAt &&
     msg.expiresAt - msg.issuedAt <= CREATE_TTL_MAX_MS && (msg.unlockMode === "approve" || msg.unlockMode === "lease") &&
-    msg.joinKey && HEXN(32).test(msg.joinKey.edPub ?? "") && /^[0-9a-f]{3904}$/.test(msg.joinKey.mldsaPub ?? "") && HEXN(32).test(msg.rckPub ?? "");
+    msg.joinKey && HEXN(32).test(msg.joinKey.edPub ?? "") && /^[0-9a-f]{3904}$/.test(msg.joinKey.mldsaPub ?? "") && HEXN(32).test(msg.rckPub ?? "") &&
+    /^[0-9a-f]{40}$/.test(msg.installerGitRef ?? "") && (msg.diskEncryption === undefined || msg.diskEncryption === "none");
   if (!ok) throw new SurfaceRefusal("bad-encoding");
   const apex = deps.servicesApex;
   if (typeof apex !== "string" || !apexRe.test(apex) || !saved.username) throw new SurfaceRefusal("bad-encoding");
@@ -569,7 +572,15 @@ function checkCreateRequest(msg, saved, deps) {
     version: 1, serial: msg.serial, username: saved.username, serverName: msg.name, serverDomain: `${msg.name}.${saved.username}.${apex}`,
     delegatedPubKey: msg.delegatedPubKey, userPubKey: noAccountKeyMarker(saved.accountId), issuedAt: msg.issuedAt, expiresAt: msg.expiresAt,
   };
-  return { code, unlockMode: msg.unlockMode, joinKey: { edPub: msg.joinKey.edPub, mldsaPub: msg.joinKey.mldsaPub }, rckPub: msg.rckPub };
+  // The recipe's install blob is built here, so the pin signs exactly what is shown and confirmed.
+  const blob = {
+    version: 2, serverDomain: code.serverDomain, username: code.username, serverName: code.serverName, phoneDelegatedPubKey: code.delegatedPubKey,
+    registrationUrl: `https://${apex.replace(/flagship\.services$/, "flagshipserver.com")}/api/server/register`,
+    authCode: { ...code }, authCodeUserSignature: "00".repeat(64), installerGitRef: msg.installerGitRef, rckPubKey: msg.rckPub,
+    ...(msg.unlockMode === "approve" ? { bootUnlockMode: "approve" } : {}),
+    ...(msg.diskEncryption === "none" ? { diskEncryption: "none" } : {}),
+  };
+  return { code, blob, unlockMode: msg.unlockMode, joinKey: { edPub: msg.joinKey.edPub, mldsaPub: msg.joinKey.mldsaPub }, rckPub: msg.rckPub };
 }
 
 /**
@@ -615,11 +626,12 @@ export async function runServerCreate({ account, request, confirm, deps, tx }) {
     const next = chainFrom(head, [change], now);
     inWindow();
     okOrThrow(await deps.api.postHops(saved.accountId, [change]));
-    const authPin = await signRecipeAuthPin({ head: next, genesisHash: states[0].stateHash, ks, serverDomain: req.code.serverDomain, serial: req.code.serial, joinKeyId: joinId, now });
+    const authPin = await signRecipeAuthPin({ head: next, genesisHash: states[0].stateHash, ks, serverDomain: req.code.serverDomain, serial: req.code.serial, joinKeyId: joinId, blobDigest: installBlobDigest(req.blob), now });
+    const delegation = await signRecipeDelegation({ head: next, umk: ks.umk, ks, now });
     const serverCreate = await surfaceCommand({ head: next, ks, now, op: "com.server-create", payload: { name: req.code.serverName, authCodeDigest: digest } });
     const rckRegister = await surfaceCommand({ head: next, ks, now, op: "com.rck-register", payload: { server: rckRegisterServerRef(req.code.serverDomain), rckPub: req.rckPub } });
     await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
-    return { authPin, serverCreate, rckRegister, authCode: req.code, version: next.body.version, stateHash: next.stateHash };
+    return { authPin, delegation, credential: ks.record, blob: req.blob, serverCreate, rckRegister, authCode: req.code, version: next.body.version, stateHash: next.stateHash };
   } finally {
     closeKeySurface(ks);
     if (prf) wipe(prf.first, prf.second);

@@ -4588,5 +4588,6 @@
   "This passphrase is easy to guess": "这个口令很容易被猜到",
   "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "任何拿到此浏览器数据副本的人都可能很快试出它。随机的几个词要安全得多。此检查仅在这台设备上进行。",
   "Use it anyway": "仍然使用",
-  "Choose another": "换一个"
+  "Choose another": "换一个",
+  "Your setup file couldn’t be signed yet. Try again later.": "暂时无法为你的设置文件签名。请稍后再试。"
 }

@@ -34,6 +34,10 @@ import { handleNameChange } from "../../../packages/control-plane/src/nameChange
 import { issueVoucher } from "../../../packages/control-plane/src/voucher.js";
 import { InMemoryVoucherStorage } from "@flagship/storage";
 import { OPS } from "../../../packages/protocol/src/commandOps.js";
+import { canonicalJson } from "../../../packages/protocol/src/webEnvelope.js";
+import { recordHash, verifyCredentialSignature } from "../../../packages/protocol/src/credential.js";
+import { installBlobDigest } from "../../../packages/protocol/src/installBlob.js";
+import { TAG_RECIPE_DELEGATION } from "../../../packages/protocol/src/recipeTrust.js";
 import { COMMAND_OP_RULES } from "../public/webapp/lib/command.js";
 import {
   forgetCredential,
@@ -809,7 +813,7 @@ async function createViaSurface(w: ReturnType<typeof com>, prev: { auth: ReturnT
         deps: { api: w.api, webauthn: prev.auth.webauthn, store: prev.store, now: () => Date.now(), servicesApex: opts.apex ?? "flagship.services" },
         tx: newTx(),
       }).then(
-        (out) => queueMicrotask(() => handler({ type: "flagship-recovery-created", authPin: out.authPin, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash })),
+        (out) => queueMicrotask(() => handler({ type: "flagship-recovery-created", authPin: out.authPin, delegation: out.delegation, credential: out.credential, blob: out.blob, serverCreate: out.serverCreate, rckRegister: out.rckRegister, authCode: out.authCode, version: out.version, stateHash: out.stateHash })),
         (e) => queueMicrotask(() => handler({ type: "flagship-recovery-status", op: "create", ok: false, code: e.code ?? "failed" })),
       );
     },
@@ -832,7 +836,7 @@ describe("a browser-only owner creates a server (Q01 P34; owner decision 2026-12
       secret,
       create: {
         name: "home", serial: "01ABCDEF0123456789", delegatedPubKey: "11".repeat(32), issuedAt: now, expiresAt: now + 3_600_000, unlockMode: "approve",
-        joinKey: await joinKeyPublic(secret), rckPub: "22".repeat(32),
+        joinKey: await joinKeyPublic(secret), rckPub: "22".repeat(32), installerGitRef: "c".repeat(40),
       },
     };
   };
@@ -852,6 +856,20 @@ describe("a browser-only owner creates a server (Q01 P34; owner decision 2026-12
     const body = JSON.parse(head.hopJson).body;
     expect(body.slots).toHaveLength(1);
     expect(body.slots[0]).toMatchObject({ domain: "home.quiet-harbour.flagship.services", unlockMode: "approve", expiresAt: create.expiresAt });
+    // What an installer checks (§31.9): the pin signs exactly the blob the surface built, and the account key signed
+    // the delegation to the credential that signed the pin.
+    const blob = out.blob as Record<string, any>;
+    const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
+    const typed = {
+      ...blob, phoneDelegatedPubKey: bytes(blob.phoneDelegatedPubKey), rckPubKey: bytes(blob.rckPubKey), authCodeUserSignature: bytes(blob.authCodeUserSignature),
+      authCode: { ...blob.authCode, delegatedPubKey: bytes(blob.authCode.delegatedPubKey), userPubKey: bytes(blob.authCode.userPubKey) },
+    };
+    const pin = out.authPin as Record<string, any>;
+    expect(pin.blobDigest).toBe(installBlobDigest(typed as never));
+    const { sig, ...delegation } = out.delegation as Record<string, any>;
+    expect(verifyCredentialSignature(body.umkProofKey, TAG_RECIPE_DELEGATION, new TextEncoder().encode(canonicalJson(delegation)), sig)).toBe("ok");
+    expect(delegation.credId).toBe(pin.sig.cred);
+    expect(recordHash(out.credential as never)).toBe(delegation.recordHash);
     expect(out.authPin).toMatchObject({ v: 1, accountId: prev.out.accountId, headVersion: out.version, headHash: out.stateHash, serial: create.serial, joinKeyId: body.slots[0].enrolKey.id });
     // The account has no account key: the code carries its no-key marker, and the pin verifies on the head it names.
     expect(out.authCode.userPubKey).toBe(Buffer.from(createHash("sha256").update(`flagship/no-account-key/v1|${prev.out.accountId}`).digest()).toString("hex"));

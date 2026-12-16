@@ -3522,8 +3522,9 @@ built into it (`recipeTrust.ts`). No account history travels. Phone and browser 
 There is no classical fallback at any link. Recipe fields: `recipeTrust = { v: 1, mandates, lease, leasePq, account,
 delegation, credential }` beside `authPin`.
 
-The delegation is made once, while the account key is open (account creation, credential enrolment), and kept with the
-credential: a browser surface does not hold the account key when it creates a server.
+The delegation is made with each recipe, valid for that day: a phone holds the account key, and the recovery surface
+opens it under the same passkey confirmation that signs the pin. The surface also builds the install blob, so the pin
+signs exactly what was confirmed.
 
 **Another legitimate account.** Anyone with an account can make a recipe that verifies. The chain proves which
 account, not that it is the reader's. So the installer must learn the account outside the recipe: a paired Studio
@@ -3546,10 +3547,10 @@ mandate log is Ed25519 only. What holds against that is the pinned ML-DSA-65 key
 every link below. That ML-DSA key is a software key, encrypted at rest to the YubiKeys (`pq-release-key.md`): its
 custody is weaker than the Ed25519 root's.
 
-**Status.** The verifier and its tests exist in TypeScript. Not yet done: `.com` issuing the attestation; the
-delegation at enrolment; phones, the browser surface and demo provisioning emitting `recipeTrust` and `blobDigest`;
-the engine, Studios and `loadBlob.ts` requiring it (they stay fail-closed for credential recipes meanwhile); Swift,
-Kotlin and C# verification and shared vectors. Production also needs the CA-key statement (`ca-pq/ca-keys`, owner
+**Status.** Built: the verifier, `.com`'s attestation, the browser surface as producer, and `loadBlob.ts` requiring
+the chain for a recipe with no account-key signature (`--account <username>` confirms it). Not yet done: phones and
+demo provisioning emitting `recipeTrust`; requiring the chain for phone recipes (after the phones do); the desktop
+Studios and the engine; Swift, Kotlin and C# vectors. Production also needs the CA-key statement (`ca-pq/ca-keys`, owner
 ceremony).
 
 ## 32. Recovery authority (D4)
