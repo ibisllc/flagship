@@ -64,7 +64,8 @@ const need = (ok: boolean, field: string): void => {
 const needInts = (o: object, keys: string[]): void => {
   for (const k of keys) {
     const v = (o as Record<string, unknown>)[k];
-    need(Number.isSafeInteger(v) && (v as number) >= 1, k);
+    // oarVersion 0 is the genesis record.
+    need(Number.isSafeInteger(v) && (v as number) >= (k === "oarVersion" ? 0 : 1), k);
   }
 };
 

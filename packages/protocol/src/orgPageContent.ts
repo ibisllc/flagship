@@ -33,8 +33,9 @@ export const orgPageContentSha256 = (content: Bytes): string => hex(sha256(conte
 export function canonicalOrgPageContent(c: OrgPageContent): Bytes {
   if (!/^[0-9a-f]{32}$/.test(c.orgId)) throw new OrgAuthorityError("malformed", "orgId");
   if (!/^[0-9a-f]{64}$/.test(c.contentSha256)) throw new OrgAuthorityError("malformed", "contentSha256");
+  // oarVersion 0 is the genesis record.
   for (const k of ["version", "oarVersion", "issuedAt"] as const) {
-    if (!Number.isSafeInteger(c[k]) || c[k] < 1) throw new OrgAuthorityError("malformed", k);
+    if (!Number.isSafeInteger(c[k]) || c[k] < (k === "oarVersion" ? 0 : 1)) throw new OrgAuthorityError("malformed", k);
   }
   return new TextEncoder().encode([TAG_ORG_PAGE_CONTENT, c.orgId, c.version, c.contentSha256, c.oarVersion, c.issuedAt].join("|"));
 }

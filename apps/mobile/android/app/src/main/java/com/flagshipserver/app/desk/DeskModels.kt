@@ -1,5 +1,7 @@
 package com.flagshipserver.app.desk
 
+import com.flagshipserver.app.core.voici.VoiciCallHours
+
 /** Helpdesk UI models (docs/voici-helpdesk.md). No implementation of [DeskRepository] ships yet. */
 
 data class DeskOrg(val name: String, val address: String)
@@ -57,6 +59,8 @@ data class Slide(
     val body: String = "",
     val bullets: List<String> = emptyList(),
     val fields: List<FormField> = emptyList(),
+    /** A picture as a data URL. The editor keeps it; it cannot pick one yet. */
+    val image: String? = null,
 )
 
 data class ScriptStep(val id: String, val say: String, val slideId: String?)
@@ -69,9 +73,36 @@ data class DeskContent(
     val version: Int,
     val businessName: String = "",
     val about: String = "",
+    /** When callers may join the line; null = at any time. */
+    val hours: VoiciCallHours? = null,
+    val maxQueue: Int = 20,
+    val maxWaitMin: Int = 60,
+    val smsDailyMax: Int = 100,
 )
 
-interface DeskRepository {
+/** What this phone may publish, as of the last [DeskPageStore.content]. */
+data class PageAccess(
+    /** Org admins sign the name, hours and limits; a page editor only the content. */
+    val settings: Boolean = true,
+    /** The published content's signer is gone: it has to be read through and signed again. */
+    val needsReview: Boolean = false,
+    /** Nothing is published yet. */
+    val unpublished: Boolean = false,
+)
+
+/** Why a page could not be read or published. */
+enum class PageFailure { NOT_ALLOWED, NEEDS_ADMIN, CHANGED, LOCKED, UNVERIFIED, TOO_BIG, OFFLINE }
+
+class DeskPageException(val failure: PageFailure) : Exception(failure.name)
+
+/** Reading and publishing the company page. */
+interface DeskPageStore {
+    suspend fun content(): DeskContent
+    suspend fun publish(content: DeskContent)
+    fun access(): PageAccess = PageAccess()
+}
+
+interface DeskRepository : DeskPageStore {
     suspend fun org(): DeskOrg
     suspend fun myShifts(): List<Shift>
     suspend fun queue(): QueueState
@@ -79,8 +110,6 @@ interface DeskRepository {
     suspend fun calls(): List<CallRecord>
     suspend fun team(): List<Colleague>
     suspend fun timesheet(dayStart: Long): List<Shift>
-    suspend fun content(): DeskContent
-    suspend fun publish(content: DeskContent)
     fun showSlide(callId: String, slideId: String)
     fun suggest(callId: String, fieldId: String, value: String)
     suspend fun saveNotes(callId: String, notes: String)

@@ -317,6 +317,21 @@ New: the slide, field, step and rule editors, and the renderer (also the preview
   (photo, name, bio, links, posts, theme, comments or slideshow, deck, script, rules) is its own signed record with
   its own version number, so editing it never needs the admin's page key and cannot swap the keys callers talk to.
 
+### As built: publishing from Android (2026-12-17)
+
+Social tab, "Company page" (any phone holding an org seat with an admin key). The editor checks what `.com` serves
+against the org's chain from the pinned genesis hash before it shows it, signs what changed (the index with an org
+admin, the content with an admin or the page editor) and refuses to publish over a version it did not load.
+Settings it does not know are kept. The first publish makes the inbox key on that phone and keeps the secret there,
+wrapped; **sealing it to the desk phones is not wired**, so desks cannot open notes of a page published this way yet.
+No pictures or logo yet. Server handlers accept the phone's requests (`orgPageAndroid.test.ts`).
+
+**The caller's browser still trusts `.com` for signatures.** It knows only `voi.ci/<company>`, so the server that
+names the company's org would also serve the chain it is checked against, and it serves the checking code. A check
+means something only with (a) the org's genesis hash bound to the name by something `.com` cannot make alone (in the
+link the company prints, `voi.ci/acme#g=<hash>`, or an offline-CA-signed name binding or public log), and (b) the
+caller page served apart from whoever serves the records. Neither exists.
+
 ### Companies build their own pages (owner, 2026-12-16)
 
 Self-service is the normal case: most companies get no sales engineer. Publishing is direct, with no approval step.
