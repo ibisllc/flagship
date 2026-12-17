@@ -36,6 +36,15 @@ class RescueVectorsTest {
     private fun exchange(c: JsonObject) = Rescue.Exchange(c.s("serverDomain"), c.s("clientNonce"), c.s("boxNonce"), c.s("certSha256"), c["issuedAt"]!!.jsonPrimitive.long)
 
     @Test
+    fun theHistoryRequestSignsTheSameBytesAsEveryPort() {
+        val h = load("vectors.json")["history"]!!.jsonObject
+        val payload = Rescue.historyBytes(h.s("helloDigest"), h["after"]!!.jsonPrimitive.long.toInt())
+        assertEquals(h.s("canonical"), String(payload, Charsets.UTF_8))
+        val sig = com.flagshipserver.app.core.pq.PqHybrid.hybridSign(hex(h.s("edSeedHex")) + hex(h.s("mldsaSeedHex")), Rescue.TAG_RESCUE_HISTORY, payload, deterministic = true)
+        assertEquals(h.s("signature"), HexUtil.encode(sig))
+    }
+
+    @Test
     fun helloAndDiscovery() {
         val v = load("vectors.json")
         for (el in v["cases"]!!.jsonArray) {

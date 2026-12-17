@@ -4,6 +4,7 @@ import com.flagshipserver.app.R
 import com.flagshipserver.app.core.pq.AuthState
 import com.flagshipserver.app.core.pq.AuthStateClient
 import com.flagshipserver.app.core.pq.CommandV1
+import com.flagshipserver.app.core.pq.Credential
 import com.flagshipserver.app.core.pq.CredentialActionState
 import com.flagshipserver.app.core.pq.CredentialChainRecord
 import com.flagshipserver.app.core.pq.CredentialSession
@@ -12,10 +13,12 @@ import com.flagshipserver.app.core.pq.CredentialSigner
 import com.flagshipserver.app.core.pq.StrictJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -141,6 +144,12 @@ interface BoxCommanding {
     /** The head's entry for [domain], fetching a newer head once when it is missing (a box that just joined). */
     suspend fun lookUp(domain: String, reason: String): AccountServerEntry? = servers().firstOrNull { it.domain == domain.lowercase() }
 
+    /**
+     * Brings this phone's account copy up to the box's before an offline order (`.com` may be gone): [fetch] asks the
+     * box for the entries after `after`, signed for [helloDigest]; they are kept only if they verify on this phone.
+     */
+    suspend fun catchUp(helloDigest: String, reason: String, fetch: suspend (after: Int, sig: JsonObject) -> JsonObject?) {}
+
     /** Signs [request] and delivers it. Throws [BoxCommandRefusal] for an answer that says no. */
     suspend fun send(request: BoxCommandRequest): BoxCommandAnswer
 
@@ -217,6 +226,7 @@ class BoxCommander(
 
     companion object {
         const val INTENT_KEEP_MS = 600_000L
+        private const val HISTORY_PAGES = 64
 
         internal fun serverId(s: CredentialSession, domain: String?): String? {
             if (domain == null) return "*"
@@ -256,6 +266,27 @@ class BoxCommander(
         } catch (_: Exception) {
         }
         return AccountServerEntry.list(s).firstOrNull { it.domain == domain.lowercase() }
+    }
+
+    override suspend fun catchUp(helloDigest: String, reason: String, fetch: suspend (after: Int, sig: JsonObject) -> JsonObject?) {
+        val s = runCatching { session() }.getOrNull() ?: return
+        val key = signer(reason)
+        for (page in 0 until HISTORY_PAGES) {
+            val after = s.chain.hops.size
+            val got = try {
+                val sig = Credential.sign(key, Rescue.TAG_RESCUE_HISTORY, Rescue.historyBytes(helloDigest, after))
+                val o = fetch(after, sig.json() as JsonObject) ?: return
+                val entries = o["entries"] as? JsonArray
+                if (entries.isNullOrEmpty() || !s.follow(entries, now())) return
+                o
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return
+            }
+            persist(s.chain)
+            if ((got["more"] as? JsonPrimitive)?.booleanOrNull != true) return
+        }
     }
 
     /** The session ready to sign [request], and its serverId: refreshed once when the head lacks the server or the op needs a fresher receipt. */

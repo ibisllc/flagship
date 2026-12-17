@@ -476,7 +476,18 @@ public final class CreateServerViewModel {
     /// The two commands that create a server, signed by this phone's own credential (nil on a phone with none).
     public typealias ServerCommandsSigner = (_ code: AuthCode, _ subdomain: String, _ rckPubHex: String, _ reason: String) async throws -> (create: JSONValue, rck: JSONValue)?
     var serverCommandsFor: ServerCommandsSigner = { code, subdomain, rckPubHex, reason in
-        guard let session = try PhoneCredentialStore.shared.session() else { return nil }
+        guard let session = try PhoneCredentialStore.shared.session() else {
+            #if DEBUG
+            if MockOrderSigners.shared.isEnforcing {
+                MockOrderSigners.shared.recordCommand(op: "com.server-create")
+                MockOrderSigners.shared.recordCommand(op: "com.rck-register")
+                let create: JSONValue = ["op": "com.server-create", "payload": .object(ServerCreateCommands.serverCreatePayload(code))]
+                let rck: JSONValue = ["op": "com.rck-register", "payload": .object(ServerCreateCommands.rckRegisterPayload(subdomain: subdomain, rckPubHex: rckPubHex))]
+                return (create, rck)
+            }
+            #endif
+            return nil
+        }
         let signer: () async throws -> CredentialSigner = { try await PhoneCredentialStore.shared.signer(reason: reason) }
         let now: () -> Int64 = { QrPipeV3.nowMs() }
         let create = try await session.signCommand(op: "com.server-create", payload: ServerCreateCommands.serverCreatePayload(code), now: now, signer: signer)

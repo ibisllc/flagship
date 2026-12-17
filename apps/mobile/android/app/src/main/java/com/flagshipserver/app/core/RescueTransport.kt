@@ -123,6 +123,8 @@ interface RescueConnection {
     suspend fun hello(clientNonce: String): RescueHelloReply
     /** After a good hello: only connections that present this certificate are accepted. */
     fun pin(certSha256: String)
+    /** `POST /api/rescue/history`: the box's account entries above [after]; null when it serves none. */
+    suspend fun history(exchange: Rescue.Exchange, after: Int, sig: JsonObject): JsonObject? = null
     /** [command]: the signed `server.rescue` answering [exchange]. */
     suspend fun openSession(command: JsonObject, exchange: Rescue.Exchange): Long
     suspend fun server(): RescueServerSnapshot
@@ -236,14 +238,31 @@ class LiveRescueConnection(private val endpoint: RescueEndpoint, serverDomain: S
         return RescueHelloReply(hello, sig, pq?.get("suite")?.jsonPrimitive?.contentOrNull, pq?.get("signature")?.jsonPrimitive?.contentOrNull, seen.first, seen.second)
     }
 
+    private fun exchangeJson(exchange: Rescue.Exchange) = buildJsonObject {
+        put("clientNonce", exchange.clientNonce)
+        put("boxNonce", exchange.boxNonce)
+        put("issuedAt", exchange.issuedAt)
+    }
+
+    override suspend fun history(exchange: Rescue.Exchange, after: Int, sig: JsonObject): JsonObject? {
+        val body = buildJsonObject {
+            put("exchange", exchangeJson(exchange))
+            put("after", after)
+            put("sig", sig)
+        }
+        // A box that refuses or has no history leaves this phone's copy as it is; the session answer then says why.
+        val bytes = try {
+            call("/api/rescue/history", "POST", body)
+        } catch (_: RescueTransportException.Box) {
+            return null
+        }
+        return runCatching { json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject }.getOrNull()
+    }
+
     override suspend fun openSession(command: JsonObject, exchange: Rescue.Exchange): Long {
         val body = buildJsonObject {
             put("command", command)
-            put("exchange", buildJsonObject {
-                put("clientNonce", exchange.clientNonce)
-                put("boxNonce", exchange.boxNonce)
-                put("issuedAt", exchange.issuedAt)
-            })
+            put("exchange", exchangeJson(exchange))
         }
         val o = runCatching { json.parseToJsonElement(String(call("/api/rescue/session", "POST", body), Charsets.UTF_8)).jsonObject }.getOrNull()
             ?: throw RescueTransportException.Malformed()

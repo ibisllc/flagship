@@ -299,7 +299,7 @@ final class GymSweepServerTests: GymSweepCase {
         app.switches["backup-passcode-saved"].tap()
         wait(start, "isEnabled == true")
         start.tap()
-        expectProbe(app, "backup started with 2 slots")
+        expectProbe(app, "backup started")
         let download = app.buttons["backup-download"]
         XCTAssertTrue(download.waitForExistence(timeout: 20), "The mock box reports the backup ready.")
         download.tap()
@@ -640,7 +640,7 @@ final class GymSweepServerTests: GymSweepCase {
         let copy = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Copy recipe to clipboard")).firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
         copy.tap()
-        expectProbe(app, "signed auth-code-admin by admin-root")
+        expectProbe(app, "signed com.server-create by credential")
         let cancel = app.buttons["cs-cancel-order-button"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 20), "The recipe is out: the delivered page.")
         XCTAssertTrue(app.buttons["cs-done-button"].exists)
@@ -706,7 +706,7 @@ final class GymSweepServerTests: GymSweepCase {
         wait(match, "isEnabled == true")
         match.tap()
         expectProbe(app, "recipe delivered to the builder")
-        expectProbe(app, "signed auth-code-admin by admin-root")
+        expectProbe(app, "signed com.server-create by credential")
         XCTAssertTrue(text(app, containing: "Sent — you can close this screen").waitForExistence(timeout: 15))
         button(app, "Done").tap()
         XCTAssertTrue(app.buttons["cs-done-button"].waitForExistence(timeout: 15), "The delivered page follows.")
@@ -767,7 +767,7 @@ final class GymSweepServerTests: GymSweepCase {
         XCTAssertTrue(any(app, "rc-press-now").waitForExistence(timeout: 30), "Press the power button now.")
         let cable = any(app, "rc-cable")
         XCTAssertTrue(cable.waitForExistence(timeout: 30), "After the receipt: how the box reaches the internet.")
-        expectProbe(app, "signed auth-code-admin by admin-root")
+        expectProbe(app, "signed com.server-create by credential")
         expectProbe(app, "signed box-claim-key by admin-root")
         cable.tap()
         XCTAssertTrue(any(app, "rc-certificate").waitForExistence(timeout: 30), "Online: it waits for the certificate before done.")

@@ -47,6 +47,8 @@ class OfflineControlEnvironment(
     val book: RescueServerBook,
     val downloadDir: () -> File,
     val now: () -> Long = System::currentTimeMillis,
+    /** Catches this phone's account copy up from the box before it signs ([BoxCommanding.catchUp]). */
+    val catchUp: suspend (helloDigest: String, reason: String, fetch: suspend (Int, JsonObject) -> JsonObject?) -> Unit = { _, _, _ -> },
 )
 
 /** A command payload with a fresh opId: each press is its own operation. */
@@ -193,10 +195,9 @@ class OfflineControlViewModel(
         // From here on, only a connection that presents this very certificate is accepted.
         conn.pin(reply.seenCertSha256)
         val exchange = reply.hello.copy(issuedAt = env.now())
-        val command = env.command(
-            "server.rescue", domain,
-            commandPayload("helloDigest" to exchange.helloDigest()), FSStrings.get(R.string.offline_reason_connect, domain),
-        )
+        val reason = FSStrings.get(R.string.offline_reason_connect, domain)
+        env.catchUp(exchange.helloDigest(), reason) { after, sig -> conn.history(exchange, after, sig) }
+        val command = env.command("server.rescue", domain, commandPayload("helloDigest" to exchange.helloDigest()), reason)
         conn.openSession(command, exchange)
         helloDigest = exchange.helloDigest()
         val s = conn.server()
@@ -407,6 +408,7 @@ fun offlineControlEnvironment(
     val app = context.applicationContext
     com.flagshipserver.app.core.Variant.rescueEnvironment(app, user)?.let { return it }
     return OfflineControlEnvironment(
+        catchUp = commander::catchUp,
         servers = {
             val pins = com.flagshipserver.app.core.ServerKeyPins.shared
             val book = RescueServerBook.shared

@@ -4,6 +4,7 @@
 
 package com.flagshipserver.app.viewmodels
 
+import kotlinx.serialization.json.JsonPrimitive
 import com.flagshipserver.app.core.GymRescue
 import com.flagshipserver.app.core.Rescue
 import com.flagshipserver.app.core.RescueEndpoint
@@ -48,6 +49,30 @@ class OfflineControlViewModelTest {
         assertEquals(2, h.vm.snapshot.value?.apps?.size)
         assertNull(h.vm.certificateNote)
         assertNotNull("where it answered is remembered", h.book.entry(domain))
+    }
+
+    @Test fun theAccountCopyCatchesUpBeforeTheSessionIsSigned() = runTest {
+        val dir = File(System.getProperty("java.io.tmpdir"), "rescue-${System.nanoTime()}")
+        val (env, _) = GymRescue.environment(domain, "found", dir, book = RescueServerBook(InMemoryRescueBookStore()), pinned = true, found = true)
+        val order = mutableListOf<String>()
+        var caughtUpFor: String? = null
+        val vm = OfflineControlViewModel(
+            OfflineControlEnvironment(
+                servers = env.servers, pinnedMldsa = env.pinnedMldsa, strict = env.strict,
+                command = { op, d, payload, reason ->
+                    order += op
+                    assertEquals(caughtUpFor, (payload["helloDigest"] as JsonPrimitive).content)
+                    env.command(op, d, payload, reason)
+                },
+                connector = env.connector, discovery = env.discovery, book = env.book, downloadDir = env.downloadDir, now = env.now,
+                catchUp = { digest, _, _ -> order += "catch-up"; caughtUpFor = digest },
+            ),
+            pollMs = 1,
+        )
+        vm.start()
+        vm.connect(domain)
+        assertEquals(OfflineControlViewModel.Phase.Connected, vm.phase.value)
+        assertEquals(listOf("catch-up", "server.rescue"), order)
     }
 
     @Test fun anotherKeyIsNotYourServer() = runTest {

@@ -190,6 +190,21 @@ class CredentialSession(chain: CredentialChainRecord, now: Long, receiptKeys: Li
         return chain
     }
 
+    /**
+     * Entries the box holds beyond this phone's chain (`/api/rescue/history`), verified hop by hop on top of it. False,
+     * and nothing kept, when they would move the head back or remove this credential.
+     */
+    fun follow(entries: List<JsonElement>, now: Long): Boolean {
+        val next = verify(chain.entries + entries, now, emptyList())
+        if ((long(next.body["version"]) ?: 0L) < version) return false
+        val entry = AuthState.credentialIn(next.body, credId, now)
+        if (entry == null || str(entry["recordHash"]) != credentialRecord.recordHashHex) return false
+        chain = chain.copy(hops = chain.hops + entries.map { AuthState.canonicalJson(it) })
+        state = next
+        permissions = perms(entry)
+        return true
+    }
+
     /** After this device published [hops] itself (an approval): the verified head and the answer's receipt (or the interim). */
     internal fun adopt(hops: List<JsonElement>, head: AuthStateClient.Head?, receipt: JsonElement?, now: Long, keys: List<HeadReceipt.ReceiptKey>) {
         val next = verify(chain.entries + hops, now, keys)
