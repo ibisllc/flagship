@@ -2,8 +2,10 @@
 // blocked and becomes an access request (screens events + access-requests),
 // the owner approves it with an admin-root-signed list, and the call goes
 // through; denying it again closes it. Uses the runtimes group's python app.
+import { signOwnerCommand } from "../lib/accountHistory.js";
+import { forged } from "../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
-import { accessListSha256, normalizeAccessList, signAppAccessGrant, withRule, type AppAccessGrant } from "@flagship/protocol";
+import { accessListSha256, parseAccessList, normalizeAccessList, withRule } from "@flagship/protocol";
 import { pair } from "../lib/fleet.js";
 import { assert, http, postJson, short, sleep } from "../lib/harness.js";
 import { PY_APP } from "./runtimes.js";
@@ -66,17 +68,20 @@ export const accessLists: Group = {
 
     const access = await http(`https://${b.fqdn}/api/screens/services/${encodeURIComponent(serviceId)}/access`, { headers: s });
     const current = normalizeAccessList(String(access.json?.list ?? access.json?.access?.list ?? ""));
-    const send = (list: string, signer = A.keys.adminRoot) => {
-      const grant: AppAccessGrant = { serverDomain: b.fqdn, serviceId, listSha256: accessListSha256(list), issuedAt: Date.now() };
-      return postJson(`https://${b.fqdn}/api/screens/services/${encodeURIComponent(serviceId)}/access`, { list, grant, signature: bytesToHex(signAppAccessGrant(grant, signer)) }, s);
+    const hex = (l: string) => Buffer.from(l, "utf8").toString("hex");
+    const command = (list: string) => {
+      const rules = parseAccessList(list).rules;
+      const names = (a: "allow" | "deny") => [...new Set(rules.filter((r) => r.action === a).map((r) => r.target))].sort();
+      return signOwnerCommand(A, b, "app.access-list", { ref: serviceId, allow: names("allow"), deny: names("deny"), listDigest: accessListSha256(list) });
     };
+    const send = async (list: string) => postJson(`https://${b.fqdn}/api/commands`, { command: await command(list), attachment: hex(list) }, s);
     const allowList = withRule(current, "allow", HOST);
-    await rec.check("an access list signed by the owner IRK is refused", async () => {
-      const r = await send(allowList, A.keys.irk);
-      assert(r.status === 403, `expected 403, got ${r.status}: ${short(r.text)}`);
-      return "403";
+    await rec.check("an access-list command with a broken signature is refused", async () => {
+      const r = await postJson(`https://${b.fqdn}/api/commands`, { command: forged(await command(allowList)), attachment: hex(allowList) });
+      assert(r.status === 401 || r.status === 403, `expected 401/403, got ${r.status}: ${short(r.text)}`);
+      return `${r.status}`;
     });
-    await rec.check(`approve ${HOST} (admin-root signed list) → the call goes through`, async () => {
+    await rec.check(`approve ${HOST} (app.access-list) → the call goes through`, async () => {
       const r = await send(allowList);
       assert(r.status === 200, `approve ${r.status}: ${short(r.text)}`);
       for (let i = 0; i < 12; i++) {

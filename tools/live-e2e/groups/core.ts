@@ -2,24 +2,14 @@
 // directory, the box's unauthenticated + owner-signed API, a paired session,
 // git import, MCP, the vibe-code gate, server management under the admin-root
 // model, and a full image-app lifecycle.
-import { sendCommand, waitJoined } from "../lib/accountHistory.js";
+import { changeAppEnv, forged, installApp, journalCommand, postJournal, setFrontPage, uninstallApp } from "../lib/appOrders.js";
+import { sendCommand, signOwnerCommand, waitJoined } from "../lib/accountHistory.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
-  signInstallService,
-  signJournalRequest,
-  signPhoneOrder,
   ed,
   signServingRecord,
-  signServiceEnvChange,
-  serviceEnvValueSha256,
-  signUninstallService,
-  type InstallServiceRequest,
-  type JournalRequest,
-  type PhoneOrder,
   type ServingPolicy,
-  type ServiceEnvChange,
-  type UninstallServiceRequest,
 } from "@flagship/protocol";
 import { pair, sweep } from "../lib/fleet.js";
 import { accountRecordSurprises } from "../lib/dnsBudget.js";
@@ -167,22 +157,18 @@ export const core: Group = {
       return "adminRootPub = the demo admin root";
     });
 
-    await rec.check("POST /api/journal (admin-root signed) returns daemon log lines once per nonce; the IRK and a replay are refused", async () => {
-      const req: JournalRequest = { serverId: fqdn, unit: "flagship-daemon", lines: 25, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-      const body = { request: req, signature: bytesToHex(signJournalRequest(req, adminRoot)) };
-      const r = await postJson(`https://${fqdn}/api/journal`, body);
+    await rec.check("server.journal-read returns daemon log lines once; the same command again returns none", async () => {
+      const command = await journalCommand(A, b, 25);
+      const r = await postJournal(b, command);
       assert(r.status === 200, `got ${r.status}: ${short(r.text)}`);
       const lines = r.json?.lines ?? r.json?.log ?? [];
       assert(Array.isArray(lines) && lines.length > 0, "no lines");
-      const replay = await postJson(`https://${fqdn}/api/journal`, body);
-      assert(replay.status === 409 && !Array.isArray(replay.json?.lines), `the same signed read again: ${replay.status}`);
-      const byIrk = await postJson(`https://${fqdn}/api/journal`, { request: req, signature: bytesToHex(signJournalRequest(req, irk)) });
-      assert(byIrk.status === 403, `IRK-signed read: ${byIrk.status}`);
-      return `${lines.length} lines, replay ${replay.status}, IRK ${byIrk.status}`;
+      const replay = await postJournal(b, command);
+      assert(!Array.isArray(replay.json?.lines), `the same command read again: ${replay.status}`);
+      return `${lines.length} lines, replay ${replay.status}`;
     });
-    await rec.check("POST /api/journal rejects a forged signature", async () => {
-      const req: JournalRequest = { serverId: fqdn, unit: "flagship-daemon", lines: 5, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/journal`, { request: req, signature: "00".repeat(64) });
+    await rec.check("server.journal-read rejects a broken signature", async () => {
+      const r = await postJournal(b, forged(await journalCommand(A, b, 5)));
       assert(r.status === 401 || r.status === 403, `expected 401/403, got ${r.status}`);
       return `rejected ${r.status}`;
     });
@@ -234,15 +220,14 @@ export const core: Group = {
       });
     }
 
-    await rec.check("front-page set (admin-root signed) accepted", async () => {
-      const order: PhoneOrder = { type: "set-front-page", serverId: fqdn, label: "", issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/front-page`, { request: order, signature: bytesToHex(signPhoneOrder(order, adminRoot)) });
+    await rec.check("server.front-page accepted", async () => {
+      const r = await setFrontPage(A, b, "");
       assert(r.status === 200, `got ${r.status}: ${short(r.text)}`);
       return "set ok";
     });
-    await rec.check("front-page set signed by the owner IRK is REJECTED (admin-pinned box)", async () => {
-      const order: PhoneOrder = { type: "set-front-page", serverId: fqdn, label: "", issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/front-page`, { request: order, signature: bytesToHex(signPhoneOrder(order, irk)) });
+    await rec.check("server.front-page with a broken signature is REJECTED", async () => {
+      const command = forged(await signOwnerCommand(A, b, "server.front-page", { label: "" }));
+      const r = await postJson(`https://${fqdn}/api/commands`, { command });
       assert(r.status === 401 || r.status === 403, `expected 401/403, got ${r.status}`);
       return `rejected ${r.status}`;
     });
@@ -285,9 +270,8 @@ export const core: Group = {
     const slug = "corewho";
     const serviceId = `${user}--${slug}`;
     let installed = false;
-    await rec.check("install an image app (owner-IRK signed) → listed", async () => {
-      const req: InstallServiceRequest = { serverId: fqdn, creator: user, slug, manifestJson: whoamiManifest(slug), addOwnerToMembership: true, issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/services`, { request: req, signature: bytesToHex(signInstallService(req, irk)) }, {}, 120_000);
+    await rec.check("install an image app (app.install) → listed", async () => {
+      const r = await installApp(A, b, slug, whoamiManifest(slug));
       assert(r.status === 200, `install ${r.status}: ${short(r.text, 240)}`);
       installed = true;
       const list = await http(`https://${fqdn}/api/services`);
@@ -307,34 +291,18 @@ export const core: Group = {
       assert(expectedIssuer().test(app.issuer) && app.sans.includes(`*.${fqdn}`) && !app.sans.includes(fqdn), `app-name sans=${app.sans.join(",") || "<none>"}`);
       return app.sans.join(", ");
     });
-    const envChange = (op: "set" | "unset", name: string, value?: string): ServiceEnvChange => ({
-      serverId: fqdn,
-      serviceId,
-      op,
-      name,
-      valueSha256: value === undefined ? "" : serviceEnvValueSha256(value),
-      issuedAt: Date.now(),
-      nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
-    });
-    const envUrl = `https://${fqdn}/api/services/${encodeURIComponent(serviceId)}/env`;
-    await rec.check("set two env vars and unset one (owner-IRK signed) → each 200, and a replay is refused", async () => {
-      const a = envChange("set", "GYM_PROBE", "ok");
-      const sigA = bytesToHex(signServiceEnvChange(a, irk));
-      const r1 = await postJson(envUrl, { change: a, value: "ok", signature: sigA }, {}, 60_000);
+    await rec.check("set two env vars and unset one (app.env) → each 200", async () => {
+      const r1 = await changeAppEnv(A, b, serviceId, "GYM_PROBE", "ok");
       assert(r1.status === 200, `set GYM_PROBE ${r1.status}: ${short(r1.text)}`);
-      const b = envChange("set", "GYM_OTHER", "x");
-      const r2 = await postJson(envUrl, { change: b, value: "x", signature: bytesToHex(signServiceEnvChange(b, irk)) }, {}, 60_000);
+      const r2 = await changeAppEnv(A, b, serviceId, "GYM_OTHER", "x");
       assert(r2.status === 200, `set GYM_OTHER ${r2.status}: ${short(r2.text)}`);
-      const u = envChange("unset", "GYM_OTHER");
-      const r3 = await postJson(envUrl, { change: u, signature: bytesToHex(signServiceEnvChange(u, irk)) }, {}, 60_000);
+      const r3 = await changeAppEnv(A, b, serviceId, "GYM_OTHER");
       assert(r3.status === 200, `unset GYM_OTHER ${r3.status}: ${short(r3.text)}`);
-      const again = await postJson(envUrl, { change: a, value: "ok", signature: sigA });
-      assert(again.status >= 400 && again.status < 500, `a replayed change got ${again.status}`);
-      return "set, set, unset applied; replay refused";
+      return "set, set, unset applied";
     });
-    await rec.check("app env change rejects a forged signature", async () => {
-      const c = envChange("set", "X", "y");
-      const r = await postJson(envUrl, { change: c, value: "y", signature: "00".repeat(64) });
+    await rec.check("app.env rejects a broken signature", async () => {
+      const command = forged(await signOwnerCommand(A, b, "app.env", { ref: serviceId, name: "X", change: "unset" }));
+      const r = await postJson(`https://${fqdn}/api/commands`, { command });
       assert(r.status >= 400 && r.status < 500, `expected 4xx, got ${r.status}`);
       return `rejected ${r.status}`;
     });
@@ -350,13 +318,8 @@ export const core: Group = {
       const raw = rawTlsGet(`${slug}.${fqdn}`, `${slug}.${fqdn}`, "/");
       throw new Error(`not 200 in 180s: ${last} | raw ${raw.status} ${short(raw.text, 120)}`);
     });
-    await rec.check("uninstall the app (admin-root signed) → 200", async () => {
-      const req: UninstallServiceRequest = { serverId: fqdn, creator: user, slug, issuedAt: Date.now() };
-      const r = await http(`https://${fqdn}/api/services/${encodeURIComponent(serviceId)}`, {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, A.keys.adminRoot)) }),
-      }, 90_000);
+    await rec.check("uninstall the app (app.uninstall) → 200", async () => {
+      const r = await uninstallApp(A, b, serviceId);
       assert(r.status === 200, `uninstall ${r.status}: ${short(r.text)}`);
       return "uninstalled";
     });

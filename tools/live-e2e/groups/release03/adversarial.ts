@@ -11,31 +11,24 @@ import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
   accessListSha256,
+  parseAccessList,
   appMemberRoleTargetAid,
   ed,
   normalizeAccessList,
   serviceEnvValueSha256,
-  signAppAccessGrant,
-  signAppRank,
-  signJournalRequest,
   signPhoneOrder,
   signServerOrder,
-  signServiceEnvChange,
-  signUninstallService,
   signUpdateOrder,
   canonicalUpdateOrder,
   withRule,
-  type AppAccessGrant,
-  type AppRankOrder,
-  type JournalRequest,
   type Keypair,
   type PhoneOrder,
   type ServerOrder,
-  type ServiceEnvChange,
-  type UninstallServiceRequest,
   type UpdateOrder,
 } from "@flagship/protocol";
 import { classifyEgressProbe, classifyKeepAlivePair, isRefusal, rawHttps, sansConfined, signatureVariants, wsOutcome, ZERO_SIG, type SignatureVariant } from "../../lib/adversarial.js";
+import { signOwnerCommand } from "../../lib/accountHistory.js";
+import { postJournal, refusedCommands } from "../../lib/appOrders.js";
 import { pair, pods, type Account, type Box } from "../../lib/fleet.js";
 import { depositPq } from "../../lib/hybridOrders.js";
 import { CONTROL, SERVICES, SkipError, assert, certInfo, http, postJson, short, sleep, tryHttp, type Resp } from "../../lib/harness.js";
@@ -52,6 +45,17 @@ const hex = (b: Uint8Array) => bytesToHex(b);
 function stranger(): Keypair {
   const seed = new Uint8Array(randomBytes(32));
   return { privateKey: seed, publicKey: ed.getPublicKey(seed) } as Keypair;
+}
+
+/** Sends each command a box must refuse (refusedCommands) to `url` and asserts each is a refusal. */
+async function refuseCommands(url: string, variants: Array<{ label: string; command: unknown }>, attachment?: string): Promise<string> {
+  const seen: string[] = [];
+  for (const v of variants) {
+    const r = await postJson(url, { command: v.command, ...(attachment ? { attachment } : {}) }, {}, 60_000);
+    assert(isRefusal(r.status), `${v.label}: expected a refusal, got ${r.status}: ${short(r.text)}`);
+    seen.push(`${v.label}=${r.status}`);
+  }
+  return seen.join(", ");
 }
 
 /** Sends `body` once per variant (the signature field set or left out) and asserts each is a refusal. */
@@ -97,26 +101,12 @@ export const adversarial: Group = {
 
     try {
       // ── signed routes on the real box ───────────────────────────────────
-      await rec.check("AT-LIVE-02 journal (/api/journal, admin root): the account's IRK, forged, foreign, other-box and unlisted-unit requests are refused and return no lines — catches a log read without the owner's key or outside the unit allowlist", async () => {
-        const req: JournalRequest = { serverId: fqdn, unit: "flagship-daemon", lines: 5, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-        const send = (body: Record<string, unknown>) => postJson(`https://${fqdn}/api/journal`, body);
-        const variants = signatureVariants(hex(signJournalRequest(req, adminRoot)), {
-          "the account's own IRK": hex(signJournalRequest(req, irk)),
-          "account B's IRK": hex(signJournalRequest(req, acctB.keys.irk)),
-          "account B's admin root": hex(signJournalRequest(req, acctB.keys.adminRoot)),
-          "a stranger's key": hex(signJournalRequest(req, evil)),
-        });
-        const seen = await refuseAll((sig) => send(sig === undefined ? { request: req } : { request: req, signature: sig }), variants);
-        const otherBox: JournalRequest = { ...req, serverId: b1.fqdn };
-        const r1 = await send({ request: otherBox, signature: hex(signJournalRequest(otherBox, adminRoot)) });
-        assert(isRefusal(r1.status), `a request naming B1, sent to A1: ${r1.status}`);
-        const unit: JournalRequest = { ...req, unit: "ssh" };
-        const r2 = await send({ request: unit, signature: hex(signJournalRequest(unit, adminRoot)) });
-        assert(r2.status === 403 && !Array.isArray(r2.json?.lines), `unit outside the allowlist: ${r2.status} ${short(r2.text)}`);
-        const stale: JournalRequest = { ...req, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() - 3_600_000 };
-        const r3 = await send({ request: stale, signature: hex(signJournalRequest(stale, adminRoot)) });
-        assert(isRefusal(r3.status), `an hour-old request: ${r3.status}`);
-        return `${seen}; other box ${r1.status}, unit ${r2.status}, stale ${r3.status}`;
+      await rec.check("AT-LIVE-02 journal (/api/journal, server.journal-read): broken, foreign, other-box, old and unlisted-unit commands are refused and return no lines — catches a log read without the owner's credential or outside the unit allowlist", async () => {
+        const payload = { unit: "flagship-daemon", lines: 5 };
+        const seen = await refuseCommands(`https://${fqdn}/api/journal`, await refusedCommands(A, a1, "server.journal-read", payload, acctB, b1));
+        const r = await postJournal(a1, await signOwnerCommand(A, a1, "server.journal-read", { unit: "ssh", lines: 5 }));
+        assert(isRefusal(r.status) && !Array.isArray(r.json?.lines), `unit outside the allowlist: ${r.status} ${short(r.text)}`);
+        return `${seen}; unit ${r.status}`;
       });
 
       await rec.check("AT-LIVE-03 update order deposit (.com /api/server/<box>/update): another account's admin root, another account's mailbox, a forged signature are refused — catches a cross-account or forged update reaching the lane", async () => {
@@ -150,61 +140,33 @@ export const adversarial: Group = {
           const j = (await http(accessUrl, { headers: s })).json;
           return normalizeAccessList(String(j?.list ?? j?.access?.list ?? ""));
         };
-        await rec.check("AT-LIVE-04 app access list (owner session + admin-root grant): forged, foreign, swapped-list and other-server grants are refused and the list is unchanged — catches egress opened without the admin's signature over that exact list", async () => {
+        await rec.check("AT-LIVE-04 app access list (app.access-list): broken, foreign, other-box, old and swapped-list commands are refused and the list is unchanged — catches egress opened without the admin's signature over that exact list", async () => {
           const before = await listNow();
           const list = withRule(before, "allow", "attacker.example");
-          const grant: AppAccessGrant = { serverDomain: fqdn, serviceId: serviceRef, listSha256: accessListSha256(list), issuedAt: Date.now() };
-          const send = (body: Record<string, unknown>) => postJson(accessUrl, body, s);
-          const seen = await refuseAll(
-            (sig) => send(sig === undefined ? { list, grant } : { list, grant, signature: sig }),
-            signatureVariants(hex(signAppAccessGrant(grant, adminRoot)), {
-              "account B's admin root": hex(signAppAccessGrant(grant, acctB.keys.adminRoot)),
-              "A's IRK": hex(signAppAccessGrant(grant, irk)),
-            }),
-          );
           const benign = withRule(before, "allow", "example.org");
-          const g2: AppAccessGrant = { ...grant, listSha256: accessListSha256(benign) };
-          const swapped = await send({ list, grant: g2, signature: hex(signAppAccessGrant(g2, adminRoot)) });
-          assert(isRefusal(swapped.status), `a grant over another list: ${swapped.status}`);
-          const g3: AppAccessGrant = { ...grant, serverDomain: b1.fqdn };
-          const other = await send({ list, grant: g3, signature: hex(signAppAccessGrant(g3, adminRoot)) });
-          assert(isRefusal(other.status), `a grant naming another server: ${other.status}`);
+          const text = (l: string) => Buffer.from(l, "utf8").toString("hex");
+          const signed = (l: string, host: string) => ({ ref: serviceRef, allow: [host], deny: [] as string[], listDigest: accessListSha256(l) });
+          const url = `https://${fqdn}/api/commands`;
+          const seen = await refuseCommands(url, await refusedCommands(A, a1, "app.access-list", signed(list, "attacker.example"), acctB, b1), text(list));
+          const swapped = await postJson(url, { command: await signOwnerCommand(A, a1, "app.access-list", signed(benign, "example.org")), attachment: text(list) });
+          assert(isRefusal(swapped.status), `a command over another list: ${swapped.status}`);
           const after = await listNow();
           assert(after === before && !after.includes("attacker.example"), `the list changed: ${short(after)}`);
-          return `${seen}; swapped ${swapped.status}, other server ${other.status}; list unchanged`;
+          return `${seen}; swapped ${swapped.status}; list unchanged`;
         });
 
-        await rec.check("AT-LIVE-06 app env change (/api/services/<id>/env): forged, foreign and value-swapped changes are refused — catches a secret written without the owner's signature over that exact value", async () => {
-          const envUrl = `https://${fqdn}/api/services/${encodeURIComponent(serviceRef)}/env`;
-          const change: ServiceEnvChange = { serverId: fqdn, serviceId: serviceRef, op: "set", name: "ADV_PROBE", valueSha256: serviceEnvValueSha256("a"), issuedAt: Date.now(), nonce: randomBytes(16).toString("hex") };
-          const seen = await refuseAll(
-            (sig) => postJson(envUrl, sig === undefined ? { change, value: "a" } : { change, value: "a", signature: sig }, {}, 60_000),
-            signatureVariants(hex(signServiceEnvChange(change, irk)), {
-              "account B's IRK": hex(signServiceEnvChange(change, acctB.keys.irk)),
-              "account B's admin root": hex(signServiceEnvChange(change, acctB.keys.adminRoot)),
-            }),
-          );
-          const fresh: ServiceEnvChange = { ...change, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-          const swapped = await postJson(envUrl, { change: fresh, value: "b", signature: hex(signServiceEnvChange(fresh, irk)) }, {}, 60_000);
+        await rec.check("AT-LIVE-06 app env change (app.env): broken, foreign, other-box, old and value-swapped commands are refused — catches a secret written without the owner's signature over that exact value", async () => {
+          const payload = { ref: serviceRef, name: "ADV_PROBE", change: "set", valueHash: serviceEnvValueSha256("a") };
+          const url = `https://${fqdn}/api/commands`;
+          const seen = await refuseCommands(url, await refusedCommands(A, a1, "app.env", payload, acctB, b1), Buffer.from("a").toString("hex"));
+          const swapped = await postJson(url, { command: await signOwnerCommand(A, a1, "app.env", payload), attachment: Buffer.from("b").toString("hex") }, {}, 60_000);
           assert(isRefusal(swapped.status), `a value other than the signed hash: ${swapped.status} ${short(swapped.text)}`);
           return `${seen}; swapped value ${swapped.status}`;
         });
 
-        await rec.check("AT-LIVE-07 rank order (/members/rank): forged, IRK, foreign-admin and other-app orders are refused — catches a rank raised without this account's admin root", async () => {
-          const target = appMemberRoleTargetAid(randomBytes(32).toString("hex"));
-          const order: AppRankOrder = { serviceRef, target, rank: "master", issuedAt: Date.now() };
-          const url = `https://${fqdn}/api/screens/services/${encodeURIComponent(serviceRef)}/members/rank`;
-          const seen = await refuseAll(
-            (sig) => postJson(url, sig === undefined ? { order } : { order, signature: sig }, s),
-            signatureVariants(hex(signAppRank(order, adminRoot)), {
-              "A's IRK": hex(signAppRank(order, irk)),
-              "account B's admin root": hex(signAppRank(order, acctB.keys.adminRoot)),
-            }),
-          );
-          const otherApp: AppRankOrder = { ...order, serviceRef: `${A.username}--elsewhere` };
-          const r = await postJson(url, { order: otherApp, signature: hex(signAppRank(otherApp, adminRoot)) }, s);
-          assert(isRefusal(r.status), `an order for another app sent to this one: ${r.status} ${short(r.text)}`);
-          return `${seen}; other app ${r.status}`;
+        await rec.check("AT-LIVE-07 rank change (members.rank): broken, foreign, other-box and old commands are refused — catches a rank raised without this account's admin credential", async () => {
+          const payload = { ref: serviceRef, target: appMemberRoleTargetAid(randomBytes(32).toString("hex")), rank: "master" };
+          return refuseCommands(`https://${fqdn}/api/commands`, await refusedCommands(A, a1, "members.rank", payload, acctB, b1));
         });
       }
 
@@ -333,22 +295,10 @@ export const adversarial: Group = {
           return "stripped; anonymous; members-only refused the forged member";
         });
 
-        await rec.check("AT-LIVE-05 uninstall (DELETE /api/services/<id>): forged, IRK, foreign-admin and other-slug requests are refused and the app stays — catches an app removed without this account's admin root", async () => {
-          const req: UninstallServiceRequest = { serverId: fqdn, creator: A.username, slug: SLUG, issuedAt: Date.now() };
-          const del = (body: Record<string, unknown>) =>
-            http(`https://${fqdn}/api/services/${encodeURIComponent(serviceRef)}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 90_000);
-          const seen = await refuseAll(
-            (sig) => del(sig === undefined ? { request: req } : { request: req, signature: sig }),
-            signatureVariants(hex(signUninstallService(req, adminRoot)), {
-              "A's IRK (admin-pinned box)": hex(signUninstallService(req, irk)),
-              "account B's admin root": hex(signUninstallService(req, acctB.keys.adminRoot)),
-            }),
-          );
-          const otherSlug: UninstallServiceRequest = { ...req, slug: "somethingelse" };
-          const r = await del({ request: otherSlug, signature: hex(signUninstallService(otherSlug, adminRoot)) });
-          assert(isRefusal(r.status), `a request for another slug at this app's path: ${r.status} ${short(r.text)}`);
+        await rec.check("AT-LIVE-05 uninstall (app.uninstall): broken, foreign, other-box and old commands are refused and the app stays — catches an app removed without this account's admin credential", async () => {
+          const seen = await refuseCommands(`https://${fqdn}/api/commands`, await refusedCommands(A, a1, "app.uninstall", { ref: serviceRef }, acctB, b1));
           assert((await tryHttp(`${app}/`)).status === 200, "the app is gone");
-          return `${seen}; other slug ${r.status}; still serving`;
+          return `${seen}; still serving`;
         });
       }
 
@@ -380,9 +330,11 @@ export const adversarial: Group = {
         if (first.status !== 200) throw new SkipError(`the runtimes group's python app is not up on A1 (${first.status}; runtimes ${groupOk("runtimes") ? "passed" : "did not pass"})`);
         const access = await http(`https://${fqdn}/api/screens/services/${encodeURIComponent(serviceId)}/access`, { headers: s });
         const before = normalizeAccessList(String(access.json?.list ?? access.json?.access?.list ?? ""));
-        const send = (list: string) => {
-          const grant: AppAccessGrant = { serverDomain: fqdn, serviceId, listSha256: accessListSha256(list), issuedAt: Date.now() };
-          return postJson(`https://${fqdn}/api/screens/services/${encodeURIComponent(serviceId)}/access`, { list, grant, signature: hex(signAppAccessGrant(grant, adminRoot)) }, s);
+        const send = async (list: string) => {
+          const rules = parseAccessList(list).rules;
+          const names = (a: "allow" | "deny") => [...new Set(rules.filter((r) => r.action === a).map((r) => r.target))].sort();
+          const command = await signOwnerCommand(A, a1, "app.access-list", { ref: serviceId, allow: names("allow"), deny: names("deny"), listDigest: accessListSha256(list) });
+          return postJson(`https://${fqdn}/api/commands`, { command, attachment: Buffer.from(list, "utf8").toString("hex") });
         };
         const list = withRule(withRule(before, "allow", allowed), "deny", denied);
         const set = await send(list);
@@ -451,8 +403,7 @@ export const adversarial: Group = {
       });
       await rec.check("AT-LIVE-19 privd's audit of a refused operation is readable to the owner — catches refusals nobody can see", async () => {
         if (!archV2) throw new SkipError("privd runs only on the arch-v2 stack");
-        const req: JournalRequest = { serverId: fqdn, unit: "flagship-privd", lines: 200, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-        const r = await postJson(`https://${fqdn}/api/journal`, { request: req, signature: hex(signJournalRequest(req, adminRoot)) });
+        const r = await postJournal(a1, await signOwnerCommand(A, a1, "server.journal-read", { unit: "flagship-privd", lines: 200 }));
         if (r.status === 403 && /unit not allowed/.test(r.text)) {
           throw new SkipError("the signed journal reads only flagship-daemon and flagship-data-services, so privd's audit cannot be read from outside (an operator reads it with journalctl -u flagship-privd)");
         }

@@ -3,6 +3,7 @@
 // to a read-token bearer (docs/account-read-token.md), and a refused caller
 // gets the rate limiter's sentence. The fleet already made R's `home` box
 // through an admin-approved AuthCode; here the refusals and the other signers.
+import { forged, journalCommand, postJournal } from "../lib/appOrders.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -12,12 +13,10 @@ import {
   ed,
   signAccountDirectoryRequest,
   signDeviceEndpointClaim,
-  signJournalRequest,
   rckRegisterServerRef,
   signAuthCode,
   signAuthCodeAdmin,
   signRegisterRck,
-  type JournalRequest,
   type Keypair,
   type RegisterRck,
 } from "@flagship/protocol";
@@ -158,15 +157,14 @@ export const realAccount: Group = {
       assert(ok.status === 200 || ok.status === 409, `command RCK ${ok.status}: ${short(ok.text)}`);
       return `IRK 403, admin root 403, command ${ok.status}`;
     });
-    await rec.check("R's box (registered under the admin-approved code) pins R's admin root: its journal takes the admin root, not the IRK", async () => {
-      const req: JournalRequest = { serverId: b.fqdn, unit: "flagship-daemon", lines: 5, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-      const r = await postJson(`https://${b.fqdn}/api/journal`, { request: req, signature: bytesToHex(signJournalRequest(req, adminRoot)) });
+    await rec.check("R's box (registered under the admin-approved code) pins R's admin root: its journal takes the admin credential's command, not a broken one", async () => {
+      const r = await postJournal(b, await journalCommand(acct, b, 5));
       assert(r.status === 200, `journal ${r.status}: ${short(r.text)}`);
-      const byIrk = await postJson(`https://${b.fqdn}/api/journal`, { request: req, signature: bytesToHex(signJournalRequest(req, irk)) });
-      assert(byIrk.status === 403, `IRK-signed journal ${byIrk.status}`);
+      const bad = await postJournal(b, forged(await journalCommand(acct, b, 5)));
+      assert(bad.status === 401 || bad.status === 403, `forged journal command ${bad.status}`);
       const u = await http(`https://${CONTROL}/api/username/${user}`);
       assert(u.json?.adminRootPub === bytesToHex(adminRoot.publicKey), `adminRootPub ${short(u.json?.adminRootPub, 20)}`);
-      return "journal 200 under R's admin root, 403 under R's IRK";
+      return `journal 200; a broken signature ${bad.status}`;
     });
 
     // ── rate limits ───────────────────────────────────────────────────────

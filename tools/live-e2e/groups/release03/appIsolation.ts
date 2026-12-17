@@ -6,8 +6,9 @@
 // still served from their own installations under their own names.
 //
 // Leaves behind: nothing (A, B and the would-be impostor are removed).
+import { installApp } from "../../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signInstallService, type InstallServiceRequest } from "@flagship/protocol";
+
 import { rawHttps } from "../../lib/adversarial.js";
 import { pair, type Account, type Box } from "../../lib/fleet.js";
 import { SERVICES, assert, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
@@ -156,8 +157,7 @@ async function installImpostor(acct: Account, box: Box, slug: string, claims: st
     access: { enabled: true },
     migration: { verification: "standard" },
   });
-  const req: InstallServiceRequest = { serverId: box.fqdn, creator: acct.username, slug, manifestJson, addOwnerToMembership: true, issuedAt: Date.now() };
-  const r = await postJson(`https://${box.fqdn}/api/services`, { request: req, signature: bytesToHex(signInstallService(req, acct.keys.irk)) }, {}, 120_000);
+  const r = await installApp(acct, box, slug, manifestJson);
   return { status: r.status, text: r.text };
 }
 

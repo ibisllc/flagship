@@ -3,8 +3,9 @@
 // (the stub answers with the files; the box builds, tests and installs them). The stub records every request the box sent, so the
 // run proves the model never learned who or where the owner is (AGENTS.md:
 // "An AI never learns who or where the owner is").
+import { appRef, uninstallApp } from "../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signUninstallService, type UninstallServiceRequest } from "@flagship/protocol";
+
 import { pair } from "../lib/fleet.js";
 import { assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { buildAndDeploy, finishAndWaitLive, mcpOpen, tool } from "../lib/mcpBuild.js";
@@ -117,12 +118,7 @@ export const aiStaging: Group = {
     const stubUp = await rec.check("the scripted model is live on account B's box", async () => {
       const listed = await http(`https://${b1.fqdn}/api/services`);
       if (listed.text.includes(`${B!.username}--${STUB}`)) {
-        const req: UninstallServiceRequest = { serverId: b1.fqdn, creator: B!.username, slug: STUB, issuedAt: Date.now() };
-        await http(`https://${b1.fqdn}/api/services/${encodeURIComponent(`${B!.username}--${STUB}`)}`, {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, B!.keys.adminRoot)) }),
-        }, 120_000);
+        await uninstallApp(B!, b1, appRef(B!, STUB));
       }
       const c = await mcpOpen(b1, bSession, "gym-aistub");
       await buildAndDeploy(c, stubFiles);

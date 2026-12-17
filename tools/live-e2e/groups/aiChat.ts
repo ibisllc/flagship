@@ -4,11 +4,12 @@
 // provider and the model, runs again on its files, and deploys. Needs the
 // DeepInfra key at $DEEPINFRA_KEY_FILE (default ~/.config/flagship/deepinfra-eval.key);
 // without it the group skips. Every run's token use goes to ai-usage.json.
+import { appRef, uninstallApp } from "../lib/appOrders.js";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signUninstallService, type UninstallServiceRequest } from "@flagship/protocol";
+
 import { pair } from "../lib/fleet.js";
 import { assert, http, postJson, short, sleep, tryHttp, writeJson } from "../lib/harness.js";
 import type { Group } from "./types.js";
@@ -147,12 +148,7 @@ export const aiChat: Group = {
       rec.log(`DeepInfra use this run: ~${maxTokens} conversation tokens (${short(usage)})`);
       const list = await http(`https://${b.fqdn}/api/services`).catch(() => null);
       if (list?.text.includes(`${acct.username}--${NAME}`)) {
-        const req: UninstallServiceRequest = { serverId: b.fqdn, creator: acct.username, slug: NAME, issuedAt: Date.now() };
-        await http(`https://${b.fqdn}/api/services/${encodeURIComponent(`${acct.username}--${NAME}`)}`, {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, acct.keys.adminRoot)) }),
-        }, 120_000).catch(() => null);
+        await uninstallApp(acct, b, appRef(acct, NAME)).catch(() => null);
       }
     }
   },

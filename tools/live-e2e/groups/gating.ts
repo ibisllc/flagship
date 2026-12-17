@@ -6,6 +6,7 @@
 // grant; the owner's admin-root-signed rank order moves member → manager →
 // master; removing the person locks them out. traefik/whoami echoes the
 // request headers the proxy sent, so the app's view is asserted directly.
+import { forged, removeMember, setRank } from "../lib/appOrders.js";
 import { createHash, randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -15,23 +16,15 @@ import {
   sealInviteBundle,
   serviceInviteId,
   serviceInviteSecretHash,
-  signAppRank,
   signCreateServiceInvite,
   signKnockAuthorization,
   signRedeemServiceInvite,
-  signRemoveServiceAllow,
   signRevokeServiceInvite,
-  signSetServiceAccessMode,
-  signServiceAllowRemoveV2,
-  type ServiceAllowRemoveOrder,
-  type AppRankOrder,
   type CreateServiceInvite,
   type KnockAuthorization,
-  type RemoveServiceAllow,
   type RevokeServiceInvite,
-  type SetServiceAccessMode,
 } from "@flagship/protocol";
-import { sendCommand, waitJoined } from "../lib/accountHistory.js";
+import { sendCommand, waitJoined, signOwnerCommand } from "../lib/accountHistory.js";
 import { pair, type Account, type Box } from "../lib/fleet.js";
 import { CONTROL, assert, cookieVal, http, postJson, short, sleep, tryHttp, type Resp } from "../lib/harness.js";
 import { uninstall } from "./release03/util.js";
@@ -83,10 +76,10 @@ export async function setMode(acct: Account, box: Box, serviceRef: string, mode:
   assert(r.status === 200, `set-mode ${mode} ${r.status}: ${short(r.text)}`);
 }
 
-/** The v1 mode order under the IRK every device holds: refused on an admin-pinned box. */
-export async function setModeWithIrk(acct: Account, box: Box, serviceRef: string, mode: "open" | "restricted") {
-  const order: SetServiceAccessMode = { serverId: box.fqdn, serviceRef, mode, issuedAt: Date.now() };
-  return postJson(`https://${box.fqdn}/api/service-access`, { request: order, signature: bytesToHex(signSetServiceAccessMode(order, acct.keys.irk)) });
+/** A mode command with a broken signature: refused. */
+export async function setModeForged(acct: Account, box: Box, serviceRef: string, mode: "open" | "restricted") {
+  const command = forged(await signOwnerCommand(acct, box, "members.access-mode", { ref: serviceRef, mode: mode === "restricted" ? "members" : mode }));
+  return postJson(`https://${box.fqdn}/api/commands`, { command });
 }
 
 export const gating: Group = {
@@ -235,10 +228,7 @@ export const gating: Group = {
       assert(h["x-flagship-role"] === "member" && h["x-flagship-user"], `role=${h["x-flagship-role"]} user=${h["x-flagship-user"]}`);
       return `member, user=${h["x-flagship-user"]?.slice(0, 10)}…`;
     });
-    const roleOrder = (role: string, signer = adminRoot) => {
-      const order: AppRankOrder = { serviceRef, target: appMemberRoleTargetAid(friendHex), rank: role, issuedAt: Date.now() };
-      return postJson(`https://${fqdn}/api/screens/services/${encodeURIComponent(serviceRef)}/members/rank`, { order, signature: bytesToHex(signAppRank(order, signer)) }, { "x-flagship-session": session });
-    };
+    const roleOrder = (role: string) => setRank(A, b, serviceRef, appMemberRoleTargetAid(friendHex), role);
     await rec.check("the members list shows the friend as a member (paired session)", async () => {
       const r = await http(`https://${fqdn}/api/screens/services/${encodeURIComponent(serviceRef)}/members`, { headers: { "x-flagship-session": session } });
       assert(r.status === 200, `members ${r.status}: ${short(r.text)}`);
@@ -246,13 +236,14 @@ export const gating: Group = {
       assert(m?.role === "member", `friend row: ${short(m)}`);
       return `${r.json.members.length} member(s), roles=${(r.json.roles ?? []).join("<")}`;
     });
-    await rec.check("a rank order signed by the owner IRK is refused (admin root required)", async () => {
-      const r = await roleOrder("manager", irk);
-      assert(r.status === 403, `expected 403, got ${r.status}: ${short(r.text)}`);
-      return "403";
+    await rec.check("a rank command with a broken signature is refused", async () => {
+      const command = forged(await signOwnerCommand(A, b, "members.rank", { ref: serviceRef, target: appMemberRoleTargetAid(friendHex), rank: "manager" }));
+      const r = await postJson(`https://${fqdn}/api/commands`, { command });
+      assert(r.status === 401 || r.status === 403, `expected 401/403, got ${r.status}: ${short(r.text)}`);
+      return `${r.status}`;
     });
     for (const role of ["manager", "master"]) {
-      await rec.check(`rank → ${role} (admin-root signed); the app sees X-Flagship-Role: ${role}`, async () => {
+      await rec.check(`rank → ${role} (members.rank); the app sees X-Flagship-Role: ${role}`, async () => {
         const r = await roleOrder(role);
         assert(r.status === 200, `role ${r.status}: ${short(r.text)}`);
         await sleep(1100);
@@ -271,13 +262,12 @@ export const gating: Group = {
       assert(/Access is restricted/i.test(g.text), "closed cookie still reaches the app");
       return "closed";
     });
-    await rec.check("an IRK removal is refused (403); the admin root removes the friend (v2) → re-authorize is 401", async () => {
-      const v1: RemoveServiceAllow = { serverId: fqdn, serviceRef, aid: friendHex, issuedAt: Date.now() };
-      const refused = await postJson(`https://${fqdn}/api/service-access/allow-remove`, { request: v1, signature: bytesToHex(signRemoveServiceAllow(v1, irk)) });
-      assert(refused.status === 403, `IRK allow-remove: expected 403, got ${refused.status}: ${short(refused.text)}`);
-      const order: ServiceAllowRemoveOrder = { serviceRef, aid: friendHex, issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/service-access/allow-remove`, { request: order, signature: bytesToHex(signServiceAllowRemoveV2(order, adminRoot)) });
-      assert(r.status === 200 && r.json?.removed === true, `allow-remove ${r.status}: ${short(r.text)}`);
+    await rec.check("a removal with a broken signature is refused; members.remove removes the friend → re-authorize is 401", async () => {
+      const bad = forged(await signOwnerCommand(A, b, "members.remove", { ref: serviceRef, target: friendHex }));
+      const refused = await postJson(`https://${fqdn}/api/commands`, { command: bad });
+      assert(refused.status === 401 || refused.status === 403, `forged remove: expected 401/403, got ${refused.status}: ${short(refused.text)}`);
+      const r = await removeMember(A, b, serviceRef, friendHex);
+      assert(r.status === 200, `members.remove ${r.status}: ${short(r.text)}`);
       await knock();
       const k: KnockAuthorization = { serverId: fqdn, serviceRef, pageId, visitorAID: friend.publicKey, issuedAt: Date.now() };
       const auth = await postJson(`https://${fqdn}/api/service-access/knock/authorize`, { authorization: { ...k, visitorAID: friendHex }, sig: bytesToHex(signKnockAuthorization(k, friend)) });

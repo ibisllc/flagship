@@ -10,8 +10,9 @@
 // The gym's NAT is whatever UpCloud gives (public addresses, no NAT in front of the boxes), so udp-direct can win only
 // when both boxes run the overlay's quinn binary (the Rust path) and the echo answers; the group records which path
 // the copy took and fails only on a refusal or a path outside the four. Pure parts tested offline (tests/overlay.test.ts).
+import { copyApp, uninstallApp } from "../../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signAppCopyGrant, signUninstallService, type AppCopyGrant, type UninstallServiceRequest } from "@flagship/protocol";
+
 import { pair, pods } from "../../lib/fleet.js";
 import { CONTROL, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { askStunEcho, checkPunchAnswer, harnessOffer, leaksCandidate, type EchoEndpoint } from "../../lib/overlayFlow.js";
@@ -91,11 +92,11 @@ export const overlay: Group = {
     const s = { "x-flagship-session": await pair(A, dst) };
     const serviceId = `${A.username}--${PY_APP}`;
     let copyId = "";
-    const started = await rec.check("the target accepts the admin-root-signed copy (the punch offer rides in its signed request)", async () => {
-      const g: AppCopyGrant = { sourceServer: src.fqdn, targetServer: dst.fqdn, serviceId, issuedAt: Date.now() };
-      const r = await postJson(`https://${dst.fqdn}/api/screens/services/copy`, { grant: g, signature: bytesToHex(signAppCopyGrant(g, A.keys.adminRoot)) }, s);
-      assert(r.status === 202 && r.json?.copyId, `${r.status}: ${short(r.text)}`);
-      copyId = r.json.copyId;
+    const started = await rec.check("the target accepts the owner's app.copy command", async () => {
+      const r = await copyApp(A, src, dst, serviceId);
+      assert(r.status === 200, `${r.status}: ${short(r.text)}`);
+      copyId = String(r.json?.outcome?.copyId ?? r.json?.copyId ?? "");
+      assert(copyId, `no copy id: ${short(r.text)}`);
       return copyId;
     });
     if (!started) return;
@@ -119,12 +120,7 @@ export const overlay: Group = {
       });
     } finally {
       await rec.check("clean-up: uninstall the copy on home2", async () => {
-        const req: UninstallServiceRequest = { serverId: dst.fqdn, creator: A.username, slug: PY_APP, issuedAt: Date.now() };
-        const r = await http(`https://${dst.fqdn}/api/services/${encodeURIComponent(serviceId)}`, {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, A.keys.adminRoot)) }),
-        }, 120_000);
+        const r = await uninstallApp(A, dst, serviceId);
         assert(r.status === 200 || r.status === 404, `${r.status}: ${short(r.text)}`);
         return r.status === 404 ? "nothing to uninstall" : "uninstalled";
       });

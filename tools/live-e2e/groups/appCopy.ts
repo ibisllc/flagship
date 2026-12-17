@@ -2,10 +2,12 @@
 // admin-root-signed app-copy/v1 grant goes to the target, the target pulls the
 // python app (code, Postgres dump, files) from the source, and the copy serves
 // the same data; then the copy is uninstalled with the signed uninstall.
+import { joinedServer, signOwnerCommand } from "../lib/accountHistory.js";
+import { copyApp, forged, uninstallApp } from "../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
 import { spawnSync } from "node:child_process";
 import { hexToBytes } from "@noble/hashes/utils";
-import { checkLanHint, signAppCopyGrant, signUninstallService, type AppCopyGrant, type LanHint, type UninstallServiceRequest } from "@flagship/protocol";
+import { checkLanHint, type LanHint } from "@flagship/protocol";
 import { pair, pods } from "../lib/fleet.js";
 import { assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import { PY_APP } from "./runtimes.js";
@@ -49,19 +51,20 @@ export const appCopy: Group = {
       return `${hint.endpoints.map((e) => `${e.address}:${e.port}`).join(", ")} — signature ok, altered hint refused`;
     });
 
-    const grantFor = (): AppCopyGrant => ({ sourceServer: src.fqdn, targetServer: dst.fqdn, serviceId, issuedAt: Date.now() });
-    await rec.check("a copy grant signed by the owner IRK is refused", async () => {
-      const g = grantFor();
-      const r = await postJson(`https://${dst.fqdn}/api/screens/services/copy`, { grant: g, signature: bytesToHex(signAppCopyGrant(g, A.keys.irk)) }, s);
-      assert(r.status === 403, `expected 403, got ${r.status}: ${short(r.text)}`);
-      return "403";
+    await rec.check("a copy command with a broken signature is refused", async () => {
+      const source = await joinedServer(A, src.fqdn);
+      assert(source, "home has not joined the account");
+      const command = forged(await signOwnerCommand(A, dst, "app.copy", { ref: serviceId, source: source.serverId }));
+      const r = await postJson(`https://${dst.fqdn}/api/commands`, { command });
+      assert(r.status >= 400 && r.status < 500, `expected 4xx, got ${r.status}: ${short(r.text)}`);
+      return `${r.status}`;
     });
     let copyId = "";
-    const started = await rec.check("the target accepts the admin-root-signed copy (202)", async () => {
-      const g = grantFor();
-      const r = await postJson(`https://${dst.fqdn}/api/screens/services/copy`, { grant: g, signature: bytesToHex(signAppCopyGrant(g, A.keys.adminRoot)) }, s);
-      assert(r.status === 202 && r.json?.copyId, `${r.status}: ${short(r.text)}`);
-      copyId = r.json.copyId;
+    const started = await rec.check("the target accepts the owner's app.copy command", async () => {
+      const r = await copyApp(A, src, dst, serviceId);
+      assert(r.status === 200, `${r.status}: ${short(r.text)}`);
+      copyId = String(r.json?.outcome?.copyId ?? r.json?.copyId ?? "");
+      assert(copyId, `no copy id: ${short(r.text)}`);
       return copyId;
     });
     if (!started) return;
@@ -94,13 +97,8 @@ export const appCopy: Group = {
       assert(r.json.file === before!.json.file && JSON.stringify(r.json.rows) === JSON.stringify(before!.json.rows), `copy ${short(r.json)} vs source ${short(before!.json)}`);
       return short(r.json, 100);
     });
-    await rec.check("uninstall the copy on home2 (owner-IRK signed) → gone", async () => {
-      const req: UninstallServiceRequest = { serverId: dst.fqdn, creator: A.username, slug: PY_APP, issuedAt: Date.now() };
-      const r = await http(`https://${dst.fqdn}/api/services/${encodeURIComponent(serviceId)}`, {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, A.keys.adminRoot)) }),
-      }, 120_000);
+    await rec.check("uninstall the copy on home2 (app.uninstall) → gone", async () => {
+      const r = await uninstallApp(A, dst, serviceId);
       assert(r.status === 200, `${r.status}: ${short(r.text)}`);
       const list = await http(`https://${dst.fqdn}/api/services`);
       assert(!list.text.includes(serviceId), "still listed");

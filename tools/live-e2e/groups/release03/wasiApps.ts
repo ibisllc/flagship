@@ -86,7 +86,7 @@ export const wasiApps: Group = {
       return `${rt.kind} ${rt.world}`;
     });
     await rec.check("an update keeps its data (same digest, new version)", async () => {
-      const r = await signedInstall(A, b, slug, { ...wasiManifest(slug, fixture.digest), version: "1.1.0" }, true);
+      const r = await signedInstall(A, b, slug, { ...wasiManifest(slug, fixture.digest), version: "1.1.0" });
       assert(r.status === 200, `update ${r.status}: ${short(r.text, 300)}`);
       const notes = await until("serving after the update", 120_000, async () => {
         const n = await tryHttp(`${base}/notes`, api(), 12_000);

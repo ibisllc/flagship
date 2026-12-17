@@ -10,9 +10,11 @@
  *   set -a; . ./.gym-secrets.env; set +a
  *   LIVE_E2E_REUSE_USER=<user> npx tsx tools/live-e2e/vibe-deploy-debug.ts
  */
+import { journalCommand, postJournal } from "./lib/appOrders.js";
+import { Account, type Box } from "./lib/fleet.js";
 import { randomBytes } from "node:crypto";
-import { deriveDemoAdminRoot, deriveDemoDelegatedKey } from "@flagship/control-plane";
-import { signPhoneOrder, signJournalRequest, type PhoneOrder, type JournalRequest } from "@flagship/protocol";
+import { deriveDemoDelegatedKey } from "@flagship/control-plane";
+import { signPhoneOrder, type PhoneOrder } from "@flagship/protocol";
 
 const CONTROL = process.env.LIVE_E2E_CONTROL || "gym.flagshipserver.com";
 const SERVICES = process.env.GYM_LIVE_SERVICES_APEX || "gym.flagship.services";
@@ -47,13 +49,8 @@ async function http(url: string, init: RequestInit = {}, timeoutMs = 30000) {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function journalGrep(re: RegExp, lines = 250): Promise<string[]> {
-  const adminRoot = deriveDemoAdminRoot(hexToBytes(KEK), user);
-  const jr: JournalRequest = { serverId: fqdn, unit: "flagship-daemon", lines, nonce: randomBytes(16).toString("hex"), issuedAt: Date.now() };
-  const js = bytesToHex(signJournalRequest(jr, adminRoot));
-  const j = await http(`https://${fqdn}/api/journal`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ request: jr, signature: js }),
-  });
+  const box = { fqdn } as Box;
+  const j = await postJournal(box, await journalCommand(new Account(user), box, lines));
   const all: string[] = j.json?.lines ?? j.json?.log ?? [];
   return all.filter((l) => re.test(l));
 }

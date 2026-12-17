@@ -66,7 +66,7 @@ export const appGroupsDb: Group = {
         return members.map((m) => `${m.order}:${m.name}`).join(" ");
       });
       await rec.check("an update whose member can't start rolls every member back; the app keeps serving", async () => {
-        const r = await signedInstall(A, b, slug, groupManifest(slug, "docker.io/library/busybox:does-not-exist-gym", "2.0.0"), true);
+        const r = await signedInstall(A, b, slug, groupManifest(slug, "docker.io/library/busybox:does-not-exist-gym", "2.0.0"));
         assert(r.status === 400, `update should fail, got ${r.status}: ${short(r.text)}`);
         const rt = await appRuntime(b, session, sid);
         const members = (rt.members ?? []) as Array<{ name: string; state: string }>;

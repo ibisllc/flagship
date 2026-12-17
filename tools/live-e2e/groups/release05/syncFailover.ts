@@ -32,17 +32,16 @@
 // Clean-up: the sync order off on both boxes, the direct name off and home2's direct access off, the copy uninstalled
 // from whichever box holds it as a standby. Needs the app's own database on both boxes (new boxes have one); a box
 // without it answers 409 sync-needs-own-database: SKIP.
+import { copyApp } from "../../lib/appOrders.js";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
   appSyncOrderCanonicalBytes,
   canonicalIp,
   formatIp,
   parseIp,
-  signAppCopyGrant,
   signAppSyncOrder,
   signDirectAccessOrder,
   signDirectNameOrder,
-  type AppCopyGrant,
   type AppSyncOrder,
   type DirectAccessOrder,
   type DirectNameOrder,
@@ -163,10 +162,10 @@ export const syncFailover: Group = {
     const copied = await rec.check("the python app is on both boxes (copied home → home2)", async () => {
       const list = await http(`https://${home2.fqdn}/api/services`);
       if (list.text.includes(serviceId)) return "already on home2";
-      const g: AppCopyGrant = { sourceServer: home.fqdn, targetServer: home2.fqdn, serviceId, issuedAt: Date.now() };
-      const r = await postJson(`https://${home2.fqdn}/api/screens/services/copy`, { grant: g, signature: bytesToHex(signAppCopyGrant(g, A.keys.adminRoot)) }, s2);
-      assert(r.status === 202 && r.json?.copyId, `copy ${r.status}: ${short(r.text)}`);
-      const id = r.json.copyId;
+      const r = await copyApp(A, home, home2, serviceId);
+      assert(r.status === 200, `copy ${r.status}: ${short(r.text)}`);
+      const id = String(r.json?.outcome?.copyId ?? r.json?.copyId ?? "");
+      assert(id, `no copy id: ${short(r.text)}`);
       return until("the copy", 20, async () => {
         const c = ((await http(`https://${home2.fqdn}/api/screens/services/copies`, { headers: s2 })).json?.copies ?? []).find((x: { copyId: string }) => x.copyId === id);
         if (c?.state === "failed") throw new Error(`copy failed: ${c.reason}`);

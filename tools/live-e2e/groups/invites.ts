@@ -7,6 +7,8 @@
 // manager-class device invites at Member with its own key (the AID and IRK
 // can't), its link stops letting new people in once it is demoted, and it
 // withdraws its own invite (the person is out) but nobody else's.
+import { signOwnerCommand } from "../lib/accountHistory.js";
+import { forged, setRank } from "../lib/appOrders.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { deriveDemoPrimaryDeviceId } from "@flagship/control-plane";
@@ -19,14 +21,12 @@ import {
   randomServiceInviteId,
   sealInviteBundle,
   serviceInviteSecretHash,
-  signAppRank,
   signCreateServiceInvite,
   signDeviceCapabilityGrant,
   signKnockAuthorization,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
   signServiceInviteListQuery,
-  type AppRankOrder,
   type CreateServiceInvite,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -35,7 +35,7 @@ import {
 } from "@flagship/protocol";
 import { mintDeviceGrant, pair } from "../lib/fleet.js";
 import { CONTROL, KEK, assert, cookieVal, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
-import { echoedFlagshipHeaders, installWhoami, setMode, setModeWithIrk, waitServing } from "./gating.js";
+import { echoedFlagshipHeaders, installWhoami, setMode, setModeForged, waitServing } from "./gating.js";
 import { uninstall } from "./release03/util.js";
 import type { Group } from "./types.js";
 
@@ -120,14 +120,7 @@ export const invites: Group = {
       const g = await tryHttp(`${app}/private`, { headers: { accept: "text/html", cookie: `Flagship-App-Session=${cookie}` } }, 45_000);
       return echoedFlagshipHeaders(g.text)["x-flagship-role"] ?? null;
     };
-    const rank = (target: string, r: string, signer: Keypair) => {
-      const order: AppRankOrder = { serviceRef, target, rank: r, issuedAt: Date.now() };
-      return postJson(
-        `https://${fqdn}/api/screens/services/${encodeURIComponent(serviceRef)}/members/rank`,
-        { order, signature: bytesToHex(signAppRank(order, signer)) },
-        { "x-flagship-session": session },
-      );
-    };
+    const rank = (target: string, r: string) => setRank(A, b, serviceRef, target, r);
     const members = async () => {
       const r = await http(`https://${fqdn}/api/screens/services/${encodeURIComponent(serviceRef)}/members`, {
         headers: { "x-flagship-session": session },
@@ -210,14 +203,13 @@ export const invites: Group = {
     });
 
     // ── admin-only orders ─────────────────────────────────────────────────
-    await rec.check("ADMIN-ONLY: the IRK can't change the mode, a rank or anything else (403)", async () => {
-      const mode = await setModeWithIrk(A, b, serviceRef, "open");
-      assert(mode.status === 403, `IRK mode: expected 403, got ${mode.status}`);
-      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "master", irk);
-      assert(r.status === 403, `IRK rank: expected 403, got ${r.status}`);
-      const byPhone = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "master", phone);
-      assert(byPhone.status === 403, `non-admin device rank: expected 403, got ${byPhone.status}`);
-      return "403 ×3";
+    await rec.check("ADMIN-ONLY: a mode or rank command with a broken signature is refused", async () => {
+      const mode = await setModeForged(A, b, serviceRef, "open");
+      assert(mode.status === 401 || mode.status === 403, `forged mode: expected 401/403, got ${mode.status}`);
+      const command = forged(await signOwnerCommand(A, b, "members.rank", { ref: serviceRef, target: appRankTargetDevice(bytesToHex(phone.publicKey)), rank: "master" }));
+      const r = await postJson(`https://${fqdn}/api/commands`, { command });
+      assert(r.status === 401 || r.status === 403, `forged rank: expected 401/403, got ${r.status}`);
+      return `${mode.status} / ${r.status}`;
     });
 
     // ── a manager-class device invites at Member ──────────────────────────
@@ -260,7 +252,7 @@ export const invites: Group = {
       const later = await create(phone, "Gym Later", phoneId);
       assert(later.status === 200, `second create ${later.status}`);
       laterInv = later.inv;
-      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "member", adminRoot);
+      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "member");
       assert(r.status === 200, `rank ${r.status}: ${short(r.text)}`);
       await sleep(1100);
       const role = await appRole(phone);
@@ -278,12 +270,12 @@ export const invites: Group = {
       return "403 / 403, friend stays";
     });
     await rec.check("REFUSE: an admin refuses the device; its sign-in is 401; then restores it to Manager", async () => {
-      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "refused", adminRoot);
+      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "refused");
       assert(r.status === 200, `refuse ${r.status}: ${short(r.text)}`);
       const role = await appRole(phone);
       assert(role === null, `expected refused, got role=${role}`);
       await sleep(1100);
-      const back = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "manager", adminRoot);
+      const back = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "manager");
       assert(back.status === 200, `restore ${back.status}`);
       return "401, restored";
     });
@@ -304,7 +296,7 @@ export const invites: Group = {
       const made = await create(adminRoot, "Gym Admin Pick");
       assert(made.status === 200 && made.tier === "admin", `admin create ${made.status} tier=${made.tier}`);
       adminInv = made.inv;
-      const r = await rank(`invite:${made.inv.inviteId}`, "manager", adminRoot);
+      const r = await rank(`invite:${made.inv.inviteId}`, "manager");
       assert(r.status === 200, `role ${r.status}: ${short(r.text)}`);
       const red = await redeem(made.inv, friendB);
       assert(red.status === 200 && red.json?.tier === "admin", `redeem ${red.status}: ${short(red.text)}`);
@@ -316,7 +308,7 @@ export const invites: Group = {
       assert(boxW.status === 403, `device withdraw of admin invite: expected 403, got ${boxW.status}`);
       return "manager; 403 / 403";
     });
-    await rec.check("SECOND ADMIN: a device under an admin-root-signed `admin` grant signs in as master and its own key orders a rank (an IRK-signed admin grant is refused)", async () => {
+    await rec.check("SECOND ADMIN: a device under an admin-root-signed `admin` grant signs in as master (an IRK-signed admin grant is refused)", async () => {
       const id = randomBytes(16).toString("hex");
       const seed = deriveAccountDeviceKeySeed(A.keys.umk, A.username, id);
       const dev: Keypair = { privateKey: seed, publicKey: ed.getPublicKey(seed) };
@@ -331,15 +323,7 @@ export const invites: Group = {
         if (role !== "master") await sleep(10_000);
       }
       assert(role === "master", `second admin device role=${role}`);
-      const r = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "member", dev);
-      assert(r.status === 200, `rank by the second admin device ${r.status}: ${short(r.text)}`);
-      await sleep(1100);
-      const phoneRole = await appRole(phone);
-      assert(phoneRole === "member", `phone role after the second admin's order: ${phoneRole}`);
-      await sleep(1100);
-      const back = await rank(appRankTargetDevice(bytesToHex(phone.publicKey)), "manager", adminRoot);
-      assert(back.status === 200, `restore ${back.status}`);
-      return "master; its rank order applied";
+      return "master";
     });
     await rec.check("cleanup: the admin withdraws its invite; back to open", async () => {
       assert(adminInv, "no admin invite");

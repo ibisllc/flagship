@@ -7,6 +7,7 @@
 // shared-run) shows no request that ran out of CPU. The heartbeat doorbell
 // itself is timed where its consumers already run: the update and decommission
 // checks (update, lifecycle) and the new-device sign-in (invites).
+import { installApp, uninstallApp } from "../lib/appOrders.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
@@ -14,13 +15,9 @@ import {
   accountReadTokenPath,
   signAccountDirectoryRequest,
   signDeviceEndpointClaim,
-  signInstallService,
   signServiceRename,
-  signUninstallService,
-  type InstallServiceRequest,
   type Keypair,
   type ServiceRename,
-  type UninstallServiceRequest,
 } from "@flagship/protocol";
 import { REAL_PRIMARY_DEVICE_ID, pods } from "../lib/fleet.js";
 import { describeLatency, latencyStats, securityHeaderGaps, uncachedProbe } from "../lib/freePlan.js";
@@ -174,8 +171,7 @@ export const freePlan: Group = {
     const fqdn = b.fqdn;
     let installed = false;
     await rec.check("install a probe app on A1 and see it serve", async () => {
-      const req: InstallServiceRequest = { serverId: fqdn, creator: A.username, slug, manifestJson: whoamiManifest(slug), addOwnerToMembership: true, issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/services`, { request: req, signature: bytesToHex(signInstallService(req, A.keys.irk)) }, {}, 120_000);
+      const r = await installApp(A, b, slug, whoamiManifest(slug));
       assert(r.status === 200, `install ${r.status}: ${short(r.text, 240)}`);
       installed = true;
       for (let i = 0; i < 36; i++) {
@@ -204,12 +200,7 @@ export const freePlan: Group = {
         throw new Error(`the renamed app was not routed within ${RENAME_BUDGET_MS / 1000} s (${last})`);
       });
       await rec.check("uninstall the probe app", async () => {
-        const req: UninstallServiceRequest = { serverId: fqdn, creator: A.username, slug, issuedAt: Date.now() };
-        const r = await http(`https://${fqdn}/api/services/${encodeURIComponent(serviceId)}`, {
-          method: "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ request: req, signature: bytesToHex(signUninstallService(req, A.keys.adminRoot)) }),
-        }, 90_000);
+        const r = await uninstallApp(A, b, serviceId);
         assert(r.status === 200, `uninstall ${r.status}: ${short(r.text)}`);
         return "uninstalled";
       });

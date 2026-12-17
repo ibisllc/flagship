@@ -2,9 +2,10 @@
 // moved to arch-v2 (Podman, Rust keyd/broker/core) by the owner's signed order, the apps come back, and the
 // owner can go back. Run it in the classic pass (GYM_BOX_STACK=classic): the box it uses must start classic.
 // docs/architecture-v2/app-endpoints.md section 6, engine-and-rust-path.md section 7.
+import { installApp } from "../../lib/appOrders.js";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { ed, signInstallService, type ArchV2SwitchOrder, type InstallServiceRequest, signArchV2SwitchOrder } from "@flagship/protocol";
+import { ed, type ArchV2SwitchOrder, signArchV2SwitchOrder } from "@flagship/protocol";
 import { pair } from "../../lib/fleet.js";
 import { assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { whoamiManifest } from "../core.js";
@@ -61,8 +62,7 @@ export const stackSwitch: Group = {
     const started = await rec.check("the box starts on the classic stack and runs an app", async () => {
       const s = await stack();
       assert(s.stack === "classic" && s.engine === "docker", `expected classic/docker, got ${short(s)} (run this group with GYM_BOX_STACK=classic)`);
-      const req: InstallServiceRequest = { serverId: fqdn, creator: user, slug, manifestJson: whoamiManifest(slug), addOwnerToMembership: true, issuedAt: Date.now() };
-      const r = await postJson(`https://${fqdn}/api/services`, { request: req, signature: bytesToHex(signInstallService(req, irk)) }, {}, 120_000);
+      const r = await installApp(A, b, slug, whoamiManifest(slug));
       assert(r.status === 200, `install ${r.status}: ${short(r.text, 240)}`);
       return await served("served on Docker", 5);
     });
