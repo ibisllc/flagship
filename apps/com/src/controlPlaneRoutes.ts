@@ -350,6 +350,7 @@ import {
   handleOrgCreate,
   handleOrgDeskList,
   handleOrgDeskPut,
+  handleOrgDeskInboxKey,
   handleOrgPageContentPut,
   handleOrgPageGet,
   handleOrgPagePut,
@@ -895,7 +896,7 @@ const ROUTE_RE = {
   SERVER_REGISTER: /^\/api\/server\/register$/,
   BOX_CLAIM_KEY: /^\/api\/box-claim\/key$/,
   ORGS: /^\/api\/orgs$/,
-  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
+  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
   ORG_INVITE: /^\/api\/orgs\/([0-9a-f]{32})\/invites\/([0-9a-f]{32})(?:\/(accept|withdraw))?$/,
   ORG_CEREMONY_APPROVE: /^\/api\/orgs\/([0-9a-f]{32})\/ceremonies\/([0-9a-f]{64})\/approvals$/,
   BOX_CLAIM_MAILBOX: /^\/api\/box-claim\/mailbox\/([0-9a-f]{64})\/(to-box|to-phone)$/,
@@ -1963,6 +1964,8 @@ export async function tryControlPlane(
         if (sub === "page-content") return finish(await handleOrgPageContentPut(od, orgId, body));
         const desk = /^desks\/([0-9a-f]{16})\/revoke$/.exec(sub);
         if (desk) return finish(await handleOrgDeskRevoke(od, orgId, desk[1]!, body));
+        const inbox = /^desks\/([0-9a-f]{16})\/inbox-key$/.exec(sub);
+        if (inbox) return finish(await handleOrgDeskInboxKey(od, orgId, inbox[1]!, body));
       }
     }
   }

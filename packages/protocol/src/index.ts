@@ -173,6 +173,7 @@ export * from "./orgPageContent.js";
 export * from "./orgPage.js";
 export * from "./deskDevice.js";
 export * from "./deskShift.js";
+export * from "./deskCall.js";
 export * from "./orgServers.js";
 export * from "./orgKeyRing.js";
 export * from "./orgAudit.js";

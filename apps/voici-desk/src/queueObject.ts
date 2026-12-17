@@ -3,9 +3,12 @@
  * D1 rows are sent after the save.
  */
 import {
+  canonicalDeskCallAnswer,
+  canonicalDeskCallOffer,
   canonicalDeskQueueAction,
   canonicalDeskShift,
   checkVoiciCallPowChallenge,
+  checkVoiciCallSdp,
   ed25519VerifyHex,
   issueVoiciCallPow,
   voiciCallPowSolves,
@@ -42,9 +45,22 @@ interface DeskRecord {
   repId: string;
   deskPub: string;
   name: string;
+  /** The page's inbox seed sealed to this phone by an admin. */
+  inboxKey?: string;
 }
 
 type Body = Record<string, unknown>;
+
+/** The answer's signature, over the offer this queue holds, under the phone's recorded key. */
+function signedByDesk(account: string, desk: string, e: Entry, a: Entry["answer"], deskPub: string): boolean {
+  if (!a || typeof a !== "object" || typeof a.signature !== "string" || checkVoiciCallSdp(a.answerSdp) !== null) return false;
+  try {
+    const offer = canonicalDeskCallOffer({ account, callId: e.id, ...e.offer! });
+    return ed25519VerifyHex(a.signature, canonicalDeskCallAnswer({ ...a, account, desk, callId: e.id }, offer), deskPub);
+  } catch {
+    return false;
+  }
+}
 
 export class DeskQueue {
   private tail: Promise<unknown> = Promise.resolve();
@@ -74,6 +90,7 @@ export class DeskQueue {
       case "status": return this.status(page, body);
       case "alert": return this.alert(page, body);
       case "leave": return this.leave(page, body);
+      case "offer": return this.offer(page, body);
       case "link": return this.link(page, body);
       case "shift": return this.shift(page, body);
       case "desk": return this.desk(page, body);
@@ -177,7 +194,7 @@ export class DeskQueue {
 
   private async view(s: QueueState, e: Entry) {
     const base = { callId: e.id, alerts: alertsAvailable(this.env) };
-    if (e.state === "answered") return { ...base, state: "answered" as const, desk: e.desk! };
+    if (e.state === "answered") return { ...base, state: "answered" as const, desk: e.desk!, ...(e.answer ? { answer: e.answer } : {}) };
     if (e.state === "away") return { ...base, state: "texting" };
     return { ...base, state: "holding", ahead: ahead(s, e.id), staffed: s.desks.size > 0 };
   }
@@ -280,6 +297,28 @@ export class DeskQueue {
     return kept ? Response.json({ state: "texting" }) : refuse(410, "place-lost");
   }
 
+  /** What the answering phone needs to set the call up. One per place in line. */
+  private async offer(page: Page, body: Body): Promise<Response> {
+    const { ticket, callerXwingPub, offerSdp, issuedAt } = body as { ticket?: string; callerXwingPub?: string; offerSdp?: string; issuedAt?: number };
+    if (typeof ticket !== "string" || checkVoiciCallSdp(offerSdp) !== null) return refuse(400, "bad-offer");
+    const hash = await sha256Hex(ticket);
+    const id = await this.change(page, async (s) => (await this.byTicket(s, hash))?.id);
+    if (!id) return refuse(410, "place-lost");
+    try {
+      canonicalDeskCallOffer({ account: page.account, callId: id, callerXwingPub: callerXwingPub!, offerSdp: offerSdp!, issuedAt: issuedAt! });
+    } catch {
+      return refuse(400, "bad-offer");
+    }
+    if (Math.abs(this.now() - issuedAt!) > SKEW_MS) return refuse(403, "stale");
+    const kept = await this.change(page, (s) => {
+      const e = s.entries.get(id);
+      if (!e || e.state === "answered") return false;
+      e.offer = { callerXwingPub: callerXwingPub!, offerSdp: offerSdp!, issuedAt: issuedAt! };
+      return true;
+    });
+    return kept ? Response.json({ offered: true }) : refuse(409, "already-answered");
+  }
+
   private async leave(page: Page, body: Body): Promise<Response> {
     if (typeof body.ticket !== "string") return refuse(400, "malformed");
     const hash = await sha256Hex(body.ticket);
@@ -367,12 +406,18 @@ export class DeskQueue {
     }
     if (!ed25519VerifyHex(signature, bytes, rec.deskPub)) return refuse(403, "bad-signature");
     if (Math.abs(this.now() - issuedAt!) > SKEW_MS) return refuse(403, "stale");
+    const answer = body.answer as Entry["answer"] | undefined;
     const out = await this.change(page, (s, now, fx) => {
       if (!s.desks.has(desk)) return "off-shift" as const;
       const e = callId ? s.entries.get(callId) : undefined;
       if (action !== "poll" && e?.desk !== desk) return "not-yours" as const;
       if (action === "answer") {
         if (e!.state !== "ringing") return "not-yours" as const;
+        if (e!.offer) {
+          if (!signedByDesk(page.account, desk, e!, answer, rec.deskPub)) return "bad-answer" as const;
+          const { xwingCiphertext, answerSdp, turnUser, turnSecret, issuedAt: at, signature: sig } = answer!;
+          e!.answer = { xwingCiphertext, answerSdp, turnUser, turnSecret, issuedAt: at, signature: sig };
+        }
         fx.push({ type: "ring-ended", callId: e!.id, desk, rungAt: e!.since!, outcome: "answered" });
         e!.state = "answered";
         e!.since = now;
@@ -389,11 +434,12 @@ export class DeskQueue {
     });
     if (out === "off-shift") return refuse(409, "off-shift");
     if (out === "not-yours") return refuse(409, "not-yours");
+    if (out === "bad-answer") return refuse(403, "bad-answer");
     // Ringing a phone by push is not built: a desk learns of its call by asking.
     const mine = await this.change(page, (s) => {
       const e = [...s.entries.values()].find((x) => x.desk === desk);
-      return e && { callId: e.id, state: e.state as string, since: e.since!, fromText: !!e.head, ...(e.note ? { note: e.note } : {}) };
+      return e && { callId: e.id, state: e.state as string, since: e.since!, fromText: !!e.head, ...(e.note ? { note: e.note } : {}), ...(e.offer ? { offer: e.offer } : {}) };
     });
-    return Response.json({ call: mine ?? null });
+    return Response.json({ call: mine ?? null, ...(rec.inboxKey ? { inboxKey: rec.inboxKey } : {}) });
   }
 }

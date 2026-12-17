@@ -15,10 +15,20 @@ import { createDeskApi, startDeskPage } from "/src/deskApi.js";
 import { createHoldTune } from "/src/holdTune.js";
 import { initLocale } from "/src/i18n.js";
 import { solveVoiciCallPow } from "/src/flagship-web/callModes.js";
+import { createDeskCall } from "/src/deskCall.js";
+import * as protocol from "/src/flagship-web/callProtocol.js";
+import { ed25519VerifyHex } from "/src/flagship-web/proto/lib/voiciCore.js";
 import { hybridSeal } from "/src/flagship-web/proto/lib/voiciCore.js";
 initLocale();
 const api = createDeskApi({ fetch: (u, i) => fetch(u, i), account: "${COMPANY}", solvePow: solveVoiciCallPow, seal: hybridSeal });
-await startDeskPage({ root: document.getElementById("root"), api, tune: createHoldTune(window), code: location.hash.slice(1) });
+// VOICE=1: the real call set-up (it needs a phone that answers with a signed answer; the pretend phone can't).
+const audio = Object.assign(document.body.appendChild(document.createElement("audio")), { autoplay: true });
+const createCall = ${process.env.VOICE === "1"} ? (onState) => {
+  const call = createDeskCall({ lib: { ...protocol, ed25519VerifyHex }, account: "${COMPANY}", worker: new Worker("/src/flagship-web/callWorker.js", { type: "module" }), onState });
+  audio.srcObject = call.remoteStream;
+  return call;
+} : null;
+await startDeskPage({ root: document.getElementById("root"), api, createCall, tune: createHoldTune(window), code: location.hash.slice(1) });
 window.addEventListener("hashchange", () => location.reload());
 `;
 

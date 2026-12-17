@@ -36,8 +36,9 @@ data class PhoneCertificateOrder(
     val csrSha256: String,
     val requestId: String,
     val issuedAt: Long,
+    /** "phone" for an account's bare name, "desk" for a helpdesk phone's own name. */
+    val certClass: String = "phone",
 ) {
-    val certClass: String get() = "phone"
     val regGen: Long get() = 0
 }
 
@@ -58,6 +59,12 @@ object PhoneRoute {
     private val HEX32 = Regex("^[0-9a-f]{32}$")
     private const val MAX_SAFE = 9_007_199_254_740_991L
 
+    /** A helpdesk phone's own name (docs/voici-helpdesk.md §2). */
+    fun deskHostname(desk: String, account: String, apex: String): String {
+        require(Regex("^[0-9a-f]{16}$").matches(desk)) { "desk" }
+        return "$desk.desk.${hostname(account, apex)}"
+    }
+
     fun hostname(account: String, apex: String): String {
         val a = account.lowercase()
         require(ACCOUNT.matches(a)) { "account must be a lowercase account name" }
@@ -76,7 +83,7 @@ object PhoneRoute {
     fun canonical(c: RouteClaim): ByteArray {
         require(ACCOUNT.matches(c.account)) { "account" }
         require(HEX64.matches(c.phoneRoutePub)) { "phoneRoutePub" }
-        require(c.hostname == c.hostname.lowercase() && c.hostname.startsWith("${c.account}.") && c.hostname.split(".").size >= 3 && !c.hostname.contains('|')) { "hostname" }
+        require(c.hostname == c.hostname.lowercase() && (c.hostname.startsWith("${c.account}.") || Regex("^[0-9a-f]{16}\\.desk\\.").find(c.hostname)?.let { c.hostname.substring(it.range.last + 1).startsWith("${c.account}.") } == true) && c.hostname.split(".").size >= 3 && !c.hostname.contains('|')) { "hostname" }
         require(c.generation in 1..MAX_SAFE) { "generation" }
         require(HEX32.matches(c.sessionNonce)) { "sessionNonce" }
         require(c.issuedAt in 0..MAX_SAFE) { "issuedAt" }
@@ -183,9 +190,10 @@ object PhoneRoute {
     }
 
     /** `{type:"begin", account, grants}`; a relay without the mesh ignores `grants`. */
-    fun beginMessage(account: String, grants: List<JsonObject>): JsonObject = buildJsonObject {
+    fun beginMessage(account: String, grants: List<JsonObject>, desk: String? = null): JsonObject = buildJsonObject {
         put("type", "begin")
         put("account", account.lowercase())
+        desk?.let { put("desk", it) }
         put("grants", JsonArray(grants))
     }
 

@@ -31,6 +31,7 @@ export function createDeskApi({ fetch, account, solvePow, seal, now = Date.now }
       const { challenge } = page.body;
       return post("join", { challenge, nonce: await solvePow(challenge) });
     },
+    offer: (ticket, offer) => post("offer", { ticket, ...offer }),
     status: (ticket) => post("status", { ticket }),
     /** `note` is sealed here, so only the desk can read it. */
     async alert({ ticket, callId, inboxPubHex, number, note }) {
@@ -68,7 +69,7 @@ export function pageState(p) {
 }
 
 /** Runs the page for one company. `code` is the fragment of the text's link, if the page was opened from it. */
-export async function startDeskPage({ root, api, tune, code = "", render = renderDesk, timers = globalThis }) {
+export async function startDeskPage({ root, api, tune, code = "", createCall = null, render = renderDesk, timers = globalThis }) {
   const first = await api.page();
   if (!first.ok) return null;
   let ticket = null;
@@ -78,8 +79,39 @@ export async function startDeskPage({ root, api, tune, code = "", render = rende
     timers.clearInterval(poll);
     poll = null;
   };
+  let voice = null;
+  const dropVoice = () => {
+    voice?.stop();
+    voice = null;
+  };
+  const toLanding = (notice) => {
+    stopPoll();
+    dropVoice();
+    ticket = null;
+    flow.quiet();
+    flow.update({ view: "landing", notice });
+  };
+  // The offer goes up as soon as there is a place in line, so whoever rings can answer at once.
+  const offerVoice = async () => {
+    if (!createCall) return;
+    const asked = ticket;
+    const mine = createCall((line) => mine === voice && flow.state.view === "answered" && (line === "failed" ? toLanding(t("The call couldn't connect. Check your connection and try again.")) : flow.update({ line })));
+    voice = mine;
+    let offer;
+    try {
+      offer = await mine.prepare();
+    } catch {
+      api.leave(asked);
+      return toLanding(t("Allow the microphone so you can talk, then call again."));
+    }
+    // Hung up while the browser was asking.
+    if (mine !== voice || !offer) return mine.stop();
+    const r = await api.offer(asked, offer).catch(() => ({ ok: false }));
+    if (!r.ok && mine === voice) toLanding(failure(r.body?.error));
+  };
   const lose = (status, errorCode) => {
     stopPoll();
+    dropVoice();
     ticket = null;
     flow.quiet();
     flow.update({ view: "landing", notice: failure(errorCode) });
@@ -94,13 +126,21 @@ export async function startDeskPage({ root, api, tune, code = "", render = rende
     const asked = ticket;
     const r = await api.status(asked).catch(() => null);
     if (!r || asked !== ticket) return;
-    if (!r.ok) return r.status === 410 ? lose(r.status, r.body.error) : undefined;
-    if (r.body.state === "answered") {
-      stopPoll();
-      flow.quiet();
-      // Setting up the call itself is not built.
-      flow.update({ view: "answered", agent: r.body.desk.name });
-    } else take(r.body);
+    if (!r.ok) {
+      if (r.status !== 410) return;
+      return flow.state.view === "answered" ? toLanding(t("Call ended")) : lose(r.status, r.body.error);
+    }
+    if (r.body.state !== "answered") return take(r.body);
+    if (flow.state.view === "answered") return;
+    flow.quiet();
+    flow.update({ view: "answered", agent: r.body.desk.name, line: voice ? "connecting" : null, micOn: true });
+    if (!voice) return stopPoll();
+    // Still asking, to learn when the rep hangs up.
+    const ok = await voice.accept({ answer: r.body.answer, desk: r.body.desk, callId }).catch(() => false);
+    if (!ok && flow.state.view === "answered") {
+      api.leave(asked);
+      toLanding(t("The call couldn't connect. Check your connection and try again."));
+    }
   };
   const follow = () => {
     stopPoll();
@@ -116,7 +156,9 @@ export async function startDeskPage({ root, api, tune, code = "", render = rende
       if (flow.state.view !== "waiting") return api.leave(r.body.ticket);
       take(r.body);
       follow();
+      await offerVoice();
     },
+    mute: (muted) => voice?.setMuted(muted),
     async textMe(number, note) {
       if (!ticket) return false;
       const r = await api.alert({ ticket, callId, inboxPubHex: flow.state.inboxPubHex, number, note }).catch(() => ({ ok: false, body: {} }));
@@ -125,11 +167,13 @@ export async function startDeskPage({ root, api, tune, code = "", render = rende
         return false;
       }
       stopPoll();
+      dropVoice();
       ticket = null;
       return true;
     },
     async hangUp() {
       stopPoll();
+      dropVoice();
       const gone = ticket;
       ticket = null;
       if (gone) await api.leave(gone);
@@ -142,6 +186,7 @@ export async function startDeskPage({ root, api, tune, code = "", render = rende
       }
       take(r.body);
       follow();
+      await offerVoice();
     },
   };
   if (root.ownerDocument) root.ownerDocument.documentElement.dataset.theme = first.body.content?.theme ?? "classic";

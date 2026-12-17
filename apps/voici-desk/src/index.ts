@@ -1,7 +1,7 @@
 /**
  * The voi.ci helpdesk Worker (docs/voici-helpdesk.md "Its own Worker"): routes a request to its company's queue.
  *
- *   POST /api/desk/<company>/page | join | status | alert | leave | link     callers
+ *   POST /api/desk/<company>/page | join | offer | status | alert | leave | link     callers
  *   POST /api/desk/<company>/shift | desk                             desk phones, signed
  */
 import { refuse, withinBudget, type Env } from "./env.js";
@@ -10,13 +10,14 @@ import { keyedHash } from "./secrets.js";
 export { DeskLimit } from "./limit.js";
 export { DeskQueue } from "./queueObject.js";
 
-const ROUTE = /^\/api\/desk\/([a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9]))\/(page|join|status|alert|leave|link|shift|desk)$/;
-const MAX_BODY = 12_000;
+const ROUTE = /^\/api\/desk\/([a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9]))\/(page|join|offer|status|alert|leave|link|shift|desk)$/;
+const MAX_BODY = 24_000;
 
 /** Per source address. Generous: a mobile carrier puts many people behind one. */
 const BUDGETS: Record<string, [limit: number, windowSec: number]> = {
   page: [600, 3600],
   join: [60, 3600],
+  offer: [60, 3600],
   alert: [20, 3600],
   link: [60, 3600],
   status: [600, 60],

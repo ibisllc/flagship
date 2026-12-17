@@ -172,6 +172,23 @@ rep phones (they trust `.com`); re-signing content when an editor is removed; sc
 content; a comment thread on an org page; desk phones receiving the inbox secret; an SMS provider; ring push (a desk
 polls); the voucher charge; call set-up and media; the built voi.ci site does not include the desk page.
 
+### Setting up the call (as built, 2026-12-17)
+
+The helpdesk call reuses the voi.ci media path (audio, libwebrtc, frames sealed under X-Wing keys, TURN on the
+phone) with its own signalling through the queue instead of a call room (`deskCall.ts`, vectors `desk-call`):
+
+1. After joining, the caller's page posts an offer (`offer`, ticket-authorised): SDP, X-Wing key.
+2. The rung phone gets it with its poll, and answers with a signed `desk-call-answer/v1` (ciphertext, answer SDP,
+   one-time TURN credential). The Worker stores it only if the phone's recorded key signed it.
+3. The page reads it from `status`, checks the signature under the desk key `.com` gave, and connects to
+   `turns:<desk>.desk.<org>.<apex>:443`. No ICE trickle: the answer carries the phone's candidate.
+4. The page inbox key reaches a desk as an admin-signed `desk-inbox-key/v1`
+   (`POST /api/orgs/<id>/desks/<desk>/inbox-key`), sealed to that phone.
+
+Not built: push ringing (the phone polls every 2 s while the app runs), desk enrollment and inbox-key screens for
+admins, video, slides and forms on the call, a background service on the phone, iOS. Nothing has run over a real
+relay, desk certificate or phone.
+
 ## 5. During the call: script, forms, slides, help
 
 A WebRTC data channel on the same connection, its messages sealed again with a key derived from the call's X-Wing

@@ -76,6 +76,7 @@ export type OrgObjectKind =
   | "desk"
   /** The admin-signed removal of a desk phone, keyed by its desk label (the label is never used again). */
   | "desk-revoke"
+  | "desk-inbox"
   /** A helpdesk page's admin-signed index, key "index" (newest version wins). */
   | "page"
   /** The page's signed content, key "content". */

@@ -1183,6 +1183,76 @@
       "check": "test-vectors",
       "key": "web:desk-device",
       "reason": "voi.ci helpdesk (release 0.5): the server side is built; the admin console that enrolls and removes desk phones is not. Remove when that port reads the vectors."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-call-answer/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-call-answer/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-call-offer/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-call-offer/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-inbox-key/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-inbox-key/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-note/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-note/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-queue/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-queue/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-shift/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-shift/v1",
+      "reason": "The webapp is never a desk phone: a desk answers calls on its own name, which a browser cannot."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:desk-call",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad desk mode is screens only; the port is open (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:desk-call",
+      "reason": "The caller page is apps/voici-site (its test reads these); the webapp has no desk call."
     }
   ]
 }

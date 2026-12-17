@@ -290,7 +290,9 @@ export const STRINGS = {
   "Something else": "Otro motivo",
   "Sent as {0}, the name this page knows you by.": "Se envía como {0}, el nombre con el que te conoce esta página.",
   "Sent without your name. Flagship reviews every report.": "Se envía sin tu nombre. Flagship revisa todas las denuncias.",
-  "Thanks. Flagship will look at this page.": "Gracias. Flagship revisará esta página."
+  "Thanks. Flagship will look at this page.": "Gracias. Flagship revisará esta página.",
+  "You are connected. Talk now.": "Estás conectado. Habla.",
+  "Allow the microphone so you can talk, then call again.": "Permite el micrófono para poder hablar y vuelve a llamar."
  },
  "fr": {
   "Link copied": "Lien copié",
@@ -581,7 +583,9 @@ export const STRINGS = {
   "Something else": "Autre chose",
   "Sent as {0}, the name this page knows you by.": "Envoyé sous le nom {0}, celui que cette page vous connaît.",
   "Sent without your name. Flagship reviews every report.": "Envoyé sans votre nom. Flagship examine chaque signalement.",
-  "Thanks. Flagship will look at this page.": "Merci. Flagship va examiner cette page."
+  "Thanks. Flagship will look at this page.": "Merci. Flagship va examiner cette page.",
+  "You are connected. Talk now.": "Vous êtes en ligne. Parlez.",
+  "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez."
  },
  "de": {
   "Link copied": "Link kopiert",
@@ -872,7 +876,9 @@ export const STRINGS = {
   "Something else": "Etwas anderes",
   "Sent as {0}, the name this page knows you by.": "Wird als {0} gesendet, unter diesem Namen kennt dich diese Seite.",
   "Sent without your name. Flagship reviews every report.": "Wird ohne deinen Namen gesendet. Flagship prüft jede Meldung.",
-  "Thanks. Flagship will look at this page.": "Danke. Flagship sieht sich diese Seite an."
+  "Thanks. Flagship will look at this page.": "Danke. Flagship sieht sich diese Seite an.",
+  "You are connected. Talk now.": "Du bist verbunden. Sprich jetzt.",
+  "Allow the microphone so you can talk, then call again.": "Erlaube das Mikrofon, damit du sprechen kannst, und ruf dann noch einmal an."
  },
  "pt-BR": {
   "Link copied": "Link copiado",
@@ -1163,7 +1169,9 @@ export const STRINGS = {
   "Something else": "Outro motivo",
   "Sent as {0}, the name this page knows you by.": "Enviada como {0}, o nome pelo qual esta página conhece você.",
   "Sent without your name. Flagship reviews every report.": "Enviada sem o seu nome. O Flagship analisa todas as denúncias.",
-  "Thanks. Flagship will look at this page.": "Obrigado. O Flagship vai analisar esta página."
+  "Thanks. Flagship will look at this page.": "Obrigado. O Flagship vai analisar esta página.",
+  "You are connected. Talk now.": "Você está conectado. Pode falar.",
+  "Allow the microphone so you can talk, then call again.": "Permita o microfone para poder falar e ligue de novo."
  },
  "ja": {
   "Link copied": "リンクをコピーしました",
@@ -1454,7 +1462,9 @@ export const STRINGS = {
   "Something else": "その他",
   "Sent as {0}, the name this page knows you by.": "このページでのあなたの名前 {0} として送信されます。",
   "Sent without your name. Flagship reviews every report.": "名前なしで送信されます。Flagship はすべての報告を確認します。",
-  "Thanks. Flagship will look at this page.": "ありがとうございます。Flagship がこのページを確認します。"
+  "Thanks. Flagship will look at this page.": "ありがとうございます。Flagship がこのページを確認します。",
+  "You are connected. Talk now.": "接続しました。お話しください。",
+  "Allow the microphone so you can talk, then call again.": "話せるようにマイクを許可してから、もう一度お電話ください。"
  },
  "zh-Hans": {
   "Link copied": "链接已复制",
@@ -1745,6 +1755,8 @@ export const STRINGS = {
   "Something else": "其他",
   "Sent as {0}, the name this page knows you by.": "将以 {0}（此页面认识你的名称）发送。",
   "Sent without your name. Flagship reviews every report.": "不附带你的名称发送。Flagship 会审核每一条举报。",
-  "Thanks. Flagship will look at this page.": "谢谢。Flagship 会查看此页面。"
+  "Thanks. Flagship will look at this page.": "谢谢。Flagship 会查看此页面。",
+  "You are connected. Talk now.": "已接通，请讲话。",
+  "Allow the microphone so you can talk, then call again.": "请允许使用麦克风以便通话，然后重新呼叫。"
  }
 };

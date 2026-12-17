@@ -205,13 +205,16 @@ function inCall(doc, s, on) {
       control(doc, "call", t("Hang up"), "is-end", on.hangUp)));
 }
 
-/** A rep took the call. The call itself is not built. */
-function answered(doc, s) {
+/** A rep took the call. `line` is null when this page has no way to carry voice. */
+function answered(doc, s, on) {
   return h(doc, "main", { class: "desk-page" },
     h(doc, "section", { class: "desk-wait desk-middle", role: "status" },
       h(doc, "p", { class: "desk-wait-org" }, s.org.name),
       h(doc, "h1", {}, t("{0} picked up", s.agent)),
-      h(doc, "p", {}, t("Voice is not connected yet."))));
+      h(doc, "p", {}, s.line === "connected" ? t("You are connected. Talk now.") : s.line === "connecting" ? t("Connecting…") : t("Voice is not connected yet."))),
+    s.line ? h(doc, "footer", { class: "desk-controls" },
+      control(doc, s.micOn === false ? "micOff" : "mic", s.micOn === false ? t("Muted") : t("Mute"), s.micOn === false ? "is-on" : "", on.mic),
+      control(doc, "call", t("Hang up"), "is-end", on.hangUp)) : null);
 }
 
 const VIEWS = { landing, waiting, textMe, texted, turn, answered, call: inCall };

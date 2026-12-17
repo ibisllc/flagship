@@ -77,7 +77,10 @@ export function createDeskFlow({ root, state, tune, backend = {}, render = rende
         set({ secondsLeft: Math.max(0, left) });
       }, 1000);
     },
-    mic: () => set({ micOn: s.micOn === false }),
+    mic: () => {
+      set({ micOn: s.micOn === false });
+      backend.mute?.(s.micOn === false);
+    },
     camera: () => set({ cameraOn: !s.cameraOn }),
     input: (id, value) => {
       s = { ...s, values: { ...s.values, [id]: value } };

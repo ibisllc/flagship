@@ -3,6 +3,8 @@
  * to nothing: an entry here and a tune in their browser. Everything with a deadline happens in `step`.
  */
 
+import type { DeskCallAnswer, DeskCallOffer } from "@flagship/protocol";
+
 /** A holder whose page stops asking loses the place. */
 export const HOLD_SILENCE_MS = 90_000;
 export const RING_MS = 20_000;
@@ -42,6 +44,9 @@ export interface Entry {
   /** Sealed to the desk by the caller's browser; this Worker cannot open it. */
   note?: string;
   alert?: Alert;
+  /** The caller's call offer (deskCall.ts), and the answer of the phone that picked up. */
+  offer?: Omit<DeskCallOffer, "account" | "callId">;
+  answer?: Omit<DeskCallAnswer, "account" | "desk" | "callId"> & { signature: string };
   desk?: string;
   since?: number;
   /** desk -> when it last missed or declined this caller. */

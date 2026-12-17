@@ -184,9 +184,9 @@ export async function makeWorld(opts: WorldOptions) {
     const s = { orgId: ORG, repId: p.repId, desk: p.desk, dir, counter, at: clock() };
     return post("shift", { ...s, signature: sign(p.seed, canonicalDeskShift(s)) });
   };
-  const act = (p: Phone, action: DeskQueueActionName = "poll", callId = "") => {
+  const act = (p: Phone, action: DeskQueueActionName = "poll", callId = "", extra: Record<string, unknown> = {}) => {
     const a = { account: COMPANY, desk: p.desk, action, callId, issuedAt: clock() };
-    return post("desk", { ...a, signature: sign(p.seed, canonicalDeskQueueAction(a)) });
+    return post("desk", { ...a, ...extra, signature: sign(p.seed, canonicalDeskQueueAction(a)) });
   };
-  return { env, comDb, db, orgs, orgDeps, publish, publishContent, approve, post, phones, shift, act, sent, sms, queues, limits };
+  return { env, comDb, db, orgs, orgDeps, publish, publishContent, approve, sign, post, phones, shift, act, sent, sms, queues, limits };
 }

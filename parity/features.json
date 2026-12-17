@@ -6279,7 +6279,7 @@
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/phoneroute/PhoneTunnel.kt",
-              "PhoneRoute\\.beginMessage\\(account, grants\\)"
+              "PhoneRoute\\.beginMessage\\(account, grants, desk\\)"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/phoneroute/PhoneRouteController.kt",

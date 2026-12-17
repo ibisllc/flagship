@@ -3,9 +3,12 @@ import {
   OrgAuthorityError,
   canonicalDeskDevice,
   canonicalDeskDeviceRevocation,
+  canonicalDeskInboxKey,
   orgSha256Hex,
   verifyDeskDevice,
   verifyDeskDeviceRevocation,
+  verifyDeskInboxKey,
+  type DeskInboxKeyDelivery,
   type DeskDeviceRecord,
   type DeskDeviceRevocation,
   type OrgApproval,
@@ -109,4 +112,27 @@ export async function liveDeskDevice(
   const { record } = stored(found.bodyJson);
   if (record.expiresAt <= now || (await orgs.getObject(org.orgId, "desk-revoke", record.desk))) return null;
   return record;
+}
+
+/** The page's inbox key, sealed by an admin to one desk phone so it can read callers' notes. A newer one replaces it. */
+export async function handleOrgDeskInboxKey(deps: OrgDeps, orgId: string, desk: string, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const b = body as { delivery?: DeskInboxKeyDelivery; approvals?: OrgApproval[] } | undefined;
+  if (!b?.delivery || !b.approvals) return malformed("delivery and approvals required");
+  const { delivery, approvals } = b;
+  try {
+    const v = await loadOrg(deps, orgId, now);
+    if (!v) return notFound("org not found");
+    if (delivery.desk !== desk) return malformed("delivery.desk");
+    verifyDeskInboxKey(v.state, v.book, delivery, approvals, now);
+    if (!(await deps.orgs.getObject(orgId, "desk", desk)) || (await deps.orgs.getObject(orgId, "desk-revoke", desk))) return notFound("no such desk");
+    const held = await deps.orgs.getObject(orgId, "desk-inbox", desk);
+    if (held && delivery.issuedAt <= held.issuedAt) return conflict("delivery not newer");
+    const row = { kind: "desk-inbox" as const, key: desk, bodyJson: JSON.stringify({ delivery, approvals }), issuedAt: delivery.issuedAt, storedAt: now };
+    if (!(await deps.orgs.putObject(orgId, row, !!held))) return conflict("delivery not stored");
+    await deps.orgs.appendLog(orgId, "desk-inbox", orgSha256Hex(canonicalDeskInboxKey(delivery)), now);
+    return ok({ desk });
+  } catch (e) {
+    return refuse(e);
+  }
 }

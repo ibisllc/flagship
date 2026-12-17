@@ -1154,5 +1154,13 @@
   "Thanks. Flagship will look at this page.": {
     "en": "Thanks. Flagship will look at this page.",
     "ctx": "voici-site/report.js:69"
+  },
+  "You are connected. Talk now.": {
+    "en": "You are connected. Talk now.",
+    "ctx": "voici-site/desk.js"
+  },
+  "Allow the microphone so you can talk, then call again.": {
+    "en": "Allow the microphone so you can talk, then call again.",
+    "ctx": "voici-site/deskApi.js"
   }
 }

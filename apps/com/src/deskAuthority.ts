@@ -18,8 +18,11 @@ export const deskAuthority = {
       return Response.json({ orgId: live.page.orgId, settings: live.page.settings, content: live.content });
     }
     if (typeof body.desk !== "string") return new Response(null, { status: 400 });
-    const r = await liveDeskDevice(new D1Storage(env.DB).orgs, body.account, { desk: body.desk }, Date.now());
+    const orgs = new D1Storage(env.DB).orgs;
+    const r = await liveDeskDevice(orgs, body.account, { desk: body.desk }, Date.now());
     if (!r) return new Response(null, { status: 404 });
-    return Response.json({ orgId: r.orgId, desk: r.desk, repId: r.repId, deskPub: r.deskPub, name: r.name });
+    const held = await orgs.getObject(r.orgId, "desk-inbox", r.desk);
+    const inboxKey = held ? (JSON.parse(held.bodyJson) as { delivery: { sealed: string } }).delivery.sealed : undefined;
+    return Response.json({ orgId: r.orgId, desk: r.desk, repId: r.repId, deskPub: r.deskPub, name: r.name, ...(inboxKey ? { inboxKey } : {}) });
   },
 };

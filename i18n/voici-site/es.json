@@ -287,5 +287,7 @@
   "The line is full. Try again in a few minutes.": "La cola está llena. Vuelve a intentarlo en unos minutos.",
   "You lost your place in line. Call again to join.": "Has perdido tu puesto en la cola. Llama otra vez para entrar.",
   "We can't text that number. Check it and try again.": "No podemos enviar un SMS a ese número. Revísalo y vuelve a intentarlo.",
-  "That didn't work. Check your connection and try again.": "No ha funcionado. Revisa tu conexión y vuelve a intentarlo."
+  "That didn't work. Check your connection and try again.": "No ha funcionado. Revisa tu conexión y vuelve a intentarlo.",
+  "You are connected. Talk now.": "Estás conectado. Habla.",
+  "Allow the microphone so you can talk, then call again.": "Permite el micrófono para poder hablar y vuelve a llamar."
 }
