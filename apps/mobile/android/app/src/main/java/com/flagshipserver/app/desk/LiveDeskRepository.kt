@@ -20,6 +20,8 @@ class LiveDeskRepository(
     private val orgName: String,
     private val address: String,
     private val newCall: () -> DeskCall,
+    /** Told when this phone goes on or off shift, with the start time: the service that keeps it reachable. */
+    private val onShiftChange: (Long?) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) : DeskRepository {
     private val shifts = mutableListOf<Shift>()
@@ -35,7 +37,14 @@ class LiveDeskRepository(
     /** The id of the last answered call that the other side ended. */
     val ended: StateFlow<String?> = _ended
 
+    val liveCallId: String? get() = live?.first
+
     val onShift: Boolean get() = shifts.lastOrNull()?.let { it.endedAt == null } == true
+
+    /** Picks up a shift the app was killed in; the queue says on the next poll if it has ended. */
+    fun resume(startedAt: Long) {
+        if (!onShift) shifts.add(Shift(profile.name, startedAt, null))
+    }
 
     override suspend fun org() = DeskOrg(orgName, address)
 
@@ -44,7 +53,11 @@ class LiveDeskRepository(
     override suspend fun setClockedIn(on: Boolean) {
         api.shift(on, counter.next())
         if (on) {
-            if (!onShift) shifts.add(Shift(profile.name, now(), null))
+            if (!onShift) {
+                val at = now()
+                shifts.add(Shift(profile.name, at, null))
+                onShiftChange(at)
+            }
         } else {
             closeShift(false)
             drop()
@@ -53,10 +66,13 @@ class LiveDeskRepository(
 
     private fun closeShift(bySystem: Boolean) {
         val i = shifts.lastIndex
-        if (i >= 0 && shifts[i].endedAt == null) shifts[i] = shifts[i].copy(endedAt = now(), endedBySystem = bySystem)
+        if (i >= 0 && shifts[i].endedAt == null) {
+            shifts[i] = shifts[i].copy(endedAt = now(), endedBySystem = bySystem)
+            onShiftChange(null)
+        }
     }
 
-    /** Asks the queue once. Call every couple of seconds while clocked in: there is no push yet. */
+    /** Asks the queue once. Call every couple of seconds while clocked in; a push only wakes the app to do so. */
     suspend fun poll() {
         if (!onShift) return
         val got = try {

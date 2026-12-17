@@ -269,6 +269,16 @@
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone|camera" />
 
+        <!-- A helpdesk rep's desk (docs/voici-helpdesk.md): its screens, and the service that runs while on shift. -->
+        <activity
+            android:name=".desk.DeskActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <service
+            android:name=".desk.DeskShiftService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
         <!-- Home-screen server status widget (Glance). -->
         <receiver
             android:name=".companion.PodStatusWidgetReceiver"

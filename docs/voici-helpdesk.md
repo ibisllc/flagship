@@ -223,9 +223,19 @@ phone) with its own signalling through the queue instead of a call room (`deskCa
 4. The page inbox key reaches a desk as an admin-signed `desk-inbox-key/v1`
    (`POST /api/orgs/<id>/desks/<desk>/inbox-key`), sealed to that phone.
 
-Not built: push ringing (the phone polls every 2 s while the app runs), desk enrollment and inbox-key screens for
-admins, video, slides and forms on the call, a background service on the phone, iOS. Nothing has run over a real
-relay, desk certificate or phone.
+**Adding a phone (as built).** Settings → Organizations → an org → Rep phones shows a QR (org id and account). The
+rep scans it from Settings → Start work and types a name; the phone makes its keys and posts a self-signed
+`desk-join/v1` (kept an hour, 20 at most). The admin checks the six digits (of both keys) and adds it: one admin's
+approval over the desk-device record. The page inbox key is sent only from a phone that holds it (the one that
+published the page).
+
+**Ringing (as built).** On shift a foreground service holds the desk's name open, polls every 2 s and rings full
+screen like a voi.ci call. The queue also asks `.com` (service binding) to push `{category: "desk-ring"}` with no
+content to the token the desk registered (`desk-push/v1`), which restarts the service if the system stopped it.
+Android only; no Telecom integration, so a headset or car button cannot answer.
+
+Not built: video, slides and forms on the call, erasing the desk profile when the phone is removed, iOS. Nothing has
+run over a real relay, desk certificate, push or phone.
 
 ## 5. During the call: script, forms, slides, help
 

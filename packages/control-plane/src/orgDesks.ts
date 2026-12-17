@@ -4,6 +4,13 @@ import {
   canonicalDeskDevice,
   canonicalDeskDeviceRevocation,
   canonicalDeskInboxKey,
+  canonicalDeskJoin,
+  canonicalDeskPush,
+  canonicalDeskStatus,
+  ed25519VerifyHex,
+  type DeskJoinRequest,
+  type DeskPushRegistration,
+  type DeskStatusRequest,
   orgSha256Hex,
   verifyDeskDevice,
   verifyDeskDeviceRevocation,
@@ -15,7 +22,17 @@ import {
 } from "@flagship/protocol";
 import type { OrgStorage } from "@flagship/storage";
 import { loadOrg, type OrgDeps } from "./orgs.js";
+import { checkWebPushSubscription } from "./pushEndpointGuard.js";
 import { conflict, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
+
+export const MAX_DESK_REQUESTS_PER_ORG = 20;
+export const DESK_REQUEST_MS = 60 * 60_000;
+const DESK_SKEW_MS = 5 * 60_000;
+
+export interface StoredDeskPush {
+  platform: DeskPushRegistration["platform"];
+  token: string;
+}
 
 /** Removed devices count too: their labels stay taken. */
 export const MAX_DESK_DEVICES_PER_ORG = 500;
@@ -78,6 +95,7 @@ export async function handleOrgDeskRevoke(deps: OrgDeps, orgId: string, desk: st
     if (await deps.orgs.putObject(orgId, row, false)) {
       await deps.orgs.appendLog(orgId, "desk-revoke", orgSha256Hex(canonicalDeskDeviceRevocation(revocation)), now);
     }
+    await deps.orgs.deleteObject(orgId, "desk-push", desk);
     return ok({ revoked: desk });
   } catch (e) {
     return refuse(e);
@@ -135,4 +153,79 @@ export async function handleOrgDeskInboxKey(deps: OrgDeps, orgId: string, desk: 
   } catch (e) {
     return refuse(e);
   }
+}
+
+function signedAs<T extends { orgId: string; desk: string; issuedAt: number }>(r: T | undefined, orgId: string, canonical: (r: T) => Uint8Array, signature: unknown, deskPub: string, now: number): r is T {
+  if (!r || r.orgId !== orgId || typeof signature !== "string" || Math.abs(now - r.issuedAt) > DESK_SKEW_MS) return false;
+  try {
+    return ed25519VerifyHex(signature, canonical(r), deskPub);
+  } catch {
+    return false;
+  }
+}
+
+/** A phone asks to be added. Signed only by its own new key, so it grants nothing: an admin still signs the desk record. */
+export async function handleOrgDeskJoin(deps: OrgDeps, orgId: string, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const b = body as { request?: DeskJoinRequest; signature?: unknown } | undefined;
+  const request = b?.request;
+  if (!request || !signedAs(request, orgId, canonicalDeskJoin, b!.signature, String(request.deskPub), now)) return malformed("request and its signature required");
+  if (!(await deps.orgs.getOrg(orgId))) return notFound("org not found");
+  if (await deps.orgs.getObject(orgId, "desk", request.desk)) return conflict("desk label taken");
+  const held = await deps.orgs.listObjects(orgId, "desk-request");
+  const live = [];
+  for (const o of held) {
+    if (now - o.storedAt > DESK_REQUEST_MS) await deps.orgs.deleteObject(orgId, "desk-request", o.key);
+    else live.push(o);
+  }
+  const mine = live.find((o) => o.key === request.desk);
+  if (mine && (JSON.parse(mine.bodyJson) as DeskJoinRequest).deskPub !== request.deskPub) return conflict("desk label taken");
+  if (!mine && live.length >= MAX_DESK_REQUESTS_PER_ORG) return conflict("too many phones waiting to be added");
+  const row = { kind: "desk-request" as const, key: request.desk, bodyJson: JSON.stringify(request), issuedAt: request.issuedAt, storedAt: now };
+  if (!(await deps.orgs.putObject(orgId, row, !!mine))) return conflict("desk label taken");
+  return ok({ desk: request.desk });
+}
+
+export async function handleOrgDeskJoinList(deps: OrgDeps, orgId: string): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  if (!(await deps.orgs.getOrg(orgId))) return notFound("org not found");
+  const held = await deps.orgs.listObjects(orgId, "desk-request");
+  return ok({ requests: held.filter((o) => now - o.storedAt <= DESK_REQUEST_MS).map((o) => JSON.parse(o.bodyJson) as unknown) });
+}
+
+/** How a waiting phone learns it was added (or removed): the live record under its own key, or 404. */
+export async function handleOrgDeskStatus(deps: OrgDeps, orgId: string, desk: string, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const b = body as { request?: DeskStatusRequest; signature?: unknown } | undefined;
+  const org = await deps.orgs.getOrg(orgId);
+  const record = org ? await liveDeskDevice(deps.orgs, org.name, { desk }, now) : null;
+  if (!record) return notFound("not a desk");
+  if (b?.request?.desk !== desk || !signedAs(b.request, orgId, canonicalDeskStatus, b.signature, record.deskPub, now)) return { status: 403, body: { error: "bad signature" } };
+  await deps.orgs.deleteObject(orgId, "desk-request", desk);
+  return ok({ account: record.account, repId: record.repId, name: record.name });
+}
+
+export async function handleOrgDeskPush(deps: OrgDeps, orgId: string, desk: string, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const b = body as { request?: DeskPushRegistration; signature?: unknown } | undefined;
+  const org = await deps.orgs.getOrg(orgId);
+  const record = org ? await liveDeskDevice(deps.orgs, org.name, { desk }, now) : null;
+  if (!record) return notFound("not a desk");
+  const request = b?.request;
+  if (!request || request.desk !== desk || !signedAs(request, orgId, canonicalDeskPush, b!.signature, record.deskPub, now)) return { status: 403, body: { error: "bad signature" } };
+  if (request.platform === "unifiedpush" && !checkWebPushSubscription(request.token).ok) return malformed("endpoint not allowed");
+  const held = await deps.orgs.getObject(orgId, "desk-push", desk);
+  if (held && request.issuedAt <= held.issuedAt) return conflict("registration not newer");
+  const push: StoredDeskPush = { platform: request.platform, token: request.token };
+  const row = { kind: "desk-push" as const, key: desk, bodyJson: JSON.stringify(push), issuedAt: request.issuedAt, storedAt: now };
+  if (!(await deps.orgs.putObject(orgId, row, !!held))) return conflict("registration not stored");
+  return ok({ desk });
+}
+
+/** Where to ring a live desk, or null. */
+export async function deskPushTarget(orgs: OrgStorage, account: string, desk: string, now: number): Promise<StoredDeskPush | null> {
+  const record = await liveDeskDevice(orgs, account, { desk }, now);
+  const org = record ? await orgs.getOrgByName(account) : null;
+  const held = org ? await orgs.getObject(org.orgId, "desk-push", desk) : null;
+  return held ? (JSON.parse(held.bodyJson) as StoredDeskPush) : null;
 }

@@ -57,6 +57,12 @@ object PushMessageHandler {
         // drive the UI, so the service just renders the standard
         // notification. The Worker's deepLink (`…/app/install-progress`) names
         // no order, so the tap target is rebuilt with this push's serial.
+        // A helpdesk desk is ringing: nothing to show here, the shift service asks the queue and rings.
+        if (data["category"] == com.flagshipserver.app.desk.DeskShiftService.PUSH_CATEGORY) {
+            com.flagshipserver.app.desk.DeskShiftService.onPush(context)
+            return
+        }
+
         val provisionEvent = ProvisionStatusPush.parse(data)
         if (provisionEvent != null) {
             data["deepLink"] = ProvisionStatusPush.deepLink(provisionEvent)

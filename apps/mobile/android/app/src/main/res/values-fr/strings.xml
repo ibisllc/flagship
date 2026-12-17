@@ -5006,4 +5006,31 @@
         <item quantity="one">%1$d personne attend. Attente la plus longue : %2$s</item>
         <item quantity="other">%1$d personnes attendent. Attente la plus longue : %2$s</item>
     </plurals>
+    <string name="desk_settings_subtitle">Répondez sur ce téléphone aux appels du service client de votre entreprise.</string>
+    <string name="desk_phones_title">Téléphones des agents</string>
+    <string name="desk_phones_failed">Cela n’a pas fonctionné. Vérifiez votre connexion et réessayez.</string>
+    <string name="desk_phones_waiting">En attente d’ajout</string>
+    <string name="desk_phones_check_code">Son écran doit afficher %1$s</string>
+    <string name="desk_phones_add_named">Ajouter %1$s</string>
+    <string name="desk_phones_on">Dans le service client</string>
+    <string name="desk_phones_none">Aucun téléphone pour l’instant.</string>
+    <string name="desk_phones_remove">Retirer</string>
+    <string name="desk_phones_remove_title">Retirer %1$s ?</string>
+    <string name="desk_phones_remove_body">Son téléphone ne sonnera plus pour vos appelants. Pour revenir, il faudra l’ajouter à nouveau.</string>
+    <string name="desk_phones_no_notes">Le nouveau téléphone peut prendre les appels, mais pas lire les notes des appelants. Pour cela, ajoutez-le depuis le téléphone qui a publié votre page.</string>
+    <string name="desk_phones_new">Ajouter un téléphone</string>
+    <string name="desk_phones_new_body">Sur le nouveau téléphone, ouvrez Flagship, puis Réglages, puis Commencer le travail, et scannez ce code.</string>
+    <string name="desk_phones_code_description">Code à scanner avec le nouveau téléphone</string>
+    <string name="desk_cancel">Annuler</string>
+    <string name="desk_join_scan_body">Demandez à votre administrateur d’ouvrir Téléphones des agents puis Ajouter un téléphone, et scannez son code.</string>
+    <string name="desk_join_name_body">Vous rejoignez le service client de %1$s. Les appelants verront le nom que vous indiquez.</string>
+    <string name="desk_join_name">Votre nom</string>
+    <string name="desk_join_send">Demander à rejoindre</string>
+    <string name="desk_join_waiting">Demandez à l’administrateur de %1$s de vous ajouter. Il vérifiera que ce code est le même chez lui.</string>
+    <string name="desk_join_waiting_body">Gardez cet écran ouvert. Il avancera tout seul dès que vous serez ajouté.</string>
+    <string name="desk_join_start_over">Recommencer</string>
+    <string name="desk_join_failed">Cela n’a pas fonctionné. Scannez le code de l’administrateur et vérifiez votre connexion.</string>
+    <string name="desk_shift_channel">Service client en cours</string>
+    <string name="desk_shift_notification">En service pour %1$s</string>
+    <string name="desk_shift_notification_body">Ce téléphone sonne pour les appelants. Ouvrez pour terminer le service.</string>
 </resources>

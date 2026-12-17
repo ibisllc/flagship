@@ -5003,5 +5003,32 @@
   "desk_people_waiting": {
     "one": "%1$d personne attend. Attente la plus longue : %2$s",
     "other": "%1$d personnes attendent. Attente la plus longue : %2$s"
-  }
+  },
+  "desk_settings_subtitle": "Répondez sur ce téléphone aux appels du service client de votre entreprise.",
+  "desk_phones_title": "Téléphones des agents",
+  "desk_phones_failed": "Cela n’a pas fonctionné. Vérifiez votre connexion et réessayez.",
+  "desk_phones_waiting": "En attente d’ajout",
+  "desk_phones_check_code": "Son écran doit afficher %1$s",
+  "desk_phones_add_named": "Ajouter %1$s",
+  "desk_phones_on": "Dans le service client",
+  "desk_phones_none": "Aucun téléphone pour l’instant.",
+  "desk_phones_remove": "Retirer",
+  "desk_phones_remove_title": "Retirer %1$s ?",
+  "desk_phones_remove_body": "Son téléphone ne sonnera plus pour vos appelants. Pour revenir, il faudra l’ajouter à nouveau.",
+  "desk_phones_no_notes": "Le nouveau téléphone peut prendre les appels, mais pas lire les notes des appelants. Pour cela, ajoutez-le depuis le téléphone qui a publié votre page.",
+  "desk_phones_new": "Ajouter un téléphone",
+  "desk_phones_new_body": "Sur le nouveau téléphone, ouvrez Flagship, puis Réglages, puis Commencer le travail, et scannez ce code.",
+  "desk_phones_code_description": "Code à scanner avec le nouveau téléphone",
+  "desk_cancel": "Annuler",
+  "desk_join_scan_body": "Demandez à votre administrateur d’ouvrir Téléphones des agents puis Ajouter un téléphone, et scannez son code.",
+  "desk_join_name_body": "Vous rejoignez le service client de %1$s. Les appelants verront le nom que vous indiquez.",
+  "desk_join_name": "Votre nom",
+  "desk_join_send": "Demander à rejoindre",
+  "desk_join_waiting": "Demandez à l’administrateur de %1$s de vous ajouter. Il vérifiera que ce code est le même chez lui.",
+  "desk_join_waiting_body": "Gardez cet écran ouvert. Il avancera tout seul dès que vous serez ajouté.",
+  "desk_join_start_over": "Recommencer",
+  "desk_join_failed": "Cela n’a pas fonctionné. Scannez le code de l’administrateur et vérifiez votre connexion.",
+  "desk_shift_channel": "Service client en cours",
+  "desk_shift_notification": "En service pour %1$s",
+  "desk_shift_notification_body": "Ce téléphone sonne pour les appelants. Ouvrez pour terminer le service."
 }

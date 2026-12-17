@@ -149,7 +149,7 @@ fun OrgListScreen(onOpen: (OrgSeatRecord) -> Unit) {
 
 /** One organization: people waiting to join and approvals waiting. */
 @Composable
-fun OrgDetailScreen(seat: OrgSeatRecord, onOpenPlan: (() -> Unit)? = null) {
+fun OrgDetailScreen(seat: OrgSeatRecord, onOpenPlan: (() -> Unit)? = null, onOpenDesks: (() -> Unit)? = null) {
     val rt = LocalOrgs.current ?: return
     val vm = remember(seat.id) { OrgViewModel(rt.client, rt.keys, rt.umk) }
     val phase by vm.phase.collectAsState()
@@ -170,6 +170,9 @@ fun OrgDetailScreen(seat: OrgSeatRecord, onOpenPlan: (() -> Unit)? = null) {
     fun label(id: String) = names.let { vm.name(seat, id) }
     OrgPage(seat.orgName) {
         if (onOpenPlan != null) OrgPlanEntry(seat, onOpenPlan)
+        if (onOpenDesks != null && !seat.memberOnly) {
+            FSSecondaryButton(stringResource(R.string.desk_phones_title), onClick = onOpenDesks, block = true, modifier = Modifier.testTag("org-open-desks"))
+        }
         when (val p = phase) {
             OrgViewModel.Phase.Idle, OrgViewModel.Phase.Loading -> CircularProgressIndicator()
             is OrgViewModel.Phase.Failed -> Body(p.message, danger = true)
