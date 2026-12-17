@@ -1158,6 +1158,21 @@
       "check": "signed-tags",
       "key": "ios:flagship/server-archive-keys/v1",
       "reason": "The phones deleted the archive-key deposit with backups v3 (the box makes its own keys, pq-suites §31); the protocol and the webapp still carry the tag."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:desk-device",
+      "reason": "voi.ci helpdesk (release 0.5): the server side is built; the iPhone/iPad admin enrollment and desk mode is not. Remove when that port reads the vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:desk-device",
+      "reason": "voi.ci helpdesk (release 0.5): the server side is built; the Android admin enrollment and desk mode is not. Remove when that port reads the vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:desk-device",
+      "reason": "voi.ci helpdesk (release 0.5): the server side is built; the admin console that enrolls and removes desk phones is not. Remove when that port reads the vectors."
     }
   ]
 }
