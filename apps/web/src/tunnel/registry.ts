@@ -1,5 +1,5 @@
 import type { Frame } from "@flagship/tunnel-protocol";
-import { barePhoneAccount } from "@flagship/protocol";
+import { barePhoneAccount, parseDeskName } from "@flagship/protocol";
 import {
   AppUserAllocator,
   type AppUserSetKey,
@@ -170,7 +170,8 @@ export class TunnelRegistry {
     const lower = sni.toLowerCase();
     // An account's bare name is its admin phones' (plan H3): it resolves from the phone routes only, never from a
     // box, whatever the box claimed or holds.
-    if (barePhoneAccount(lower, this.apex) !== null) return this.phoneRoutes?.tunnelFor(lower);
+    // Desk names (`<device>.desk.<org>`) are desk phones' the same way.
+    if (this.isPhoneName(lower)) return this.phoneRoutes?.tunnelFor(lower);
     const t = this.resolveSni(lower);
     if (!t?.serving) return t;
     // A refused name resolves to nothing, so the router closes it exactly like a name nobody registered.
@@ -182,9 +183,13 @@ export class TunnelRegistry {
   /** A name a registered box holds but whose serving decision refuses it now (the mesh's `apps-off` refusal). */
   servingRefused(sni: string): boolean {
     const lower = sni.toLowerCase();
-    if (barePhoneAccount(lower, this.apex) !== null) return false;
+    if (this.isPhoneName(lower)) return false;
     const t = this.resolveSni(lower);
     return !!t?.serving && this.findBySni(lower) === undefined;
+  }
+
+  private isPhoneName(lower: string): boolean {
+    return barePhoneAccount(lower, this.apex) !== null || parseDeskName(lower, this.apex) !== null;
   }
 
   /** Route each account's bare name to the phone that holds it (unset: the bare name never routes). */

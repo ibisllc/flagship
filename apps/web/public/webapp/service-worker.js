@@ -727,8 +727,8 @@
 //  v338: Upgrade existing browser subscriptions after loading the new worker.
 //  v339: Cache the per-Vault hybrid owner derivation helper.
 //  v340: Cache Vault genesis and paired writer proof verification.
-//  v341: Warn (never block) on easy-to-guess browser passphrases, on this device only; seal the passphrase wrap with Argon2id.
-const SHELL_VERSION = "v341";
+//  v342: Warn (never block) on easy-to-guess browser passphrases, on this device only; seal the passphrase wrap with Argon2id.
+const SHELL_VERSION = "v342";
 if (typeof importScripts === "function") importScripts("/vendor/noble-post-quantum/push-worker.js");
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 

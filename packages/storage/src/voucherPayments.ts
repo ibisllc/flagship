@@ -85,3 +85,31 @@ export class InMemoryVoucherPaymentStorage implements VoucherPaymentStorage {
     this.rows.set(paymentHash, cur ? { ...cur, state: "refunded" } : { paymentHash, rail, units: 0, keyId: "", blindedHash: "", day, state: "refunded" });
   }
 }
+
+/** Cash top-up codes by hash (0201): how many vouchers each one buys. */
+export interface VoucherCashCodeStorage {
+  units(codeHash: string): Promise<number | null>;
+  create(codeHash: string, units: number, day: string): Promise<void>;
+}
+
+export class D1VoucherCashCodeStorage implements VoucherCashCodeStorage {
+  constructor(private readonly db: D1Database) {}
+  async units(codeHash: string) {
+    const r = await this.db.prepare("SELECT units FROM voucher_cash_codes WHERE code_hash = ?1").bind(codeHash).first<{ units: number }>();
+    return r ? r.units : null;
+  }
+  async create(codeHash: string, units: number, day: string) {
+    await this.db.prepare("INSERT INTO voucher_cash_codes (code_hash, units, day) VALUES (?1, ?2, ?3)").bind(codeHash, units, day).run();
+  }
+}
+
+export class InMemoryVoucherCashCodeStorage implements VoucherCashCodeStorage {
+  readonly rows = new Map<string, { units: number; day: string }>();
+  async units(codeHash: string) {
+    return this.rows.get(codeHash)?.units ?? null;
+  }
+  async create(codeHash: string, units: number, day: string) {
+    if (this.rows.has(codeHash)) throw new Error("code exists");
+    this.rows.set(codeHash, { units, day });
+  }
+}

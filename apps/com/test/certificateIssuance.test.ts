@@ -1120,3 +1120,49 @@ describe("challenge records through the DNS broker (0.4 F6: no zone token on .co
     }
   });
 });
+
+describe("issuance: a helpdesk's desk phone", () => {
+  const DESK = "00112233445566ff";
+  const NAME = `${DESK}.desk.acme.${APEX}`;
+  const deskKey = seed(40);
+  const deskPub = hex(ed.getPublicKey(deskKey));
+
+  async function world() {
+    const w = await setup();
+    const org = "0a".repeat(16);
+    await w.storage.orgs.createOrg({ orgId: org, name: "acme", genesisHash: "00".repeat(32), planTier: "business", seatLimit: null, paidUntil: null, createdAt: 1 });
+    const record = { desk: DESK, deskPub, expiresAt: w.clock.t + 30 * 86_400_000 };
+    await w.storage.orgs.putObject(org, { kind: "desk", key: DESK, bodyJson: JSON.stringify({ record }), issuedAt: 1, storedAt: 1 });
+    const revoke = () => w.storage.orgs.putObject(org, { kind: "desk-revoke", key: DESK, bodyJson: "{}", issuedAt: 2, storedAt: 2 });
+    return { w, revoke };
+  }
+  const want: Ask = { cls: "desk", names: [NAME], account: "acme", key: deskKey, server: null, regGen: 0 };
+
+  it("issues for exactly its own name, and revokes it once the desk is removed", async () => {
+    const { w, revoke } = await world();
+    try {
+      const { done } = await issue(w, want);
+      expect(done).toMatchObject({ status: "issued", class: "desk", names: [NAME] });
+      await runIssuanceSweep(w.env, w.deps);
+      expect(w.ca.revoked ?? []).toHaveLength(0);
+      await revoke();
+      await runIssuanceSweep(w.env, w.deps);
+      const n = await w.db.prepare("SELECT COUNT(*) AS n FROM certificate_revocations").first<{ n: number }>();
+      expect(n?.n).toBe(1);
+      expect((await ask(w, want)).json.code).toBe("issuance-unknown-device");
+    } finally {
+      w.close();
+    }
+  });
+
+  it("refuses another name, another key and a server name", async () => {
+    const { w } = await world();
+    try {
+      expect((await ask(w, { ...want, names: [`acme.${APEX}`] })).json.code).toBe("issuance-csr-names");
+      expect((await ask(w, { ...want, key: seed(41) })).json.code).toBe("issuance-unknown-device");
+      expect((await ask(w, { ...want, server: `home.acme.${APEX}` })).json.code).toBe("issuance-malformed");
+    } finally {
+      w.close();
+    }
+  });
+});

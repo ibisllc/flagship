@@ -4589,5 +4589,14 @@
   "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "Quien obtenga una copia de los datos de este navegador podría probarla enseguida. Unas cuantas palabras al azar son mucho más seguras. Esta comprobación se hizo solo en este dispositivo.",
   "Use it anyway": "Usarla de todos modos",
   "Choose another": "Elegir otra",
-  "Your setup file couldn’t be signed yet. Try again later.": "Tu archivo de configuración aún no se pudo firmar. Inténtalo más tarde."
+  "Your setup file couldn’t be signed yet. Try again later.": "Tu archivo de configuración aún no se pudo firmar. Inténtalo más tarde.",
+  "That isn't a top-up code.": "Ese no es un código de recarga.",
+  "That top-up code was already used in another browser. Finish it there, or with its key file.": "Ese código de recarga ya se usó en otro navegador. Termina allí o con su archivo de clave.",
+  "That top-up code was cancelled.": "Ese código de recarga se canceló.",
+  "Top-up code, paid in cash": "Código de recarga, pagado en efectivo",
+  "Use the code": "Usar el código",
+  "Enterprise, with voi.ci calls, until {0}": "Enterprise, con llamadas de voi.ci, hasta el {0}",
+  "voi.ci calls need the Enterprise plan.": "Las llamadas de voi.ci requieren el plan Enterprise.",
+  "Enterprise code, paid in cash": "Código Enterprise, pagado en efectivo",
+  "Turn on Enterprise": "Activar Enterprise"
 }

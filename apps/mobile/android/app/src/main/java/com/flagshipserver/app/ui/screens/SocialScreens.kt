@@ -312,12 +312,32 @@ fun SocialScreen(nav: NavController, openInPane: ((String) -> Unit)? = null) {
         when (section) {
             SocialSection.INBOX -> SocialConversations(center, ui, nav, requests = false, openInPane)
             SocialSection.REQUESTS -> SocialConversations(center, ui, nav, requests = true, openInPane)
-            else -> PageProfile(center, page, editor, nav) { boxBottom = it }
+            else -> {
+                CompanyPages(nav)
+                PageProfile(center, page, editor, nav) { boxBottom = it }
+            }
         }
         // Room under the last row for the call button.
         Spacer(Modifier.size(72.dp))
     }
     if (showOptions) PageOptionsSheet(center, page, flow, editor, nav, onDismiss = { showOptions = false }, onError = { toasts.error(it) })
+}
+
+/** One row per company this phone holds an admin key for: that company's voi.ci page. */
+@Composable
+private fun CompanyPages(nav: NavController) {
+    val seats = com.flagshipserver.app.viewmodels.LocalOrgs.current?.keys?.seats()?.filter { !it.memberOnly }.orEmpty()
+    seats.forEach { seat ->
+        com.flagshipserver.app.ui.components.FSGroup {
+            Column(
+                Modifier.fillMaxWidth().clickable { nav.navigate("company-page/${seat.orgId}/${seat.seatId}") }
+                    .padding(FS.space.s4).testTag("company-page-${seat.orgName}"),
+            ) {
+                Text(stringResource(R.string.desk_company_page, seat.orgName), style = MaterialTheme.typography.titleMedium)
+                Text("voi.ci/${seat.orgName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 /** Profile / Inbox / Requests under the title row, each with its red count. */

@@ -18652,5 +18652,41 @@
   "Your setup file couldn’t be signed yet. Try again later.": {
     "en": "Your setup file couldn’t be signed yet. Try again later.",
     "ctx": "webapp/lib/browserCreate.js:73"
+  },
+  "That isn't a top-up code.": {
+    "en": "That isn't a top-up code.",
+    "ctx": "webapp/views/orgPlan.js:57"
+  },
+  "That top-up code was already used in another browser. Finish it there, or with its key file.": {
+    "en": "That top-up code was already used in another browser. Finish it there, or with its key file.",
+    "ctx": "webapp/views/orgPlan.js:59"
+  },
+  "That top-up code was cancelled.": {
+    "en": "That top-up code was cancelled.",
+    "ctx": "webapp/views/orgPlan.js:61"
+  },
+  "Top-up code, paid in cash": {
+    "en": "Top-up code, paid in cash",
+    "ctx": "webapp/views/orgPlan.js:168"
+  },
+  "Use the code": {
+    "en": "Use the code",
+    "ctx": "webapp/views/orgPlan.js:169"
+  },
+  "Enterprise, with voi.ci calls, until {0}": {
+    "en": "Enterprise, with voi.ci calls, until {0}",
+    "ctx": "webapp/views/orgPlan.js"
+  },
+  "voi.ci calls need the Enterprise plan.": {
+    "en": "voi.ci calls need the Enterprise plan.",
+    "ctx": "webapp/views/orgPlan.js"
+  },
+  "Enterprise code, paid in cash": {
+    "en": "Enterprise code, paid in cash",
+    "ctx": "webapp/views/orgPlan.js"
+  },
+  "Turn on Enterprise": {
+    "en": "Turn on Enterprise",
+    "ctx": "webapp/views/orgPlan.js"
   }
 }

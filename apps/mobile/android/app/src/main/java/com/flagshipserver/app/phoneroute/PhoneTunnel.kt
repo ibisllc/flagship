@@ -81,6 +81,8 @@ class PhoneTunnelClient(
     private val grants: List<JsonObject> = emptyList(),
     private val now: () -> Long = System::currentTimeMillis,
     private val onState: (PhoneTunnelState) -> Unit = {},
+    /** Set for a helpdesk phone: it claims its own desk name under the org, not the account's bare name. */
+    private val desk: String? = null,
 ) {
     private class Stream(val tls: TlsServerStream, val reader: HttpRequestReader = HttpRequestReader()) {
         /** Set by the first plaintext byte: null until then, else HTTP or a call's TURN stream (CallTurnGate). */
@@ -95,7 +97,7 @@ class PhoneTunnelClient(
     @Volatile var held: RouteClaim? = null
         private set
     @Volatile private var beat: Timer? = null
-    private val hostname = PhoneRoute.hostname(account, apex)
+    private val hostname = desk?.let { PhoneRoute.deskHostname(it, account, apex) } ?: PhoneRoute.hostname(account, apex)
 
     fun start() {
         onState(PhoneTunnelState.Connecting)
@@ -165,7 +167,7 @@ class PhoneTunnelClient(
     }
 
     private fun begin(socket: WebSocket) {
-        socket.send(PhoneRoute.beginMessage(account, grants).toString())
+        socket.send(PhoneRoute.beginMessage(account, grants, desk).toString())
     }
 
     internal fun handleControl(socket: WebSocket, m: JsonObject) {

@@ -254,7 +254,7 @@ function attachPhone(ws: WsSocket, routes: PhoneRoutes, opts: PhoneTunnelOptions
   async function onControl(msg: Record<string, unknown>): Promise<void> {
     switch (msg.type) {
       case "begin":
-        return routes.begin(session, msg.account, msg.grants);
+        return routes.begin(session, msg.account, msg.grants, msg.desk);
       case "claim":
         return routes.claim(session, msg.claim, msg.signature);
       case "release":

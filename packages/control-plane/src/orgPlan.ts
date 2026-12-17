@@ -108,7 +108,8 @@ export async function handleOrgPlanGet(deps: OrgDeps, orgId: string): Promise<Ha
   const v = await loadOrg(deps, orgId, now).catch(() => null);
   if (!v) return notFound("org not found");
   const cfg = configOf(deps);
-  return ok(planBody(cfg, orgId, orgPlanOf(cfg, v.org, now), orgLiveSeats(v.book)), { ...NO_STORE });
+  const body = planBody(cfg, orgId, orgPlanOf(cfg, v.org, now), orgLiveSeats(v.book));
+  return ok({ ...body, enterpriseUntil: await deps.orgs.getEnterpriseUntil(orgId) }, { ...NO_STORE });
 }
 
 export async function handleOrgPlanAttestation(deps: OrgDeps & { ca: CaIssuer; ttlMs?: number }, orgId: string): Promise<HandlerResponseWithHeaders> {

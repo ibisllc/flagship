@@ -65,6 +65,32 @@ export function barePhoneAccount(sni: string, apex: string): string | null {
   return ACCOUNT.test(head) ? head : null;
 }
 
+// ── desk names (docs/voici-helpdesk.md §2) ──────────────────────────────
+
+/** The reserved server label every desk phone's name sits under. */
+export const DESK_LABEL = "desk";
+const DESK_DEVICE = /^[0-9a-f]{16}$/;
+
+/** A desk phone's own name: `<device>.desk.<account>.<apex>`. */
+export function deskHostname(device: string, account: string, apex: string): string {
+  if (!DESK_DEVICE.test(device)) throw new Error("device must be 16 lowercase hex");
+  return `${device}.${DESK_LABEL}.${phoneHostname(account, apex)}`;
+}
+
+/**
+ * The parts of a name in the desk space, else null. Anything under `desk.<account>.<apex>` is in that space and
+ * routes only to desk phones, so `device` is null for a name no phone can hold.
+ */
+export function parseDeskName(sni: string, apex: string): { device: string | null; account: string } | null {
+  const lower = sni.toLowerCase();
+  const suffix = `.${apex.toLowerCase()}`;
+  if (!lower.endsWith(suffix)) return null;
+  const labels = lower.slice(0, -suffix.length).split(".");
+  const account = labels.pop()!;
+  if (labels.pop() !== DESK_LABEL || !ACCOUNT.test(account) || labels.length === 0) return null;
+  return { device: labels.length === 1 && DESK_DEVICE.test(labels[0]!) ? labels[0]! : null, account };
+}
+
 // ── eligibility ───────────────────────────────────────────────────────────
 
 /**
@@ -180,6 +206,8 @@ export function checkRouteClaim(o: {
   signature: string;
   apex: string;
   account: string;
+  /** Set for a desk phone's session: the claim is for its desk name instead of the bare name. */
+  desk?: string;
   sessionNonce: string;
   generation: number;
   now: number;
@@ -191,7 +219,8 @@ export function checkRouteClaim(o: {
     return { ok: false, code: "malformed" };
   }
   if (c.account !== o.account) return { ok: false, code: "wrong-account" };
-  if (c.hostname !== phoneHostname(o.account, o.apex)) return { ok: false, code: "wrong-hostname" };
+  const expected = o.desk === undefined ? phoneHostname(o.account, o.apex) : deskHostname(o.desk, o.account, o.apex);
+  if (c.hostname !== expected) return { ok: false, code: "wrong-hostname" };
   if (!HEX32.test(o.sessionNonce) || c.sessionNonce !== o.sessionNonce) return { ok: false, code: "wrong-session" };
   if (c.generation !== o.generation) return { ok: false, code: "wrong-generation" };
   if (Math.abs(c.issuedAt - o.now) > PHONE_ROUTE_CLAIM_SKEW_MS) return { ok: false, code: "stale" };

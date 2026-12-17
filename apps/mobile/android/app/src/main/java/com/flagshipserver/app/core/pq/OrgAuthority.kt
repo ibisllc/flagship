@@ -755,6 +755,28 @@ object OrgAuthority {
     }
 
     /**
+     * A stored org object's approvals, as of the record it names (`verifyOrgRecordedApprovals`): org admins of record
+     * [oarVersion], or with [pageEdit] one page-editor seat alone. Throws otherwise.
+     */
+    fun verifyRecorded(state: OrgAuthorityState, book: OrgSeatBook, order: ByteArray, approvals: List<OrgApproval>, oarVersion: Long, now: Long, pageEdit: Boolean = false) {
+        val r = state.record(oarVersion) ?: fail("stale-oar")
+        need(approvals.isNotEmpty(), "threshold", "no approvals")
+        val keyOf = { s: String ->
+            if (r.admins.any { it.seatId == s }) state.binding(oarVersion, s)
+            else if (!pageEdit || s in book.revoked) null else book.seats[s]?.admin
+        }
+        val frozen = { s: String, t: Long -> book.freezes.any { it.seatId == s && it.issuedAt <= t && t < it.untilMs } }
+        val signers = checkApprovals(approvals, state.orgId, oarVersion, order, now, keyOf, frozen)
+        if (signers.all { s -> r.admins.any { it.seatId == s && it.kind == OrgAdminKind.ADMIN } }) return
+        need(pageEdit && signers.size == 1 && canEditPage(book, signers[0], now), "scope")
+    }
+
+    /** Whether a seat outside the org admins holds "Page editor". */
+    fun canEditPage(book: OrgSeatBook, seatId: String, now: Long): Boolean = book.seats[seatId]?.let { seat ->
+        seat.grant.expiresAt > now && seat.roles.any { it is OrgSeatRole.ServiceAdmin && OrgPage.PAGE_REF in it.apps }
+    } == true
+
+    /**
      * The seats whose pending approvals of [order] verify (a ceremony's approvals, a veto, as `.com` takes them):
      * anyone in the current record or a seat with an admin key, each approval unexpired, not frozen when it signed
      * nor now, under the current record (or the previous one within 24 h). Counts nothing (`verifyOrgApprovers`).

@@ -9,7 +9,8 @@ import { createServer, type Server } from "node:http";
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { FRAME_OPEN, type Frame } from "@flagship/tunnel-protocol";
-import { ed, signDeviceCapabilityGrant, type AdminGrantView } from "@flagship/protocol";
+import { ed, signDeviceCapabilityGrant, type AdminGrantView, canonicalRouteClaim,
+} from "@flagship/protocol";
 import { MemoryPhoneRouteLedger, PhoneRoutes, type PhoneEligibilityRecord } from "../src/tunnel/phoneRoute.js";
 import { startPhoneTunnel, type PhoneTunnelHandle } from "../src/tunnel/phoneTunnel.js";
 import { TunnelRegistry, type RegisteredTunnel, type StreamCallbacks } from "../src/tunnel/registry.js";
@@ -202,6 +203,45 @@ describe("phone route through two relay instances sharing one ledger", () => {
   }
 
   // ── scenario 6: a box can never hold the bare name ──────────────────────
+
+  it("a desk phone holds its own name beside the bare one, only with the key in the org's live record", async () => {
+    const clock = new Clock();
+    const desk = "00112233445566ff";
+    let routePub: string | null = hex(ed.getPublicKey(PHONE_B));
+    const offered: Array<Record<string, unknown>> = [];
+    const routes = new PhoneRoutes({
+      relayId: "relay-1",
+      apex: APEX,
+      ledger: new MemoryPhoneRouteLedger(clock.now),
+      eligibility: async () => ({ adminRootPub: null, grants: [] }),
+      deskEligibility: async () => ({ routePub, expiresAt: clock.t + 3_600_000 }),
+      now: clock.now,
+    });
+    const handle = {
+      send: (m: Record<string, unknown>) => void offered.push(m),
+      tunnel: mockBox(HOME),
+      streamCount: () => 0,
+      closeStreams: () => undefined,
+      close: () => undefined,
+    };
+    const s = routes.attach(handle);
+    await routes.begin(s, "alice", undefined, "nothex");
+    expect(offered.at(-1)).toMatchObject({ code: "malformed" });
+    await routes.begin(s, "alice", undefined, desk);
+    const c = offered.at(-1)!;
+    const hostname = `${desk}.desk.${BARE}`;
+    expect(c).toMatchObject({ type: "challenge", hostname });
+    const claim = { account: "alice", phoneRoutePub: routePub!, hostname, generation: c.generation as number, sessionNonce: c.sessionNonce as string, issuedAt: clock.t };
+    await routes.claim(s, claim, hex(ed.sign(canonicalRouteClaim(claim), PHONE_B)));
+    expect(routes.tunnelFor(hostname)).toBeDefined();
+    expect(routes.tunnelFor(BARE)).toBeUndefined();
+    routePub = null;
+    await routes.recheck(s);
+    expect(routes.tunnelFor(hostname)).toBeUndefined();
+    await routes.begin(s, "alice", undefined, desk);
+    expect(offered.at(-1)).toMatchObject({ code: "not-eligible" });
+    routes.detach(s);
+  });
 
   it("6: a box's HELLO naming the bare name is refused, its key cannot claim, and the name never routes to it", async () => {
     const w = await world();

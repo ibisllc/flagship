@@ -15,6 +15,7 @@
     "apps/boot",
     "apps/dns-broker",
     "apps/issuer-recovery",
+    "apps/voici-desk",
     "tools/gym",
     "infra/inference/build-eval"
   ],

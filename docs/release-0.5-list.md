@@ -540,6 +540,11 @@ over once "let's start 0.5" is said.
 13. **Infrastructure**: `docs/runbooks/0.5-infrastructure.md`, checked by `node scripts/infra-05-check.mjs`. Left for the
     owner: three R2 access keys (marketplace scans, vault, vault-gym).
 
+## voi.ci helpdesk (owner, 2026-12-16: in 0.5)
+
+A phone-only call desk for organizations, `docs/voici-helpdesk.md`, work items H1-H13 (its §13), all in 0.5. Built on
+`feat/voici-helpdesk` and merged into `resume-0.5` slice by slice, each once it works and passes the gates.
+
 ## Carried over from 0.4
 
 - **Turn on bank transfer for Business batches** (owner, 2026-11-22: launch 0.4 with it off). Built in 0.4; steps in

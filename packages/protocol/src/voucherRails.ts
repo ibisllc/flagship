@@ -13,8 +13,8 @@ export const TAG_VOUCHER_ORDER = "flagship/voucher-order/v1";
 export const TAG_VOUCHER_PAYMENT = "flagship/voucher-payment/v1";
 export const VOUCHER_PRODUCT_PREFIX = "com.flagshipserver.app.vouchers.";
 
-export type VoucherRail = "stripe" | "apple" | "google";
-export const VOUCHER_RAILS: readonly VoucherRail[] = ["stripe", "apple", "google"];
+export type VoucherRail = "stripe" | "apple" | "google" | "cash";
+export const VOUCHER_RAILS: readonly VoucherRail[] = ["stripe", "apple", "google", "cash"];
 
 const te = new TextEncoder();
 

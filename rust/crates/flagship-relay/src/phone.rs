@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use flagship_access::rank::{GrantView, device_grant_canonical};
 use flagship_crypto::entitlements::verify;
-use flagship_crypto::serving::{RouteClaim, route_claim_canonical, verify_canonical};
+use flagship_crypto::serving::{RouteClaim, desk_parts, route_claim_canonical, verify_canonical};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -125,6 +125,27 @@ pub fn check_route_claim(
     generation: u64,
     now: u64,
 ) -> Result<RouteClaim, &'static str> {
+    check_claim_for(
+        claim,
+        signature,
+        &phone_hostname(account, apex),
+        account,
+        session_nonce,
+        generation,
+        now,
+    )
+}
+
+/// [`check_route_claim`] for the name the session was challenged for (a desk phone's is not the bare name).
+fn check_claim_for(
+    claim: &Value,
+    signature: &str,
+    hostname: &str,
+    account: &str,
+    session_nonce: &str,
+    generation: u64,
+    now: u64,
+) -> Result<RouteClaim, &'static str> {
     let c = claim_of(claim).ok_or("malformed")?;
     let canonical = route_claim_canonical(&c);
     if canonical.is_err() {
@@ -133,7 +154,7 @@ pub fn check_route_claim(
     if c.account != account {
         return Err("wrong-account");
     }
-    if c.hostname != phone_hostname(account, apex) {
+    if c.hostname != hostname {
         return Err("wrong-hostname");
     }
     if !lower_hex(session_nonce, 32) || c.session_nonce != session_nonce {
@@ -204,6 +225,24 @@ pub fn check_route_release(
 }
 
 // ── eligibility ──────────────────────────────────────────────────────────
+
+/// `.com`'s answer for a desk phone (docs/voici-helpdesk.md §2): the key in the org's live desk record, if any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeskKey {
+    pub route_pub: Option<String>,
+    pub expires_at: u64,
+}
+
+fn parse_desk_key(body: &Value) -> DeskKey {
+    DeskKey {
+        route_pub: body
+            .get("routePub")
+            .and_then(Value::as_str)
+            .filter(|k| lower_hex(k, 64))
+            .map(str::to_owned),
+        expires_at: body.get("expiresAt").and_then(Value::as_u64).unwrap_or(0),
+    }
+}
 
 /// `.com`'s eligibility answer.
 #[derive(Debug, Clone, Default)]
@@ -400,6 +439,10 @@ pub trait PhoneCom: Send + Sync + 'static {
     fn read<'a>(&'a self, hostname: &'a str) -> BoxFut<'a, Option<Entry>>;
     fn apply<'a>(&'a self, op: LedgerOp) -> BoxFut<'a, Option<LedgerResult>>;
     fn eligibility<'a>(&'a self, account: &'a str) -> BoxFut<'a, Option<Eligibility>>;
+    /// The default (the mesh) has no desk lookup: desk sessions are refused as unavailable.
+    fn desk_key<'a>(&'a self, _account: &'a str, _desk: &'a str) -> BoxFut<'a, Option<DeskKey>> {
+        Box::pin(async { None })
+    }
 }
 
 fn parse_entry(v: &Value) -> Option<Entry> {
@@ -538,6 +581,18 @@ impl PhoneCom for Arc<ComPhone> {
                 200 => parse_eligibility(&b),
                 _ => None,
             }
+        }))
+    }
+
+    fn desk_key<'a>(&'a self, account: &'a str, desk: &'a str) -> BoxFut<'a, Option<DeskKey>> {
+        let path = format!(
+            "/api/internal/phone-route/{}/desk/{}/eligibility",
+            crate::com::segment(account),
+            crate::com::segment(desk)
+        );
+        Box::pin(self.blocking(move |c| {
+            let (s, b) = c.call(&path, None)?;
+            (s == 200).then(|| parse_desk_key(&b))
         }))
     }
 }
@@ -770,6 +825,35 @@ impl PhoneRoutes {
         }
     }
 
+    /// Whether `key` (any key of the account, before a claim) may hold `hostname`, and until when. `None`: `.com`
+    /// could not be asked; `Some(None)`: not eligible.
+    async fn permitted(
+        &self,
+        s: &PhoneSession,
+        account: &str,
+        hostname: &str,
+        key: Option<&str>,
+    ) -> Option<Option<u64>> {
+        if let Some((desk, _)) = desk_parts(hostname) {
+            let d = self.0.com.desk_key(account, desk).await?;
+            let t = now();
+            return Some(
+                d.route_pub
+                    .filter(|p| key.is_none_or(|k| k == p) && d.expires_at > t)
+                    .map(|_| d.expires_at),
+            );
+        }
+        let elig = self.eligibility_for(s, account).await?;
+        let t = now();
+        Some(match key {
+            Some(k) => eligible(k, account, &elig, t).ok(),
+            None => elig
+                .grants
+                .iter()
+                .find_map(|g| eligible(&g.device_pub_hex, account, &elig, t).ok()),
+        })
+    }
+
     /// A ledger read for `begin`, reused for [`PHONE_LEDGER_READ_CACHE_MS`].
     async fn read_cached(&self, hostname: &str) -> Option<Entry> {
         let fresh = Duration::from_millis(PHONE_LEDGER_READ_CACHE_MS);
@@ -945,9 +1029,22 @@ impl PhoneRoutes {
         s: &Arc<PhoneSession>,
         account: Option<&str>,
         grants: Option<&Value>,
+        desk: Option<&Value>,
     ) {
         let Some(account) = account.filter(|a| is_account(a)) else {
             return self.refuse(s, "malformed", None);
+        };
+        let hostname = match desk {
+            None => phone_hostname(account, &self.0.apex),
+            Some(d) => {
+                let name = d
+                    .as_str()
+                    .map(|d| format!("{d}.desk.{}", phone_hostname(account, &self.0.apex)));
+                match name.filter(|n| desk_parts(n).is_some()) {
+                    Some(n) => n,
+                    None => return self.refuse(s, "malformed", None),
+                }
+            }
         };
         if self.0.accepting.get().is_some_and(|f| !f()) {
             self.refuse(s, "unavailable", None);
@@ -974,22 +1071,15 @@ impl PhoneRoutes {
         }
         // Eligibility first: an account with no eligible admin device in what the phone (or `.com`) shows learns no
         // generation and costs no ledger read (security review 2026-11-02).
-        let elig = self.eligibility_for(s, account).await;
+        let permitted = self.permitted(s, account, &hostname, None).await;
         if s.closed() {
             return;
         }
-        let Some(elig) = elig else {
-            return self.refuse(s, "unavailable", None);
-        };
-        let t0 = now();
-        if !elig
-            .grants
-            .iter()
-            .any(|g| eligible(&g.device_pub_hex, account, &elig, t0).is_ok())
-        {
-            return self.refuse(s, "not-eligible", None);
+        match permitted {
+            None => return self.refuse(s, "unavailable", None),
+            Some(None) => return self.refuse(s, "not-eligible", None),
+            Some(Some(_)) => {}
         }
-        let hostname = phone_hostname(account, &self.0.apex);
         let entry = self.read_cached(&hostname).await;
         if s.closed() {
             return;
@@ -1028,10 +1118,10 @@ impl PhoneRoutes {
         let (Some(claim), Some(signature)) = (claim.filter(|c| c.is_object()), signature) else {
             return self.refuse(s, "malformed", None);
         };
-        let c = match check_route_claim(
+        let c = match check_claim_for(
             claim,
             signature,
-            &self.0.apex,
+            &offer.hostname,
             &offer.account,
             &offer.nonce,
             offer.generation,
@@ -1040,15 +1130,16 @@ impl PhoneRoutes {
             Ok(c) => c,
             Err(code) => return self.refuse(s, code, None),
         };
-        let elig = self.eligibility_for(s, &offer.account).await;
+        let permitted = self
+            .permitted(s, &offer.account, &offer.hostname, Some(&c.phone_route_pub))
+            .await;
         if s.closed() {
             return;
         }
-        let Some(elig) = elig else {
-            return self.refuse(s, "unavailable", None);
-        };
-        let Ok(eligible_until) = eligible(&c.phone_route_pub, &offer.account, &elig, now()) else {
-            return self.refuse(s, "not-eligible", None);
+        let eligible_until = match permitted {
+            None => return self.refuse(s, "unavailable", None),
+            Some(None) => return self.refuse(s, "not-eligible", None),
+            Some(Some(until)) => until,
         };
         let r = self
             .0
@@ -1298,18 +1389,20 @@ impl PhoneRoutes {
         let Some(h) = s.held().filter(|_| !s.closed()) else {
             return;
         };
-        let elig = self.eligibility_for(s, &h.account).await;
+        let permitted = self
+            .permitted(s, &h.account, &h.hostname, Some(&h.phone_route_pub))
+            .await;
         if s.closed() || s.held().as_ref() != Some(&h) {
             return;
         }
-        let Some(elig) = elig else { return };
-        match eligible(&h.phone_route_pub, &h.account, &elig, now()) {
-            Ok(until) => {
+        match permitted {
+            None => {}
+            Some(Some(until)) => {
                 if let Ok(mut ss) = s.st.lock() {
                     ss.eligible_until = until;
                 }
             }
-            Err(_) => self.revoke(s),
+            Some(None) => self.revoke(s),
         }
     }
 
@@ -1667,6 +1760,7 @@ pub async fn run_phone_tunnel<S>(
                                     &session,
                                     v.get("account").and_then(Value::as_str),
                                     v.get("grants"),
+                                    v.get("desk"),
                                 )
                                 .await
                         }
@@ -1744,6 +1838,61 @@ mod tests {
         assert!(
             st.take_begin("192.0.2.2"),
             "another address has its own budget"
+        );
+    }
+
+    #[test]
+    fn a_desk_name_is_the_one_typescript_builds_and_stays_with_desk_phones() {
+        let v: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/desk-device/vectors.json"
+        ))
+        .unwrap();
+        let h = &v["hostname"];
+        let (desk, account, apex, name) = (
+            h["desk"].as_str().unwrap(),
+            h["account"].as_str().unwrap(),
+            h["apex"].as_str().unwrap(),
+            h["expected"].as_str().unwrap(),
+        );
+        assert_eq!(
+            desk_parts(name),
+            Some((desk, phone_hostname(account, apex).as_str()))
+        );
+        assert!(crate::registry::desk_name(name, apex));
+        assert!(crate::registry::desk_name(
+            &format!("evil.desk.{account}.{apex}"),
+            apex
+        ));
+        for other in [
+            format!("desk.{account}.{apex}"),
+            format!("home.{account}.{apex}"),
+            phone_hostname(account, apex),
+        ] {
+            assert!(!crate::registry::desk_name(&other, apex), "{other}");
+        }
+        let claim = RouteClaim {
+            account: account.into(),
+            phone_route_pub: "2c".repeat(32),
+            hostname: name.into(),
+            generation: 1,
+            session_nonce: "ab".repeat(16),
+            issued_at: 1,
+        };
+        assert!(route_claim_canonical(&claim).is_ok());
+    }
+
+    #[test]
+    fn a_desk_answer_without_a_key_is_nobody() {
+        assert_eq!(
+            parse_desk_key(&json!({"routePub": null, "expiresAt": null})),
+            DeskKey::default()
+        );
+        assert_eq!(
+            parse_desk_key(&json!({"routePub": "2c".repeat(32), "expiresAt": 9})),
+            DeskKey {
+                route_pub: Some("2c".repeat(32)),
+                expires_at: 9
+            }
         );
     }
 

@@ -11,6 +11,7 @@
 import { randomBytes } from "node:crypto";
 import {
   checkRouteClaim,
+  deskHostname,
   phoneHostname,
   phoneRouteEligibility,
   PHONE_ROUTE_CHALLENGE_TTL_MS,
@@ -217,6 +218,42 @@ export function comPhoneEligibility(opts: { comBaseUrl: string; secret: string; 
   return Object.assign(read, { forget: (account?: string) => (account === undefined ? cache.clear() : void cache.delete(account.toLowerCase())) });
 }
 
+/**
+ * A desk phone's eligibility (docs/voici-helpdesk.md §2): the key `.com` holds in the org's live desk record, or
+ * `routePub: null` once there is none. Null: `.com` could not be asked.
+ */
+export type DeskEligibilityFetch = (account: string, desk: string) => Promise<{ routePub: string | null; expiresAt: number } | null>;
+
+export function comDeskEligibility(opts: { comBaseUrl: string; secret: string; fetchImpl?: typeof fetch; timeoutMs?: number; now?: () => number; cacheMs?: number }): DeskEligibilityFetch {
+  const base = opts.comBaseUrl.replace(/\/+$/, "");
+  const now = opts.now ?? (() => Date.now());
+  const cacheMs = opts.cacheMs ?? PHONE_ELIGIBILITY_CACHE_MS;
+  const cache = new Map<string, { at: number; rec: { routePub: string | null; expiresAt: number } }>();
+  return async (account, desk) => {
+    const key = `${desk}.${account}`;
+    const t = now();
+    const hit = cache.get(key);
+    if (hit && t - hit.at < cacheMs) return hit.rec;
+    try {
+      const res = await (opts.fetchImpl ?? fetch)(`${base}/api/internal/phone-route/${encodeURIComponent(account)}/desk/${desk}/eligibility`, {
+        headers: { authorization: `Bearer ${opts.secret}` },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
+      });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { routePub?: unknown; expiresAt?: unknown };
+      const rec = {
+        routePub: typeof body.routePub === "string" && /^[0-9a-f]{64}$/.test(body.routePub) ? body.routePub : null,
+        expiresAt: typeof body.expiresAt === "number" ? body.expiresAt : 0,
+      };
+      if (cache.size >= 10_000) for (const [k, v] of cache) if (t - v.at >= cacheMs) cache.delete(k);
+      if (cache.size < 10_000) cache.set(key, { at: t, rec });
+      return rec;
+    } catch {
+      return null;
+    }
+  };
+}
+
 // ── sessions ─────────────────────────────────────────────────────────────
 
 /** What phoneTunnel.ts gives each session. */
@@ -247,9 +284,12 @@ export type PhoneRouteRefusal =
 export type PhoneRouteLoss = "expired" | "revoked" | "contact" | "released";
 
 const ACCOUNT = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DESK = /^[0-9a-f]{16}$/;
 
 interface Held {
   account: string;
+  /** Set for a desk phone's own name. */
+  desk?: string;
   hostname: string;
   generation: number;
   phoneRoutePub: string;
@@ -259,7 +299,7 @@ interface Held {
 
 export class PhoneSession {
   readonly id = randomBytes(16).toString("hex");
-  offer: { account: string; hostname: string; nonce: string; generation: number; expiresAt: number } | null = null;
+  offer: { account: string; desk?: string; hostname: string; nonce: string; generation: number; expiresAt: number } | null = null;
   /** The client address the tunnel came from (per-address `begin` budget). */
   address = "";
   held: Held | null = null;
@@ -279,6 +319,8 @@ export interface PhoneRoutesOptions {
   apex: string;
   ledger: PhoneRouteLedgerClient;
   eligibility: PhoneEligibilityFetch;
+  /** Absent (the mesh): desk phones are refused. */
+  deskEligibility?: DeskEligibilityFetch;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -388,8 +430,9 @@ export class PhoneRoutes {
   }
 
   /** Step 1: the phone names its account; it gets a nonce for this session and the next generation. */
-  async begin(s: PhoneSession, account: unknown, grants?: unknown): Promise<void> {
+  async begin(s: PhoneSession, account: unknown, grants?: unknown, desk?: unknown): Promise<void> {
     if (typeof account !== "string" || !ACCOUNT.test(account)) return this.refuse(s, "malformed");
+    if (desk !== undefined && (typeof desk !== "string" || !DESK.test(desk))) return this.refuse(s, "malformed");
     if (this.opts.accepting && !this.opts.accepting()) {
       this.refuse(s, "unavailable");
       s.handle.close(1013, "try-again");
@@ -400,17 +443,18 @@ export class PhoneRoutes {
     if (!this.takeBegin(s.address)) return this.refuse(s, "busy");
     // Only an account with an eligible admin device (in the phone's own chain on a mesh relay) gets a challenge: the
     // ledger is not asked and no generation is revealed before that (security review 2026-11-02).
-    const any = await this.anyEligible(account, s.presented);
+    const any = await this.anyEligible(account, s.presented, desk);
     if (s.closed) return;
     if (any === null) return this.refuse(s, "unavailable");
     if (!any) return this.refuse(s, "not-eligible");
-    const hostname = phoneHostname(account, this.apex);
+    const hostname = desk === undefined ? phoneHostname(account, this.apex) : deskHostname(desk, account, this.apex);
     const entry = await this.readLedger(hostname);
     if (s.closed) return;
     if (!entry) return this.refuse(s, "unavailable");
     const now = this.now();
     s.offer = {
       account,
+      ...(desk === undefined ? {} : { desk }),
       hostname,
       nonce: randomBytes(16).toString("hex"),
       generation: entry.generation + 1,
@@ -428,9 +472,9 @@ export class PhoneRoutes {
     if (!offer || offer.expiresAt <= now) return this.refuse(s, "no-challenge");
     if (typeof claim !== "object" || claim === null || typeof signature !== "string") return this.refuse(s, "malformed");
     const c = claim as RouteClaim;
-    const checked = checkRouteClaim({ claim: c, signature, apex: this.apex, account: offer.account, sessionNonce: offer.nonce, generation: offer.generation, now });
+    const checked = checkRouteClaim({ claim: c, signature, apex: this.apex, account: offer.account, desk: offer.desk, sessionNonce: offer.nonce, generation: offer.generation, now });
     if (!checked.ok) return this.refuse(s, checked.code);
-    const elig = await this.eligible(offer.account, c.phoneRoutePub, s.presented);
+    const elig = await this.eligible(offer.account, c.phoneRoutePub, s.presented, offer.desk);
     if (s.closed) return;
     if (elig === null) return this.refuse(s, "unavailable");
     if (!elig.ok) return this.refuse(s, "not-eligible");
@@ -458,7 +502,7 @@ export class PhoneRoutes {
     }
     this.leaveStandby(s);
     this.clearTimers(s);
-    s.held = { account: offer.account, hostname: offer.hostname, generation: offer.generation, phoneRoutePub: c.phoneRoutePub, sessionNonce: offer.nonce, confirmedAt: now };
+    s.held = { account: offer.account, ...(offer.desk === undefined ? {} : { desk: offer.desk }), hostname: offer.hostname, generation: offer.generation, phoneRoutePub: c.phoneRoutePub, sessionNonce: offer.nonce, confirmedAt: now };
     s.eligibleUntil = elig.expiresAt;
     this.holders.set(offer.hostname, s);
     s.timers.push({ repeat: this.setRepeat(() => void this.renew(s), this.opts.renewMs ?? PHONE_ROUTE_RENEW_MS) });
@@ -541,7 +585,7 @@ export class PhoneRoutes {
   async recheck(s: PhoneSession): Promise<void> {
     const h = s.held;
     if (!h || s.closed) return;
-    const elig = await this.eligible(h.account, h.phoneRoutePub, s.presented);
+    const elig = await this.eligible(h.account, h.phoneRoutePub, s.presented, h.desk);
     if (s.closed || s.held !== h) return;
     if (elig === null) return;
     if (elig.ok) {
@@ -600,7 +644,11 @@ export class PhoneRoutes {
   }
 
   /** Does the account have any key that may claim (a pre-check before a challenge)? Null: eligibility unavailable. */
-  private async anyEligible(account: string, presented: unknown): Promise<boolean | null> {
+  private async anyEligible(account: string, presented: unknown, desk?: string): Promise<boolean | null> {
+    if (desk !== undefined) {
+      const d = await this.opts.deskEligibility?.(account, desk);
+      return d ? d.routePub !== null && d.expiresAt > this.now() : null;
+    }
     const rec = await this.opts.eligibility(account, presented);
     if (!rec) return null;
     const now = this.now();
@@ -634,7 +682,12 @@ export class PhoneRoutes {
     return entry;
   }
 
-  private async eligible(account: string, phoneRoutePub: string, presented: unknown): Promise<{ ok: true; expiresAt: number } | { ok: false } | null> {
+  private async eligible(account: string, phoneRoutePub: string, presented: unknown, desk?: string): Promise<{ ok: true; expiresAt: number } | { ok: false } | null> {
+    if (desk !== undefined) {
+      const d = await this.opts.deskEligibility?.(account, desk);
+      if (!d) return null;
+      return d.routePub === phoneRoutePub && d.expiresAt > this.now() ? { ok: true, expiresAt: d.expiresAt } : { ok: false };
+    }
     const rec = await this.opts.eligibility(account, presented);
     if (!rec) return null;
     return phoneRouteEligibility(phoneRoutePub, account, rec.adminRootPub, rec.grants, this.now());

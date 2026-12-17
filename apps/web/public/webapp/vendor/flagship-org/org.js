@@ -8330,6 +8330,7 @@ var HEX322 = /^[0-9a-f]{64}$/;
 var INVITE_KEY_PUB = new RegExp(`^[0-9a-f]{${2 * HYBRID_SIG_PUBLIC_KEY_LEN}}$`);
 var HYBRID_SIG_HEX = /^[0-9a-f]{6746}$/;
 var SERVER = /^[a-z0-9][a-z0-9.-]{0,252}$/;
+var ORG_PAGE_REF = "voici.page";
 var SERVICE_REF = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 var REASON = /^[a-z0-9][a-z0-9-]{0,47}$/;
 var isUint2 = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
@@ -9155,6 +9156,7 @@ function covers(seat, action) {
       if (r.role === "server-admin" && (r.servers === "*" || r.servers.includes(action.server))) return true;
     }
     if (action.kind === "app-admin" && r.role === "service-admin" && r.apps.includes(action.serviceRef)) return true;
+    if (action.kind === "page-edit" && r.role === "service-admin" && r.apps.includes(ORG_PAGE_REF)) return true;
   }
   return false;
 }
@@ -9203,7 +9205,8 @@ function authorizeOrgOrder(input) {
       return need(at.kSite);
     case "add-server":
     case "operate":
-    case "app-admin": {
+    case "app-admin":
+    case "page-edit": {
       if (orgAdmins.length >= 1 && others.length === 0) return { signers, scopedSeat: null };
       if (signers.length !== 1) fail3("scope", "one scoped seat signs alone");
       const seat = book.seats.get(others[0]);
@@ -10804,7 +10807,7 @@ var VOUCHER_FILE_KIND = "flagship-vouchers";
 var VOUCHER_FILE_MAX = 5e3;
 var te5 = new TextEncoder();
 var KEY_ID2 = /^[0-9a-f]{16}$/;
-var SESSION = /^cs_(live|test)_[A-Za-z0-9]{8,200}$/;
+var SESSION = /^(cs_(live|test)_[A-Za-z0-9]{8,200}|cash_[A-Z0-9]{24})$/;
 var isObj3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function batchVoucherRequest(key, seed, i) {
   const pk = rsaFromVoucherKey(key);
@@ -11044,6 +11047,7 @@ export {
   ORG_MAX_ADMINS,
   ORG_MAX_ROLE_TARGETS,
   ORG_MAX_SKEW_MS,
+  ORG_PAGE_REF,
   ORG_PLAN_STATUSES,
   ORG_PREVIOUS_OAR_GRACE_MS,
   ORG_PROPOSAL_MAX_RECIPIENTS,

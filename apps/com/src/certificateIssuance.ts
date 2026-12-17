@@ -52,6 +52,7 @@ import {
   emptyRevocationState,
   serverWildcardGrantInDate,
   servingDecision,
+  deskHostname,
   verifyServerWildcardGrant,
   verifyServingRecord,
   type CertificateOrder,
@@ -237,6 +238,26 @@ interface ServerRow {
   revoked_at: number | null;
 }
 
+/** A desk phone orders for its own name only, on the strength of its org's admin-signed record (orgDesks.ts). */
+async function authorizeDesk(
+  db: D1Database,
+  apex: string,
+  now: number,
+  r: { device: string; regGen: number; account: string; server: string | null; grant: AcmeState["grant"] },
+): Promise<AuthResult> {
+  if (r.server !== null || r.regGen !== 0 || r.grant) return { ok: false, code: "issuance-malformed" };
+  const row = await db
+    .prepare(
+      "SELECT x.object_key AS desk, json_extract(x.body_json, '$.record.expiresAt') AS expires_at FROM org_objects x JOIN orgs a ON a.org_id = x.org_id " +
+        "WHERE a.name = ? AND x.kind = 'desk' AND json_extract(x.body_json, '$.record.deskPub') = ? " +
+        "AND NOT EXISTS (SELECT 1 FROM org_objects v WHERE v.org_id = x.org_id AND v.kind = 'desk-revoke' AND v.object_key = x.object_key)",
+    )
+    .bind(r.account, r.device)
+    .first<{ desk: string; expires_at: number }>();
+  if (!row || row.expires_at <= now) return { ok: false, code: "issuance-unknown-device" };
+  return { ok: true, value: { names: [deskHostname(row.desk, r.account, apex)] } };
+}
+
 async function authorize(
   db: D1Database,
   deps: IssuanceDeps,
@@ -247,6 +268,7 @@ async function authorize(
    *  lifetime bounds it). */
   opts: { grantAge: boolean } = { grantAge: true },
 ): Promise<AuthResult> {
+  if (r.class === "desk") return authorizeDesk(db, apex, now, r);
   const user = await deps.usernames.get(r.account);
   if (!user) return { ok: false, code: "issuance-unknown-device" };
   if (r.class === "phone") return authorizePhone(db, deps, apex, now, user, r);
@@ -761,12 +783,15 @@ async function housekeeping(s: Service, max = { stale: 3, orphaned: 2 }): Promis
   const orphaned = await s.db
     .prepare(
       "SELECT o.order_id, o.chain_pem, o.class FROM certificate_orders o " +
-        "LEFT JOIN servers sv ON o.class <> 'phone' AND sv.server_domain = o.server_domain " +
+        "LEFT JOIN servers sv ON o.class NOT IN ('phone', 'desk') AND sv.server_domain = o.server_domain " +
         "LEFT JOIN device_identities d ON o.class = 'phone' AND d.account_id = o.username AND d.device_pub_hex = o.device_pub " +
         "WHERE o.status = 'issued' AND o.not_after > ? AND o.chain_pem IS NOT NULL " +
         "AND NOT EXISTS (SELECT 1 FROM certificate_revocations r WHERE r.order_id = o.order_id) " +
-        "AND ((o.class <> 'phone' AND (sv.server_domain IS NULL OR sv.revoked_at IS NOT NULL OR lower(sv.identity_pubkey_hex) <> o.device_pub OR sv.reg_gen <> o.reg_gen)) " +
-        "  OR (o.class = 'phone' AND (d.device_id IS NULL OR d.revoked_at IS NOT NULL))) LIMIT ?",
+        "AND ((o.class NOT IN ('phone', 'desk') AND (sv.server_domain IS NULL OR sv.revoked_at IS NOT NULL OR lower(sv.identity_pubkey_hex) <> o.device_pub OR sv.reg_gen <> o.reg_gen)) " +
+        "  OR (o.class = 'phone' AND (d.device_id IS NULL OR d.revoked_at IS NOT NULL)) " +
+        "  OR (o.class = 'desk' AND NOT EXISTS (SELECT 1 FROM org_objects x JOIN orgs a ON a.org_id = x.org_id " +
+        "    WHERE a.name = o.username AND x.kind = 'desk' AND json_extract(x.body_json, '$.record.deskPub') = o.device_pub " +
+        "    AND NOT EXISTS (SELECT 1 FROM org_objects v WHERE v.org_id = x.org_id AND v.kind = 'desk-revoke' AND v.object_key = x.object_key)))) LIMIT ?",
     )
     .bind(s.now, max.orphaned)
     .all<{ order_id: string; chain_pem: string }>();

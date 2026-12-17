@@ -21,12 +21,14 @@ import {
   type PhoneRouteEntry,
   type PhoneRouteHolder,
 } from "@flagship/protocol";
-import type { DeviceCapabilityGrantStorage, DeviceIdentityStorage, UsernameStorage } from "@flagship/storage";
+import { liveDeskDevice } from "@flagship/control-plane";
+import type { DeviceCapabilityGrantStorage, DeviceIdentityStorage, OrgStorage, UsernameStorage } from "@flagship/storage";
 import { SERVING_FEED_NAME, type ServingEnv } from "./servingAuthority.js";
 
 export const PHONE_ROUTE_PREFIX = "/api/internal/phone-route/";
 export const PHONE_ROUTE_LEDGER_PATH = "/api/internal/phone-route/ledger";
 const ELIGIBILITY = /^\/api\/internal\/phone-route\/([^/]+)\/eligibility$/;
+const DESK_ELIGIBILITY = /^\/api\/internal\/phone-route\/([^/]+)\/desk\/([0-9a-f]{16})\/eligibility$/;
 const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const MAX_BODY = 4096;
 
@@ -34,6 +36,8 @@ export interface PhoneRouteDeps {
   usernames: UsernameStorage;
   grants: DeviceCapabilityGrantStorage;
   identities?: DeviceIdentityStorage;
+  /** For a desk phone's eligibility. */
+  orgs?: OrgStorage;
   now?: () => number;
   /** Tests pass their own; the isolate shares one. */
   meter?: PhoneRouteMeter;
@@ -96,7 +100,7 @@ function busy(): Response {
 }
 
 export function isPhoneRoutePath(path: string): boolean {
-  return path === PHONE_ROUTE_LEDGER_PATH || ELIGIBILITY.test(path);
+  return path === PHONE_ROUTE_LEDGER_PATH || ELIGIBILITY.test(path) || DESK_ELIGIBILITY.test(path);
 }
 
 export async function tryPhoneRouteRoute(request: Request, env: ServingEnv, deps: PhoneRouteDeps): Promise<Response | null> {
@@ -106,6 +110,16 @@ export async function tryPhoneRouteRoute(request: Request, env: ServingEnv, deps
   const denied = internalRefusal(request, env);
   if (denied) return denied;
   const method = request.method.toUpperCase();
+
+  const d = path.match(DESK_ELIGIBILITY);
+  if (d && method === "GET") {
+    if (!deps.orgs) return refuse(503, "phone-route-not-configured");
+    const org = d[1]!.toLowerCase();
+    const now = (deps.now ?? Date.now)();
+    if (!(deps.meter ?? meter).take(`elig:${d[2]}.${org}`, PHONE_ROUTE_RATE.eligibilityPerMinute, now)) return busy();
+    const record = await liveDeskDevice(deps.orgs, org, { desk: d[2]! }, now);
+    return json({ routePub: record?.deskPub ?? null, expiresAt: record?.expiresAt ?? null });
+  }
 
   const m = path.match(ELIGIBILITY);
   if (m && method === "GET") {

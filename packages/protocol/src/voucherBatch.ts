@@ -34,7 +34,8 @@ export const VOUCHER_FILE_MAX = 5000;
 
 const te = new TextEncoder();
 const KEY_ID = /^[0-9a-f]{16}$/;
-const SESSION = /^cs_(live|test)_[A-Za-z0-9]{8,200}$/;
+// A paid Stripe session, or a cash top-up code (normalised) standing in for one.
+const SESSION = /^(cs_(live|test)_[A-Za-z0-9]{8,200}|cash_[A-Z0-9]{24})$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** The `i`-th blinded request of a batch: deterministic from the seed. */

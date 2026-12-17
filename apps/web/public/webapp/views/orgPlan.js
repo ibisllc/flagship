@@ -53,6 +53,12 @@ export function orgPlanErrorText(e) {
       return tr("A batch is {0} to {1} vouchers.", e.min, e.max);
     case "batch-key-bad":
       return tr("That isn't a Flagship batch key file.");
+    case "payment-invalid":
+      return tr("That isn't a top-up code.");
+    case "payment-used":
+      return tr("That top-up code was already used in another browser. Finish it there, or with its key file.");
+    case "payment-refunded":
+      return tr("That top-up code was cancelled.");
     case "rail-off":
       return tr("Card payments aren't available right now.");
     case "bank-off":
@@ -146,6 +152,15 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
     <p class="note">${escapeHtml(tr("{0} of {1} seats in use", plan.liveSeats, plan.seatLimit))}</p>
     ${orgRightsHtml(orgRights)}
     <p class="note">${escapeHtml(tr("{0} a seat a month, at least {1} seats", money(price.perSeat), cfg.business.minSeats))}</p>
+    <p class="note" data-org-enterprise>${escapeHtml(
+      plan.enterpriseUntil > Date.now() ? tr("Enterprise, with voi.ci calls, until {0}", day(plan.enterpriseUntil)) : tr("voi.ci calls need the Enterprise plan."),
+    )}</p>
+    ${
+      isOrgAdmin
+        ? `<label>${escapeHtml(tr("Enterprise code, paid in cash"))} <input type="text" data-org-enterprise-code autocomplete="off" spellcheck="false" maxlength="40"></label>
+    <button class="secondary" data-org-enterprise-use>${escapeHtml(tr("Turn on Enterprise"))}</button>`
+        : ""
+    }
     ${
       wallet
         ? `<div class="stack-sm">
@@ -154,6 +169,8 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
       <p class="note" data-org-balance>${escapeHtml(trn(bal.vouchers, "{0} voucher in the org's wallet", "{0} vouchers in the org's wallet"))} · ${escapeHtml(trn(bal.months, "about {0} month", "about {0} months"))}</p>
       <label><input type="checkbox" data-org-autopay ${wallet.wallet.settings.autoPay ? "checked" : ""}> ${escapeHtml(tr("Pay automatically from the org's wallet"))}</label>
       <button class="secondary" data-org-import>${escapeHtml(tr("Import voucher files"))}</button>
+      <label>${escapeHtml(tr("Top-up code, paid in cash"))} <input type="text" data-org-code autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <button class="secondary" data-org-code-use>${escapeHtml(tr("Use the code"))}</button>
       <label>${escapeHtml(tr("Invoiced batch for the company"))} <input type="number" data-org-batch-units min="${cfg.business.batchMinUnits}" max="${cfg.business.batchMaxUnits}" value="${Math.max(cfg.business.batchMinUnits, price.units * 12)}"></label>
       <p class="note">${escapeHtml(tr("The invoice names your company and the number of vouchers, never this org or anyone in it."))}</p>
       <button data-org-batch-buy ${pc.rails?.stripe ? "" : "disabled"}>${escapeHtml(tr("Buy a batch"))}</button>
@@ -166,6 +183,15 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
           ? `<p class="note">${escapeHtml(tr("Unlock to see the org's wallet."))}</p>`
           : `<p class="note">${escapeHtml(tr("The org's admins hold its wallet."))}</p>`
     }`;
+  host.querySelector("[data-org-enterprise-use]")?.addEventListener("click", async () => {
+    try {
+      const r = await op.redeemEnterpriseCode(seat.orgId, host.querySelector("[data-org-enterprise-code]")?.value);
+      toast(tr("Enterprise, with voi.ci calls, until {0}", day(r.enterpriseUntil)), "ok");
+    } catch (e) {
+      toast(orgPlanErrorText(e), "err");
+    }
+    await refresh();
+  });
   if (!wallet || !keys) return;
   // The org trickle runs while an org admin has the org open here (the phones also run it in the background).
   void op.orgSpendTick(seat, snap, { umk, plan, cfg, keys, current: wallet }).catch(() => {});
@@ -225,6 +251,18 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
     }
     return { b, vouchers };
   };
+  host.querySelector("[data-org-code-use]")?.addEventListener("click", () =>
+    run(async () => {
+      // The key file is saved before the code is claimed: after that only the same seed can finish it.
+      const started = await op.startCashCode(host.querySelector("[data-org-code]")?.value, { paymentsConfig: pc });
+      if (started.keyFile) downloadTextFile(started.keyFile.name, started.keyFile.text);
+      const got = await finish(started.session);
+      if (!got) return null;
+      await op.updateOrgWallet(seat, snap, cfg, keys, (w) => ({ ...w, vouchers: [...w.vouchers, ...got.vouchers] }), opts());
+      op.forgetBatch(got.b.session);
+      return got.vouchers.length;
+    }, (n) => (n ? trn(n, "Added {0} voucher.", "Added {0} vouchers.") : null)),
+  );
   for (const btn of host.querySelectorAll("[data-org-batch-wallet]")) {
     btn.addEventListener("click", () =>
       run(async () => {

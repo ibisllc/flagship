@@ -67,6 +67,11 @@ fun MessagesTab() {
         }
         composable("signed-in-sites") { SignedInSitesScreen(nav) }
         composable("calls") { VoiciCallHistoryScreen(nav) }
+        composable("company-page/{o}/{s}") { e ->
+            val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current
+            val seat = rt?.keys?.seats()?.firstOrNull { it.orgId == e.arguments?.getString("o") && it.seatId == e.arguments?.getString("s") }
+            if (rt != null && seat != null) com.flagshipserver.app.ui.screens.desk.DeskPageRoute(rt, seat) { nav.popBackStack() }
+        }
         composable("visitor-threads") { VisitorConversationsScreen(nav) }
         composable(
             "visitor/{user}/{page}",

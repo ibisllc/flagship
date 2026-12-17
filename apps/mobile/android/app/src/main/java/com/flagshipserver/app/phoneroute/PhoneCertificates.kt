@@ -178,7 +178,7 @@ class ComPhoneCertIssuer(private val okHttp: OkHttpClient, private val controlBa
         val body = buildJsonObject {
             put("account", account)
             put("order", buildJsonObject {
-                put("class", "phone")
+                put("class", order.certClass)
                 put("device", order.device)
                 put("regGen", 0)
                 put("csrSha256", order.csrSha256)
@@ -230,22 +230,25 @@ class PhoneCertManager(
      * Order when due (none held, or within 30 days of the end; not within 6 h of a failure). The CSR is signed by
      * `key`; the order by the account device key. Polls until issued or failed. Returns true when a new chain was kept.
      */
-    suspend fun ensure(account: String, apex: String, key: PhoneTlsKey, deviceKey: Ed25519Sign, deviceKeyPub: String): Boolean {
-        if (!PhoneRoute.needsOrder(store.notAfter(account), store.lastFailureAt(account), now())) return false
-        var answer: PhoneCertIssuer.Answer = store.pendingOrder(account)?.let { issuer.poll(it) } ?: run {
-            val info = PhoneRoute.csrInfo(key.publicUncompressed, PhoneRoute.hostname(account, apex))
+    suspend fun ensure(account: String, apex: String, key: PhoneTlsKey, deviceKey: Ed25519Sign, deviceKeyPub: String, desk: String? = null): Boolean {
+        // A desk phone's certificate is kept apart from the person's own.
+        val slot = desk?.let { "desk-$it" } ?: account
+        if (!PhoneRoute.needsOrder(store.notAfter(slot), store.lastFailureAt(slot), now())) return false
+        var answer: PhoneCertIssuer.Answer = store.pendingOrder(slot)?.let { issuer.poll(it) } ?: run {
+            val info = PhoneRoute.csrInfo(key.publicUncompressed, desk?.let { PhoneRoute.deskHostname(it, account, apex) } ?: PhoneRoute.hostname(account, apex))
             val csr = PhoneRoute.csr(info, key.signDer(info))
             val order = PhoneCertificateOrder(
                 device = deviceKeyPub,
                 csrSha256 = PhoneRoute.sha256Hex(csr),
                 requestId = HexUtil.encode(ByteArray(16).also(random::nextBytes)),
                 issuedAt = now(),
+                certClass = if (desk != null) "desk" else "phone",
             )
             issuer.order(account, order, PhoneRoute.sign(PhoneRoute.canonical(order), deviceKey), csr)
         }
         val deadline = now() + 15 * 60_000
         while (answer is PhoneCertIssuer.Answer.Pending && now() < deadline) {
-            store.savePending(account, answer.orderId)
+            store.savePending(slot, answer.orderId)
             delay(answer.pollAfterMs.coerceIn(1_000, 60_000))
             answer = issuer.poll(answer.orderId)
         }
@@ -254,12 +257,12 @@ class PhoneCertManager(
                 val chain = runCatching { PhoneKeyManager.parseChain(answer.chainPem) }.getOrNull()
                 val leaf = chain?.firstOrNull()
                 val ok = leaf != null && uncompressedOf(leaf).contentEquals(key.publicUncompressed)
-                if (ok) store.saveIssued(account, answer.chainPem, answer.notAfter.takeIf { it > 0 } ?: leaf!!.notAfter.time)
-                else store.saveFailure(account, now())
+                if (ok) store.saveIssued(slot, answer.chainPem, answer.notAfter.takeIf { it > 0 } ?: leaf!!.notAfter.time)
+                else store.saveFailure(slot, now())
                 ok
             }
             is PhoneCertIssuer.Answer.Failed -> {
-                store.saveFailure(account, now())
+                store.saveFailure(slot, now())
                 false
             }
             is PhoneCertIssuer.Answer.Pending -> false
