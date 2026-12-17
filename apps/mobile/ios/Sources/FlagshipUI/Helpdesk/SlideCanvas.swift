@@ -9,19 +9,20 @@ struct DeskThemeStyle {
     let muted: Color
     let accent: Color
     let chip: Color
+    let onAccent: Color
 
     static func of(_ t: DeskTheme) -> DeskThemeStyle {
         switch t {
         case .classic:
             return DeskThemeStyle(background: AnyShapeStyle(Color(red: 0.97, green: 0.96, blue: 0.94)), text: Color(red: 0.08, green: 0.08, blue: 0.06),
-                                  muted: Color(red: 0.33, green: 0.32, blue: 0.29), accent: Color(red: 0.06, green: 0.46, blue: 0.43), chip: Color.black.opacity(0.06))
+                                  muted: Color(red: 0.33, green: 0.32, blue: 0.29), accent: Color(red: 0.06, green: 0.46, blue: 0.43), chip: Color.black.opacity(0.06), onAccent: .white)
         case .ink:
             return DeskThemeStyle(background: AnyShapeStyle(Color(red: 0.07, green: 0.07, blue: 0.06)), text: Color(red: 0.93, green: 0.91, blue: 0.84),
-                                  muted: Color(red: 0.64, green: 0.62, blue: 0.56), accent: Color(red: 0.18, green: 0.83, blue: 0.75), chip: Color.white.opacity(0.08))
+                                  muted: Color(red: 0.64, green: 0.62, blue: 0.56), accent: Color(red: 0.18, green: 0.83, blue: 0.75), chip: Color.white.opacity(0.08), onAccent: Color(red: 0.07, green: 0.07, blue: 0.06))
         case .sea:
             return DeskThemeStyle(background: AnyShapeStyle(LinearGradient(colors: [Color(red: 0.03, green: 0.30, blue: 0.30), Color(red: 0.05, green: 0.17, blue: 0.22)],
                                                                           startPoint: .topLeading, endPoint: .bottomTrailing)),
-                                  text: .white, muted: Color.white.opacity(0.74), accent: Color(red: 0.37, green: 0.92, blue: 0.83), chip: Color.white.opacity(0.12))
+                                  text: .white, muted: Color.white.opacity(0.74), accent: Color(red: 0.37, green: 0.92, blue: 0.83), chip: Color.white.opacity(0.12), onAccent: Color(red: 0.03, green: 0.20, blue: 0.21))
         }
     }
 }
@@ -33,6 +34,8 @@ struct SlideCanvas: View {
     var compact = false
     /// A field the rep is pointing at.
     var highlightedField: String?
+    /// Values on a form slide are examples in the editor.
+    var examples = false
 
     var body: some View {
         let s = DeskThemeStyle.of(theme)
@@ -56,7 +59,9 @@ struct SlideCanvas: View {
         case .cover:
             VStack(alignment: .leading, spacing: 6 * k) {
                 Spacer(minLength: 0)
-                picture(s, size: 38 * k)
+                Text(String(slide.title.prefix(1)).uppercased())
+                    .font(.system(size: 20 * k, weight: .bold, design: .rounded)).foregroundColor(s.onAccent)
+                    .frame(width: 38 * k, height: 38 * k).background(s.accent).clipShape(RoundedRectangle(cornerRadius: 10 * k, style: .continuous))
                 Text(slide.title).font(.system(size: 26 * k, weight: .bold, design: .rounded)).foregroundColor(s.text).lineLimit(2).minimumScaleFactor(0.6)
                 if !slide.body.isEmpty { Text(slide.body).font(.system(size: 11 * k)).foregroundColor(s.muted).lineLimit(3) }
             }
@@ -90,6 +95,7 @@ struct SlideCanvas: View {
                         HStack {
                             Text(f.suggestion ?? " ").font(.system(size: 9.5 * k)).foregroundColor(s.text.opacity(f.suggestion == nil ? 0 : 0.85)).lineLimit(1)
                             Spacer(minLength: 0)
+                            if examples, f.suggestion != nil { Text("Example").font(.system(size: 7 * k, weight: .semibold)).foregroundColor(s.muted) }
                         }
                         .padding(.horizontal, 7 * k).frame(height: 17 * k)
                         .background(s.chip)

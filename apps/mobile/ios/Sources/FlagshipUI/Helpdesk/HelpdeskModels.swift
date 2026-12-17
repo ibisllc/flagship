@@ -25,14 +25,28 @@ public struct HelpdeskRep: Identifiable, Equatable, Sendable {
 public struct HelpdeskQueue: Equatable, Sendable {
     public var waiting: Int
     public var longestWaitSeconds: Int
+    /// Who the next waiting caller is ringing now.
+    public var ringing: String?
     public var repsAvailable: Int
     public var repsOnCall: Int
     public var answeredToday: Int
     public var missedToday: Int
     public var opensUntil: String
-    public init(waiting: Int, longestWaitSeconds: Int, repsAvailable: Int, repsOnCall: Int, answeredToday: Int, missedToday: Int, opensUntil: String) {
-        self.waiting = waiting; self.longestWaitSeconds = longestWaitSeconds; self.repsAvailable = repsAvailable
+    public init(waiting: Int, longestWaitSeconds: Int, ringing: String? = nil, repsAvailable: Int, repsOnCall: Int, answeredToday: Int, missedToday: Int, opensUntil: String) {
+        self.waiting = waiting; self.longestWaitSeconds = longestWaitSeconds; self.ringing = ringing; self.repsAvailable = repsAvailable
         self.repsOnCall = repsOnCall; self.answeredToday = answeredToday; self.missedToday = missedToday; self.opensUntil = opensUntil
+    }
+}
+
+/// Someone who rang, was not served and left a number.
+public struct HelpdeskCallback: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var number: String
+    public var reason: String
+    public var ago: String
+    public init(id: String, name: String, number: String, reason: String, ago: String) {
+        self.id = id; self.name = name; self.number = number; self.reason = reason; self.ago = ago
     }
 }
 
@@ -90,6 +104,7 @@ public struct HelpdeskScriptStep: Identifiable, Equatable, Sendable {
 
 public struct HelpdeskDeck: Equatable, Sendable {
     public var orgName: String
+    public var shortDescription: String
     public var address: String
     public var theme: DeskTheme
     public var shows: PageShows
@@ -97,9 +112,9 @@ public struct HelpdeskDeck: Equatable, Sendable {
     public var script: [HelpdeskScriptStep]
     public var publishedVersion: Int
     public var hasUnpublishedChanges: Bool
-    public init(orgName: String, address: String, theme: DeskTheme, shows: PageShows, slides: [HelpdeskSlide], script: [HelpdeskScriptStep],
+    public init(orgName: String, shortDescription: String = "", address: String, theme: DeskTheme, shows: PageShows, slides: [HelpdeskSlide], script: [HelpdeskScriptStep],
                 publishedVersion: Int, hasUnpublishedChanges: Bool) {
-        self.orgName = orgName; self.address = address; self.theme = theme; self.shows = shows; self.slides = slides
+        self.orgName = orgName; self.shortDescription = shortDescription; self.address = address; self.theme = theme; self.shows = shows; self.slides = slides
         self.script = script; self.publishedVersion = publishedVersion; self.hasUnpublishedChanges = hasUnpublishedChanges
     }
 }
@@ -115,18 +130,23 @@ public struct HelpdeskCall: Identifiable, Equatable, Sendable {
     public var outcome: CallOutcome
     public var video: Bool
     public var caller: String
-    public init(id: String, repId: String, repName: String, time: String, seconds: Int, outcome: CallOutcome, video: Bool, caller: String) {
+    /// Nil when the caller left no number.
+    public var callerNumber: String?
+    public var yesterday: Bool
+    public init(id: String, repId: String, repName: String, time: String, seconds: Int, outcome: CallOutcome, video: Bool, caller: String,
+                callerNumber: String? = nil, yesterday: Bool = false) {
         self.id = id; self.repId = repId; self.repName = repName; self.time = time; self.seconds = seconds
-        self.outcome = outcome; self.video = video; self.caller = caller
+        self.outcome = outcome; self.video = video; self.caller = caller; self.callerNumber = callerNumber; self.yesterday = yesterday
     }
 }
 
 public struct ShiftSpan: Equatable, Sendable {
-    /// Hours since midnight.
+    /// Hours since midnight; `to` nil: still working.
     public var from: Double
-    public var to: Double
+    public var to: Double?
+    /// The system closed the shift (no stop was sent).
     public var endedBySystem: Bool
-    public init(from: Double, to: Double, endedBySystem: Bool = false) { self.from = from; self.to = to; self.endedBySystem = endedBySystem }
+    public init(from: Double, to: Double?, endedBySystem: Bool = false) { self.from = from; self.to = to; self.endedBySystem = endedBySystem }
 }
 
 public struct HelpdeskTimesheetRow: Identifiable, Equatable, Sendable {
@@ -150,10 +170,13 @@ public struct HelpdeskSnapshot: Equatable, Sendable {
     public var calls: [HelpdeskCall]
     public var timesheet: [HelpdeskTimesheetRow]
     public var day: String
+    public var callbacks: [HelpdeskCallback]
+    /// The hour of day it is now (11.67 = 11:40), for the timeline's "Now" line.
+    public var nowHour: Double
     public init(me: HelpdeskRep, clockedInAt: String?, queue: HelpdeskQueue, team: [HelpdeskRep], deck: HelpdeskDeck, calls: [HelpdeskCall],
-                timesheet: [HelpdeskTimesheetRow], day: String) {
+                timesheet: [HelpdeskTimesheetRow], day: String, callbacks: [HelpdeskCallback] = [], nowHour: Double = 11.67) {
         self.me = me; self.clockedInAt = clockedInAt; self.queue = queue; self.team = team; self.deck = deck; self.calls = calls
-        self.timesheet = timesheet; self.day = day
+        self.timesheet = timesheet; self.day = day; self.callbacks = callbacks; self.nowHour = nowHour
     }
 }
 
@@ -212,8 +235,4 @@ public final class HelpdeskDesk {
         await load()
         publishing = false
     }
-}
-
-enum DeskTime {
-    static func clock(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
 }

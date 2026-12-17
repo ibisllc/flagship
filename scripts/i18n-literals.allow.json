@@ -42,8 +42,6 @@
     { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Calls/WebRTCCallMediaEngine.swift", "text": "%@=%@ (max %@ B)", "why": "a calls-log line (frame counts for the device log), never shown to a person" },
     { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Calls/WebRTCCallMediaEngine.swift", "text": "%@ %@ %@ch %@", "why": "a calls-log line (the audio codec in the 2 s audio stats), never shown to a person" },
     { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskMock.swift", "why": "debug-only sample data for the helpdesk screens (a made-up shop, reps and callers); never compiled into Release" },
-    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskGallery.swift", "why": "debug-only sample caller for the screenshot gallery" },
-    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift", "text": "Aa", "why": "a type sample on the theme swatch, not a word" },
-    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift", "text": "Wants the Family plan. Phone ends in 56.", "why": "sample note in the preview state of the notes tab" }
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskGallery.swift", "why": "debug-only sample caller for the screenshot gallery" }
   ]
 }

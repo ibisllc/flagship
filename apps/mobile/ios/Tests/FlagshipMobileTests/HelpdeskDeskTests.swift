@@ -51,13 +51,15 @@ final class HelpdeskDeskTests: XCTestCase {
     func test_timesheetSpansAreOrderedAndInsideTheDay() async throws {
         let desk = HelpdeskDesk(source: MockHelpdeskSource())
         await desk.load()
+        let snapshotNow = try XCTUnwrap(desk.snapshot).nowHour
         for row in try XCTUnwrap(desk.snapshot).timesheet {
             var last = 0.0
             for s in row.spans {
-                XCTAssertGreaterThan(s.to, s.from)
+                let end = s.to ?? snapshotNow
+                XCTAssertGreaterThan(end, s.from)
                 XCTAssertGreaterThanOrEqual(s.from, last)
-                XCTAssertLessThanOrEqual(s.to, 24)
-                last = s.to
+                XCTAssertLessThanOrEqual(end, snapshotNow, "nothing is drawn in the future")
+                last = end
             }
         }
     }
