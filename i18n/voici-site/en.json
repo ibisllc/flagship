@@ -499,6 +499,170 @@
     "en": "Couldn't load this post.",
     "ctx": "voici-site/comments.js:269"
   },
+  "You're next in line.": {
+    "en": "You're next in line.",
+    "ctx": "voici-site/desk.js:21"
+  },
+  "You are {0}st in line.": {
+    "en": "You are {0}st in line.",
+    "ctx": "voici-site/desk.js:24"
+  },
+  "You are {0}nd in line.": {
+    "en": "You are {0}nd in line.",
+    "ctx": "voici-site/desk.js:25"
+  },
+  "You are {0}rd in line.": {
+    "en": "You are {0}rd in line.",
+    "ctx": "voici-site/desk.js:26"
+  },
+  "You are {0}th in line.": {
+    "en": "You are {0}th in line.",
+    "ctx": "voici-site/desk.js:27"
+  },
+  "Language": {
+    "en": "Language",
+    "ctx": "voici-site/desk.js:32"
+  },
+  "{0} filled this in. Check it before you send.": {
+    "en": "{0} filled this in. Check it before you send.",
+    "ctx": "voici-site/desk.js:58"
+  },
+  "Send to {0}": {
+    "en": "Send to {0}",
+    "ctx": "voici-site/desk.js:78"
+  },
+  "Previous": {
+    "en": "Previous",
+    "ctx": "voici-site/desk.js:98"
+  },
+  "Next": {
+    "en": "Next",
+    "ctx": "voici-site/desk.js:100"
+  },
+  "Call us": {
+    "en": "Call us",
+    "ctx": "voici-site/desk.js:110"
+  },
+  "Closed now. We open at {0}.": {
+    "en": "Closed now. We open at {0}.",
+    "ctx": "voici-site/desk.js:111"
+  },
+  "No call charges. Uses your mobile data. No account needed.": {
+    "en": "No call charges. Uses your mobile data. No account needed.",
+    "ctx": "voici-site/desk.js:112"
+  },
+  "About a minute.": {
+    "en": "About a minute.",
+    "ctx": "voici-site/desk.js:124"
+  },
+  "About {0} minutes.": {
+    "en": "About {0} minutes.",
+    "ctx": "voici-site/desk.js:124"
+  },
+  "Mute music": {
+    "en": "Mute music",
+    "ctx": "voici-site/desk.js:126"
+  },
+  "Play music": {
+    "en": "Play music",
+    "ctx": "voici-site/desk.js:126"
+  },
+  "Keep this page open. If you switch apps or lock your phone, the music may stop and you may lose your place.": {
+    "en": "Keep this page open. If you switch apps or lock your phone, the music may stop and you may lose your place.",
+    "ctx": "voici-site/desk.js:127"
+  },
+  "Text me when it's my turn": {
+    "en": "Text me when it's my turn",
+    "ctx": "voici-site/desk.js:130"
+  },
+  "Cancel call": {
+    "en": "Cancel call",
+    "ctx": "voici-site/desk.js:131"
+  },
+  "We text you a link when your turn is close.": {
+    "en": "We text you a link when your turn is close.",
+    "ctx": "voici-site/desk.js:142"
+  },
+  "You have 5 minutes to use it. It puts you first in line.": {
+    "en": "You have 5 minutes to use it. It puts you first in line.",
+    "ctx": "voici-site/desk.js:143"
+  },
+  "No one will call you.": {
+    "en": "No one will call you.",
+    "ctx": "voici-site/desk.js:144"
+  },
+  "Your phone number": {
+    "en": "Your phone number",
+    "ctx": "voici-site/desk.js:147"
+  },
+  "What is it about? (optional)": {
+    "en": "What is it about? (optional)",
+    "ctx": "voici-site/desk.js:150"
+  },
+  "Only {0} can read it.": {
+    "en": "Only {0} can read it.",
+    "ctx": "voici-site/desk.js:152"
+  },
+  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": {
+    "en": "We delete your number once the text is sent. The SMS company and phone networks keep their own records.",
+    "ctx": "voici-site/desk.js:153"
+  },
+  "Text me the link": {
+    "en": "Text me the link",
+    "ctx": "voici-site/desk.js:154"
+  },
+  "Keep waiting here": {
+    "en": "Keep waiting here",
+    "ctx": "voici-site/desk.js:155"
+  },
+  "We'll text you": {
+    "en": "We'll text you",
+    "ctx": "voici-site/desk.js:163"
+  },
+  "We will send a link to {0} when your turn is close. You can close this page.": {
+    "en": "We will send a link to {0} when your turn is close. You can close this page.",
+    "ctx": "voici-site/desk.js:164"
+  },
+  "Open it within 5 minutes to go first in line. No one will call you.": {
+    "en": "Open it within 5 minutes to go first in line. No one will call you.",
+    "ctx": "voici-site/desk.js:165"
+  },
+  "The Flagship app keeps your history and gets you served faster. You don't need it.": {
+    "en": "The Flagship app keeps your history and gets you served faster. You don't need it.",
+    "ctx": "voici-site/desk.js:166"
+  },
+  "This link has expired": {
+    "en": "This link has expired",
+    "ctx": "voici-site/desk.js:176"
+  },
+  "It's your turn": {
+    "en": "It's your turn",
+    "ctx": "voici-site/desk.js:176"
+  },
+  "Call again to join the line.": {
+    "en": "Call again to join the line.",
+    "ctx": "voici-site/desk.js:177"
+  },
+  "Tap within {0} to go first in line.": {
+    "en": "Tap within {0} to go first in line.",
+    "ctx": "voici-site/desk.js:177"
+  },
+  "{0} has your details. Keep talking.": {
+    "en": "{0} has your details. Keep talking.",
+    "ctx": "voici-site/desk.js:193"
+  },
+  "{0} is showing you this": {
+    "en": "{0} is showing you this",
+    "ctx": "voici-site/desk.js:194"
+  },
+  "Muted": {
+    "en": "Muted",
+    "ctx": "voici-site/desk.js:198"
+  },
+  "Hang up": {
+    "en": "Hang up",
+    "ctx": "voici-site/desk.js:200"
+  },
   "iPhone and iPad": {
     "en": "iPhone and iPad",
     "ctx": "voici-site/front.js:38"
@@ -662,10 +826,6 @@
   "Terms": {
     "en": "Terms",
     "ctx": "voici-site/front.js:174"
-  },
-  "Language": {
-    "en": "Language",
-    "ctx": "voici-site/front.js:178"
   },
   "Visitor {0}": {
     "en": "Visitor {0}",

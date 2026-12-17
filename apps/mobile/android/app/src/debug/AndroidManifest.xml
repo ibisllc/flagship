@@ -7,6 +7,13 @@
             android:name="com.flagshipserver.app.keystore.PromptHostTestActivity"
             android:exported="false"
             android:theme="@style/Theme.Flagship" />
+        <!-- The helpdesk screens with example data, until they are part of the app. Shell only:
+             adb shell am start -n com.flagshipserver.app/.desk.DeskDemoActivity -->
+        <activity
+            android:name="com.flagshipserver.app.desk.DeskDemoActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@style/Theme.Flagship" />
         <!-- A call push from `adb shell am broadcast` into a killed app (GymPushReceiver). Shell only. -->
         <receiver
             android:name="com.flagshipserver.app.push.GymPushReceiver"

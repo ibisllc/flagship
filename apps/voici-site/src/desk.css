@@ -1,0 +1,71 @@
+/* The helpdesk caller page (docs/voici-helpdesk.md). Uses the tokens of style.css. */
+.desk-page { box-sizing: border-box; max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 20px; color: var(--ink); font-family: "Geist", system-ui, sans-serif; }
+.desk-page h1, .desk-page h2, .desk-page p { margin: 0; }
+.desk-lang { display: flex; justify-content: flex-end; gap: 4px; margin: -12px 0 -12px; }
+.desk-lang-choice { min-width: 48px; min-height: 48px; border: 0; border-radius: 999px; background: none; color: var(--ink-muted); font: inherit; font-weight: 500; cursor: pointer; }
+.desk-lang-choice[aria-pressed="true"] { background: var(--fill-soft); color: var(--link); font-weight: 600; }
+.desk-head { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding-top: 8px; }
+.desk-head h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+.desk-head p { color: var(--ink-muted); max-width: 30ch; line-height: 1.45; }
+.desk-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: var(--fill); color: var(--on-fill); font-size: 26px; font-weight: 600; }
+.desk-primary, .desk-secondary, .desk-step, .desk-link { font: inherit; cursor: pointer; border-radius: 999px; }
+.desk-primary { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px; border: 0; background: var(--fill); color: var(--on-fill); font-size: 17px; font-weight: 600; }
+.desk-primary .icon { width: 20px; height: 20px; }
+.desk-secondary { min-height: 48px; padding: 10px 20px; line-height: 1.3; font-size: 16px; border: 1px solid var(--rule-strong); background: transparent; color: var(--ink); font-weight: 500; }
+.desk-link { min-height: 48px; font-size: 16px; border: 0; background: none; color: var(--err); font-weight: 500; }
+.desk-step { min-height: 48px; padding: 0 16px; border: 0; background: none; color: var(--link); font-size: 16px; font-weight: 500; }
+.desk-step[disabled] { color: var(--ink-muted); opacity: 0.45; cursor: default; }
+.desk-hint { display: block; color: var(--ink-muted); font-size: 15px; line-height: 1.4; }
+.desk-centered { text-align: center; }
+.desk-call + .desk-hint { margin-top: -10px; }
+.desk-closed { text-align: center; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; }
+.desk-slide { overflow: hidden; border: 1px solid var(--rule); border-radius: 18px; background: var(--surface); display: flex; flex-direction: column; }
+.desk-slide-text { display: flex; flex-direction: column; gap: 14px; padding: 24px; }
+.desk-slide h2 { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.desk-slide p { line-height: 1.5; color: var(--ink-soft); }
+.desk-slide p.desk-hint { color: var(--ink-muted); }
+.desk-art { width: 100%; height: 170px; object-fit: cover; }
+.desk-brand { display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; min-height: 180px; padding: 24px; background: var(--fill); color: var(--on-fill); }
+.desk-brand span { font-size: 40px; font-weight: 600; line-height: 1; }
+.desk-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; counter-reset: point; }
+.desk-points li { counter-increment: point; display: flex; align-items: center; gap: 12px; line-height: 1.35; }
+.desk-points li::before { content: counter(point); flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--on-fill); font-weight: 600; }
+.desk-pager { display: flex; align-items: center; justify-content: space-between; padding-top: 4px; }
+.desk-count { color: var(--ink-muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.desk-wait { text-align: center; display: flex; flex-direction: column; gap: 8px; padding: 16px 0 4px; }
+.desk-wait h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.desk-wait-org { color: var(--ink-muted); font-weight: 500; }
+.desk-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+.desk-in-call { height: 100dvh; padding: 12px 16px 16px; gap: 12px; }
+.desk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.desk-bar strong { display: block; font-size: 18px; }
+.desk-video { width: 84px; height: 112px; flex: none; overflow: hidden; border-radius: 14px; background: #161512; color: #ece7d6; display: grid; place-items: center; font-size: 30px; }
+.desk-stage { flex: 1; min-height: 0; overflow-y: auto; }
+.desk-field { display: flex; flex-direction: column; gap: 6px; }
+.desk-field label { font-size: 15px; color: var(--ink-muted); }
+.desk-field input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 16px; }
+.desk-field.is-suggested input { border-color: var(--warn); background: var(--warn-soft); }
+.desk-field.is-suggested .desk-hint { color: var(--warn); }
+.desk-consent { display: flex; align-items: flex-start; gap: 12px; line-height: 1.4; padding: 4px 0; }
+.desk-consent { min-height: 48px; }
+.desk-consent input { appearance: none; width: 24px; height: 24px; flex: none; margin: 0; border: 2px solid var(--ink-muted); border-radius: 6px; background: var(--canvas); cursor: pointer; }
+.desk-consent input:checked { border-color: var(--fill); background: var(--fill); box-shadow: inset 0 0 0 4px var(--canvas); }
+.desk-ask { display: flex; flex-direction: column; gap: 12px; }
+.desk-field textarea { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.desk-hold { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.desk-music { display: flex; align-items: center; gap: 10px; }
+.desk-hold .icon { width: 20px; height: 20px; }
+.desk-steps { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.4; }
+.desk-middle { margin-top: auto; margin-bottom: auto; align-items: center; gap: 14px; line-height: 1.5; }
+.desk-done { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--on-fill); }
+.desk-done .icon { width: 32px; height: 32px; }
+.desk-showing { color: var(--ink-muted); font-weight: 500; }
+.desk-sent { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--rule-strong); background: var(--surface); font-weight: 600; line-height: 1.35; }
+.desk-sent .icon { width: 28px; height: 28px; flex: none; color: var(--graphic); }
+.desk-controls { display: flex; justify-content: space-around; gap: 8px; }
+.desk-control { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 88px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.desk-round { width: 60px; height: 60px; border-radius: 50%; border: 1px solid var(--rule-strong); background: var(--surface); display: grid; place-items: center; }
+.desk-round .icon { width: 24px; height: 24px; }
+.desk-control.is-on .desk-round { background: var(--ink); border-color: var(--ink); color: var(--canvas); }
+.desk-control.is-end .desk-round { background: #b91c1c; border-color: #b91c1c; color: #f7f6f2; }
+.desk-control.is-end .icon { transform: rotate(135deg); }
