@@ -195,7 +195,8 @@ export function canonicalRevocationEntry(e: RevocationEntry): Bytes {
 // ── certificate-order ─────────────────────────────────────────────────────
 
 /** `direct`: one name on the direct domain (directName.ts), held by the box the owner's name order names. */
-export type CertificateClass = "control" | "apps" | "phone" | "direct";
+/** `desk`: a desk phone's own `<device>.desk.<org>` name, ordered by that phone (docs/voici-helpdesk.md §2). */
+export type CertificateClass = "control" | "apps" | "phone" | "direct" | "desk";
 
 export interface CertificateOrder {
   class: CertificateClass;
@@ -209,9 +210,9 @@ export interface CertificateOrder {
 }
 
 export function canonicalCertificateOrder(o: CertificateOrder): Bytes {
-  if (o.class !== "control" && o.class !== "apps" && o.class !== "phone" && o.class !== "direct") throw new Error("class must be control, apps, phone or direct");
+  if (o.class !== "control" && o.class !== "apps" && o.class !== "phone" && o.class !== "direct" && o.class !== "desk") throw new Error("class must be control, apps, phone, direct or desk");
   hexField("device", o.device);
-  intField("regGen", o.regGen, o.class === "phone" ? 0 : 1);
+  intField("regGen", o.regGen, o.class === "phone" || o.class === "desk" ? 0 : 1);
   hexField("csrSha256", o.csrSha256);
   hexField("requestId", o.requestId, HEX32);
   intField("issuedAt", o.issuedAt);
@@ -235,7 +236,9 @@ export function canonicalRouteClaim(c: RouteClaim): Bytes {
   accountField(c.account);
   hexField("phoneRoutePub", c.phoneRoutePub);
   legacyFieldGuard("hostname", c.hostname);
-  if (c.hostname !== c.hostname.toLowerCase() || !c.hostname.startsWith(`${c.account}.`) || c.hostname.split(".").length < 3) {
+  // A desk phone's name is `<device>.desk.<account>.<apex>` (phoneRoute.ts deskHostname).
+  const own = c.hostname.replace(/^[0-9a-f]{16}\.desk\./, "");
+  if (c.hostname !== c.hostname.toLowerCase() || !own.startsWith(`${c.account}.`) || own.split(".").length < 3) {
     throw new Error("hostname must be the account's own bare name");
   }
   intField("generation", c.generation, 1);

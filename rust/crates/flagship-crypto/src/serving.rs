@@ -393,7 +393,7 @@ pub struct CertificateOrder {
 pub fn certificate_order_canonical(o: &CertificateOrder) -> Result<String, ServingError> {
     let min_gen = match o.class.as_str() {
         "control" | "apps" | "direct" => 1,
-        "phone" => 0,
+        "phone" | "desk" => 0,
         _ => return Err(ServingError::BadClass),
     };
     hex64("device", &o.device)?;
@@ -420,15 +420,28 @@ pub struct RouteClaim {
     pub issued_at: u64,
 }
 
+/// `<device>.desk.<rest>` split into the device label and the rest; `device` is 16 lowercase hex.
+#[must_use]
+pub fn desk_parts(hostname: &str) -> Option<(&str, &str)> {
+    let (device, rest) = hostname.split_once(".desk.")?;
+    (device.len() == 16
+        && device
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some((device, rest))
+}
+
 /// # Errors
 /// [`ServingError`] for any field out of shape.
 pub fn route_claim_canonical(c: &RouteClaim) -> Result<String, ServingError> {
     account(&c.account)?;
     hex64("phoneRoutePub", &c.phone_route_pub)?;
     let prefix = format!("{}.", c.account);
+    // A desk phone's name is `<device>.desk.<account>.<apex>`.
+    let own = desk_parts(&c.hostname).map_or(c.hostname.as_str(), |(_, rest)| rest);
     if c.hostname != c.hostname.to_ascii_lowercase()
-        || !c.hostname.starts_with(&prefix)
-        || c.hostname.split('.').count() < 3
+        || !own.starts_with(&prefix)
+        || own.split('.').count() < 3
     {
         return Err(ServingError::BadHostname);
     }

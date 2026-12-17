@@ -55,6 +55,8 @@ const RESERVED_SERVER_LABELS = new Set([
   "broadcast", "servers", "all",
   // Reserved for the Android relay fallback (also a reserved name, reservedNames.json).
   "relay-fallback",
+  // Desk phones' names sit under `<device>.desk.<org>` (docs/voici-helpdesk.md §2).
+  "desk",
 ]);
 
 // Test-account usernames live in a Worker secret (env.TEST_ACCOUNTS),

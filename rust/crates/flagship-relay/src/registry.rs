@@ -62,6 +62,16 @@ pub fn bare_account(lower: &str, apex: &str) -> bool {
         && b.iter().all(|c| alnum(c) || *c == b'-')
 }
 
+/// A name under `desk.<account>.<apex>` (a desk phone's space, `parseDeskName`).
+pub fn desk_name(lower: &str, apex: &str) -> bool {
+    let Some(head) = lower.strip_suffix(apex).and_then(|h| h.strip_suffix('.')) else {
+        return false;
+    };
+    let mut labels = head.rsplit('.');
+    let account = labels.next().unwrap_or_default();
+    user_label_ok(account) && labels.next() == Some("desk") && labels.next().is_some()
+}
+
 /// The user-zone label: the last label of `<...>.<user>.<apex>` with at least two labels.
 pub fn user_of(name: &str, apex: &str) -> Option<String> {
     let lower = name.to_lowercase();
@@ -181,7 +191,7 @@ impl<T: Clone> Registry<T> {
     /// nothing for it, so the router closes it exactly like a name nobody registered.
     pub fn find_by_sni(&self, sni: &str) -> Option<T> {
         let lower = sni.to_lowercase();
-        if bare_account(&lower, &self.apex) {
+        if bare_account(&lower, &self.apex) || desk_name(&lower, &self.apex) {
             return self.phone.as_ref().and_then(|p| (p.0)(&lower));
         }
         let pc = self.resolve(&lower)?;
