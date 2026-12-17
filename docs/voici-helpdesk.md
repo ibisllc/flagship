@@ -209,7 +209,8 @@ front of them, and are removed by that admin when the training ends. Later help 
 person.
 
 - **No new role.** The client admits them as a seat (their own Flagship account) with `service-admin` over one reserved
-  reference, `voici.page`, shown in the app as "Page editor". The existing invite, grant, threshold and removal apply.
+  reference, `voici.page`, shown in the app as "Page editor". The existing invite, grant and removal apply. **One org admin is enough to add a page editor** (owner,
+  2026-12-16), an exception to the two approvals other admin roles take.
   A new role name would be refused by verifiers that do not know it. One small addition is needed: the authority check
   (`covers()` in `orgAuthority.ts`) knows servers and apps, so it gains a "page edit" action that this reference
   satisfies, in all the ports that verify.
