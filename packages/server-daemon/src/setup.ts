@@ -42,7 +42,7 @@ import { refreshDaemonHardening } from "./privdInstall.js";
 import { FILES_HELPER_IMAGE } from "./volumeDump.js";
 import { RETAIL_STATE_DIR, retailLifecycle, retailPaths } from "./retailClaim/daemon.js";
 import { firstBootRestartRefusal } from "./retailClaim/firstBoot.js";
-import { verifyClaimRecipe } from "./retailClaim/recipe.js";
+import { claimedRecipeVerifies } from "./retailClaim/recipe.js";
 import { readRetailImage, resetKeydAsRoot, retailWipeAsRoot } from "./retailClaim/wipe.js";
 
 const REPO = "/opt/flagship";
@@ -253,7 +253,7 @@ export const STEPS: Record<string, () => Promise<unknown>> = {
       lifecycle: await retailLifecycle(),
       firstBootDone: existsSync(p.firstBootDone),
       recipeText,
-      verify: (t) => verifyClaimRecipe(t, 0).ok,
+      verify: (t) => claimedRecipeVerifies(t),
     });
     if (refusal) throw new Error(`retail first boot refused: ${refusal}`);
     log("[retail] restarting into the claim's first boot");

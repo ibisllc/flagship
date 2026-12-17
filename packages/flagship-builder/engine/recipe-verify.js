@@ -7810,7 +7810,7 @@
   var BOX_CLAIM_RESET_WINDOW_MS = 10 * 6e4;
   var BOX_CLAIM_GRANT_MS = 2 * 6e4;
   var BOX_SETUP_CODE_TTL_MS = 24 * 36e5;
-  var BOX_CLAIM_MAX_RECORD = 64 * 1024;
+  var BOX_CLAIM_MAX_RECORD = 256 * 1024;
   var BOX_CLAIM_MAX_MESSAGE = BOX_CLAIM_MAX_RECORD + 1024;
 
   // ../protocol/dist/boxRelease.js

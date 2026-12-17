@@ -40,7 +40,7 @@ public enum BoxClaim {
     public static let burstShowCode = 3
     public static let burstReset = 5
     public static let setupCodeChars = 20
-    public static let maxRecord = 64 * 1024
+    public static let maxRecord = 256 * 1024
     public static let maxMessage = maxRecord + 1024
     public static let dirPhone: UInt8 = 1
     public static let dirBox: UInt8 = 2

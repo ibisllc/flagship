@@ -47,7 +47,7 @@ object BoxClaim {
     const val ARM_LATENCY_MS = 1_000L
     const val POWER_KEY_BURST_END_MS = 2_000L
     const val SETUP_CODE_CHARS = 20
-    const val MAX_RECORD = 64 * 1024
+    const val MAX_RECORD = 256 * 1024
     const val MAX_MESSAGE = MAX_RECORD + 1024
     const val DIR_PHONE = 1
     const val DIR_BOX = 2

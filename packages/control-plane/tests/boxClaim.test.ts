@@ -197,7 +197,7 @@ describe("remote-claim mailbox", () => {
     expect((await handleBoxClaimMailboxPost(deps(b), "AB".repeat(32), "to-box", { body: "aGk=" })).status).toBe(400);
     expect((await handleBoxClaimMailboxPost(deps(b), MB, "sideways", { body: "aGk=" })).status).toBe(400);
     expect((await handleBoxClaimMailboxPost(deps(b), MB, "to-box", { body: "not base64!" })).status).toBe(400);
-    expect((await handleBoxClaimMailboxPost(deps(b), MB, "to-box", { body: "A".repeat(100_000) })).status).toBe(400);
+    expect((await handleBoxClaimMailboxPost(deps(b), MB, "to-box", { body: "A".repeat(500_000) })).status).toBe(400);
     expect((await handleBoxClaimMailboxRead(deps(b), MB, "to-box", "-1")).status).toBe(400);
   });
 

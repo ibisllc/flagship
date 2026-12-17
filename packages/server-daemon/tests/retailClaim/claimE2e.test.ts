@@ -64,6 +64,7 @@ import { InMemoryBleRadio, MailboxLink, type ClaimLink, type MailboxClient } fro
 import { PhoneDriver } from "./phoneDriver.js";
 import { BoxReleaseConsumer } from "../../src/retailClaim/releaseOrder.js";
 import { verifyClaimRecipe } from "../../src/retailClaim/recipe.js";
+import { testRecipeChain } from "../../../flagship-builder/tests/helpers/recipeChain.js";
 import { retailWipeAsRoot, type BlockIo } from "../../src/retailClaim/wipe.js";
 import { retailPaths } from "../../src/retailClaim/daemon.js";
 import { resetKeydState } from "@flagship/keyd";
@@ -85,12 +86,15 @@ function wire(v: unknown): unknown {
   return v;
 }
 
+let chain: Awaited<ReturnType<typeof testRecipeChain>> | undefined;
+
 /** `.com` with one account, and a fresh admin-approved recipe per server name. */
 async function makeCom(t0: number) {
   const s = new InMemoryStorage();
   const boxClaims = new InMemoryBoxClaimStorage();
   await s.usernames.put({ username: "harry", irkPubHex: hex(irk.publicKey), adminRootPubHex: hex(admin.publicKey), claimedAt: 1 });
   let n = 0;
+  chain ??= await testRecipeChain(t0);
   const recipe = async (serverName: string) => {
     const c: AuthCode = {
       version: 1,
@@ -125,7 +129,7 @@ async function makeCom(t0: number) {
       installerGitRef: "main",
       rckPubKey: kp(0x70 + n).publicKey,
     };
-    return { code: c, text: JSON.stringify({ blob: wire(blob), blobSignature: hex(signInstallBlob(blob, irk)) }) };
+    return { code: c, text: JSON.stringify({ blob: wire(blob), blobSignature: hex(signInstallBlob(blob, irk)), ...chain!.siblings(blob) }) };
   };
   return { s, boxClaims, recipe };
 }
@@ -199,7 +203,7 @@ async function makeBox(com: Com, opts: { dir?: string; t0: number; mailbox?: boo
     keys,
     display: { show: async (code) => void shown.push(code), clear: async () => {} },
     ...(opts.mailbox ? { mailbox: mailboxClient } : {}),
-    verifyRecipe: verifyClaimRecipe,
+    verifyRecipe: (text, now) => verifyClaimRecipe(text, now, chain!.pins),
     createIdentity: async () => {
       const id = opts.identity ? await opts.identity() : newIdentity();
       identities.push(id);
@@ -713,9 +717,9 @@ describe("Release this box (an admin-root order) and the owner's notices", () =>
   it("the box's recipe check takes a signed recipe and refuses a changed or expired one", async () => {
     const com = await makeCom(T0);
     const r = await com.recipe("home");
-    expect(verifyClaimRecipe(r.text, T0)).toEqual({ ok: true, serverDomain: r.code.serverDomain, serial: r.code.serial });
-    expect(verifyClaimRecipe(r.text, T0 + 7 * 3600_000)).toEqual({ ok: false, reason: "recipe-expired" });
-    expect(verifyClaimRecipe(r.text.replace('"home"', '"cabin"'), T0)).toEqual({ ok: false, reason: "recipe-invalid" });
+    expect(verifyClaimRecipe(r.text, T0, chain!.pins)).toEqual({ ok: true, serverDomain: r.code.serverDomain, serial: r.code.serial });
+    expect(verifyClaimRecipe(r.text, T0 + 7 * 3600_000, chain!.pins)).toEqual({ ok: false, reason: "recipe-expired" });
+    expect(verifyClaimRecipe(r.text.replace('"home"', '"cabin"'), T0, chain!.pins)).toEqual({ ok: false, reason: "recipe-invalid" });
     expect(verifyClaimRecipe("{", T0)).toEqual({ ok: false, reason: "recipe-invalid" });
   });
 });
@@ -788,5 +792,24 @@ describe("a new owner gets a new box", () => {
     expect(readdirSync(bootDir)).toEqual(["flagship-unseal"]);
     expect(readdirSync(retailDir).sort()).toEqual(["claim-state.json"]);
     expect(disk.subarray(0, 4).toString("latin1")).not.toBe("AAAA");
+  });
+});
+
+describe("the claimed recipe's trust chain", () => {
+  const T = 1_800_000_000_000;
+  const check = (text: string) => verifyClaimRecipe(text, T + 1000, chain!.pins);
+
+  it("refuses a recipe with no chain or half of one, a chain for another blob, and a test chain under the box's own roots", async () => {
+    chain = await testRecipeChain(T);
+    const com = await makeCom(T);
+    const a = await com.recipe("one");
+    const b = await com.recipe("two");
+    expect(check(a.text)).toMatchObject({ ok: true });
+    const { authPin, recipeTrust, ...bare } = JSON.parse(a.text);
+    const other = JSON.parse(b.text);
+    for (const siblings of [{}, { authPin: other.authPin, recipeTrust: other.recipeTrust }, { recipeTrust }, { authPin }]) {
+      expect(check(JSON.stringify({ ...bare, ...siblings }))).toEqual({ ok: false, reason: "recipe-invalid" });
+    }
+    expect(verifyClaimRecipe(a.text, T + 1000)).toMatchObject({ ok: false });
   });
 });

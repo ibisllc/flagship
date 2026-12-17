@@ -1,7 +1,8 @@
 // The recipe a phone sends in a claim: the same signed InstallBlob a USB stick or a VM seed carries,
-// checked the way the builder's loadBlob checks it (the builder is not part of a box's install).
+// checked the way the builder's loadBlob checks it (the builder is not part of a box's install),
+// including the chain from the pinned offline root (pq-suites.md §31.9).
 
-import { verifyInstallBlob, type InstallBlob } from "@flagship/protocol";
+import { verifyInstallBlob, verifyRecipeTrust, type InstallBlob, type RecipeTrustInput } from "@flagship/protocol";
 import type { RecipeCheck } from "./claimService.js";
 
 const hex = (v: unknown, len?: number): Uint8Array | null => {
@@ -49,8 +50,11 @@ function parse(o: Record<string, unknown>): InstallBlob | null {
   };
 }
 
-/** Signed under the account key it names, for this server, not expired. */
-export function verifyClaimRecipe(text: string, now: number): RecipeCheck {
+/**
+ * Signed under the account key it names, for this server, not expired, and vouched for by the chain from this box's
+ * pinned roots. `pins` is for tests; the claim service never passes it.
+ */
+export function verifyClaimRecipe(text: string, now: number, pins?: RecipeTrustInput["pins"]): RecipeCheck {
   let o: Record<string, unknown>;
   try {
     o = JSON.parse(text) as Record<string, unknown>;
@@ -58,12 +62,33 @@ export function verifyClaimRecipe(text: string, now: number): RecipeCheck {
     return { ok: false, reason: "recipe-invalid" };
   }
   if (!o || typeof o !== "object") return { ok: false, reason: "recipe-invalid" };
-  if (o.blob && typeof o.blob === "object" && typeof o.blobSignature === "string") o = { ...(o.blob as Record<string, unknown>), blobSignatureHex: o.blobSignature };
+  // The chain's two siblings sit beside `blob` in the envelope form.
+  const { authPin, recipeTrust } = o;
+  if (o.blob !== undefined) {
+    if (!o.blob || typeof o.blob !== "object" || typeof o.blobSignature !== "string") return { ok: false, reason: "recipe-invalid" };
+    o = { ...(o.blob as Record<string, unknown>), blobSignatureHex: o.blobSignature };
+  }
   const sig = hex(o.blobSignatureHex, 64);
   const blob = parse(o);
   if (!sig || !blob) return { ok: false, reason: "recipe-invalid" };
   if (blob.authCode.serverDomain !== blob.serverDomain) return { ok: false, reason: "recipe-invalid" };
   if (!verifyInstallBlob(blob, sig, blob.authCode.userPubKey)) return { ok: false, reason: "recipe-invalid" };
   if (now > blob.authCode.expiresAt) return { ok: false, reason: "recipe-expired" };
+  const chain = verifyRecipeTrust({ trust: recipeTrust, authPin, blob, now, ...(pins ? { pins } : {}) });
+  if (!chain.ok) return { ok: false, reason: chain.reason === "expired" ? "recipe-expired" : "recipe-invalid" };
   return { ok: true, serverDomain: blob.serverDomain, serial: blob.authCode.serial };
+}
+
+/**
+ * The same check for a recipe already claimed (the root-side restart guard), judged when the account signed it: its
+ * freshness was the claim's to judge, and `.com` judges it again at registration.
+ */
+export function claimedRecipeVerifies(text: string, pins?: RecipeTrustInput["pins"]): boolean {
+  let at: unknown;
+  try {
+    at = (JSON.parse(text) as { authPin?: { issuedAt?: unknown } }).authPin?.issuedAt;
+  } catch {
+    return false;
+  }
+  return typeof at === "number" && verifyClaimRecipe(text, at, pins).ok;
 }

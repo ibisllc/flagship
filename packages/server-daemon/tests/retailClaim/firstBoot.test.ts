@@ -5,10 +5,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ed, signAuthCode, signInstallBlob, type AuthCode, type InstallBlob, type Keypair } from "@flagship/protocol";
 import { firstBootRestartRefusal, retailBootMode, retailSeedFromRecipe } from "../../src/retailClaim/firstBoot.js";
-import { verifyClaimRecipe } from "../../src/retailClaim/recipe.js";
+import { claimedRecipeVerifies, verifyClaimRecipe } from "../../src/retailClaim/recipe.js";
+import { testRecipeChain } from "../../../flagship-builder/tests/helpers/recipeChain.js";
 
 const ENGINE = readFileSync(fileURLToPath(new URL("../../../flagship-builder/engine/preseed-engine.js", import.meta.url)), "utf8");
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -23,7 +24,12 @@ function wire(v: unknown): unknown {
   return v;
 }
 
-/** A recipe as the phone sends it in a claim: `{blob, blobSignature}`. */
+let chain: Awaited<ReturnType<typeof testRecipeChain>>;
+beforeAll(async () => {
+  chain = await testRecipeChain(1_800_000_000_000);
+});
+
+/** A recipe as the phone sends it in a claim: `{blob, blobSignature, authPin, recipeTrust}`. */
 function claimedRecipe(): string {
   const irk = kp(0x11);
   const t0 = 1_800_000_000_000;
@@ -52,13 +58,13 @@ function claimedRecipe(): string {
     rckPubKey: kp(0x71).publicKey,
     bootUnlockMode: "approve",
   };
-  return JSON.stringify({ blob: wire(blob), blobSignature: hex(signInstallBlob(blob, irk)) });
+  return JSON.stringify({ blob: wire(blob), blobSignature: hex(signInstallBlob(blob, irk)), ...chain.siblings(blob) });
 }
 
 describe("retail first-boot seed", () => {
   it("is the specializer's seed for the recipe the claim took, with a bootstrap that keeps keyd's key", () => {
     const recipe = claimedRecipe();
-    expect(verifyClaimRecipe(recipe, 1_800_000_000_001)).toMatchObject({ ok: true, serverDomain: "home.harry.flagship.services" });
+    expect(verifyClaimRecipe(recipe, 1_800_000_000_001, chain.pins)).toMatchObject({ ok: true, serverDomain: "home.harry.flagship.services" });
     const seed = retailSeedFromRecipe(recipe, ENGINE);
     expect(seed.version).toBe(1);
     const blob = Buffer.from(seed.recipeBase64, "base64");
@@ -91,8 +97,11 @@ describe("retail boot mode", () => {
 });
 
 describe("the claim helper's restart into a first boot", () => {
-  const verify = (t: string) => verifyClaimRecipe(t, 0).ok;
-  const ok = { retailImage: true, lifecycle: "claimed" as const, firstBootDone: false, recipeText: claimedRecipe(), verify };
+  const verify = (t: string) => claimedRecipeVerifies(t, chain.pins);
+  let ok: Parameters<typeof firstBootRestartRefusal>[0];
+  beforeAll(() => {
+    ok = { retailImage: true, lifecycle: "claimed", firstBootDone: false, recipeText: claimedRecipe(), verify };
+  });
 
   it("restarts only a claimed retail box with a recipe that verifies and no first boot yet", () => {
     expect(firstBootRestartRefusal(ok)).toBeNull();

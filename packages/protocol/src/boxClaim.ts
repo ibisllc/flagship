@@ -93,7 +93,7 @@ export const BOX_CLAIM_ADVERT_VERSION = 1;
 export const BOX_CLAIM_ADVERT_ID_BYTES = 8;
 export const BOX_CLAIM_ADVERT_STATE_BYTE: Record<BoxClaimAdvertState, number> = { unclaimed: 1, "reset-window": 2 };
 
-export const BOX_CLAIM_MAX_RECORD = 64 * 1024;
+export const BOX_CLAIM_MAX_RECORD = 256 * 1024;
 export const BOX_CLAIM_DIR_PHONE = 1;
 export const BOX_CLAIM_DIR_BOX = 2;
 

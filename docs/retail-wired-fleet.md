@@ -323,7 +323,7 @@ helper checks the key-bound hello before carrying anything.
 ### 9.1 Protocol (`packages/protocol/src/boxClaim.ts`)
 
 - No change to the handshake, the records, the receipt, `BoxClaimKey` or the code derivations. The frames
-  (`encodeClaimMessage`, the 64 KiB caps) carry over TCP as they are, with a 4-byte length prefix.
+  (`encodeClaimMessage`, the 256 KiB caps) carry over TCP as they are, with a 4-byte length prefix.
 - New: the DNS-SD advert shape (per-boot id, state), `judgeArmAll(reports)` for the webapp, and the helper protocol
   (browser to helper messages: list, open link, frame in/out, close, console code, BMC press). Vectors for arm-all
   (two reports, a fake early report, contention, zero reports).
