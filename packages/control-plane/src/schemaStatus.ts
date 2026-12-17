@@ -252,6 +252,7 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   // The box command lane: deposited command v1 box orders until they expire (pq-suites.md §29.5, Q01 P29).
   "0197",
   "0199",
+  "0200",
 ];
 
 export interface SchemaStatusDeps {
