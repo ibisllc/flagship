@@ -270,6 +270,13 @@ class OrgClient(
     suspend fun plan(orgId: String): com.flagshipserver.app.core.payments.OrgPlanServed? =
         com.flagshipserver.app.core.payments.OrgPlanServed.parse(call("GET", "/api/orgs/$orgId/plan"))
 
+    /** The company's voi.ci page as published: `{page: {page, approvals} | null, content: {record, approvals, body} | null}`. */
+    suspend fun page(orgId: String): JsonObject = call("GET", "/api/orgs/$orgId/page")
+
+    suspend fun putPage(orgId: String, body: JsonObject) { call("POST", "/api/orgs/$orgId/page", body) }
+
+    suspend fun putPageContent(orgId: String, body: JsonObject) { call("POST", "/api/orgs/$orgId/page-content", body) }
+
     /** The org's sealed voucher wallet, or null before the first write. */
     suspend fun voucherWallet(orgId: String): JsonObject? {
         val (status, json) = exchange("GET", "/api/orgs/$orgId/voucher-wallet", null, emptyMap())

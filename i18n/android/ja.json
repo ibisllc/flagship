@@ -5002,5 +5002,30 @@
   "desk_people_waiting": {
     "one": "%1$d人が待っています。最長 %2$s",
     "other": "%1$d人が待っています。最長 %2$s"
-  }
+  },
+  "desk_company_page": "会社ページ：%1$s",
+  "desk_page_not_allowed": "このスマートフォンではこの会社のページを編集できません。管理者にページ編集者にしてもらってください。",
+  "desk_page_needs_admin": "先に管理者がこのページを公開する必要があります。",
+  "desk_page_changed": "他の人がこのページを公開しました。読み込み直してから変更してください。",
+  "desk_page_locked": "アプリのロックを解除してから、もう一度公開してください。",
+  "desk_page_unverified": "公開中のページはこの会社の署名がないため、開きませんでした。",
+  "desk_page_too_big": "ページが大きすぎます。スライドか画像を削除してください。",
+  "desk_page_offline": "Flagship に接続できません。接続を確認してもう一度お試しください。",
+  "desk_page_reload": "読み込み直す",
+  "desk_page_review": "前回の編集者はアクセス権を失いました。すべてのスライドを確認してから公開し、署名し直してください。",
+  "desk_page_editor_note": "名前、受付時間、上限を変更できるのは管理者だけです。",
+  "desk_need_name": "会社名を入力してください。",
+  "desk_need_slide_title": "すべてのスライドにタイトルが必要です。",
+  "desk_need_point": "リストのスライドには項目が1つ以上必要です。",
+  "desk_need_question": "フォームのすべての質問に項目名を入力してください。",
+  "desk_need_hours": "開始時刻と終了時刻は異なる必要があります。",
+  "desk_need_limits": "待機は1〜100人、1〜240分。SMSは1日10,000通まで。",
+  "desk_calls_heading": "通話",
+  "desk_any_time": "いつでも通話を受け付ける",
+  "desk_opens": "開始",
+  "desk_closes": "終了",
+  "desk_time_zone": "時刻は %1$s のものです。",
+  "desk_max_queue": "待機できる最大人数",
+  "desk_max_wait": "最長待ち時間（分）",
+  "desk_sms_daily": "1日のSMS数"
 }

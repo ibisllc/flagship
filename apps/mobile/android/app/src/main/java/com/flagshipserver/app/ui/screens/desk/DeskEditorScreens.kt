@@ -1,5 +1,22 @@
 package com.flagshipserver.app.ui.screens.desk
 
+import android.app.TimePickerDialog
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import com.flagshipserver.app.calls.VoiciCallSettings
+import com.flagshipserver.app.core.voici.VoiciCallHours
+import com.flagshipserver.app.desk.DeskContent
+import com.flagshipserver.app.desk.PageFailure
+import com.flagshipserver.app.desk.PageProblem
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Calendar
+import java.util.TimeZone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,9 +91,11 @@ import com.flagshipserver.app.ui.theme.FS
 
 data class EditorActions(
     val onBack: () -> Unit = {},
-    val onLogo: () -> Unit = {},
     val onName: (String) -> Unit = {},
     val onAbout: (String) -> Unit = {},
+    val onHours: (VoiciCallHours?) -> Unit = {},
+    val onLimits: (Int, Int, Int) -> Unit = { _, _, _ -> },
+    val onRetry: () -> Unit = {},
     val onCopyLink: () -> Unit = {},
     val onShareLink: () -> Unit = {},
     val onBlock: (PageBlock) -> Unit = {},
@@ -99,47 +118,86 @@ private fun layoutName(layout: SlideLayout): String = stringResource(
     },
 )
 
+private fun failureText(failure: PageFailure): Int = when (failure) {
+    PageFailure.NOT_ALLOWED -> R.string.desk_page_not_allowed
+    PageFailure.NEEDS_ADMIN -> R.string.desk_page_needs_admin
+    PageFailure.CHANGED -> R.string.desk_page_changed
+    PageFailure.LOCKED -> R.string.desk_page_locked
+    PageFailure.UNVERIFIED -> R.string.desk_page_unverified
+    PageFailure.TOO_BIG -> R.string.desk_page_too_big
+    PageFailure.OFFLINE -> R.string.desk_page_offline
+}
+
+private fun problemText(problem: PageProblem): Int = when (problem) {
+    PageProblem.NAME -> R.string.desk_need_name
+    PageProblem.SLIDE_TITLE -> R.string.desk_need_slide_title
+    PageProblem.POINTS -> R.string.desk_need_point
+    PageProblem.QUESTIONS -> R.string.desk_need_question
+    PageProblem.HOURS -> R.string.desk_need_hours
+    PageProblem.LIMITS -> R.string.desk_need_limits
+}
+
 /** Nothing to publish, nothing to show: the bar exists only while there is something to say. */
 @Composable
-private fun PublishBar(ui: EditorUi, onPublish: () -> Unit) {
+private fun PublishBar(ui: EditorUi, onPublish: () -> Unit, onReload: () -> Unit) {
     if (!ui.dirty && !ui.justPublished) return
+    val failure = ui.failure
+    val problem = ui.problem
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(FS.space.s4), verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
         Text(
             stringResource(
                 when {
+                    failure != null -> failureText(failure)
                     ui.failed -> R.string.desk_publish_failed
+                    ui.dirty && problem != null -> problemText(problem)
                     ui.dirty -> R.string.desk_not_published
                     else -> R.string.desk_published_now
                 },
             ),
             style = MaterialTheme.typography.bodyLarge,
             color = if (ui.failed) FS.colors.danger else FS.colors.text,
+            modifier = Modifier.testTag("desk-publish-state"),
         )
-        if (ui.dirty) {
-            FSPrimaryButton(stringResource(R.string.desk_publish), onPublish, Modifier.testTag("desk-publish"), enabled = !ui.publishing, block = true, large = true)
+        if (failure == PageFailure.CHANGED) {
+            FSSecondaryButton(stringResource(R.string.desk_page_reload), onReload, Modifier.testTag("desk-page-reload"))
+        } else if (ui.dirty) {
+            FSPrimaryButton(stringResource(R.string.desk_publish), onPublish, Modifier.testTag("desk-publish"), enabled = !ui.publishing && problem == null, block = true, large = true)
         }
     }
 }
 
 @Composable
 fun DeskPageEditorScreen(ui: EditorUi, address: String, actions: EditorActions) {
-    val draft = ui.draft ?: return
+    val draft = ui.draft
+    if (draft == null) {
+        FSScreen(title = stringResource(R.string.desk_page), onBack = actions.onBack) {
+            val failure = ui.failure
+            if (failure == null) {
+                CircularProgressIndicator()
+            } else {
+                Text(stringResource(failureText(failure)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("desk-page-failure"))
+                if (failure != PageFailure.NOT_ALLOWED) FSSecondaryButton(stringResource(R.string.desk_page_reload), actions.onRetry)
+            }
+        }
+        return
+    }
     var adding by remember { mutableStateOf(false) }
     FSScreen(
         title = stringResource(R.string.desk_page),
         onBack = actions.onBack,
         actions = { TextButton(onClick = actions.onPreview, modifier = Modifier.testTag("desk-preview")) { Text(stringResource(R.string.desk_preview)) } },
-        bottomBar = { PublishBar(ui, actions.onPublish) },
+        bottomBar = { PublishBar(ui, actions.onPublish, actions.onRetry) },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Initials(draft.businessName, 56.dp)
-            Spacer(Modifier.width(FS.space.s3))
-            Text(stringResource(R.string.desk_logo), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = actions.onLogo) { Text(stringResource(R.string.desk_add_photo)) }
+        if (ui.access.needsReview) {
+            Text(stringResource(R.string.desk_page_review), style = MaterialTheme.typography.bodyLarge, color = FS.colors.danger, modifier = Modifier.testTag("desk-page-review"))
+        }
+        if (!ui.access.settings) {
+            Text(stringResource(R.string.desk_page_editor_note), style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted, modifier = Modifier.testTag("desk-page-editor-note"))
         }
         OutlinedTextField(
             value = draft.businessName, onValueChange = actions.onName,
-            label = { Text(stringResource(R.string.desk_business_name)) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.desk_business_name)) }, enabled = ui.access.settings,
+            modifier = Modifier.fillMaxWidth().testTag("desk-page-name"),
         )
         OutlinedTextField(
             value = draft.about, onValueChange = actions.onAbout,
@@ -186,6 +244,7 @@ fun DeskPageEditorScreen(ui: EditorUi, address: String, actions: EditorActions) 
                 }
             }
         }
+        if (ui.access.settings) CallSettings(draft, actions)
     }
 }
 
@@ -353,7 +412,7 @@ private fun FieldsEditor(slide: Slide, onChange: (Slide) -> Unit) {
             Box {
                 FSChip(stringResource(R.string.desk_answer_type, kindName(field.kind)), selected = false, onClick = { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    FieldKind.entries.forEach { kind ->
+                    FieldKind.entries.filter { it != FieldKind.CHOICE }.forEach { kind ->
                         DropdownMenuItem(text = { Text(kindName(kind)) }, onClick = { menu = false; replace(field.copy(kind = kind)) })
                     }
                 }
@@ -365,6 +424,70 @@ private fun FieldsEditor(slide: Slide, onChange: (Slide) -> Unit) {
             Text(stringResource(R.string.desk_add_field))
         }
     }
+}
+
+/** When callers may join the line and how long it gets. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CallSettings(draft: DeskContent, actions: EditorActions) {
+    DeskHeading(stringResource(R.string.desk_calls_heading))
+    val hours = VoiciCallSettings.CallHours.from(draft.hours)
+    fun change(h: VoiciCallSettings.CallHours) = actions.onHours(h.toHours())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.desk_any_time), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Switch(
+            checked = draft.hours == null,
+            onCheckedChange = { any -> actions.onHours(if (any) null else VoiciCallSettings.CallHours.default(TimeZone.getDefault().id).toHours()) },
+            modifier = Modifier.testTag("desk-any-time"),
+        )
+    }
+    if (hours != null) {
+        val locale = LocalConfiguration.current.locales[0]
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+            (0..6).forEach { day ->
+                FSChip(
+                    DayOfWeek.of(day + 1).getDisplayName(TextStyle.SHORT_STANDALONE, locale),
+                    selected = day in hours.days,
+                    onClick = { val days = if (day in hours.days) hours.days - day else hours.days + day; if (days.isNotEmpty()) change(hours.copy(days = days)) },
+                )
+            }
+        }
+        TimeRow(stringResource(R.string.desk_opens), hours.start, "desk-opens") { change(hours.copy(start = it)) }
+        TimeRow(stringResource(R.string.desk_closes), hours.end, "desk-closes") { change(hours.copy(end = it)) }
+        Text(stringResource(R.string.desk_time_zone, hours.zone), style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted)
+    }
+    NumberField(stringResource(R.string.desk_max_queue), draft.maxQueue, "desk-max-queue") { actions.onLimits(it, draft.maxWaitMin, draft.smsDailyMax) }
+    NumberField(stringResource(R.string.desk_max_wait), draft.maxWaitMin, "desk-max-wait") { actions.onLimits(draft.maxQueue, it, draft.smsDailyMax) }
+    NumberField(stringResource(R.string.desk_sms_daily), draft.smsDailyMax, "desk-sms-daily") { actions.onLimits(draft.maxQueue, draft.maxWaitMin, it) }
+}
+
+@Composable
+private fun TimeRow(label: String, minutes: Int, tag: String, onPick: (Int) -> Unit) {
+    val context = LocalContext.current
+    val format = android.text.format.DateFormat.getTimeFormat(context)
+    val at = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, minutes / 60); set(Calendar.MINUTE, minutes % 60) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        FSSecondaryButton(
+            format.format(at.time),
+            {
+                TimePickerDialog(context, { _, h, m -> onPick(h * 60 + m) }, minutes / 60, minutes % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
+            },
+            Modifier.testTag(tag),
+        )
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: Int, tag: String, onValue: (Int) -> Unit) {
+    OutlinedTextField(
+        // An emptied field stays empty; -1 is out of range, so the bar says what to fix.
+        value = if (value < 0) "" else value.toString(),
+        onValueChange = { t -> onValue(t.filter(Char::isDigit).take(5).toIntOrNull() ?: -1) },
+        label = { Text(label) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
 }
 
 /** The caller's page as it will be drawn: the same pieces, in the same order, without the form slides. */

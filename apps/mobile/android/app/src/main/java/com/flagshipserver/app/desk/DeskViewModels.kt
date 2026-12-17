@@ -1,5 +1,7 @@
 package com.flagshipserver.app.desk
 
+import com.flagshipserver.app.core.voici.VoiciCallHours
+import com.flagshipserver.app.core.voici.VoiciCallHoursSettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,27 +161,54 @@ data class EditorUi(
     val publishing: Boolean = false,
     val failed: Boolean = false,
     val justPublished: Boolean = false,
+    val access: PageAccess = PageAccess(),
+    /** Why the last read or publish failed. */
+    val failure: PageFailure? = null,
 ) {
     val dirty: Boolean get() = draft != null && draft != published
+    val problem: PageProblem? get() = draft?.let(::pageProblem)
 }
 
-class DeskEditorViewModel(private val repo: DeskRepository, private val newId: () -> String) : ViewModel() {
+/** What still keeps a draft from being published; `.com` refuses all of these. */
+enum class PageProblem { NAME, SLIDE_TITLE, POINTS, QUESTIONS, HOURS, LIMITS }
+
+fun pageProblem(c: DeskContent): PageProblem? = when {
+    c.businessName.isBlank() || c.businessName.length > 80 -> PageProblem.NAME
+    c.slides.any { it.title.isBlank() || it.title.length > 80 } -> PageProblem.SLIDE_TITLE
+    c.slides.any { s -> s.layout == SlideLayout.LIST && s.bullets.none { it.isNotBlank() } } -> PageProblem.POINTS
+    c.slides.any { s -> s.layout == SlideLayout.FORM && (s.fields.isEmpty() || s.fields.any { it.label.isBlank() }) } -> PageProblem.QUESTIONS
+    c.hours != null && VoiciCallHoursSettings.parseHours(c.hours.toJson()) == null -> PageProblem.HOURS
+    c.maxQueue !in 1..100 || c.maxWaitMin !in 1..240 || c.smsDailyMax !in 0..10_000 -> PageProblem.LIMITS
+    else -> null
+}
+
+class DeskEditorViewModel(private val repo: DeskPageStore, private val newId: () -> String) : ViewModel() {
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui.asStateFlow()
 
     fun load() {
         viewModelScope.launch {
-            val c = repo.content()
-            _ui.value = EditorUi(draft = c, published = c)
+            _ui.value = EditorUi()
+            runCatching { repo.content() }
+                .onSuccess { c ->
+                    val access = repo.access()
+                    // Nothing on the page yet, or nothing that still verifies: there is something to publish.
+                    _ui.value = EditorUi(draft = c, published = c.takeUnless { access.needsReview || access.unpublished }, access = access)
+                }
+                .onFailure { _ui.value = EditorUi(failure = failureOf(it)) }
         }
     }
 
-    private fun edit(change: (DeskContent) -> DeskContent) = _ui.update { u -> u.copy(draft = u.draft?.let(change), failed = false, justPublished = false) }
+    private fun failureOf(e: Throwable) = (e as? DeskPageException)?.failure ?: PageFailure.OFFLINE
+
+    private fun edit(change: (DeskContent) -> DeskContent) = _ui.update { u -> u.copy(draft = u.draft?.let(change), failed = false, failure = null, justPublished = false) }
 
     fun block(block: PageBlock) = edit { it.copy(block = block) }
     fun theme(theme: PageTheme) = edit { it.copy(theme = theme) }
     fun businessName(name: String) = edit { it.copy(businessName = name) }
-    fun about(about: String) = edit { it.copy(about = about) }
+    fun about(about: String) = edit { it.copy(about = about.take(300)) }
+    fun hours(hours: VoiciCallHours?) = edit { it.copy(hours = hours) }
+    fun limits(maxQueue: Int, maxWaitMin: Int, smsDailyMax: Int) = edit { it.copy(maxQueue = maxQueue, maxWaitMin = maxWaitMin, smsDailyMax = smsDailyMax) }
     fun slide(slide: Slide) = edit { c -> c.copy(slides = c.slides.map { if (it.id == slide.id) slide else it }) }
 
     fun addSlide(layout: SlideLayout): String {
@@ -205,13 +234,13 @@ class DeskEditorViewModel(private val repo: DeskRepository, private val newId: (
     fun publish() {
         val ui = _ui.value
         val draft = ui.draft ?: return
-        if (!ui.dirty || ui.publishing) return
-        _ui.update { it.copy(publishing = true, failed = false) }
+        if (!ui.dirty || ui.publishing || ui.problem != null) return
+        _ui.update { it.copy(publishing = true, failed = false, failure = null) }
         viewModelScope.launch {
             val next = draft.copy(version = draft.version + 1)
             runCatching { repo.publish(next) }
-                .onSuccess { _ui.update { it.copy(draft = next, published = next, publishing = false, justPublished = true) } }
-                .onFailure { _ui.update { it.copy(publishing = false, failed = true) } }
+                .onSuccess { _ui.update { it.copy(draft = next, published = next, publishing = false, justPublished = true, access = repo.access()) } }
+                .onFailure { e -> _ui.update { it.copy(publishing = false, failed = true, failure = failureOf(e)) } }
         }
     }
 }

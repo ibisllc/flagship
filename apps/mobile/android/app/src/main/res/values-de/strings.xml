@@ -5006,4 +5006,29 @@
         <item quantity="one">%1$d Person wartet. Längste Wartezeit: %2$s</item>
         <item quantity="other">%1$d Personen warten. Längste Wartezeit: %2$s</item>
     </plurals>
+    <string name="desk_company_page">Firmenseite: %1$s</string>
+    <string name="desk_page_not_allowed">Dieses Telefon kann die Seite dieser Firma nicht bearbeiten. Bitten Sie einen Admin, Sie zum Seiteneditor zu machen.</string>
+    <string name="desk_page_needs_admin">Ein Admin muss diese Seite zuerst veröffentlichen.</string>
+    <string name="desk_page_changed">Jemand anderes hat diese Seite veröffentlicht. Laden Sie sie neu und ändern Sie sie dann.</string>
+    <string name="desk_page_locked">Entsperren Sie die App und veröffentlichen Sie erneut.</string>
+    <string name="desk_page_unverified">Die veröffentlichte Seite ist nicht von dieser Firma signiert und wurde nicht geöffnet.</string>
+    <string name="desk_page_too_big">Die Seite ist zu groß. Entfernen Sie eine Folie oder ein Bild.</string>
+    <string name="desk_page_offline">Flagship ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
+    <string name="desk_page_reload">Neu laden</string>
+    <string name="desk_page_review">Der letzte Bearbeiter hat keinen Zugriff mehr. Lesen Sie jede Folie und veröffentlichen Sie, um die Seite neu zu signieren.</string>
+    <string name="desk_page_editor_note">Nur ein Admin kann Name, Zeiten und Grenzen ändern.</string>
+    <string name="desk_need_name">Geben Sie der Firma einen Namen.</string>
+    <string name="desk_need_slide_title">Jede Folie braucht einen Titel.</string>
+    <string name="desk_need_point">Eine Listenfolie braucht mindestens einen Punkt.</string>
+    <string name="desk_need_question">Geben Sie jeder Formularfrage eine Beschriftung.</string>
+    <string name="desk_need_hours">Öffnungs- und Schließzeit müssen verschieden sein.</string>
+    <string name="desk_need_limits">Warten: 1 bis 100 Personen und 1 bis 240 Minuten. SMS: höchstens 10.000 pro Tag.</string>
+    <string name="desk_calls_heading">Anrufe</string>
+    <string name="desk_any_time">Anrufe jederzeit annehmen</string>
+    <string name="desk_opens">Öffnet</string>
+    <string name="desk_closes">Schließt</string>
+    <string name="desk_time_zone">Zeiten in %1$s.</string>
+    <string name="desk_max_queue">Maximal wartende Personen</string>
+    <string name="desk_max_wait">Längste Wartezeit (Minuten)</string>
+    <string name="desk_sms_daily">SMS pro Tag</string>
 </resources>

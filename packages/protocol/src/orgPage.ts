@@ -106,7 +106,9 @@ export const orgPageBodyBytes = (body: OrgPageBody): Bytes => new TextEncoder().
 export function canonicalOrgPage(p: OrgPageIndex): Bytes {
   if (!/^[0-9a-f]{32}$/.test(p.orgId)) throw new OrgAuthorityError("malformed", "orgId");
   if (!/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/.test(p.account)) throw new OrgAuthorityError("malformed", "account");
-  for (const k of ["version", "oarVersion", "issuedAt"] as const) if (!int(p[k], 1, Number.MAX_SAFE_INTEGER)) throw new OrgAuthorityError("malformed", k);
+  for (const k of ["version", "issuedAt"] as const) if (!int(p[k], 1, Number.MAX_SAFE_INTEGER)) throw new OrgAuthorityError("malformed", k);
+  // 0 is the genesis record: a company that has changed nothing about its admins yet.
+  if (!int(p.oarVersion, 0, Number.MAX_SAFE_INTEGER)) throw new OrgAuthorityError("malformed", "oarVersion");
   if (!parseOrgPageSettings(p.settings)) throw new OrgAuthorityError("malformed", "settings");
   const settings = hex(sha256(new TextEncoder().encode(canonicalJson(p.settings))));
   return new TextEncoder().encode([TAG_ORG_PAGE, p.orgId, p.account, p.version, settings, p.oarVersion, p.issuedAt].join("|"));
