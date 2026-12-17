@@ -42,8 +42,9 @@ One list for Android, iOS and the caller web page, so they stay alike. Same word
 
 ## Caller page
 - English / French switch, defaulting to the phone's language; 24-hour times.
-- Waiting: "You are 3rd in line. About 3 minutes. Keep this page open." and "Don't wait: ask us to call you" (optional
-  number).
+- Waiting is holding by default: place in line, our own tune with a mute button, and an honest "keep this page open".
+- Optional, secondary: "Text me when it's my turn" (number, optional note). A link by SMS, 5 minutes to use it, no one
+  calls. Then a confirmation, and the link's page: "It's your turn" with one button. No call-back promises.
 - In call: "Brice is showing you this"; labelled controls; after sending, "Brice has your details. Keep talking." and
   return to the slide.
 

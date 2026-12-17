@@ -1,5 +1,5 @@
 // The caller's side of an organization's helpdesk page (docs/voici-helpdesk.md §5): the page before a call, the wait
-// in the queue, and the call with the slides and forms the agent shows. Rendering only: nothing here reaches the
+// in the queue (held on the page, or left for a text with a link), and the call with the slides and forms the agent shows. Rendering only: nothing here reaches the
 // network, and no shipped page imports it yet.
 
 import { h, replace } from "./dom.js";
@@ -113,16 +113,7 @@ function landing(doc, s, on) {
     browse(doc, s.org.name, deck, s.index ?? 0, on.index));
 }
 
-/** Waiting is optional: the caller can leave a number and be rung instead. */
-function callBackAsk(doc, s, on) {
-  if (!s.asking) return button(doc, "desk-secondary", t("Don't wait: ask us to call you"), on.askBack);
-  return h(doc, "form", { class: "desk-ask", on: { submit: (e) => { e.preventDefault(); on.sendNumber(e.target.querySelector("input").value); } } },
-    h(doc, "div", { class: "desk-field" },
-      h(doc, "label", { for: "desk-number" }, t("Your phone number")),
-      h(doc, "input", { id: "desk-number", type: "tel", autocomplete: "tel", required: true })),
-    h(doc, "button", { class: "desk-primary", type: "submit" }, t("Call me back")));
-}
-
+/** Holding is the default: the place is kept while the tune plays. */
 function waiting(doc, s, on) {
   const deck = s.deck.filter((x) => x.layout !== "form");
   return h(doc, "main", { class: "desk-page" },
@@ -130,11 +121,62 @@ function waiting(doc, s, on) {
     h(doc, "section", { class: "desk-wait", role: "status" },
       h(doc, "p", { class: "desk-wait-org" }, s.org.name),
       h(doc, "h1", {}, place(s.ahead)),
-      h(doc, "p", {}, s.minutes <= 1 ? t("About a minute. Keep this page open.") : t("About {0} minutes. Keep this page open.", s.minutes))),
+      h(doc, "p", {}, s.minutes <= 1 ? t("About a minute.") : t("About {0} minutes.", s.minutes))),
+    h(doc, "div", { class: "desk-hold" },
+      button(doc, "desk-step desk-music", [icon(doc, "speaker"), s.music ? t("Mute music") : t("Play music")], on.music, { "aria-pressed": String(!s.music) }),
+      h(doc, "p", { class: "desk-hint desk-centered" }, t("Keep this page open. If you switch apps or lock your phone, the music may stop and you may lose your place."))),
     browse(doc, s.org.name, deck, s.index ?? 0, on.index),
     h(doc, "div", { class: "desk-foot" },
-      callBackAsk(doc, s, on),
+      button(doc, "desk-secondary", t("Text me when it's my turn"), on.askText),
       button(doc, "desk-link", t("Cancel call"), on.hangUp)));
+}
+
+/** The other way to wait: leave a number, close the page, come back by the link in a text. */
+function textMe(doc, s, on) {
+  return h(doc, "main", { class: "desk-page" },
+    languageSwitch(doc, on),
+    h(doc, "section", { class: "desk-wait" },
+      h(doc, "p", { class: "desk-wait-org" }, s.org.name),
+      h(doc, "h1", {}, t("Text me when it's my turn"))),
+    h(doc, "ul", { class: "desk-steps" },
+      h(doc, "li", {}, t("We text you a link when your turn is close.")),
+      h(doc, "li", {}, t("You have 5 minutes to use it. It puts you first in line.")),
+      h(doc, "li", {}, t("No one will call you."))),
+    h(doc, "form", { class: "desk-ask", on: { submit: (e) => { e.preventDefault(); on.textMe(e.target.querySelector("input").value, e.target.querySelector("textarea").value); } } },
+      h(doc, "div", { class: "desk-field" },
+        h(doc, "label", { for: "desk-number" }, t("Your phone number")),
+        h(doc, "input", { id: "desk-number", type: "tel", autocomplete: "tel", required: true })),
+      h(doc, "div", { class: "desk-field" },
+        h(doc, "label", { for: "desk-note" }, t("What is it about? (optional)")),
+        h(doc, "textarea", { id: "desk-note", rows: "2" }),
+        h(doc, "p", { class: "desk-hint" }, t("Only {0} can read it.", s.org.name))),
+      h(doc, "p", { class: "desk-hint" }, t("We delete your number once the text is sent. The SMS company and phone networks keep their own records.")),
+      h(doc, "button", { class: "desk-primary", type: "submit" }, t("Text me the link")),
+      button(doc, "desk-secondary", t("Keep waiting here"), on.keepWaiting)));
+}
+
+function texted(doc, s, on) {
+  return h(doc, "main", { class: "desk-page" },
+    languageSwitch(doc, on),
+    h(doc, "section", { class: "desk-wait desk-middle", role: "status" },
+      h(doc, "span", { class: "desk-done", "aria-hidden": "true" }, icon(doc, "check")),
+      h(doc, "h1", {}, t("We'll text you")),
+      h(doc, "p", {}, t("We will send a link to {0} when your turn is close. You can close this page.", s.number)),
+      h(doc, "p", {}, t("Open it within 5 minutes to go first in line. No one will call you.")),
+      h(doc, "p", { class: "desk-hint" }, t("The Flagship app keeps your history and gets you served faster. You don't need it."))));
+}
+
+/** Where the link in the text leads. */
+function turn(doc, s, on) {
+  const expired = s.secondsLeft <= 0;
+  return h(doc, "main", { class: "desk-page" },
+    languageSwitch(doc, on),
+    h(doc, "section", { class: "desk-wait desk-middle" },
+      h(doc, "p", { class: "desk-wait-org" }, s.org.name),
+      h(doc, "h1", { role: "status" }, expired ? t("This link has expired") : t("It's your turn")),
+      h(doc, "p", {}, expired ? t("Call again to join the line.") : t("Tap within {0} to go first in line.", clockText(s.secondsLeft)))),
+    h(doc, "div", { class: "desk-foot" },
+      button(doc, "desk-primary desk-call", [icon(doc, "call"), t("Call us")], expired ? on.call : on.useLink)));
 }
 
 function inCall(doc, s, on) {
@@ -158,9 +200,9 @@ function inCall(doc, s, on) {
       control(doc, "call", t("Hang up"), "is-end", on.hangUp)));
 }
 
-const VIEWS = { landing, waiting, call: inCall };
+const VIEWS = { landing, waiting, textMe, texted, turn, call: inCall };
 
-/** Draws `state.view` ("landing", "waiting" or "call") into `root`. */
+/** Draws `state.view` (a key of VIEWS) into `root`. */
 export function renderDesk(root, state, on = {}) {
   replace(root, VIEWS[state.view](root.ownerDocument, state, on));
 }

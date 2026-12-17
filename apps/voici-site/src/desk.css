@@ -51,6 +51,14 @@
 .desk-consent input { appearance: none; width: 24px; height: 24px; flex: none; margin: 0; border: 2px solid var(--ink-muted); border-radius: 6px; background: var(--canvas); cursor: pointer; }
 .desk-consent input:checked { border-color: var(--fill); background: var(--fill); box-shadow: inset 0 0 0 4px var(--canvas); }
 .desk-ask { display: flex; flex-direction: column; gap: 12px; }
+.desk-field textarea { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.desk-hold { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.desk-music { display: flex; align-items: center; gap: 10px; }
+.desk-hold .icon { width: 20px; height: 20px; }
+.desk-steps { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.4; }
+.desk-middle { margin-top: auto; margin-bottom: auto; align-items: center; gap: 14px; line-height: 1.5; }
+.desk-done { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); color: var(--on-fill); }
+.desk-done .icon { width: 32px; height: 32px; }
 .desk-showing { color: var(--ink-muted); font-weight: 500; }
 .desk-sent { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--rule-strong); background: var(--surface); font-weight: 600; line-height: 1.35; }
 .desk-sent .icon { width: 28px; height: 28px; flex: none; color: var(--graphic); }
