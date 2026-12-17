@@ -142,6 +142,38 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
 - Open: the provider and price for Cameroon; limits per number against SMS abuse; what "faster service" and "history"
   mean for an app user.
 
+### The app holds your place (design only, not built)
+
+Owner, 2026-12-17: "when we say 'the app holds place in line' it is as simple as, rather than saving a phone number we
+save a flagship/voici username, and the next free operator can call you using our tech." So there are two alerts: SMS
+users get a link and are never called; app users are rung over the voi.ci call stack. No number and no SMS for them.
+
+Rules:
+
+- Whatever identifies the caller to ring is deleted when the call ends or the queue entry expires or is cancelled.
+- The rep and the company do not see who it is, unless the caller chooses to say.
+- A ring nobody answers gives the same 5 minutes at the head of the queue as a text link, then the place is gone.
+- The rep's phone still hosts the media; the caller's app dials out to it.
+
+**Proposal: use the conversation ring-back, not a stored username.** `docs/voici-calls.md` "Who may call a page, and
+ringing a caller back" (approved 2026-11-15) already rings a pseudonymous caller through the conversation's mailbox:
+the queue would hold only the conversation and ring ids, and never a username. It meets the three rules better than a
+username does. Either way `.com` knows which account the ring push reaches, and the caller is told so.
+
+What is built (checked in the code, not run for this): `.com` keeps ring-back channels
+(`POST /api/voici/web/ring-back`) and rings one (`POST /api/voici/rings/<ringId>`), pushing to the account's own
+devices; the voi.ci page and both phone apps can attach a channel; the Android app can ring as a page owner. An account
+with **no server can be rung**: the push goes to the tokens its signed-in devices registered, and no server is read.
+
+What is missing for the helpdesk, so nothing is wired:
+
+- A channel hangs off a personal voi.ci page and its conversation, and only that page's owner key can ring it. A
+  company desk page has neither: it needs a channel kind keyed to the queue entry, and a ring signed by the desk key
+  the org recorded.
+- The desk caller page has no sign-in or app hand-off to attach a channel.
+- The app has no screen for a ring from a company's desk, or to answer by dialling that desk.
+- iOS has no desk mode, and nothing has been rung on a real phone for this.
+
 ### Its own Worker (owner, 2026-12-17)
 
 "we can delegate voi.ci to its own worker, to kind of isolate it from .com". The helpdesk queue, SMS sending, caller
