@@ -238,5 +238,21 @@
   "Repost": "Teilen",
   "Quote": "Zitieren",
   "Reposted": "Geteilt",
-  "Author": "Autor"
+  "Author": "Autor",
+  "{0} filled this in. Check it before you send.": "{0} hat das ausgefüllt. Prüfe es vor dem Senden.",
+  "Send to {0}": "An {0} senden",
+  "Previous": "Zurück",
+  "Next": "Weiter",
+  "Call us": "Ruf uns an",
+  "Closed now. We open at {0}.": "Gerade geschlossen. Wir öffnen um {0}.",
+  "Free, from this page. No account needed.": "Kostenlos, direkt von dieser Seite. Kein Konto nötig.",
+  "You're next": "Du bist als Nächstes dran",
+  "People ahead of you: {0}": "Vor dir in der Schlange: {0}",
+  "Keep this page open. About {0} min.": "Lass diese Seite offen. Etwa {0} Min.",
+  "Leave a message instead": "Lieber eine Nachricht hinterlassen",
+  "Cancel call": "Anruf abbrechen",
+  "Sent to {0}": "An {0} gesendet",
+  "Turn camera off": "Kamera ausschalten",
+  "Turn camera on": "Kamera einschalten",
+  "Hang up": "Auflegen"
 }

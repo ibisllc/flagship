@@ -238,5 +238,21 @@
   "Repost": "Republicar",
   "Quote": "Citar",
   "Reposted": "Republicado",
-  "Author": "Autor"
+  "Author": "Autor",
+  "{0} filled this in. Check it before you send.": "{0} ha rellenado esto. Revísalo antes de enviar.",
+  "Send to {0}": "Enviar a {0}",
+  "Previous": "Anterior",
+  "Next": "Siguiente",
+  "Call us": "Llámanos",
+  "Closed now. We open at {0}.": "Cerrado ahora. Abrimos a las {0}.",
+  "Free, from this page. No account needed.": "Gratis, desde esta página. Sin cuenta.",
+  "You're next": "Eres el siguiente",
+  "People ahead of you: {0}": "Personas delante de ti: {0}",
+  "Keep this page open. About {0} min.": "Deja esta página abierta. Unos {0} min.",
+  "Leave a message instead": "Mejor dejar un mensaje",
+  "Cancel call": "Cancelar llamada",
+  "Sent to {0}": "Enviado a {0}",
+  "Turn camera off": "Apagar cámara",
+  "Turn camera on": "Encender cámara",
+  "Hang up": "Colgar"
 }

@@ -499,6 +499,70 @@
     "en": "Couldn't load this post.",
     "ctx": "voici-site/comments.js:269"
   },
+  "{0} filled this in. Check it before you send.": {
+    "en": "{0} filled this in. Check it before you send.",
+    "ctx": "voici-site/desk.js:35"
+  },
+  "Send to {0}": {
+    "en": "Send to {0}",
+    "ctx": "voici-site/desk.js:51"
+  },
+  "Previous": {
+    "en": "Previous",
+    "ctx": "voici-site/desk.js:71"
+  },
+  "Next": {
+    "en": "Next",
+    "ctx": "voici-site/desk.js:73"
+  },
+  "Call us": {
+    "en": "Call us",
+    "ctx": "voici-site/desk.js:82"
+  },
+  "Closed now. We open at {0}.": {
+    "en": "Closed now. We open at {0}.",
+    "ctx": "voici-site/desk.js:83"
+  },
+  "Free, from this page. No account needed.": {
+    "en": "Free, from this page. No account needed.",
+    "ctx": "voici-site/desk.js:84"
+  },
+  "You're next": {
+    "en": "You're next",
+    "ctx": "voici-site/desk.js:93"
+  },
+  "People ahead of you: {0}": {
+    "en": "People ahead of you: {0}",
+    "ctx": "voici-site/desk.js:93"
+  },
+  "Keep this page open. About {0} min.": {
+    "en": "Keep this page open. About {0} min.",
+    "ctx": "voici-site/desk.js:94"
+  },
+  "Leave a message instead": {
+    "en": "Leave a message instead",
+    "ctx": "voici-site/desk.js:97"
+  },
+  "Cancel call": {
+    "en": "Cancel call",
+    "ctx": "voici-site/desk.js:98"
+  },
+  "Sent to {0}": {
+    "en": "Sent to {0}",
+    "ctx": "voici-site/desk.js:109"
+  },
+  "Turn camera off": {
+    "en": "Turn camera off",
+    "ctx": "voici-site/desk.js:113"
+  },
+  "Turn camera on": {
+    "en": "Turn camera on",
+    "ctx": "voici-site/desk.js:113"
+  },
+  "Hang up": {
+    "en": "Hang up",
+    "ctx": "voici-site/desk.js:114"
+  },
   "iPhone and iPad": {
     "en": "iPhone and iPad",
     "ctx": "voici-site/front.js:38"

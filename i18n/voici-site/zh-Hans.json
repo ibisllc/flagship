@@ -238,5 +238,21 @@
   "Repost": "转发",
   "Quote": "引用",
   "Reposted": "已转发",
-  "Author": "作者"
+  "Author": "作者",
+  "{0} filled this in. Check it before you send.": "{0}帮您填写了此项。提交前请核对。",
+  "Send to {0}": "发送给{0}",
+  "Previous": "上一页",
+  "Next": "下一页",
+  "Call us": "呼叫我们",
+  "Closed now. We open at {0}.": "现在已打烊。{0}开始营业。",
+  "Free, from this page. No account needed.": "在本页面免费呼叫，无需账户。",
+  "You're next": "下一个就是您",
+  "People ahead of you: {0}": "您前面还有 {0} 人",
+  "Keep this page open. About {0} min.": "请保持页面打开。大约 {0} 分钟。",
+  "Leave a message instead": "改为留言",
+  "Cancel call": "取消呼叫",
+  "Sent to {0}": "已发送给{0}",
+  "Turn camera off": "关闭摄像头",
+  "Turn camera on": "打开摄像头",
+  "Hang up": "挂断"
 }

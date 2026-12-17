@@ -238,5 +238,21 @@
   "Repost": "リポスト",
   "Quote": "引用",
   "Reposted": "リポスト",
-  "Author": "投稿者"
+  "Author": "投稿者",
+  "{0} filled this in. Check it before you send.": "{0}さんが入力しました。送信前にご確認ください。",
+  "Send to {0}": "{0}さんに送信",
+  "Previous": "前へ",
+  "Next": "次へ",
+  "Call us": "電話する",
+  "Closed now. We open at {0}.": "現在は営業時間外です。{0}に開始します。",
+  "Free, from this page. No account needed.": "このページから無料で通話できます。アカウントは不要です。",
+  "You're next": "次の順番です",
+  "People ahead of you: {0}": "あなたの前の人数：{0}",
+  "Keep this page open. About {0} min.": "このページを開いたままお待ちください。約{0}分です。",
+  "Leave a message instead": "メッセージを残す",
+  "Cancel call": "通話をキャンセル",
+  "Sent to {0}": "{0}さんに送信しました",
+  "Turn camera off": "カメラをオフ",
+  "Turn camera on": "カメラをオン",
+  "Hang up": "通話を終了"
 }

@@ -19967,5 +19967,337 @@
   "start_up_unlock_uses_credential": {
     "en": "Approve this start-up from the server's page. It uses this phone's own key.",
     "ctx": "core/SecretRequestCoordinator.kt (prose)"
+  },
+  "desk_off_title": {
+    "en": "You're off the desk",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_off_body": {
+    "en": "Clock in to start taking calls for %1$s.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_on_title": {
+    "en": "Waiting for calls",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_on_since": {
+    "en": "Clocked in since %1$s",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_clock_in": {
+    "en": "Clock in",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_clock_out": {
+    "en": "Clock out",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_clocking": {
+    "en": "One moment…",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_clock_failed": {
+    "en": "That didn't reach Flagship. Check your connection and try again.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_recent_calls": {
+    "en": "Your recent calls",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_no_calls": {
+    "en": "No calls yet.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_anonymous": {
+    "en": "Anonymous caller",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_missed": {
+    "en": "Missed",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_call_for": {
+    "en": "Call for %1$s",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_waited": {
+    "en": "Waited %1$s",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_answer": {
+    "en": "Answer",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_decline": {
+    "en": "Decline",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_tab_script": {
+    "en": "Script",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_tab_slides": {
+    "en": "Slides",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_tab_form": {
+    "en": "Form",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_step_of": {
+    "en": "Step %1$d of %2$d",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_next_step": {
+    "en": "Next step",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_caller_sees": {
+    "en": "The caller sees this",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_from_caller": {
+    "en": "Sent by the caller",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_not_sent": {
+    "en": "Not sent yet",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_suggested": {
+    "en": "Suggested, not confirmed",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_suggest": {
+    "en": "Suggest",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_suggest_send": {
+    "en": "Send suggestion",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_consent_only_caller": {
+    "en": "Only the caller can tick this",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_notes": {
+    "en": "Your notes",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_notes_hint": {
+    "en": "The caller never sees these",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_mute": {
+    "en": "Mute",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_unmute": {
+    "en": "Unmute",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_camera_off": {
+    "en": "Turn camera off",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_camera_on": {
+    "en": "Turn camera on",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_hang_up": {
+    "en": "End call",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_page": {
+    "en": "Your page",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_page_shows": {
+    "en": "Under the Call button",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_block_slides": {
+    "en": "Slideshow",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_block_slides_body": {
+    "en": "You lead it during a call",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_block_comments": {
+    "en": "Comments",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_block_comments_body": {
+    "en": "Visitors talk in one thread",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_look": {
+    "en": "Look",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_slides": {
+    "en": "Slides",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_add_slide": {
+    "en": "Add a slide",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_edit_slide": {
+    "en": "Edit slide",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_delete_slide": {
+    "en": "Delete slide",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_move_up": {
+    "en": "Move up",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_move_down": {
+    "en": "Move down",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_layout_cover": {
+    "en": "Cover",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_layout_picture": {
+    "en": "Picture and text",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_layout_list": {
+    "en": "List",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_layout_form": {
+    "en": "Form",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_layout_closing": {
+    "en": "Closing",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_field_title": {
+    "en": "Title",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_field_text": {
+    "en": "Text",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_field_point": {
+    "en": "Point %1$d",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_add_point": {
+    "en": "Add a point",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_form_fields": {
+    "en": "Questions",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_add_field": {
+    "en": "Add a question",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_field_label": {
+    "en": "Question",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_remove_field": {
+    "en": "Remove question",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_kind_phone": {
+    "en": "Phone number",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_kind_choice": {
+    "en": "Choice",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_kind_consent": {
+    "en": "Consent box",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_publish": {
+    "en": "Publish",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_published": {
+    "en": "Published",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_publish_body": {
+    "en": "Changes apply from the next call.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_publish_failed": {
+    "en": "Not published. Check your connection and try again.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_preview": {
+    "en": "Preview",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_preview_call": {
+    "en": "Call",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_send": {
+    "en": "Send",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_calls": {
+    "en": "Calls",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_all_reps": {
+    "en": "Everyone",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_who_clocked": {
+    "en": "Who was clocked in",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_timesheet_note": {
+    "en": "This shows who was clocked in, not who was looking at their phone.",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_ended_by_system": {
+    "en": "No clock-out: ended by the system",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_still_on": {
+    "en": "now",
+    "ctx": "Helpdesk (docs/voici-helpdesk.md)"
+  },
+  "desk_on_desk": {
+    "en": {
+      "one": "person on the desk",
+      "other": "people on the desk"
+    },
+    "ctx": "Helpdesk; the count is shown above the label",
+    "plural": true
+  },
+  "desk_waiting": {
+    "en": {
+      "one": "caller waiting",
+      "other": "callers waiting"
+    },
+    "ctx": "Helpdesk; the count is shown above the label",
+    "plural": true
+  },
+  "desk_answered": {
+    "en": {
+      "one": "%1$d call answered",
+      "other": "%1$d calls answered"
+    },
+    "ctx": "Helpdesk admin: calls a rep answered",
+    "plural": true
   }
 }

@@ -1,0 +1,179 @@
+package com.flagshipserver.app.desk
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class DeskHomeUi(
+    val org: DeskOrg? = null,
+    val clockedInSince: Long? = null,
+    val queue: QueueState = QueueState(0, 0),
+    val calls: List<CallRecord> = emptyList(),
+    val shifts: List<Shift> = emptyList(),
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+)
+
+class DeskHomeViewModel(private val repo: DeskRepository) : ViewModel() {
+    private val _ui = MutableStateFlow(DeskHomeUi())
+    val ui: StateFlow<DeskHomeUi> = _ui.asStateFlow()
+
+    fun load() {
+        viewModelScope.launch { refresh() }
+    }
+
+    private suspend fun refresh() {
+        runCatching {
+            val shifts = repo.myShifts()
+            _ui.update {
+                it.copy(
+                    org = repo.org(), queue = repo.queue(), calls = repo.calls(), shifts = shifts,
+                    clockedInSince = shifts.firstOrNull { s -> s.endedAt == null }?.startedAt, busy = false, failed = false,
+                )
+            }
+        }.onFailure { _ui.update { it.copy(busy = false, failed = true) } }
+    }
+
+    /** The phone counts as clocked in only once `.com` has the record, so nothing changes until it answers. */
+    fun setClockedIn(on: Boolean) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true, failed = false) }
+        viewModelScope.launch {
+            runCatching { repo.setClockedIn(on) }
+                .onSuccess { refresh() }
+                .onFailure { _ui.update { u -> u.copy(busy = false, failed = true) } }
+        }
+    }
+}
+
+enum class CallTab { SCRIPT, SLIDES, FORM }
+
+data class OperatorUi(
+    val callId: String,
+    val caller: String?,
+    val seconds: Int = 0,
+    val tab: CallTab = CallTab.SCRIPT,
+    val content: DeskContent? = null,
+    val step: Int = 0,
+    val slideId: String? = null,
+    /** What the caller has sent (their submit only). */
+    val received: Map<String, String> = emptyMap(),
+    val suggested: Map<String, String> = emptyMap(),
+    val notes: String = "",
+    val micOn: Boolean = true,
+    val cameraOn: Boolean = true,
+)
+
+class OperatorViewModel(private val repo: DeskRepository, callId: String, caller: String?) : ViewModel() {
+    private val _ui = MutableStateFlow(OperatorUi(callId, caller))
+    val ui: StateFlow<OperatorUi> = _ui.asStateFlow()
+
+    fun load() {
+        viewModelScope.launch {
+            val content = repo.content()
+            _ui.update { it.copy(content = content) }
+            content.script.firstOrNull()?.slideId?.let(::show)
+        }
+    }
+
+    fun tab(tab: CallTab) = _ui.update { it.copy(tab = tab) }
+
+    fun show(slideId: String) {
+        val ui = _ui.value
+        if (ui.content?.slides?.none { it.id == slideId } != false) return
+        repo.showSlide(ui.callId, slideId)
+        _ui.update { it.copy(slideId = slideId) }
+    }
+
+    fun goToStep(index: Int) {
+        val script = _ui.value.content?.script ?: return
+        if (index !in script.indices) return
+        _ui.update { it.copy(step = index) }
+        script[index].slideId?.let(::show)
+    }
+
+    fun suggest(fieldId: String, value: String) {
+        val ui = _ui.value
+        val field = ui.content?.slides?.flatMap { it.fields }?.firstOrNull { it.id == fieldId } ?: return
+        // A consent box is never prefilled (design §5).
+        if (field.kind == FieldKind.CONSENT || value.isBlank()) return
+        repo.suggest(ui.callId, fieldId, value)
+        _ui.update { it.copy(suggested = it.suggested + (fieldId to value)) }
+    }
+
+    fun received(values: Map<String, String>) = _ui.update { it.copy(received = it.received + values) }
+
+    fun notes(text: String) = _ui.update { it.copy(notes = text) }
+    fun toggleMic() = _ui.update { it.copy(micOn = !it.micOn) }
+    fun toggleCamera() = _ui.update { it.copy(cameraOn = !it.cameraOn) }
+    fun tick(seconds: Int) = _ui.update { it.copy(seconds = seconds) }
+
+    fun hangUp() {
+        val ui = _ui.value
+        viewModelScope.launch { repo.saveNotes(ui.callId, ui.notes) }
+    }
+}
+
+data class EditorUi(
+    val draft: DeskContent? = null,
+    val published: DeskContent? = null,
+    val publishing: Boolean = false,
+    val failed: Boolean = false,
+) {
+    val dirty: Boolean get() = draft != null && draft != published
+}
+
+class DeskEditorViewModel(private val repo: DeskRepository, private val newId: () -> String) : ViewModel() {
+    private val _ui = MutableStateFlow(EditorUi())
+    val ui: StateFlow<EditorUi> = _ui.asStateFlow()
+
+    fun load() {
+        viewModelScope.launch {
+            val c = repo.content()
+            _ui.value = EditorUi(draft = c, published = c)
+        }
+    }
+
+    private fun edit(change: (DeskContent) -> DeskContent) = _ui.update { u -> u.copy(draft = u.draft?.let(change), failed = false) }
+
+    fun block(block: PageBlock) = edit { it.copy(block = block) }
+    fun theme(theme: PageTheme) = edit { it.copy(theme = theme) }
+    fun slide(slide: Slide) = edit { c -> c.copy(slides = c.slides.map { if (it.id == slide.id) slide else it }) }
+
+    fun addSlide(layout: SlideLayout): String {
+        val slide = Slide(newId(), layout, "")
+        edit { it.copy(slides = it.slides + slide) }
+        return slide.id
+    }
+
+    fun move(slideId: String, by: Int) = edit { c ->
+        val from = c.slides.indexOfFirst { it.id == slideId }
+        val to = from + by
+        if (from < 0 || to !in c.slides.indices) c
+        else c.copy(slides = c.slides.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    fun remove(slideId: String) = edit { c ->
+        c.copy(
+            slides = c.slides.filterNot { it.id == slideId },
+            script = c.script.map { if (it.slideId == slideId) it.copy(slideId = null) else it },
+        )
+    }
+
+    fun publish() {
+        val ui = _ui.value
+        val draft = ui.draft ?: return
+        if (!ui.dirty || ui.publishing) return
+        _ui.update { it.copy(publishing = true, failed = false) }
+        viewModelScope.launch {
+            val next = draft.copy(version = draft.version + 1)
+            runCatching { repo.publish(next) }
+                .onSuccess { _ui.update { it.copy(draft = next, published = next, publishing = false) } }
+                .onFailure { _ui.update { it.copy(publishing = false, failed = true) } }
+        }
+    }
+}
