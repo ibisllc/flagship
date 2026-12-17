@@ -13,6 +13,7 @@ import {
 import {
   canonicalDeskDevice,
   canonicalDeskDeviceRevocation,
+  canonicalDeskInboxKey,
   canonicalDeskJoin,
   canonicalDeskPush,
   canonicalDeskStatus,
@@ -121,5 +122,12 @@ describe("the queue", () => {
     const { challenge } = (await w.post("page", {}, "10.9.9.9")).body as { challenge: string };
     expect((await w.post("join", { challenge, nonce: solveVoiciCallPow(challenge)! })).status).toBe(200);
     expect(rings).toEqual([w.phones[0]!.desk]);
+  });
+});
+
+describe("a new company", () => {
+  it("can seal the inbox key under its genesis record", () => {
+    const delivery = { orgId: ORG, desk, sealed: "A".repeat(120), oarVersion: 0, issuedAt: 1 };
+    expect(() => canonicalDeskInboxKey(delivery)).not.toThrow();
   });
 });

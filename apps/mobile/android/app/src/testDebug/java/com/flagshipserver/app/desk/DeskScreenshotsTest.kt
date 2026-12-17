@@ -123,6 +123,28 @@ open class DeskScreenshotsTest {
     @Test fun editor_form() = shoot("11-editor-form") { DeskSlideEditScreen(content.slides[2], content.theme, content.businessName, {}, {}, {}) }
     @Test fun preview() = shoot("12-editor-preview") { DeskPreviewScreen(edited, 0, {}, {}) }
 
+    private val officeHours = content.copy(hours = com.flagshipserver.app.core.voici.VoiciCallHours("1111100", "0800", "1700", "Africa/Douala"))
+
+    private fun shootScrolled(name: String, to: String, ui: EditorUi) {
+        shoot(name) { DeskPageEditorScreen(ui, "voi.ci/acme", EditorActions()) }
+        composeRule.onNodeWithTag(to).performScrollTo()
+        composeRule.waitForIdle()
+        save(name)
+    }
+
+    @Test fun editor_hours() = shootScrolled("15-editor-hours", "desk-opens", EditorUi(draft = officeHours, published = officeHours))
+    @Test fun editor_limits() = shootScrolled("16-editor-limits", "desk-sms-daily", EditorUi(draft = officeHours, published = content))
+    @Test fun editor_only_content() = shoot("17-editor-role") {
+        DeskPageEditorScreen(EditorUi(draft = content, published = content, access = PageAccess(settings = false)), "voi.ci/acme", EditorActions())
+    }
+    @Test fun editor_review() = shoot("18-editor-review") {
+        DeskPageEditorScreen(EditorUi(draft = content, published = null, access = PageAccess(needsReview = true)), "voi.ci/acme", EditorActions())
+    }
+    @Test fun editor_problem() = content.copy(businessName = "").let { c ->
+        shoot("19-editor-needs-name") { DeskPageEditorScreen(EditorUi(draft = c, published = content), "voi.ci/acme", EditorActions()) }
+    }
+    @Test fun editor_refused() = shoot("20-editor-refused") { DeskPageEditorScreen(EditorUi(failure = PageFailure.NOT_ALLOWED), "voi.ci/acme", EditorActions()) }
+
     @Test fun calls() = runBlocking { repo.calls() }.let { calls -> shoot("13-admin-calls") { DeskCallsScreen(calls, null, repo.now, {}, {}, {}) } }
     @Test fun timesheet() = runBlocking { repo.timesheet(day) }.let { shifts ->
         shoot("14-admin-hours") { DeskTimesheetScreen(shifts, day + 8 * 3600_000L, day + 17 * 3600_000L, repo.now, {}, {}) }

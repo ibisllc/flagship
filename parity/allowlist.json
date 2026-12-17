@@ -1308,6 +1308,26 @@
       "check": "test-vectors",
       "key": "web:desk-call",
       "reason": "The caller page is apps/voici-site (its test reads these); the webapp has no desk call."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/org-page/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad page editor is not built yet."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/org-page/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the webapp has no page editor."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/org-page-content/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad page editor is not built yet."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/org-page-content/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the webapp has no page editor."
     }
   ]
 }
