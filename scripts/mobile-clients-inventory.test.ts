@@ -62,6 +62,7 @@ const ALLOWED: Record<string, string> = {
   "apps/mobile/ios/Sources/FlagshipUI/Services/MessagesPhone.swift": "a draft to the account's own phone at its bare name (not a box); delivery counts only with an ack signed by a key holding the account's admin grant",
   "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/voici/VoiciIntro.kt": "anonymous, cookie-less GET of the voi.ci intro promo from the control apex; never a box",
   "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/VoiciIntroSheet.swift": "anonymous GET of the voi.ci intro promo from the control apex; never a box",
+  "apps/mobile/android/app/src/main/java/com/flagshipserver/app/desk/DeskSession.kt": "a rep phone's requests to the control apex and voi.ci (its queue); callers connect in to it, it never calls a box",
   "apps/mobile/ios/Sources/FlagshipUI/Services/VoiciMedia.swift":"an ephemeral, cookie-less session for a post's link card on a third-party site; hosts under the data apex (boxes) are never fetched",
 };
 

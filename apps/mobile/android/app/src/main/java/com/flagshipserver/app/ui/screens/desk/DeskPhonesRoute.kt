@@ -18,7 +18,6 @@ import com.flagshipserver.app.keystore.OrgSeatRecord
 import com.flagshipserver.app.viewmodels.DeskPhonesViewModel
 import com.flagshipserver.app.viewmodels.LocalOrgs
 import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
 
 /** Settings → Organizations → an org → Rep phones, over this phone's admin seat. */
 @Composable
@@ -28,7 +27,7 @@ fun DeskPhonesRoute(seat: OrgSeatRecord, onBack: () -> Unit) {
     val vm = remember(seat.id) {
         DeskPhonesViewModel(
             seat.orgId, seat.orgName,
-            DeskOrgClient(LiveOrgHttp(OkHttpJsonTransport(OkHttpClient()))),
+            DeskOrgClient(LiveOrgHttp(OkHttpJsonTransport())),
             authority = { rt.client.snapshot(seat.orgId, seat.genesisHash, System.currentTimeMillis()).state.current.version },
             approver = { order, version, at ->
                 OrgAuthority.signApproval(seat.orgId, version, order, seat.seatId, seat.keyId, at, at + 24 * 3_600_000L) { p, m ->

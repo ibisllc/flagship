@@ -38,7 +38,6 @@ import com.flagshipserver.app.ui.theme.FlagshipTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import java.util.Calendar
 
 /**
@@ -51,7 +50,7 @@ class DeskActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         read(intent)
-        val join = DeskJoinViewModel(DeskPhoneStore(applicationContext), DeskOrgClient(LiveOrgHttp(OkHttpJsonTransport(OkHttpClient()))))
+        val join = DeskJoinViewModel(DeskPhoneStore(applicationContext), DeskOrgClient(LiveOrgHttp(OkHttpJsonTransport())))
         setContent {
             FlagshipTheme {
                 Box(Modifier.fillMaxSize()) {

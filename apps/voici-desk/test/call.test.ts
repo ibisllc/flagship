@@ -63,6 +63,9 @@ describe("a helpdesk call's set-up", () => {
     ).toString("base64url");
     const delivery = { orgId: ORG, desk: phone.desk, sealed, oarVersion: 1, issuedAt: now };
     const put = (d = delivery) => handleOrgDeskInboxKey(w.orgDeps, ORG, phone.desk, { delivery: d, approvals: [w.approve(canonicalDeskInboxKey(d))] });
+    const altered = { ...delivery, issuedAt: now + 1 };
+    const forged = await handleOrgDeskInboxKey(w.orgDeps, ORG, phone.desk, { delivery: altered, approvals: [w.approve(canonicalDeskInboxKey(delivery))] });
+    expect(forged.status).toBeGreaterThanOrEqual(400);
     expect((await put()).status).toBe(200);
     expect((await put()).status).toBe(409);
     await w.shift(phone, "in");

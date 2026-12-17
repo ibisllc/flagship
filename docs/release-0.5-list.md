@@ -543,7 +543,7 @@ over once "let's start 0.5" is said.
 ## voi.ci helpdesk (owner, 2026-12-16: in 0.5)
 
 A phone-only call desk for organizations, `docs/voici-helpdesk.md`, work items H1-H13 (its §13), all in 0.5. Built on
-`feat/voici-helpdesk` and merged into `resume-0.5` slice by slice, each once it works and passes the gates.
+`feat/voici-helpdesk*` branches; merged into `resume-0.5` on 2026-12-17 (not deployed; what is left is in the work register).
 
 ## Carried over from 0.4
 

@@ -7842,6 +7842,9 @@
   };
   var INVITE_KEY_PUB = new RegExp(`^[0-9a-f]{${2 * HYBRID_SIG_PUBLIC_KEY_LEN}}$`);
 
+  // ../protocol/dist/orgPage.js
+  var ORG_PAGE_CONTENT_MAX_BYTES = 256 * 1024;
+
   // ../protocol/dist/orgServers.js
   var ORG_SERVER_CODE_MAX_MS = 24 * 36e5;
 

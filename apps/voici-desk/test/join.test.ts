@@ -78,6 +78,17 @@ describe("adding a rep's phone", () => {
     expect(((await handleOrgDeskJoinList(t.w.orgDeps, ORG)).body as { requests: unknown[] }).requests).toHaveLength(0);
   });
 
+  it("refuses a status or push registration another key signed", async () => {
+    const t = await setup();
+    await t.enrol();
+    const other = new Uint8Array(32).fill(1);
+    const status = { orgId: ORG, desk, issuedAt: t.at() };
+    const push = { orgId: ORG, desk, platform: "fcm" as const, token: "device-token", issuedAt: t.at() };
+    const forged = (m: Uint8Array) => hex(ed25519.sign(m, other));
+    expect((await handleOrgDeskStatus(t.w.orgDeps, ORG, desk, { request: status, signature: forged(canonicalDeskStatus(status)) })).status).toBe(403);
+    expect((await handleOrgDeskPush(t.w.orgDeps, ORG, desk, { request: push, signature: forged(canonicalDeskPush(push)) })).status).toBe(403);
+  });
+
   it("rings the registered token with nothing but the category, until the phone is removed", async () => {
     const t = await setup();
     await t.enrol();
