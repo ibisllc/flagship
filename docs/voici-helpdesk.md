@@ -25,6 +25,10 @@ Owner decisions (2026-12-16, on the first draft):
   is already there. Simple and elegant.
 - **A rep may have a private Flagship account.** Clocking in (in Settings) switches to the company; admins get a
   clock-in view (who was online when).
+- **The page shows either a comment thread or a slideshow the operator can control**, and looks good straight from the
+  app.
+- **Our sales engineer is added to the client's organization as a co-admin, or at least a middle manager, edits, and is
+  then removed.** Reuse the existing security protocols as much as possible.
 
 ## 1. What exists
 
@@ -39,6 +43,8 @@ Owner decisions (2026-12-16, on the first draft):
 | voi.ci pages for an org name | **Not built.** A page is signed by a personal account's keys; an org has no UMK. |
 | Slides, forms, script, data channel, CRM | **Not built.** The call SDP check refuses anything but audio and video. |
 | Page editor in the Social tab (iOS, Android, webapp): inline editing of photo, name, bio, links, posts; Publish; three themes; call settings with business hours; admin-device-only publishing | Built. No slide, form, script or automation editing. |
+| Comment threads on voi.ci | Built, per post: a post opts in, the page owner's device accepts each comment before it shows. No page-wide thread. |
+| Org roles | Org admin, and seats with `member`, `server-admin`, `service-admin`, `servers-add`, `unlock`. There is no "manager" seat role (manager is an app rank). Raising a seat to an admin role takes the org's grant threshold; one admin removes it. A grant has an end date. |
 | Several accounts on one phone ("Profiles", switched in Settings) | Built. Each has its own account key. |
 | Anonymous (no account) callers | Built for pages whose setting allows it (proof of work). |
 
@@ -161,8 +167,17 @@ Built today: proof of work, a 10-an-hour and 30-a-day budget per page, a per-add
 
 ## 9. The editor, in the Social tab
 
-A desk profile's Social tab has four parts: **Page**, **Slides**, **Script**, **Automations**. A form is a kind of
-slide. Nothing here is HTML or code.
+The organization's Social tab, shown to admins and page editors, has four parts: **Page**, **Slides**, **Script**,
+**Automations**. A form is a kind of slide. Nothing here is HTML or code.
+
+**What the page shows** under its header and Call button is one choice:
+
+- **Comments:** one thread, built from the existing per-post comments (a pinned post with comments on). An admin's
+  device accepts each comment, as today.
+- **Slideshow:** the visitor flips through it alone; during a call the operator drives it (§5).
+
+**Looking good without design skills:** a handful of slide layouts (cover, picture with text, list, form, closing)
+in the three existing themes, with pictures cropped to fit. No free positioning, fonts or colours.
 
 **Reused from today's editor** (`PageEditorScreen.swift`, `PageEditorScreens.kt`, `page-editor.js`):
 
@@ -177,14 +192,35 @@ slide. Nothing here is HTML or code.
 
 New: the slide, field, step and rule editors, and the renderer (also the preview).
 
-- **The deck** (slides, forms, script, rules) is one signed record with its own version number, apart from the page
-  index, so editing it never needs the page key.
-- **Who edits.** Admins, and an **editor**: a desk device whose admin-signed record says `editor`. An editor publishes
-  decks, nothing else (not reps, not who may call, not the page). A sales engineer is an editor. The caller's browser
-  and each rep phone check the deck signature against the admin-signed record; removing the editor ends it.
+- **Two records.** The page index (keys, who may call, call settings) is signed by an org admin. The **content**
+  (photo, name, bio, links, posts, theme, comments or slideshow, deck, script, rules) is its own signed record with
+  its own version number, so editing it never needs the admin's page key and cannot swap the keys callers talk to.
+
+### The sales engineer: added, then removed
+
+- **No new role.** The client admits them as a seat (their own Flagship account) with `service-admin` over one reserved
+  reference, `voici.page`, shown in the app as "Page editor". The existing invite, grant, threshold and removal apply.
+  A new role name would be refused by verifiers that do not know it. One small addition is needed: the authority check
+  (`covers()` in `orgAuthority.ts`) knows servers and apps, so it gains a "page edit" action that this reference
+  satisfies, in all the ports that verify.
+- **Why not co-admin.** An org admin is given the org's keys, including the one that opens every call record and the
+  CRM. A scoped seat is given no org key, so the engineer can edit and publish but cannot read calls or customers.
+  Nor can they add reps, change call settings or remove anyone.
+- **Temporary by construction.** The admin picks an end date on the grant (say 7 days; the apps fix it at a year
+  today), and can remove the seat sooner with one tap.
+- **Removal keeps their work, with one step.** Today's verifier (`verifyOrgRecordedApprovals`) rejects anything signed
+  by a seat that is revoked or expired, so their published content would stop verifying. The **Remove** action
+  therefore has the admin re-sign the current content with their own key in the same tap. Older versions need nothing:
+  rolling back re-signs as whoever does it. If a grant expires or the engineer leaves first, the page shows only its
+  header and Call button until an admin adopts the content. We do not accept "it was signed before the removal" on
+  `.com`'s word.
+- **What removal does not undo:** published content stays, anything they saw stays seen, and copies of slides they
+  kept stay theirs.
+
 - **Preview** plays the deck as a caller sees it, without a call. **Publish** applies to the next call; a call in
   progress keeps the version it started with. **Roll back** republishes one of the last 10 versions under a new number
-  (keeping those versions' pieces is new work).
+  (keeping those versions' pieces is new work). The caller's browser and each rep phone check the content signature
+  against the org's current seats.
 - **Automations** are a fixed list, "when X, do Y", with at most one condition (a form field equals a value):
 
 | When | Do |
@@ -250,7 +286,8 @@ App store rules on business services paid outside the app: **check before submit
 | H7 | Sealed records, rep history, admin view, hand-over, new-phone re-wrap, export, snapshots | L |
 | H8 | Cash top-up codes and the admin screen; billing per rep | M |
 | H9 | Relay placement measurements and the second region | M |
-| H10 | Deck editor in the three Social tabs: slides, form fields, script, preview, roll back, editor role | L |
+| H10 | Content editor in the three Social tabs: layouts, comments or slideshow, form fields, script, preview, roll back | L |
+| H13 | Page editor seat (`voici.page`), grant end date, adopt-on-remove | S |
 | H11 | Automations: the fixed rule set and its editor | M |
 | H12 | Clock in and out, private ring token pause, attendance records, admin timesheet | M |
 
@@ -262,6 +299,7 @@ and H11.
 - An iPhone cannot run a standing service for the lead; the sealed records replace it.
 - "Reps see only their own history" means a returning caller is a stranger to a new rep until an admin hands over.
 - Removing a rep stops future access; it cannot erase what their phone already showed them.
+- A removed engineer's content cannot stay valid on its own: an admin has to re-sign it (§9).
 - The editor cannot be only "existing components": themes, images, lists, drafts and publishing are reused, but slide,
   form, script and rule editing do not exist.
 - A rep cannot take private calls while clocked in (§10).
@@ -269,6 +307,6 @@ and H11.
 
 ## 15. Open questions for the owner
 
-1. May an editor publish a deck directly, or must an admin approve it first? Assumed directly.
+1. May a page editor publish directly, or must an admin approve first? Assumed directly.
 2. Is it acceptable that a rep's private calls go unanswered during a shift? Assumed yes.
 3. Who is the first client, how many reps, and what must their slides and form collect?
