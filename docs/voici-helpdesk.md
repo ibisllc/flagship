@@ -196,7 +196,17 @@ New: the slide, field, step and rule editors, and the renderer (also the preview
   (photo, name, bio, links, posts, theme, comments or slideshow, deck, script, rules) is its own signed record with
   its own version number, so editing it never needs the admin's page key and cannot swap the keys callers talk to.
 
-### The sales engineer: added, then removed
+### Companies build their own pages (owner, 2026-12-16)
+
+Self-service is the normal case: most companies get no sales engineer. Publishing is direct, with no approval step.
+The editor must therefore take a new admin from an empty account to a good page on their own: pick a layout and theme,
+fill a filled-in example deck, form and script, preview, publish.
+
+### The sales engineer: training visits, added then removed
+
+Our engineer is there to help the product grow. They teach the company to use the app, are given access by an admin in
+front of them, and are removed by that admin when the training ends. Later help is the same again: a one-day job, in
+person.
 
 - **No new role.** The client admits them as a seat (their own Flagship account) with `service-admin` over one reserved
   reference, `voici.page`, shown in the app as "Page editor". The existing invite, grant, threshold and removal apply.
@@ -206,8 +216,9 @@ New: the slide, field, step and rule editors, and the renderer (also the preview
 - **Why not co-admin.** An org admin is given the org's keys, including the one that opens every call record and the
   CRM. A scoped seat is given no org key, so the engineer can edit and publish but cannot read calls or customers.
   Nor can they add reps, change call settings or remove anyone.
-- **Temporary by construction.** The admin picks an end date on the grant (say 7 days; the apps fix it at a year
-  today), and can remove the seat sooner with one tap.
+- **Temporary by construction.** This grant ends by default at the end of the same day (the apps fix every grant at a
+  year today), and the admin removes it with one tap when the training ends. Add and remove both take place on the
+  admin's phone with the engineer present.
 - **Removal keeps their work, with one step.** Today's verifier (`verifyOrgRecordedApprovals`) rejects anything signed
   by a seat that is revoked or expired, so their published content would stop verifying. The **Remove** action
   therefore has the admin re-sign the current content with their own key in the same tap. Older versions need nothing:
@@ -286,8 +297,8 @@ App store rules on business services paid outside the app: **check before submit
 | H7 | Sealed records, rep history, admin view, hand-over, new-phone re-wrap, export, snapshots | L |
 | H8 | Cash top-up codes and the admin screen; billing per rep | M |
 | H9 | Relay placement measurements and the second region | M |
-| H10 | Content editor in the three Social tabs: layouts, comments or slideshow, form fields, script, preview, roll back | L |
-| H13 | Page editor seat (`voici.page`), grant end date, adopt-on-remove | S |
+| H10 | Content editor in the three Social tabs: layouts, comments or slideshow, form fields, script, preview, roll back, first-run setup from examples | L |
+| H13 | Page editor seat (`voici.page`), same-day grant end, adopt-on-remove | S |
 | H11 | Automations: the fixed rule set and its editor | M |
 | H12 | Clock in and out, private ring token pause, attendance records, admin timesheet | M |
 
@@ -307,6 +318,5 @@ and H11.
 
 ## 15. Open questions for the owner
 
-1. May a page editor publish directly, or must an admin approve first? Assumed directly.
-2. Is it acceptable that a rep's private calls go unanswered during a shift? Assumed yes.
-3. Who is the first client, how many reps, and what must their slides and form collect?
+1. Is it acceptable that a rep's private calls go unanswered during a shift? Assumed yes.
+2. Who is the first client, how many reps, and what must their slides and form collect?
