@@ -1,6 +1,5 @@
 package com.flagshipserver.app.ui.screens.desk
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flagshipserver.app.R
+import com.flagshipserver.app.desk.FieldKind
 import com.flagshipserver.app.desk.PageTheme
 import com.flagshipserver.app.desk.Slide
 import com.flagshipserver.app.desk.SlideLayout
@@ -47,43 +46,43 @@ fun PageTheme.id(): String = name.lowercase()
  * editor's preview, the rep's thumbnail and the caller's screen break lines in the same places.
  */
 @Composable
-fun SlideCanvas(slide: Slide, theme: PageTheme, modifier: Modifier = Modifier, corner: Int = 16) {
+fun SlideCanvas(slide: Slide, theme: PageTheme, brand: String, modifier: Modifier = Modifier, corner: Int = 16, fitHeight: Boolean = false) {
     val t = VoiciPageTheme.of(theme.id(), appIsDark())
     BoxWithConstraints(
-        modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(corner.dp)).background(t.canvas)
+        (if (fitHeight) modifier.aspectRatio(0.8f, matchHeightConstraintsFirst = true) else modifier.fillMaxWidth().aspectRatio(0.8f)).clip(RoundedCornerShape(corner.dp)).background(t.canvas)
             .border(1.dp, t.rule, RoundedCornerShape(corner.dp)),
     ) {
         val density = LocalDensity.current
         val scale = constraints.maxWidth / (320f * density.density)
         androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density.density * scale, 1f)) {
-            SlideBody(slide, t)
+            SlideBody(slide, t, brand)
         }
     }
 }
 
 @Composable
-private fun SlideBody(slide: Slide, t: VoiciPageTheme) {
+private fun SlideBody(slide: Slide, t: VoiciPageTheme, brand: String) {
     val title = MaterialTheme.typography.headlineMedium.copy(color = t.ink, fontWeight = FontWeight.SemiBold, lineHeight = 34.sp)
     val body = MaterialTheme.typography.bodyLarge.copy(color = t.inkSoft, lineHeight = 24.sp)
-    val accent: @Composable () -> Unit = { Box(Modifier.width(32.dp).height(4.dp).background(t.fill)) }
     when (slide.layout) {
-        SlideLayout.COVER -> Box(Modifier.fillMaxSize()) {
-            Art(t, Modifier.fillMaxWidth().height(196.dp))
-            Column(Modifier.align(Alignment.BottomStart).padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                accent()
-                Text(slide.title, style = title.copy(fontSize = 34.sp, lineHeight = 39.sp))
-                Text(slide.body, style = body)
+        SlideLayout.COVER -> Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).background(t.fill).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
+            ) {
+                Text(deskInitials(brand), style = title.copy(color = t.onFill, fontSize = 56.sp, lineHeight = 60.sp))
+                Text(slide.title, style = title.copy(color = t.onFill, fontSize = 32.sp, lineHeight = 37.sp))
             }
+            Text(slide.body, style = body, modifier = Modifier.padding(28.dp))
         }
         SlideLayout.PICTURE -> Column(Modifier.fillMaxSize()) {
-            Art(t, Modifier.fillMaxWidth().height(200.dp))
+            BrandBlock(t, brand, Modifier.fillMaxWidth().height(200.dp))
             Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(slide.title, style = title)
                 Text(slide.body, style = body)
             }
         }
         SlideLayout.LIST -> Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            accent()
             Text(slide.title, style = title)
             slide.bullets.forEachIndexed { i, point ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +97,13 @@ private fun SlideBody(slide: Slide, t: VoiciPageTheme) {
         SlideLayout.FORM -> Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(slide.title, style = title)
             slide.fields.take(4).forEach { field ->
-                Column(
+                if (field.kind == FieldKind.CONSENT) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp).border(2.dp, t.ruleStrong, RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.width(12.dp))
+                        Text(field.label, style = body.copy(color = t.ink, fontSize = 15.sp, lineHeight = 20.sp))
+                    }
+                } else Column(
                     Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(8.dp))
                         .border(1.dp, t.ruleStrong, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
@@ -115,18 +120,16 @@ private fun SlideBody(slide: Slide, t: VoiciPageTheme) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
-            accent()
             Text(slide.title, style = title.copy(textAlign = TextAlign.Center))
             Text(slide.body, style = body.copy(textAlign = TextAlign.Center))
         }
     }
 }
 
-/** Stands where the slide's picture goes until one is picked. */
+/** Stands where the slide's picture goes until one is picked: the business's initials on its own colour. */
 @Composable
-private fun Art(t: VoiciPageTheme, modifier: Modifier) {
-    Canvas(modifier.background(t.fill.copy(alpha = 0.14f))) {
-        drawCircle(t.fill.copy(alpha = 0.55f), size.height * 0.42f, Offset(size.width * 0.74f, size.height * 0.42f))
-        drawCircle(t.ink.copy(alpha = 0.10f), size.height * 0.62f, Offset(size.width * 0.16f, size.height * 1.02f))
+private fun BrandBlock(t: VoiciPageTheme, brand: String, modifier: Modifier) {
+    Box(modifier.background(t.fill), contentAlignment = Alignment.Center) {
+        Text(deskInitials(brand), style = MaterialTheme.typography.headlineMedium.copy(color = t.onFill, fontSize = 64.sp, lineHeight = 72.sp))
     }
 }

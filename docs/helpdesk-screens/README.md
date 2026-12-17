@@ -14,6 +14,9 @@ Caller web page, at phone width, from the repo root (Playwright's Chromium):
 node apps/voici-site/dev/desk-screenshots.mjs docs/helpdesk-screens
 ```
 
-Behind interfaces: the app's `DeskRepository` (the only implementation is `MockDeskRepository`, in `src/testDebug`,
-so no release build carries it) and the page's `renderDesk(root, state, callbacks)`. No screen is reachable from the
-app's navigation and the shipped site does not import `desk.js` until a real backend exists.
+`-360x640-font130` is a small phone with large text, `-fr` is French.
+
+Behind interfaces: the app's `DeskRepository` and the page's `renderDesk(root, state, callbacks)`. The only
+repository is `MockDeskRepository` in `src/debug`, so no release build carries it. A debug build shows the screens
+with `adb shell am start -n com.flagshipserver.app/.desk.DeskDemoActivity`; a release build reaches none of them,
+and the shipped site does not import `desk.js`, until a real backend exists.

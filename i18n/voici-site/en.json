@@ -499,69 +499,97 @@
     "en": "Couldn't load this post.",
     "ctx": "voici-site/comments.js:269"
   },
+  "You're next in line.": {
+    "en": "You're next in line.",
+    "ctx": "voici-site/desk.js:21"
+  },
+  "You are {0}st in line.": {
+    "en": "You are {0}st in line.",
+    "ctx": "voici-site/desk.js:24"
+  },
+  "You are {0}nd in line.": {
+    "en": "You are {0}nd in line.",
+    "ctx": "voici-site/desk.js:25"
+  },
+  "You are {0}rd in line.": {
+    "en": "You are {0}rd in line.",
+    "ctx": "voici-site/desk.js:26"
+  },
+  "You are {0}th in line.": {
+    "en": "You are {0}th in line.",
+    "ctx": "voici-site/desk.js:27"
+  },
+  "Language": {
+    "en": "Language",
+    "ctx": "voici-site/desk.js:32"
+  },
   "{0} filled this in. Check it before you send.": {
     "en": "{0} filled this in. Check it before you send.",
-    "ctx": "voici-site/desk.js:35"
+    "ctx": "voici-site/desk.js:58"
   },
   "Send to {0}": {
     "en": "Send to {0}",
-    "ctx": "voici-site/desk.js:51"
+    "ctx": "voici-site/desk.js:78"
   },
   "Previous": {
     "en": "Previous",
-    "ctx": "voici-site/desk.js:71"
+    "ctx": "voici-site/desk.js:98"
   },
   "Next": {
     "en": "Next",
-    "ctx": "voici-site/desk.js:73"
+    "ctx": "voici-site/desk.js:100"
   },
   "Call us": {
     "en": "Call us",
-    "ctx": "voici-site/desk.js:82"
+    "ctx": "voici-site/desk.js:110"
   },
   "Closed now. We open at {0}.": {
     "en": "Closed now. We open at {0}.",
-    "ctx": "voici-site/desk.js:83"
+    "ctx": "voici-site/desk.js:111"
   },
-  "Free, from this page. No account needed.": {
-    "en": "Free, from this page. No account needed.",
-    "ctx": "voici-site/desk.js:84"
+  "No call charges. Uses your mobile data. No account needed.": {
+    "en": "No call charges. Uses your mobile data. No account needed.",
+    "ctx": "voici-site/desk.js:112"
   },
-  "You're next": {
-    "en": "You're next",
-    "ctx": "voici-site/desk.js:93"
+  "Don't wait: ask us to call you": {
+    "en": "Don't wait: ask us to call you",
+    "ctx": "voici-site/desk.js:118"
   },
-  "People ahead of you: {0}": {
-    "en": "People ahead of you: {0}",
-    "ctx": "voici-site/desk.js:93"
+  "Your phone number": {
+    "en": "Your phone number",
+    "ctx": "voici-site/desk.js:121"
   },
-  "Keep this page open. About {0} min.": {
-    "en": "Keep this page open. About {0} min.",
-    "ctx": "voici-site/desk.js:94"
+  "Call me back": {
+    "en": "Call me back",
+    "ctx": "voici-site/desk.js:123"
   },
-  "Leave a message instead": {
-    "en": "Leave a message instead",
-    "ctx": "voici-site/desk.js:97"
+  "About a minute. Keep this page open.": {
+    "en": "About a minute. Keep this page open.",
+    "ctx": "voici-site/desk.js:133"
+  },
+  "About {0} minutes. Keep this page open.": {
+    "en": "About {0} minutes. Keep this page open.",
+    "ctx": "voici-site/desk.js:133"
   },
   "Cancel call": {
     "en": "Cancel call",
-    "ctx": "voici-site/desk.js:98"
+    "ctx": "voici-site/desk.js:137"
   },
-  "Sent to {0}": {
-    "en": "Sent to {0}",
-    "ctx": "voici-site/desk.js:109"
+  "{0} has your details. Keep talking.": {
+    "en": "{0} has your details. Keep talking.",
+    "ctx": "voici-site/desk.js:151"
   },
-  "Turn camera off": {
-    "en": "Turn camera off",
-    "ctx": "voici-site/desk.js:113"
+  "{0} is showing you this": {
+    "en": "{0} is showing you this",
+    "ctx": "voici-site/desk.js:152"
   },
-  "Turn camera on": {
-    "en": "Turn camera on",
-    "ctx": "voici-site/desk.js:113"
+  "Muted": {
+    "en": "Muted",
+    "ctx": "voici-site/desk.js:156"
   },
   "Hang up": {
     "en": "Hang up",
-    "ctx": "voici-site/desk.js:114"
+    "ctx": "voici-site/desk.js:158"
   },
   "iPhone and iPad": {
     "en": "iPhone and iPad",
@@ -726,10 +754,6 @@
   "Terms": {
     "en": "Terms",
     "ctx": "voici-site/front.js:174"
-  },
-  "Language": {
-    "en": "Language",
-    "ctx": "voici-site/front.js:178"
   },
   "Visitor {0}": {
     "en": "Visitor {0}",

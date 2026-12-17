@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 data class DeskHomeUi(
     val org: DeskOrg? = null,
     val clockedInSince: Long? = null,
-    val queue: QueueState = QueueState(0, 0),
+    val queue: QueueState = QueueState(0),
+    val team: List<Colleague> = emptyList(),
     val calls: List<CallRecord> = emptyList(),
     val shifts: List<Shift> = emptyList(),
     val busy: Boolean = false,
@@ -31,7 +32,7 @@ class DeskHomeViewModel(private val repo: DeskRepository) : ViewModel() {
             val shifts = repo.myShifts()
             _ui.update {
                 it.copy(
-                    org = repo.org(), queue = repo.queue(), calls = repo.calls(), shifts = shifts,
+                    org = repo.org(), queue = repo.queue(), calls = repo.calls(), shifts = shifts, team = repo.team(),
                     clockedInSince = shifts.firstOrNull { s -> s.endedAt == null }?.startedAt, busy = false, failed = false,
                 )
             }
@@ -59,14 +60,25 @@ data class OperatorUi(
     val tab: CallTab = CallTab.SCRIPT,
     val content: DeskContent? = null,
     val step: Int = 0,
+    /** What the caller's screen shows. */
     val slideId: String? = null,
+    /** A slide the agent is looking at and has not shown. */
+    val previewId: String? = null,
     /** What the caller has sent (their submit only). */
     val received: Map<String, String> = emptyMap(),
     val suggested: Map<String, String> = emptyMap(),
     val notes: String = "",
     val micOn: Boolean = true,
-    val cameraOn: Boolean = true,
-)
+    /** Video is the agent's choice, so a call starts without it. */
+    val cameraOn: Boolean = false,
+    val noteSaved: Boolean = false,
+    val ended: Boolean = false,
+    val outcome: CallOutcome? = null,
+    val callBackDay: CallBackDay? = null,
+) {
+    private val formSlide: Slide? get() = content?.slides?.firstOrNull { it.fields.isNotEmpty() }
+    val formShown: Boolean get() = formSlide?.let { it.id == slideId } == true
+}
 
 class OperatorViewModel(private val repo: DeskRepository, callId: String, caller: String?) : ViewModel() {
     private val _ui = MutableStateFlow(OperatorUi(callId, caller))
@@ -86,7 +98,13 @@ class OperatorViewModel(private val repo: DeskRepository, callId: String, caller
         val ui = _ui.value
         if (ui.content?.slides?.none { it.id == slideId } != false) return
         repo.showSlide(ui.callId, slideId)
-        _ui.update { it.copy(slideId = slideId) }
+        _ui.update { it.copy(slideId = slideId, previewId = null) }
+    }
+
+    fun preview(slideId: String) = _ui.update { it.copy(previewId = slideId.takeIf { id -> id != it.slideId }) }
+
+    fun showForm() {
+        _ui.value.content?.slides?.firstOrNull { it.fields.isNotEmpty() }?.let { show(it.id) }
     }
 
     fun goToStep(index: Int) {
@@ -107,14 +125,31 @@ class OperatorViewModel(private val repo: DeskRepository, callId: String, caller
 
     fun received(values: Map<String, String>) = _ui.update { it.copy(received = it.received + values) }
 
-    fun notes(text: String) = _ui.update { it.copy(notes = text) }
+    fun notes(text: String) {
+        _ui.update { it.copy(notes = text, noteSaved = false) }
+        val callId = _ui.value.callId
+        viewModelScope.launch {
+            runCatching { repo.saveNotes(callId, text) }
+                .onSuccess { _ui.update { u -> if (u.notes == text) u.copy(noteSaved = true) else u } }
+        }
+    }
+
     fun toggleMic() = _ui.update { it.copy(micOn = !it.micOn) }
     fun toggleCamera() = _ui.update { it.copy(cameraOn = !it.cameraOn) }
     fun tick(seconds: Int) = _ui.update { it.copy(seconds = seconds) }
 
+    fun outcome(outcome: CallOutcome) = record(outcome, null)
+    fun callBack(day: CallBackDay) = record(CallOutcome.CALL_BACK, day)
+
+    private fun record(outcome: CallOutcome, day: CallBackDay?) {
+        _ui.update { it.copy(outcome = outcome, callBackDay = day) }
+        val callId = _ui.value.callId
+        viewModelScope.launch { runCatching { repo.saveOutcome(callId, outcome, day) } }
+    }
+
     fun hangUp() {
-        val ui = _ui.value
-        viewModelScope.launch { repo.saveNotes(ui.callId, ui.notes) }
+        _ui.update { it.copy(ended = true) }
+        notes(_ui.value.notes)
     }
 }
 
@@ -123,6 +158,7 @@ data class EditorUi(
     val published: DeskContent? = null,
     val publishing: Boolean = false,
     val failed: Boolean = false,
+    val justPublished: Boolean = false,
 ) {
     val dirty: Boolean get() = draft != null && draft != published
 }
@@ -138,10 +174,12 @@ class DeskEditorViewModel(private val repo: DeskRepository, private val newId: (
         }
     }
 
-    private fun edit(change: (DeskContent) -> DeskContent) = _ui.update { u -> u.copy(draft = u.draft?.let(change), failed = false) }
+    private fun edit(change: (DeskContent) -> DeskContent) = _ui.update { u -> u.copy(draft = u.draft?.let(change), failed = false, justPublished = false) }
 
     fun block(block: PageBlock) = edit { it.copy(block = block) }
     fun theme(theme: PageTheme) = edit { it.copy(theme = theme) }
+    fun businessName(name: String) = edit { it.copy(businessName = name) }
+    fun about(about: String) = edit { it.copy(about = about) }
     fun slide(slide: Slide) = edit { c -> c.copy(slides = c.slides.map { if (it.id == slide.id) slide else it }) }
 
     fun addSlide(layout: SlideLayout): String {
@@ -172,7 +210,7 @@ class DeskEditorViewModel(private val repo: DeskRepository, private val newId: (
         viewModelScope.launch {
             val next = draft.copy(version = draft.version + 1)
             runCatching { repo.publish(next) }
-                .onSuccess { _ui.update { it.copy(draft = next, published = next, publishing = false) } }
+                .onSuccess { _ui.update { it.copy(draft = next, published = next, publishing = false, justPublished = true) } }
                 .onFailure { _ui.update { it.copy(publishing = false, failed = true) } }
         }
     }

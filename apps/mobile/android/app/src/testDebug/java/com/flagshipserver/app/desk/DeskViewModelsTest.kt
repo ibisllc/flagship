@@ -48,6 +48,32 @@ class DeskViewModelsTest {
         assertEquals(listOf("cover", "claim"), repo.shown)
     }
 
+    @Test fun lookingAtASlideDoesNotShowIt() {
+        val vm = OperatorViewModel(repo, "c1", "Nadine").apply { load() }
+        assertFalse(vm.ui.value.cameraOn)
+        vm.preview("bye")
+        assertEquals("cover", vm.ui.value.slideId)
+        assertEquals("bye", vm.ui.value.previewId)
+        assertEquals(listOf("cover"), repo.shown)
+        vm.show("bye")
+        assertNull(vm.ui.value.previewId)
+        assertFalse(vm.ui.value.formShown)
+        vm.showForm()
+        assertEquals("claim", vm.ui.value.slideId)
+        assertTrue(vm.ui.value.formShown)
+    }
+
+    @Test fun nothingIsPreselectedAfterACallAndTheChoiceIsSaved() {
+        val vm = OperatorViewModel(repo, "c1", null).apply { load() }
+        vm.hangUp()
+        assertTrue(vm.ui.value.ended)
+        assertNull(vm.ui.value.outcome)
+        assertNull(repo.savedOutcome)
+        vm.outcome(CallOutcome.CALL_BACK)
+        vm.callBack(CallBackDay.TOMORROW)
+        assertEquals(CallOutcome.CALL_BACK to CallBackDay.TOMORROW, repo.savedOutcome)
+    }
+
     @Test fun aConsentBoxIsNeverPrefilled() {
         val vm = OperatorViewModel(repo, "c1", null).apply { load() }
         vm.suggest("consent", "yes")
@@ -62,8 +88,13 @@ class DeskViewModelsTest {
     @Test fun hangingUpKeepsTheNotes() {
         val vm = OperatorViewModel(repo, "c1", null)
         vm.notes("windscreen")
+        assertTrue(vm.ui.value.noteSaved)
+        repo.fail = true
+        vm.notes("windscreen, rear")
+        assertFalse(vm.ui.value.noteSaved)
+        repo.fail = false
         vm.hangUp()
-        assertEquals("windscreen", repo.savedNotes)
+        assertEquals("windscreen, rear", repo.savedNotes)
     }
 
     @Test fun publishingBumpsTheVersionAndAFailureKeepsTheDraft() {

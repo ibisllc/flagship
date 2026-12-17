@@ -37,31 +37,49 @@ const deck = [
     { id: "policy", label: "Policy number", kind: "text" },
     { id: "consent", label: "I agree that Acme may call me back", kind: "consent" },
   ] },
+  { id: "bye", layout: "closing", title: "Thank you", body: "We will call you back within one working day." },
 ];
 const base = { org, deck, open: true, agent: "Brice", seconds: 154, cameraOn: false };
 const shots = [
   ["13-caller-page", { view: "landing" }],
   ["14-caller-waiting", { view: "waiting", ahead: 2, minutes: 3 }],
+  ["14b-caller-ask-callback", { view: "waiting", ahead: 2, minutes: 3, asking: true }],
   ["15-caller-call-slide", { view: "call", slideId: "steps" }],
   ["16-caller-call-form", { view: "call", slideId: "claim", values: { name: "Nadine Mbarga" }, suggested: { policy: "AC-20931" } }],
-  ["17-caller-form-sent", { view: "call", slideId: "claim", sent: true }],
+  ["17-caller-form-sent", { view: "call", slideId: "claim", sent: true, returnSlideId: "steps" }],
+];
+
+const phone = { width: 390, height: 844 };
+const passes = [
+  { suffix: "", viewport: phone, scheme: "light", lang: "en", only: null },
+  { suffix: "-dark", viewport: phone, scheme: "dark", lang: "en", only: ["13-caller-page", "16-caller-call-form"] },
+  // 130 % text is what a large-font phone does to a page laid out in px.
+  { suffix: "-360x640-font130", viewport: { width: 360, height: 640 }, scheme: "light", lang: "en", zoom: 1.3, only: null },
+  { suffix: "-fr", viewport: phone, scheme: "light", lang: "fr", only: null },
 ];
 
 const browser = await chromium.launch();
 const errors = [];
-for (const scheme of ["light", "dark"]) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme });
+for (const pass of passes) {
+  const page = await browser.newPage({ viewport: pass.viewport, deviceScaleFactor: 2, colorScheme: pass.scheme });
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(e.message));
   for (const [name, state] of shots) {
-    if (scheme === "dark" && !["13-caller-page", "16-caller-call-form"].includes(name)) continue;
+    if (pass.only && !pass.only.includes(name)) continue;
     await page.goto(`http://localhost:${server.address().port}/`);
-    await page.evaluate(async (s) => {
+    await page.evaluate(async ({ s, lang, zoom }) => {
+      const { initLocale } = await import("/src/i18n.js");
       const { renderDesk } = await import("/src/desk.js");
-      renderDesk(document.getElementById("root"), s);
+      initLocale({ languages: [lang] });
+      const root = document.getElementById("root");
+      renderDesk(root, s);
       await document.fonts.ready;
-    }, { ...base, ...state });
-    await page.screenshot({ path: join(out, `web-${name}${scheme === "dark" ? "-dark" : ""}.png`) });
+      if (zoom) {
+        const sized = [...root.querySelectorAll("*")].map((el) => [el, parseFloat(getComputedStyle(el).fontSize)]);
+        for (const [el, px] of sized) el.style.fontSize = `${px * zoom}px`;
+      }
+    }, { s: { ...base, ...state }, lang: pass.lang, zoom: pass.zoom });
+    await page.screenshot({ path: join(out, `web-${name}${pass.suffix}.png`) });
   }
   await page.close();
 }
