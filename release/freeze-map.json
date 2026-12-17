@@ -84,7 +84,7 @@
     "android-auto-unlock": {
       "label": "Android: approve, two automatic reboots, revoke, then approval required again",
       "paths": [
-        "apps/mobile/android/app/src/main/**/PendingLeaseStore.kt",
+        "apps/mobile/android/app/src/main/**/BootUnlockV3Flow.kt",
         "apps/mobile/android/app/src/main/**/PhoneEndpoint.kt",
         "apps/mobile/android/app/src/main/**/*SecretRequest*",
         "apps/mobile/android/app/src/main/**/ServingAuthority.kt",
