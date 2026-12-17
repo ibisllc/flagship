@@ -106,6 +106,25 @@ the background, and a queue must work when the lead is asleep.
 `.com` records per call: which desk device was rung and answered, when, for how long, and the caller's pseudonymous
 key. A dropped call is not transferred (no transfer in v1).
 
+### Leave your number: a link when it is your turn (owner, 2026-12-17)
+
+A waiting caller may leave a number and close the page. **The company never calls them back.** When their turn is near,
+they get an SMS with `voi.ci/<company>#<one-time code>`, which puts them at the head of the queue for 5 minutes. The
+SMS also suggests installing the Flagship app, for ticket history and faster service.
+
+- The code is in the fragment, random, single use, and says nothing about the caller. Opening it claims the head spot.
+- What the caller wrote about their problem is sealed to the desk in an envelope held by `.com` under the code, so the
+  person answering knows who this is. `.com` cannot read it.
+- The SMS goes out before their turn (when they are about second in line). No person is kept idle for it: others are
+  served until the link is opened. An unused link expires; the caller may leave the number again.
+- The link works in a browser. The app is never required.
+- Proposed: `.com` sends the SMS through an SMS provider, keeps the number only until it is sent, and charges the
+  company's vouchers per message. It therefore sees the number, and so does the provider. The alternative, the
+  company's Android phone sending it from its own SIM, keeps the number from us, but Google Play restricts SMS
+  sending permission and an iPhone cannot send one without a tap.
+- Open: the provider and price for Cameroon; limits per number against SMS abuse; what "faster service" and "history"
+  mean for an app user.
+
 ## 5. During the call: script, forms, slides, help
 
 A WebRTC data channel on the same connection, its messages sealed again with a key derived from the call's X-Wing
