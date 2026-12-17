@@ -159,6 +159,8 @@ const HEX32 = /^[0-9a-f]{64}$/;
 const INVITE_KEY_PUB = new RegExp(`^[0-9a-f]{${2 * HYBRID_SIG_PUBLIC_KEY_LEN}}$`);
 const HYBRID_SIG_HEX = /^[0-9a-f]{6746}$/;
 const SERVER = /^[a-z0-9][a-z0-9.-]{0,252}$/;
+/** The reserved service reference whose `service-admin` seat edits the org's voi.ci page content and nothing else. */
+export const ORG_PAGE_REF = "voici.page";
 const SERVICE_REF = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const REASON = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
@@ -1459,6 +1461,7 @@ export type OrgAction =
   | { kind: "destroy" }
   | { kind: "operate"; server: string }
   | { kind: "app-admin"; server: string; serviceRef: string }
+  | { kind: "page-edit" }
   | { kind: "site" };
 
 export interface OrgAuthorizeInput {
@@ -1484,6 +1487,7 @@ function covers(seat: OrgSeat, action: OrgAction): boolean {
       if (r.role === "server-admin" && (r.servers === "*" || r.servers.includes(action.server))) return true;
     }
     if (action.kind === "app-admin" && r.role === "service-admin" && r.apps.includes(action.serviceRef)) return true;
+    if (action.kind === "page-edit" && r.role === "service-admin" && r.apps.includes(ORG_PAGE_REF)) return true;
   }
   return false;
 }
@@ -1535,7 +1539,8 @@ export function authorizeOrgOrder(input: OrgAuthorizeInput): OrgAuthorizeResult 
       return need(at.kSite);
     case "add-server":
     case "operate":
-    case "app-admin": {
+    case "app-admin":
+    case "page-edit": {
       if (orgAdmins.length >= 1 && others.length === 0) return { signers, scopedSeat: null };
       if (signers.length !== 1) fail("scope", "one scoped seat signs alone");
       const seat = book.seats.get(others[0]!);

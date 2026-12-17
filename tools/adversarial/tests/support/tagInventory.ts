@@ -84,6 +84,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/org-seat-grant/v1": "vectors: test-vectors/org-authority (orgAuthorityVectors.test.ts, orgAuthority.test.ts); seat book: one admin for a scoped admin, a board seat admitting",
   "flagship/org-seat-revoke/v1": "vectors: test-vectors/org-authority (orgAuthorityVectors.test.ts, orgAuthority.test.ts); leave (member key) and offboard (one admin); an org admin's seat refused",
   "flagship/org-seat-freeze/v1": "vectors: test-vectors/org-authority (orgAuthorityVectors.test.ts, orgAuthority.test.ts); too long, board signer, cool-down, overturn",
+  "flagship/org-page-content/v1": "packages/control-plane/tests/orgPageEditor.test.ts; editor scope, end of grant, removal and adoption",
   "flagship/org-overturn/v1": "vectors: test-vectors/org-authority (orgAuthorityVectors.test.ts, orgAuthority.test.ts); one of the set is not enough",
   "flagship/org-admins/v1": "hash: the OAR's admin list digest",
   "flagship/org-bylaws/v1": "hash: the OAR's bylaws digest",
