@@ -117,7 +117,7 @@ extension GymSweepSeams {
         if args.contains("-smoke-update-stale"), let home = app.pods.first(where: { $0.status == .online }) {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             PendingUpdateStore().save(
-                PendingUpdateOrder(targetCommit: String(repeating: "4b1e0c9d", count: 5), targetTag: "v0.0.0-gym",
+                PendingUpdateOrder(targetCommit: "4b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c", targetTag: "v0.0.0-gym",
                                    fromCommit: "9f2c1ab3de4567890abcdef1234567890abcdef1", orderedAt: now - 31 * 60_000),
                 serverFqdn: home.fqdn)
         }
