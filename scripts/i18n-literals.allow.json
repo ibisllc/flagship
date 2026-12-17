@@ -40,6 +40,10 @@
     { "surface": "studio-windows", "file": "apps/builder-windows/src/PairSession.cs", "text": "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.", "why": "the relay's refusal sentence, matched word for word to recognise STUDIO_PIPE_MIN (apps/com/src/builderRelay.ts); the Studio shows its own translated copy" },
     { "surface": "studio-linux", "file": "apps/builder-linux/pair_session.py", "text": "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.", "why": "the relay's refusal sentence, matched word for word to recognise STUDIO_PIPE_MIN (apps/com/src/builderRelay.ts); the Studio shows its own translated copy" },
     { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Calls/WebRTCCallMediaEngine.swift", "text": "%@=%@ (max %@ B)", "why": "a calls-log line (frame counts for the device log), never shown to a person" },
-    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Calls/WebRTCCallMediaEngine.swift", "text": "%@ %@ %@ch %@", "why": "a calls-log line (the audio codec in the 2 s audio stats), never shown to a person" }
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Calls/WebRTCCallMediaEngine.swift", "text": "%@ %@ %@ch %@", "why": "a calls-log line (the audio codec in the 2 s audio stats), never shown to a person" },
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskMock.swift", "why": "debug-only sample data for the helpdesk screens (a made-up shop, reps and callers); never compiled into Release" },
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskGallery.swift", "why": "debug-only sample caller for the screenshot gallery" },
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift", "text": "Aa", "why": "a type sample on the theme swatch, not a word" },
+    { "surface": "ios", "file": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift", "text": "Wants the Family plan. Phone ends in 56.", "why": "sample note in the preview state of the notes tab" }
   ]
 }

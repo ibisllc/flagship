@@ -892,6 +892,21 @@ struct FlagshipApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if let screen = HelpdeskGallery.requested {
+                HelpdeskGallery(name: screen)
+            } else {
+                mainContent
+            }
+            #else
+            mainContent
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var mainContent: some View {
+        Group {
             ContentView()
                 // Inside the environment below: the overlay windows read the app state.
                 .updateLockHost()

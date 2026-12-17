@@ -19205,5 +19205,365 @@
   "Your setup file couldn’t be signed yet. Try again later.": {
     "en": "Your setup file couldn’t be signed yet. Try again later.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/AddServerGate.swift"
+  },
+  "Calls by rep": {
+    "en": "Calls by rep",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Who was clocked in": {
+    "en": "Who was clocked in",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Your team": {
+    "en": "Your team",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Calls today": {
+    "en": "Calls today",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Answered": {
+    "en": "Answered",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Missed": {
+    "en": "Missed",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "By rep": {
+    "en": "By rep",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Latest calls": {
+    "en": "Latest calls",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Missed on %@'s phone": {
+    "en": "Missed on %@'s phone",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Declined by %@": {
+    "en": "Declined by %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Export as CSV": {
+    "en": "Export as CSV",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Clocked in": {
+    "en": "Clocked in",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Ended by the system": {
+    "en": "Ended by the system",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Who was clocked in, and when. It shows who was on shift and which rings they answered, not who was looking at the phone.": {
+    "en": "Who was clocked in, and when. It shows who was on shift and which rings they answered, not who was looking at the phone.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskAdminView.swift"
+  },
+  "Under your name, the page shows": {
+    "en": "Under your name, the page shows",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "A slideshow": {
+    "en": "A slideshow",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Visitors flip through it. You drive it in a call.": {
+    "en": "Visitors flip through it. You drive it in a call.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "One thread. You accept each comment.": {
+    "en": "One thread. You accept each comment.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Look": {
+    "en": "Look",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Slides": {
+    "en": "Slides",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "New slide": {
+    "en": "New slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Add a slide": {
+    "en": "Add a slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Version %lld is live. You have changes to publish.": {
+    "en": "Version %lld is live. You have changes to publish.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Version %lld is live.": {
+    "en": "Version %lld is live.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Preview": {
+    "en": "Preview",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Publishing…": {
+    "en": "Publishing…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Layout": {
+    "en": "Layout",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Words": {
+    "en": "Words",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Title": {
+    "en": "Title",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Delete this slide": {
+    "en": "Delete this slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Edit slide": {
+    "en": "Edit slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Form fields": {
+    "en": "Form fields",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Required": {
+    "en": "Required",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "New field": {
+    "en": "New field",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Add a field": {
+    "en": "Add a field",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Phone number": {
+    "en": "Phone number",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Choice": {
+    "en": "Choice",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Consent box": {
+    "en": "Consent box",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Close preview": {
+    "en": "Close preview",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Build what callers see while you talk to them. Pick a layout, write a few words, publish.": {
+    "en": "Build what callers see while you talk to them. Pick a layout, write a few words, publish.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "A consent box is never filled in for the caller.": {
+    "en": "A consent box is never filled in for the caller.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "This is how a caller sees your slides. Nothing here is live until you publish.": {
+    "en": "This is how a caller sees your slides. Nothing here is live until you publish.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "You are on shift": {
+    "en": "You are on shift",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "You are off shift": {
+    "en": "You are off shift",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Calls ring this phone, one at a time.": {
+    "en": "Calls ring this phone, one at a time.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Clock in and calls start ringing this phone.": {
+    "en": "Clock in and calls start ringing this phone.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Since": {
+    "en": "Since",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "On shift": {
+    "en": "On shift",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Clock out": {
+    "en": "Clock out",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Clock in": {
+    "en": "Clock in",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "The queue": {
+    "en": "The queue",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "person waiting": {
+    "en": "person waiting",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "people waiting": {
+    "en": "people waiting",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "On a call": {
+    "en": "On a call",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Answered today": {
+    "en": "Answered today",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Open until %@": {
+    "en": "Open until %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "On shift now": {
+    "en": "On shift now",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Off shift": {
+    "en": "Off shift",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Your own Flagship account stops ringing while you are on shift.": {
+    "en": "Your own Flagship account stops ringing while you are on shift.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "longest wait": {
+    "en": "longest wait",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "Desk call · %@": {
+    "en": "Desk call · %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/IncomingCallView.swift"
+  },
+  "About: %@": {
+    "en": "About: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/IncomingCallView.swift"
+  },
+  "Waited %@": {
+    "en": "Waited %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/IncomingCallView.swift"
+  },
+  "Asks for video. You choose when to turn it on.": {
+    "en": "Asks for video. You choose when to turn it on.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/IncomingCallView.swift"
+  },
+  "Script": {
+    "en": "Script",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskMock.swift"
+  },
+  "Notes": {
+    "en": "Notes",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Video": {
+    "en": "Video",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/HelpdeskGallery.swift"
+  },
+  "End call": {
+    "en": "End call",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Show “%@”": {
+    "en": "Show “%@”",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Next step": {
+    "en": "Next step",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Only you see this. The caller never does.": {
+    "en": "Only you see this. The caller never does.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Sold": {
+    "en": "Sold",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Follow up": {
+    "en": "Follow up",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "The caller sees this": {
+    "en": "The caller sees this",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Previous slide": {
+    "en": "Previous slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Next slide": {
+    "en": "Next slide",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Help with the form": {
+    "en": "Help with the form",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Pointing": {
+    "en": "Pointing",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Point at it": {
+    "en": "Point at it",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Suggested: %@": {
+    "en": "Suggested: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Suggest “%@”": {
+    "en": "Suggest “%@”",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "How did it go?": {
+    "en": "How did it go?",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Call back tomorrow": {
+    "en": "Call back tomorrow",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Never prefilled": {
+    "en": "Never prefilled",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "The caller can change any suggestion, and only they send the form.": {
+    "en": "The caller can change any suggestion, and only they send the form.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
+  },
+  "Cover": {
+    "en": "Cover",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Picture and text": {
+    "en": "Picture and text",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/SlideCanvas.swift"
+  },
+  "List": {
+    "en": "List",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Form": {
+    "en": "Form",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskEditorView.swift"
+  },
+  "Closing": {
+    "en": "Closing",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/SlideCanvas.swift"
   }
 }
