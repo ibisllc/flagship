@@ -32,6 +32,8 @@ class DeskPhoneStore(private val prefs: SharedPreferences, private val random: S
     private val signSeed get() = HexUtil.decode(stored("sign", 32))!!
     private val kemSeed get() = HexUtil.decode(stored("kem", 32))!!
     val desk: String get() = stored("desk", 8)
+    /** The desk id if this phone has one, without making one. */
+    val deskIfAny: String? get() = prefs.getString("desk", null)
     val deskPub: String get() = HexUtil.encode(Ed25519Sign.KeyPair.newKeyPairFromSeed(signSeed).publicKey)
     val kemPub: String get() = HexUtil.encode(PqHybrid.hybridSealKeygen(kemSeed).publicKey)
     val joinCode: String get() = DeskOrders.joinCode(deskPub, kemPub)

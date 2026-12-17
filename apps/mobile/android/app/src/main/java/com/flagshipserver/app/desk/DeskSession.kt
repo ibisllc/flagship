@@ -6,6 +6,7 @@ import com.flagshipserver.app.calls.CallMediaFactory
 import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.LiveOrgHttp
 import com.flagshipserver.app.core.OkHttpJsonTransport
+import com.flagshipserver.app.phoneroute.PhoneTlsKey
 import com.flagshipserver.app.push.PushTransport
 import com.flagshipserver.app.push.PushTransportStore
 import kotlinx.coroutines.CoroutineScope
@@ -29,14 +30,27 @@ class DeskSession private constructor(private val context: Context, val store: D
         profile, api, store, profile.account, "voi.ci/${profile.account}",
         { DeskCall(profile, api, CallMediaFactory.make(context)) },
         onShiftChange = ::shiftChanged,
+        onRefusedAsDesk = { scope.launch { forgetIfRemoved() } },
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _erased = MutableStateFlow(false)
+    /** This desk has been erased from the phone: the screens go back to joining. */
+    val erased: StateFlow<Boolean> = _erased
 
     private val _onShift = MutableStateFlow(false)
     val onShift: StateFlow<Boolean> = _onShift
 
     init {
         store.onShiftSince?.let { repo.resume(it); _onShift.value = true }
+    }
+
+    /** Erases this desk if `.com` says the admin removed it; no answer changes nothing. */
+    suspend fun forgetIfRemoved() {
+        val removed = runCatching {
+            DeskOrgClient(LiveOrgHttp(OkHttpJsonTransport(http))).status(profile.orgId, profile.desk, store::sign) == null
+        }.getOrDefault(false)
+        if (removed && !_erased.value) forget(context)
     }
 
     private fun shiftChanged(since: Long?) {
@@ -77,11 +91,29 @@ class DeskSession private constructor(private val context: Context, val store: D
             return DeskSession(context.applicationContext, store, profile).also { current = it }
         }
 
+        /**
+         * Erases this phone's desk: its keys, inbox key, certificate, TLS key and shift. Called when the admin has
+         * removed the phone, and on every sign-out and account wipe. A phone added again is a new desk.
+         */
         @Synchronized
         fun forget(context: Context) {
-            current?.let { it.route.close(); DeskShiftService.stop(context) }
+            val app = context.applicationContext
+            val session = current
             current = null
-            DeskPhoneStore(context.applicationContext).forget()
+            session?.let { s ->
+                s._erased.value = true
+                runCatching { s.repo.stop() }
+                runCatching { s.route.close() }
+                s._onShift.value = false
+            }
+            runCatching { DeskShiftService.stop(app) }
+            runCatching { DeskRinger.clear(app) }
+            runCatching { app.getSharedPreferences(DeskPhoneRoute.CERT_PREFS, Context.MODE_PRIVATE).edit().clear().commit() }
+            runCatching {
+                val store = DeskPhoneStore(app)
+                store.deskIfAny?.let { PhoneTlsKey.delete("desk-$it") }
+                store.forget()
+            }
         }
     }
 }

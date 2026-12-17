@@ -46,6 +46,7 @@ class DeskJoinViewModel(private val store: DeskPhoneStore, private val client: D
     fun startOver() {
         store.forget()
         scanned = null
+        _added.value = false
         _ui.value = DeskJoinUi()
     }
 }

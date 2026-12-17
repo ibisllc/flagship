@@ -22,6 +22,8 @@ class LiveDeskRepository(
     private val newCall: () -> DeskCall,
     /** Told when this phone goes on or off shift, with the start time: the service that keeps it reachable. */
     private val onShiftChange: (Long?) -> Unit = {},
+    /** The queue says this phone is no desk any more; `.com` is asked before anything is erased. */
+    private val onRefusedAsDesk: () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) : DeskRepository {
     private val shifts = mutableListOf<Shift>()
@@ -51,7 +53,12 @@ class LiveDeskRepository(
     override suspend fun myShifts(): List<Shift> = shifts.reversed()
 
     override suspend fun setClockedIn(on: Boolean) {
-        api.shift(on, counter.next())
+        try {
+            api.shift(on, counter.next())
+        } catch (e: DeskRefused) {
+            if (e.code == "not-a-desk") onRefusedAsDesk()
+            throw e
+        }
         if (on) {
             if (!onShift) {
                 val at = now()
@@ -83,6 +90,7 @@ class LiveDeskRepository(
                 closeShift(true)
                 drop()
             }
+            if (e.code == "not-a-desk") onRefusedAsDesk()
             return
         }
         got.inboxKey?.let { inboxSealed = it }
@@ -143,6 +151,9 @@ class LiveDeskRepository(
         live = null
         records.add(CallRecord(id, null, profile.name, answeredAt, ((now() - answeredAt) / 1000).toInt(), null))
     }
+
+    /** Ends a call or ring on this phone, for a desk being erased. */
+    fun stop() = drop()
 
     private fun drop() {
         live?.let { (id, c) -> c.stop(); finish(id) }

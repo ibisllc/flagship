@@ -81,6 +81,7 @@ import com.flagshipserver.app.ui.theme.FS
 fun eraseAccountKeysFromDevice(context: android.content.Context, username: String?, sessions: SessionStoring) {
     runCatching { com.flagshipserver.app.core.KeyBackupStore.forget(context, username) }
     runCatching { Keystore.wipe() }
+    runCatching { com.flagshipserver.app.desk.DeskSession.forget(context) }
     runCatching { Keystore.setPushTokenId(null) }
     runCatching { com.flagshipserver.app.core.AccountReadTokens.shared?.clear() }
     runCatching {

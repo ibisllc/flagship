@@ -165,4 +165,12 @@ class DeskPhonesTest {
         phone.forget()
         assertTrue(phone.deskPub != key)
     }
+
+    @Test fun erasingTheDeskDropsItsCertificate() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val certs = app.getSharedPreferences(DeskPhoneRoute.CERT_PREFS, Context.MODE_PRIVATE)
+        certs.edit().putString("phone-cert.desk-x.chain", "pem").commit()
+        DeskSession.forget(app)
+        assertTrue(certs.all.isEmpty())
+    }
 }

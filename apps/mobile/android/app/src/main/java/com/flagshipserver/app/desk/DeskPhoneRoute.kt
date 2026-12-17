@@ -28,6 +28,10 @@ import okhttp3.Request
  * phone and no server in between. Held while clocked in and the app is running; there is no background service yet.
  */
 class DeskPhoneRoute(private val context: Context, private val http: OkHttpClient, private val profile: DeskProfile) {
+    companion object {
+        const val CERT_PREFS = "flagship.desk-route"
+    }
+
     private var client: PhoneTunnelClient? = null
     private val _state = MutableStateFlow<PhoneTunnelState?>(null)
     val state: StateFlow<PhoneTunnelState?> = _state
@@ -40,7 +44,7 @@ class DeskPhoneRoute(private val context: Context, private val http: OkHttpClien
         val pub = HexUtil.encode(pair.publicKey)
         val apex = Endpoints.dataApex
         val key = PhoneTlsKey.loadOrCreate("desk-${profile.desk}") ?: return@withContext false
-        val store = PhoneCertStore(context.getSharedPreferences("flagship.desk-route", Context.MODE_PRIVATE))
+        val store = PhoneCertStore(context.getSharedPreferences(CERT_PREFS, Context.MODE_PRIVATE))
         val certs = PhoneCertManager(store, ComPhoneCertIssuer(http, Endpoints.controlBaseUrl))
         certs.ensure(profile.account, apex, key, signer, pub, desk = profile.desk)
         val chain = certs.current("desk-${profile.desk}") ?: return@withContext false

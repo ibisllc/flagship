@@ -57,7 +57,7 @@ class DeskActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     val added by join.added.collectAsState()
                     val session = if (added) remember { DeskSession.get(this@DeskActivity) } else null
-                    if (session == null) Join(join) else Desk(session)
+                    if (session == null) Join(join) else Desk(session, onErased = join::startOver)
                 }
             }
         }
@@ -88,7 +88,11 @@ class DeskActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Desk(session: DeskSession) {
+    private fun Desk(session: DeskSession, onErased: () -> Unit) {
+        val erased by session.erased.collectAsState()
+        LaunchedEffect(erased) { if (erased) onErased() }
+        // Removed while off shift: nothing else would tell this phone.
+        LaunchedEffect(session) { session.forgetIfRemoved() }
         val repo = session.repo
         val scope = rememberCoroutineScope()
         val home = remember { DeskHomeViewModel(repo) }
