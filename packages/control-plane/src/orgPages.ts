@@ -17,6 +17,7 @@ import {
 } from "@flagship/protocol";
 import type { OrgStorage } from "@flagship/storage";
 import { loadOrg, type OrgDeps } from "./orgs.js";
+import { enterpriseRequired, orgEnterpriseActive } from "./orgEnterprise.js";
 import { conflict, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 interface StoredIndex {
@@ -50,6 +51,7 @@ export async function handleOrgPagePut(deps: OrgDeps, orgId: string, body: unkno
   try {
     const v = await loadOrg(deps, orgId, now);
     if (!v) return notFound("org not found");
+    if (!(await orgEnterpriseActive(deps.orgs, orgId, now))) return enterpriseRequired;
     verifyOrgPage(v.state, v.book, page, approvals, now);
     if (page.account !== v.org.name) return malformed("page.account is not this org");
     if (page.oarVersion !== v.state.current.version) return stale;
@@ -75,6 +77,7 @@ export async function handleOrgPageContentPut(deps: OrgDeps, orgId: string, body
     if (bytes.length > ORG_PAGE_CONTENT_MAX_BYTES) return malformed("page is too large");
     const v = await loadOrg(deps, orgId, now);
     if (!v) return notFound("org not found");
+    if (!(await orgEnterpriseActive(deps.orgs, orgId, now))) return enterpriseRequired;
     if (record.contentSha256 !== orgPageContentSha256(bytes)) return malformed("record.contentSha256 does not match body");
     verifyOrgPageContent(v.state, v.book, record, approvals, now);
     if (record.oarVersion !== v.state.current.version) return stale;
@@ -100,7 +103,7 @@ export async function handleOrgPageGet(deps: OrgDeps, orgId: string): Promise<Ha
  * What the public page is served from. The index counts as verified when published (as desk records do); the content
  * is checked again on every read and left out once its signer is gone, until an admin signs it again.
  */
-export async function liveOrgPage(deps: OrgDeps, account: string): Promise<{ page: OrgPageIndex; content: OrgPageBody | null } | null> {
+export async function liveOrgPage(deps: OrgDeps, account: string): Promise<{ page: OrgPageIndex; content: OrgPageBody | null; enterprise: boolean } | null> {
   const org = await deps.orgs.getOrgByName(account);
   if (!org) return null;
   const index = await held<StoredIndex>(deps.orgs, org.orgId, "page");
@@ -119,5 +122,5 @@ export async function liveOrgPage(deps: OrgDeps, account: string): Promise<{ pag
       if (!(e instanceof OrgAuthorityError)) throw e;
     }
   }
-  return { page: index.page, content };
+  return { page: index.page, content, enterprise: await orgEnterpriseActive(deps.orgs, org.orgId, nowOf(deps)) };
 }

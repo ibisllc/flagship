@@ -59,10 +59,6 @@ export function orgPlanErrorText(e) {
       return tr("That top-up code was already used in another browser. Finish it there, or with its key file.");
     case "payment-refunded":
       return tr("That top-up code was cancelled.");
-    case "texts-off":
-      return tr("Text messages aren't on sale right now.");
-    case "not-enough-vouchers":
-      return tr("The org's wallet doesn't hold that many vouchers.");
     case "rail-off":
       return tr("Card payments aren't available right now.");
     case "bank-off":
@@ -148,7 +144,6 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
   const price = op.priceOf(cfg, seats);
   const bal = wallet ? op.orgBalance(cfg, { ...wallet.wallet, settings: { ...wallet.wallet.settings, seats } }) : null;
   const batches = op.pendingBatches();
-  const texts = wallet ? await op.loadOrgTexts(seat.orgId).catch(() => null) : null;
   host.innerHTML = `
     <p class="fs-detail-label">${escapeHtml(tr("Plan"))}</p>
     <p class="fs-row-title" data-org-plan-status>${escapeHtml(orgPlanStatusText(plan))}</p>
@@ -157,6 +152,15 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
     <p class="note">${escapeHtml(tr("{0} of {1} seats in use", plan.liveSeats, plan.seatLimit))}</p>
     ${orgRightsHtml(orgRights)}
     <p class="note">${escapeHtml(tr("{0} a seat a month, at least {1} seats", money(price.perSeat), cfg.business.minSeats))}</p>
+    <p class="note" data-org-enterprise>${escapeHtml(
+      plan.enterpriseUntil > Date.now() ? tr("Enterprise, with voi.ci calls, until {0}", day(plan.enterpriseUntil)) : tr("voi.ci calls need the Enterprise plan."),
+    )}</p>
+    ${
+      isOrgAdmin
+        ? `<label>${escapeHtml(tr("Enterprise code, paid in cash"))} <input type="text" data-org-enterprise-code autocomplete="off" spellcheck="false" maxlength="40"></label>
+    <button class="secondary" data-org-enterprise-use>${escapeHtml(tr("Turn on Enterprise"))}</button>`
+        : ""
+    }
     ${
       wallet
         ? `<div class="stack-sm">
@@ -167,17 +171,6 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
       <button class="secondary" data-org-import>${escapeHtml(tr("Import voucher files"))}</button>
       <label>${escapeHtml(tr("Top-up code, paid in cash"))} <input type="text" data-org-code autocomplete="off" spellcheck="false" maxlength="40"></label>
       <button class="secondary" data-org-code-use>${escapeHtml(tr("Use the code"))}</button>
-      ${
-        texts
-          ? `<p class="note" data-org-texts>${escapeHtml(trn(texts.left, "{0} text message left for the helpdesk", "{0} text messages left for the helpdesk"))}</p>
-      ${
-        texts.perVoucher > 0
-          ? `<label>${escapeHtml(tr("Vouchers to spend on text messages ({0} each)", texts.perVoucher))} <input type="number" data-org-text-units min="1" max="${cfg.maxPerRequest}" value="1"></label>
-      <button class="secondary" data-org-texts-buy>${escapeHtml(tr("Buy text messages"))}</button>`
-          : ""
-      }`
-          : ""
-      }
       <label>${escapeHtml(tr("Invoiced batch for the company"))} <input type="number" data-org-batch-units min="${cfg.business.batchMinUnits}" max="${cfg.business.batchMaxUnits}" value="${Math.max(cfg.business.batchMinUnits, price.units * 12)}"></label>
       <p class="note">${escapeHtml(tr("The invoice names your company and the number of vouchers, never this org or anyone in it."))}</p>
       <button data-org-batch-buy ${pc.rails?.stripe ? "" : "disabled"}>${escapeHtml(tr("Buy a batch"))}</button>
@@ -190,6 +183,15 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
           ? `<p class="note">${escapeHtml(tr("Unlock to see the org's wallet."))}</p>`
           : `<p class="note">${escapeHtml(tr("The org's admins hold its wallet."))}</p>`
     }`;
+  host.querySelector("[data-org-enterprise-use]")?.addEventListener("click", async () => {
+    try {
+      const r = await op.redeemEnterpriseCode(seat.orgId, host.querySelector("[data-org-enterprise-code]")?.value);
+      toast(tr("Enterprise, with voi.ci calls, until {0}", day(r.enterpriseUntil)), "ok");
+    } catch (e) {
+      toast(orgPlanErrorText(e), "err");
+    }
+    await refresh();
+  });
   if (!wallet || !keys) return;
   // The org trickle runs while an org admin has the org open here (the phones also run it in the background).
   void op.orgSpendTick(seat, snap, { umk, plan, cfg, keys, current: wallet }).catch(() => {});
@@ -261,10 +263,6 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
       return got.vouchers.length;
     }, (n) => (n ? trn(n, "Added {0} voucher.", "Added {0} vouchers.") : null)),
   );
-  host.querySelector("[data-org-texts-buy]")?.addEventListener("click", () => {
-    const units = Number(host.querySelector("[data-org-text-units]")?.value);
-    void run(() => op.buyTexts(seat, snap, cfg, keys, units, opts()), (r) => trn(r.texts, "Added {0} text message.", "Added {0} text messages."));
-  });
   for (const btn of host.querySelectorAll("[data-org-batch-wallet]")) {
     btn.addEventListener("click", () =>
       run(async () => {

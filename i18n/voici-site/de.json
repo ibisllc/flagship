@@ -291,5 +291,6 @@
   "You are connected. Talk now.": "Du bist verbunden. Sprich jetzt.",
   "Allow the microphone so you can talk, then call again.": "Erlaube das Mikrofon, damit du sprechen kannst, und ruf dann noch einmal an.",
   "Country code": "Ländervorwahl",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Gerade können wir keine SMS an ausländische Nummern senden. Warte hier oder versuch es morgen noch einmal."
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Gerade können wir keine SMS an ausländische Nummern senden. Warte hier oder versuch es morgen noch einmal.",
+  "Calls aren't available for this company right now.": "Anrufe bei diesem Unternehmen sind derzeit nicht möglich."
 }

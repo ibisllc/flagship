@@ -28,7 +28,6 @@ import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryOrgStorage, 
 import { ed } from "../../protocol/src/edSync.js";
 import { handleVoucherExchange, handleVoucherRedeem, voucherSigningKeysFromEnv, type VoucherRedeemDeps } from "../src/blindVouchers.js";
 import { meterRecord } from "../src/meter.js";
-import { orgTextsLeft } from "../src/helpdeskTexts.js";
 import { isOhttpTargetAllowed } from "../src/ohttpGateway.js";
 import { handleOrgPlanAttestation, handleOrgPlanGet, handleOrgWalletGet, handleOrgWalletPut, orgEgressBytesFor, orgPlanGate } from "../src/orgPlan.js";
 import { handleOrgAuthorityAppend, handleOrgCreate, handleOrgInviteCreate, type OrgDeps } from "../src/orgs.js";
@@ -241,20 +240,5 @@ describe("voucher exchange", () => {
 
   it("goes through the OHTTP relay like a spend", () => {
     expect(isOhttpTargetAllowed("POST", "flagshipserver.com", "/api/vouchers/exchange", "flagshipserver.com", "boot.flagshipserver.com")).toBe(true);
-  });
-});
-
-describe("org helpdesk texts", () => {
-  it("vouchers buy texts once, only while a price is set, and never move the paid end", async () => {
-    const w = await world();
-    const v = mint(2);
-    expect(code(await spend(w, v, undefined, "texts"))).toBe("texts-off");
-    w.rd.textsPerVoucher = 20;
-    const before = (await w.od.store.getOrg(ORG))!.paidUntil;
-    expect((await spend(w, v, undefined, "texts")).body).toMatchObject({ for: "texts", credited: 2, texts: 40 });
-    expect(await orgTextsLeft(w.rd.meter, ORG)).toBe(40);
-    expect(code(await spend(w, v, undefined, "texts"))).toBe("voucher-spent");
-    expect(await orgTextsLeft(w.rd.meter, ORG)).toBe(40);
-    expect((await w.od.store.getOrg(ORG))!.paidUntil).toBe(before);
   });
 });

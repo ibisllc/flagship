@@ -46,10 +46,9 @@ import type {
 } from "@flagship/storage";
 import { authorizeActiveDevice, type AccountDirectoryDeps, type DirectoryAuthorization } from "./accountDirectory.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
-import { egressTopUpBytes, meterPeriodKey, METER_RESOURCES } from "./meter.js";
+import { egressTopUpBytes, meterPeriodKey, meterRecord, METER_RESOURCES } from "./meter.js";
 import { activeRightsPolicy, spendMaxAheadDays } from "./rightsPolicy.js";
 import { checkOrgSpend, orgTermsOf } from "./orgPlan.js";
-import { orgTextsKey } from "./helpdeskTexts.js";
 import type { OrgDeps } from "./orgs.js";
 import { handleVaultVoucherRedeem, type VaultRedeemDeps } from "./vault.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
@@ -85,7 +84,6 @@ export type VoucherRefusal =
   | "version-conflict"
   | "not-found"
   | "org-not-found"
-  | "texts-off"
   | "org-seats"
   | "org-seats-below-live"
   | "wrong-amount"
@@ -207,8 +205,6 @@ export interface VoucherRedeemDeps {
   meter: MeterStorage;
   /** Orgs: a spend may name an org (`org`) instead of an account; Business seats or an overage block for its egress. */
   orgs?: OrgDeps;
-  /** Helpdesk texts one voucher buys (helpdeskTexts.ts); 0 or absent: none are sold. */
-  textsPerVoucher?: number;
   /** Flagship Vault: a spend may name a vault (`vault`) instead; absent while the vault is off. */
   vault?: VaultRedeemDeps;
   /** The durable spend (D1 migration 0177): nullifiers, credit and reply in one transaction. Absent (tests): a
@@ -543,8 +539,7 @@ class StandInSpendTxn implements VoucherSpendTxnStorage {
       }
       this.rowOps.set(`${c.row.table}:${c.row.id}`, c.op);
     }
-    // As the D1 batch: the counter as named, whatever the resource.
-    if (c.meter) await this.d.meter.add(c.meter.account, c.meter.resource, c.meter.period, c.meter.amount, c.at);
+    if (c.meter) await meterRecord({ meter: this.d.meter, tiers: this.d.tiers, now: () => c.at }, c.meter.account, c.meter.resource as "egress-topup", c.meter.amount);
     this.ops.set(c.op, { op: c.op, username: c.username, forWhat: c.forWhat, result: c.result, rightsRevision: c.rightsRevision, createdAt: c.at });
     return { ok: true, alarms: res.alarms };
   }
@@ -647,15 +642,13 @@ async function handleOrgVoucherRedeem(deps: VoucherRedeemDeps, body: Record<stri
   if (!deps.orgs) return refuse(404, "org-not-found");
   if (body.v !== 1 || typeof body.org !== "string" || !Array.isArray(body.vouchers) || "username" in body) return refuse(400, "malformed");
   const what = body.for;
-  if (what !== "business" && what !== "overage" && what !== "texts") return refuse(400, "malformed");
-  if (what === "texts" && !deps.textsPerVoucher) return refuse(404, "texts-off");
+  if (what !== "business" && what !== "overage") return refuse(400, "malformed");
   const vouchers = verifiedVouchers(deps, body.vouchers, now);
   if (!Array.isArray(vouchers)) return vouchers;
   const orgDeps: OrgDeps = { ...deps.orgs, payments: cfg, now: () => now };
   const prior = await priorRowSpend(deps.spends ?? standInTxn(deps), body.op, `org:${body.org}`, `org-${what}`);
   if (prior) return prior;
-  // Texts are prepaid like an overage block: no seat count, and they never move the paid end.
-  const check = await checkOrgSpend(orgDeps, body.org, what === "texts" ? "overage" : what, body.seats, now);
+  const check = await checkOrgSpend(orgDeps, body.org, what, body.seats, now);
   if (!check.ok) return refuse(check.status, check.code as VoucherRefusal, check.extra ?? {});
   if (what === "overage" && vouchers.length !== cfg.overage.blockUnits) return refuse(400, "overage-block-size", { units: cfg.overage.blockUnits });
 
@@ -675,15 +668,6 @@ async function handleOrgVoucherRedeem(deps: VoucherRedeemDeps, body: Record<stri
       return {
         reply: { ok: true, for: what, credited: fresh.length, spent, topUpBytes },
         meter: { account, resource: "egress-topup", period: meterPeriodKey(METER_RESOURCES["egress-topup"].period, now), amount },
-      };
-    }
-    if (what === "texts") {
-      const texts = fresh.length * deps.textsPerVoucher!;
-      const k = orgTextsKey(orgId);
-      return {
-        reply: { ok: true, for: what, credited: fresh.length, spent, texts },
-        meter: { account: k.account, resource: k.bought, period: k.period, amount: texts },
-        after: () => deps.orgs!.orgs.appendLog(orgId, "plan-spend", "0".repeat(64), now).then(() => {}),
       };
     }
     const org = await deps.orgs!.orgs.getOrg(orgId);

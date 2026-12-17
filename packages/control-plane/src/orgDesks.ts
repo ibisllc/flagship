@@ -15,6 +15,7 @@ import {
 } from "@flagship/protocol";
 import type { OrgStorage } from "@flagship/storage";
 import { loadOrg, type OrgDeps } from "./orgs.js";
+import { enterpriseRequired, orgEnterpriseActive } from "./orgEnterprise.js";
 import { conflict, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 /** Removed devices count too: their labels stay taken. */
@@ -40,6 +41,7 @@ export async function handleOrgDeskPut(deps: OrgDeps, orgId: string, body: unkno
   try {
     const v = await loadOrg(deps, orgId, now);
     if (!v) return notFound("org not found");
+    if (!(await orgEnterpriseActive(deps.orgs, orgId, now))) return enterpriseRequired;
     verifyDeskDevice(v.state, v.book, record, approvals, now);
     if (record.account !== v.org.name) return malformed("record.account is not this org");
     if (record.oarVersion !== v.state.current.version) return { status: 403, body: { error: "stale authority version", code: "org-stale-oar" } };
@@ -94,7 +96,8 @@ export async function handleOrgDeskList(deps: OrgDeps, orgId: string): Promise<H
 }
 
 /**
- * The record of an org's desk phone that is enrolled, not removed and not ended, by its label or its key. This is what
+ * The record of an org's desk phone that is enrolled, not removed, not ended and covered by the Enterprise plan, by
+ * its label or its key. This is what
  * `.com` answers the relay, the certificate service and the call queue from.
  */
 export async function liveDeskDevice(
@@ -104,7 +107,7 @@ export async function liveDeskDevice(
   now: number,
 ): Promise<DeskDeviceRecord | null> {
   const org = await orgs.getOrgByName(account);
-  if (!org) return null;
+  if (!org || !(await orgEnterpriseActive(orgs, org.orgId, now))) return null;
   const found = "desk" in by
     ? await orgs.getObject(org.orgId, "desk", by.desk)
     : (await orgs.listObjects(org.orgId, "desk")).find((o) => stored(o.bodyJson).record.deskPub === by.deskPub);
@@ -123,6 +126,7 @@ export async function handleOrgDeskInboxKey(deps: OrgDeps, orgId: string, desk: 
   try {
     const v = await loadOrg(deps, orgId, now);
     if (!v) return notFound("org not found");
+    if (!(await orgEnterpriseActive(deps.orgs, orgId, now))) return enterpriseRequired;
     if (delivery.desk !== desk) return malformed("delivery.desk");
     verifyDeskInboxKey(v.state, v.book, delivery, approvals, now);
     if (!(await deps.orgs.getObject(orgId, "desk", desk)) || (await deps.orgs.getObject(orgId, "desk-revoke", desk))) return notFound("no such desk");

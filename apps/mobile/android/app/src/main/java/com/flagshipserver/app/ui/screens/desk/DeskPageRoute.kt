@@ -50,7 +50,7 @@ fun DeskPageRoute(rt: OrgRuntime, seat: OrgSeatRecord, onBack: () -> Unit) {
         else -> DeskPageEditorScreen(
             ui, address,
             EditorActions(
-                onBack = onBack, onName = vm::businessName, onAbout = vm::about, onHours = vm::hours, onLimits = vm::limits,
+                onBack = onBack, onName = vm::businessName, onAbout = vm::about, onHours = vm::hours,
                 onRetry = vm::load,
                 onCopyLink = { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(address, "https://$address")) },
                 onShareLink = {

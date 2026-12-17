@@ -4593,14 +4593,10 @@
   "That isn't a top-up code.": "Esse não é um código de recarga.",
   "That top-up code was already used in another browser. Finish it there, or with its key file.": "Esse código de recarga já foi usado em outro navegador. Conclua lá ou com o arquivo de chave.",
   "That top-up code was cancelled.": "Esse código de recarga foi cancelado.",
-  "Text messages aren't on sale right now.": "Mensagens de texto não estão à venda no momento.",
-  "The org's wallet doesn't hold that many vouchers.": "A carteira da organização não tem tantos vales.",
   "Top-up code, paid in cash": "Código de recarga, pago em dinheiro",
   "Use the code": "Usar o código",
-  "Vouchers to spend on text messages ({0} each)": "Vales para gastar em mensagens de texto ({0} cada)",
-  "Buy text messages": "Comprar mensagens de texto",
-  "{0} text message left for the helpdesk": "{0} mensagem de texto restante para o atendimento",
-  "Added {0} text message.": "{0} mensagem de texto adicionada.",
-  "{0} text messages left for the helpdesk": "{0} mensagens de texto restantes para o atendimento",
-  "Added {0} text messages.": "{0} mensagens de texto adicionadas."
+  "Enterprise, with voi.ci calls, until {0}": "Enterprise, com chamadas voi.ci, até {0}",
+  "voi.ci calls need the Enterprise plan.": "As chamadas voi.ci exigem o plano Enterprise.",
+  "Enterprise code, paid in cash": "Código Enterprise, pago em dinheiro",
+  "Turn on Enterprise": "Ativar Enterprise"
 }

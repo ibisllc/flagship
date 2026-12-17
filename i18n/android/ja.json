@@ -5019,13 +5019,9 @@
   "desk_need_point": "リストのスライドには項目が1つ以上必要です。",
   "desk_need_question": "フォームのすべての質問に項目名を入力してください。",
   "desk_need_hours": "開始時刻と終了時刻は異なる必要があります。",
-  "desk_need_limits": "待機は1〜100人、1〜240分。SMSは1日10,000通まで。",
   "desk_calls_heading": "通話",
   "desk_any_time": "いつでも通話を受け付ける",
   "desk_opens": "開始",
   "desk_closes": "終了",
-  "desk_time_zone": "時刻は %1$s のものです。",
-  "desk_max_queue": "待機できる最大人数",
-  "desk_max_wait": "最長待ち時間（分）",
-  "desk_sms_daily": "1日のSMS数"
+  "desk_time_zone": "時刻は %1$s のものです。"
 }

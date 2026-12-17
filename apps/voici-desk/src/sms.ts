@@ -15,17 +15,22 @@ export interface SmsProvider {
   send(message: { to: string; text: string }): Promise<{ accepted: boolean }>;
 }
 
-const TEXTS: Record<string, { turn: string }> = {
-  en: { turn: en.turn.en },
-  es: es as { turn: string },
-  fr: fr as { turn: string },
-  de: de as { turn: string },
-  "pt-BR": ptBR as { turn: string },
-  ja: ja as { turn: string },
-  "zh-Hans": zhHans as { turn: string },
+type Text = { turn: string; closed: string };
+
+const TEXTS: Record<string, Text> = {
+  en: { turn: en.turn.en, closed: en.closed.en },
+  es: es as Text,
+  fr: fr as Text,
+  de: de as Text,
+  "pt-BR": ptBR as Text,
+  ja: ja as Text,
+  "zh-Hans": zhHans as Text,
 };
 
 export const smsLanguage = (asked: unknown): string => (typeof asked === "string" && Object.hasOwn(TEXTS, asked) ? asked : "en");
 
 export const turnText = (language: string, company: string, link: string): string =>
   TEXTS[smsLanguage(language)]!.turn.replace("{0}", () => company).replace("{1}", () => link);
+
+export const closedText = (language: string, company: string, link: string): string =>
+  TEXTS[smsLanguage(language)]!.closed.replace("{0}", () => company).replace("{1}", () => link);

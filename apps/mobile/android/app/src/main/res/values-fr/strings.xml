@@ -5022,13 +5022,9 @@
     <string name="desk_need_point">Une diapositive de liste a besoin d’au moins un point.</string>
     <string name="desk_need_question">Donnez un libellé à chaque question du formulaire.</string>
     <string name="desk_need_hours">Les heures d’ouverture et de fermeture doivent différer.</string>
-    <string name="desk_need_limits">Attente : 1 à 100 personnes et 1 à 240 minutes. SMS : 10 000 par jour au plus.</string>
     <string name="desk_calls_heading">Appels</string>
     <string name="desk_any_time">Recevoir les appels à toute heure</string>
     <string name="desk_opens">Ouvre</string>
     <string name="desk_closes">Ferme</string>
     <string name="desk_time_zone">Heures du fuseau %1$s.</string>
-    <string name="desk_max_queue">Personnes en attente au maximum</string>
-    <string name="desk_max_wait">Attente maximale (minutes)</string>
-    <string name="desk_sms_daily">SMS par jour</string>
 </resources>

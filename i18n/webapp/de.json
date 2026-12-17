@@ -4593,14 +4593,10 @@
   "That isn't a top-up code.": "Das ist kein Aufladecode.",
   "That top-up code was already used in another browser. Finish it there, or with its key file.": "Dieser Aufladecode wurde bereits in einem anderen Browser verwendet. Schließe es dort ab oder mit der Schlüsseldatei.",
   "That top-up code was cancelled.": "Dieser Aufladecode wurde storniert.",
-  "Text messages aren't on sale right now.": "SMS werden zurzeit nicht verkauft.",
-  "The org's wallet doesn't hold that many vouchers.": "Die Wallet der Organisation enthält nicht so viele Gutscheine.",
   "Top-up code, paid in cash": "Aufladecode, bar bezahlt",
   "Use the code": "Code verwenden",
-  "Vouchers to spend on text messages ({0} each)": "Gutscheine für SMS ({0} je Gutschein)",
-  "Buy text messages": "SMS kaufen",
-  "{0} text message left for the helpdesk": "{0} SMS für den Helpdesk übrig",
-  "Added {0} text message.": "{0} SMS hinzugefügt.",
-  "{0} text messages left for the helpdesk": "{0} SMS für den Helpdesk übrig",
-  "Added {0} text messages.": "{0} SMS hinzugefügt."
+  "Enterprise, with voi.ci calls, until {0}": "Enterprise, mit voi.ci-Anrufen, bis {0}",
+  "voi.ci calls need the Enterprise plan.": "voi.ci-Anrufe erfordern den Enterprise-Tarif.",
+  "Enterprise code, paid in cash": "Enterprise-Code, bar bezahlt",
+  "Turn on Enterprise": "Enterprise aktivieren"
 }

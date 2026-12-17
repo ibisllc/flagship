@@ -1,6 +1,4 @@
 import { openDeskNote, solveVoiciCallPow } from "@flagship/protocol";
-import { orgTextsLeft } from "@flagship/control-plane";
-import { D1MeterStorage } from "@flagship/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DeskLimit, DeskQueue } from "../src/index.js";
 import { BODY, COMPANY, INBOX, ORG, makeWorld, type WorldOptions } from "./harness.js";
@@ -8,13 +6,11 @@ import { BODY, COMPANY, INBOX, ORG, makeWorld, type WorldOptions } from "./harne
 const NUMBER = "+237612345678";
 const NOTE = "A".repeat(1600);
 
-async function setup(opts: { maxWaitMin?: number; maxQueue?: number; smsDailyMax?: number } & Partial<WorldOptions> = {}) {
+async function setup(opts: Partial<WorldOptions> = {}) {
   let now = Date.parse("2026-12-01T09:00:00Z");
   const clock = () => now;
   vi.spyOn(Date, "now").mockImplementation(clock);
-  const { maxWaitMin, maxQueue, smsDailyMax, ...rest } = opts;
-  const settings = Object.fromEntries(Object.entries({ maxWaitMin, maxQueue, smsDailyMax, ...rest.settings }).filter(([, v]) => v !== undefined));
-  const w = await makeWorld({ clock, ...rest, settings });
+  const w = await makeWorld({ clock, ...opts });
   const [p1, p2] = w.phones;
   const work = async () => {
     const { challenge } = (await w.post("page", {}, "10.9.9.9")).body as { challenge: string };
@@ -112,8 +108,8 @@ describe("holding", () => {
     expect(t.queueDump()).not.toContain(a.callId);
   });
 
-  it("refuses past the queue's length, and a company with no desk", async () => {
-    const t = await setup({ maxQueue: 1 });
+  it("refuses past the line limit we set, and a company with no desk", async () => {
+    const t = await setup({ vars: { DESK_MAX_LINE: "1" } });
     await t.join();
     expect((await t.enter()).body).toEqual({ error: "queue-full" });
     expect((await t.post("join", {}, "10.0.0.1", "nobody")).status).toBe(404);
@@ -144,13 +140,13 @@ describe("desk phones", () => {
   });
 });
 
-describe("the text", () => {
-  const texted = async (t: Awaited<ReturnType<typeof setup>>) => {
-    const a = await t.join();
-    const r = await t.post("alert", { ticket: a.ticket, number: NUMBER, note: NOTE, language: "fr" });
-    return { a, r };
-  };
+const texted = async (t: Awaited<ReturnType<typeof setup>>) => {
+  const a = await t.join();
+  const r = await t.post("alert", { ticket: a.ticket, number: NUMBER, note: NOTE, language: "fr" });
+  return { a, r };
+};
 
+describe("the text", () => {
   it("waits for someone to be on shift, then sends once and forgets the number", async () => {
     const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn")];
     const t = await setup();
@@ -236,12 +232,13 @@ describe("the text", () => {
     await t.shift(t.p1, "in");
     await texted(t);
     await t.shift(t.p1, "out");
+    t.queues.at(COMPANY).storage.alarmAt = null;
     await t.pass(31_000);
-    expect(t.alarmAt()).toBeGreaterThan(t.at() + 60_000);
+    expect(t.alarmAt()).toBeNull();
   });
 
   it("drops the number when the caller cancels or the place lapses", async () => {
-    const t = await setup({ maxWaitMin: 10 });
+    const t = await setup({ settings: { hours: { days: "1111100", from: "0800", to: "0910", zone: "UTC" } } });
     const { a } = await texted(t);
     await t.post("leave", { ticket: a.ticket });
     expect(t.queueDump()).not.toContain("sealedNumber");
@@ -259,7 +256,7 @@ describe("the text", () => {
   });
 
   it("texts any country, with a smaller daily allowance for numbers abroad", async () => {
-    const t = await setup({ settings: { smsAbroadDailyMax: 1 } });
+    const t = await setup({ vars: { DESK_SMS_ABROAD_DAILY_MAX: "1" } });
     const ask = async (number: string) => {
       const a = await t.join();
       return (await t.post("alert", { ticket: a.ticket, number })).status;
@@ -281,34 +278,14 @@ describe("the text", () => {
     expect(entry[1].storage.data.size).toBe(0);
   });
 
-  it("stops at the company's daily cap", async () => {
-    const t = await setup({ smsDailyMax: 1 });
+  it("keeps the place of a caller the day's texts ran out for", async () => {
+    const t = await setup({ vars: { DESK_SMS_DAILY_MAX: "1" } });
     await t.shift(t.p1, "in");
     await texted(t);
     await texted(t);
     expect(t.sent).toHaveLength(1);
-  });
-
-  it("charges one prepaid text each, and none for a text the provider refuses", async () => {
-    const t = await setup({ texts: 1 });
-    const left = () => orgTextsLeft(new D1MeterStorage(t.comDb), ORG);
-    await t.shift(t.p1, "in");
-    t.sms.accept = false;
-    await texted(t);
-    await t.pass(60_000);
-    expect(await left()).toBe(1);
-    t.sms.accept = true;
-    await texted(t);
-    await t.pass(60_000);
-    expect(t.sent).toHaveLength(1);
-    expect(await left()).toBe(0);
-  });
-
-  it("is not offered once the company has no text left", async () => {
-    const t = await setup({ texts: 0 });
-    const { a, r } = await texted(t);
-    expect(r.body).toEqual({ error: "alerts-off" });
-    expect((await t.status(a.ticket)).body.alerts).toBe(false);
+    await t.pass(3 * 60 * 60_000);
+    expect(t.queueDump()).toContain("sealedNumber");
   });
 
   it("is not offered without a provider", async () => {
@@ -320,7 +297,7 @@ describe("the text", () => {
 });
 
 it("limits joins from one address", async () => {
-  const t = await setup({ maxQueue: 100 });
+  const t = await setup();
   for (let i = 0; i < 60; i++) await t.post("join");
   expect((await t.post("join")).body).toEqual({ error: "slow-down" });
   expect((await t.enter("10.0.0.2")).status).toBe(200);
@@ -393,5 +370,56 @@ describe("the published page", () => {
     await t.act(t.p1, "end", busy.callId);
     const got = (await t.act(t.p1)).body.call.note as string;
     expect(openDeskNote(INBOX.secretKey, COMPANY, a.callId, Buffer.from(got, "base64url"))).toBe("my claim");
+  });
+});
+
+describe("waiting and closing", () => {
+  // 2026-12-01 09:00 UTC is a Tuesday: open until 17:00.
+  const hours = { days: "1111100", from: "0800", to: "1700", zone: "UTC" };
+
+  it("never removes a caller for waiting long", async () => {
+    const t = await setup();
+    const a = await t.join();
+    const { a: b } = await texted(t);
+    for (let i = 0; i < 68; i++) {
+      await t.pass(80_000);
+      expect((await t.status(a.ticket)).body.state).toBe("holding");
+    }
+    expect(t.queueDump()).toContain(b.callId);
+  });
+
+  it("tells everyone still waiting when the company closes, by text those who asked", async () => {
+    const t = await setup({ settings: { hours } });
+    const a = await t.join();
+    await texted(t);
+    expect(t.alarmAt()).toBeLessThanOrEqual(t.at() + 90_000);
+    await t.pass(8 * 60 * 60_000);
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]).toMatchObject({ to: NUMBER, text: expect.stringContaining("a fermé") });
+    expect(t.queueDump()).not.toContain("sealedNumber");
+    expect((await t.status(a.ticket)).body).toEqual({ error: "closed" });
+    expect((await t.enter()).body).toEqual({ error: "closed" });
+  });
+});
+
+describe("the Enterprise plan", () => {
+  it("is needed to publish and to take calls", async () => {
+    const t = await setup({ enterprise: false, unpublished: true });
+    expect((await t.publish(1)).body).toMatchObject({ code: "org-enterprise-required" });
+    expect((await t.publishContent(BODY, 1)).body).toMatchObject({ code: "org-enterprise-required" });
+    expect((await t.shift(t.p1, "in")).status).toBe(404);
+  });
+
+  it("ending it makes the page unavailable, clocks no one in and ends the line", async () => {
+    const t = await setup();
+    await t.shift(t.p1, "in");
+    await t.shift(t.p2, "in");
+    const a = await t.join();
+    await t.orgs.setEnterpriseUntil(ORG, t.at(), t.at());
+    await t.pass(31_000);
+    expect((await t.post("page")).body).toMatchObject({ available: false, open: false });
+    expect((await t.status(a.ticket)).body).toEqual({ error: "calls-unavailable" });
+    expect((await t.enter()).body).toEqual({ error: "calls-unavailable" });
+    expect((await t.shift(t.p1, "in")).body).toEqual({ error: "not-a-desk" });
   });
 });

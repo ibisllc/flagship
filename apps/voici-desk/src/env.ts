@@ -14,6 +14,10 @@ export interface Env {
   QUEUE: Namespace;
   LIMITS: Namespace;
   SERVICES_APEX: string;
+  /** Operator limits per company, against abuse of our text bill; no company sets them. */
+  DESK_MAX_LINE?: string;
+  DESK_SMS_DAILY_MAX?: string;
+  DESK_SMS_ABROAD_DAILY_MAX?: string;
   SMS_HASH_KEY?: string;
   SMS_NUMBER_KEY?: string;
   /** Unset until a provider is chosen; tests put a fake here. */
@@ -28,16 +32,12 @@ export interface Page {
   hours: VoiciCallHours | null;
   /** Whether a caller may join the line now (the page's hours). */
   open: boolean;
-  maxQueue: number;
-  maxWaitMin: number;
-  smsDailyMax: number;
   smsCountry?: string;
-  smsAbroadDailyMax?: number;
   powBits: number;
   /** The signed slides and text, or null when nothing verifiable is published. */
   content: OrgPageBody | null;
-  /** The company has a prepaid text left. */
-  texts: boolean;
+  /** False once the company's Enterprise plan has ended: no calls. */
+  available: boolean;
 }
 
 /** The company's published page, from `.com`. */
@@ -45,9 +45,16 @@ export async function loadPage(env: Env, account: string, now: number): Promise<
   const r = await env.COM.fetch(new Request("https://com/desk/page", { method: "POST", body: JSON.stringify({ account }) }));
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`page authority answered ${r.status}`);
-  const live = (await r.json()) as { orgId: string; settings: OrgPageSettings; content: OrgPageBody | null; texts?: boolean };
-  return { ...live.settings, texts: live.texts === true, account, orgId: live.orgId, open: voiciCallHoursAllow(live.settings.hours, now), content: live.content };
+  const live = (await r.json()) as { orgId: string; settings: OrgPageSettings; content: OrgPageBody | null; available?: boolean };
+  return { ...live.settings, available: live.available === true, account, orgId: live.orgId, open: live.available === true && voiciCallHoursAllow(live.settings.hours, now), content: live.content };
 }
+
+const cap = (raw: string | undefined, fallback: number) => (raw && Number.isSafeInteger(Number(raw)) && Number(raw) >= 0 ? Number(raw) : fallback);
+export const limits = (env: Env) => ({
+  line: cap(env.DESK_MAX_LINE, 500),
+  smsDaily: cap(env.DESK_SMS_DAILY_MAX, 2000),
+  smsAbroadDaily: cap(env.DESK_SMS_ABROAD_DAILY_MAX, 200),
+});
 
 export const alertsAvailable = (env: Env) => !!(env.SMS && env.SMS_HASH_KEY && env.SMS_NUMBER_KEY);
 
@@ -58,10 +65,3 @@ export async function withinBudget(env: Env, name: string, limit: number, window
 }
 
 export const refuse = (status: number, code: string) => Response.json({ error: code }, { status });
-
-async function com(env: Env, path: string, account: string): Promise<Response> {
-  return env.COM.fetch(new Request(`https://com${path}`, { method: "POST", body: JSON.stringify({ account }) }));
-}
-/** Takes one of the company's prepaid texts; false when there is none (or `.com` can't be asked). */
-export const takeText = async (env: Env, account: string) => (await com(env, "/desk/text", account)).ok;
-export const giveBackText = async (env: Env, account: string) => void (await com(env, "/desk/text-back", account));

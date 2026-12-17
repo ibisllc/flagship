@@ -5020,13 +5020,9 @@
   "desk_need_point": "Eine Listenfolie braucht mindestens einen Punkt.",
   "desk_need_question": "Geben Sie jeder Formularfrage eine Beschriftung.",
   "desk_need_hours": "Öffnungs- und Schließzeit müssen verschieden sein.",
-  "desk_need_limits": "Warten: 1 bis 100 Personen und 1 bis 240 Minuten. SMS: höchstens 10.000 pro Tag.",
   "desk_calls_heading": "Anrufe",
   "desk_any_time": "Anrufe jederzeit annehmen",
   "desk_opens": "Öffnet",
   "desk_closes": "Schließt",
-  "desk_time_zone": "Zeiten in %1$s.",
-  "desk_max_queue": "Maximal wartende Personen",
-  "desk_max_wait": "Längste Wartezeit (Minuten)",
-  "desk_sms_daily": "SMS pro Tag"
+  "desk_time_zone": "Zeiten in %1$s."
 }

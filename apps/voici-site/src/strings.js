@@ -294,7 +294,8 @@ export const STRINGS = {
   "You are connected. Talk now.": "Estás conectado. Habla.",
   "Allow the microphone so you can talk, then call again.": "Permite el micrófono para poder hablar y vuelve a llamar.",
   "Country code": "Prefijo del país",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Ahora no podemos enviar mensajes a números de otros países. Espera aquí o inténtalo mañana."
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Ahora no podemos enviar mensajes a números de otros países. Espera aquí o inténtalo mañana.",
+  "Calls aren't available for this company right now.": "Las llamadas a esta empresa no están disponibles en este momento."
  },
  "fr": {
   "Link copied": "Lien copié",
@@ -589,7 +590,8 @@ export const STRINGS = {
   "You are connected. Talk now.": "Vous êtes en ligne. Parlez.",
   "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez.",
   "Country code": "Indicatif du pays",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Impossible d’envoyer un SMS aux numéros étrangers pour le moment. Patientez ici ou réessayez demain."
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Impossible d’envoyer un SMS aux numéros étrangers pour le moment. Patientez ici ou réessayez demain.",
+  "Calls aren't available for this company right now.": "Les appels vers cette entreprise ne sont pas disponibles pour le moment."
  },
  "de": {
   "Link copied": "Link kopiert",
@@ -884,7 +886,8 @@ export const STRINGS = {
   "You are connected. Talk now.": "Du bist verbunden. Sprich jetzt.",
   "Allow the microphone so you can talk, then call again.": "Erlaube das Mikrofon, damit du sprechen kannst, und ruf dann noch einmal an.",
   "Country code": "Ländervorwahl",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Gerade können wir keine SMS an ausländische Nummern senden. Warte hier oder versuch es morgen noch einmal."
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Gerade können wir keine SMS an ausländische Nummern senden. Warte hier oder versuch es morgen noch einmal.",
+  "Calls aren't available for this company right now.": "Anrufe bei diesem Unternehmen sind derzeit nicht möglich."
  },
  "pt-BR": {
   "Link copied": "Link copiado",
@@ -1179,7 +1182,8 @@ export const STRINGS = {
   "You are connected. Talk now.": "Você está conectado. Pode falar.",
   "Allow the microphone so you can talk, then call again.": "Permita o microfone para poder falar e ligue de novo.",
   "Country code": "Código do país",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "No momento não podemos enviar SMS para números de outros países. Aguarde aqui ou tente amanhã."
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "No momento não podemos enviar SMS para números de outros países. Aguarde aqui ou tente amanhã.",
+  "Calls aren't available for this company right now.": "As ligações para esta empresa não estão disponíveis no momento."
  },
  "ja": {
   "Link copied": "リンクをコピーしました",
@@ -1474,7 +1478,8 @@ export const STRINGS = {
   "You are connected. Talk now.": "接続しました。お話しください。",
   "Allow the microphone so you can talk, then call again.": "話せるようにマイクを許可してから、もう一度お電話ください。",
   "Country code": "国番号",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "現在、海外の番号にはSMSを送れません。このままお待ちいただくか、明日もう一度お試しください。"
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "現在、海外の番号にはSMSを送れません。このままお待ちいただくか、明日もう一度お試しください。",
+  "Calls aren't available for this company right now.": "現在、この会社への通話はご利用いただけません。"
  },
  "zh-Hans": {
   "Link copied": "链接已复制",
@@ -1769,6 +1774,7 @@ export const STRINGS = {
   "You are connected. Talk now.": "已接通，请讲话。",
   "Allow the microphone so you can talk, then call again.": "请允许使用麦克风以便通话，然后重新呼叫。",
   "Country code": "国家/地区代码",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "目前无法向其他国家或地区的号码发送短信。请在此等候，或明天再试。"
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "目前无法向其他国家或地区的号码发送短信。请在此等候，或明天再试。",
+  "Calls aren't available for this company right now.": "目前无法呼叫这家公司。"
  }
 };

@@ -291,5 +291,6 @@
   "You are connected. Talk now.": "已接通，请讲话。",
   "Allow the microphone so you can talk, then call again.": "请允许使用麦克风以便通话，然后重新呼叫。",
   "Country code": "国家/地区代码",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "目前无法向其他国家或地区的号码发送短信。请在此等候，或明天再试。"
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "目前无法向其他国家或地区的号码发送短信。请在此等候，或明天再试。",
+  "Calls aren't available for this company right now.": "目前无法呼叫这家公司。"
 }

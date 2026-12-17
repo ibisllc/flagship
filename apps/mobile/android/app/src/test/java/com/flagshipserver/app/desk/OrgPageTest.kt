@@ -134,8 +134,8 @@ class OrgPageTest {
 
     @Test fun settingsThisBuildDoesNotKnowAreKept() = runBlocking {
         val published = buildJsonObject {
-            put("displayName", "Old"); put("inboxPubHex", "ab"); put("hours", JsonNull); put("maxQueue", 5); put("maxWaitMin", 6)
-            put("smsDailyMax", 7); put("powBits", 20); put("smsCountry", "237")
+            put("displayName", "Old"); put("inboxPubHex", "ab"); put("hours", JsonNull)
+            put("powBits", 20); put("smsCountry", "237")
         }
         val next = PageWire.settings(PageWire.read(published, null, 1, "acme").copy(businessName = "New"), published) { error("keeps the key") }
         assertEquals(JsonPrimitive("237"), next["smsCountry"])

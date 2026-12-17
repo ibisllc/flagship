@@ -57,15 +57,12 @@
           "to": "1800",
           "zone": "Africa/Douala"
         },
-        "maxQueue": 50,
-        "maxWaitMin": 60,
-        "smsDailyMax": 200,
         "powBits": 18
       },
       "oarVersion": 2,
       "issuedAt": 1800000000000
     },
-    "canonical": "flagship/org-page/v1|0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a|acme|4|4506aa71f357faedaddc883d5a60fa613fb4aebb21f6477dea4b9ab8c52b1398|2|1800000000000"
+    "canonical": "flagship/org-page/v1|0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a|acme|4|efc85b59af2d3075b915de4a149102ec002adfbbe35b441086c6f7ea5fa70b76|2|1800000000000"
   },
   "pageBody": {
     "body": {

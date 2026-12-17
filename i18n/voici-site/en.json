@@ -1170,5 +1170,9 @@
   "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": {
     "en": "We can't text numbers from other countries right now. Wait here, or try again tomorrow.",
     "ctx": "voici-site/deskApi.js"
+  },
+  "Calls aren't available for this company right now.": {
+    "en": "Calls aren't available for this company right now.",
+    "ctx": "voici-site/deskApi.js"
   }
 }

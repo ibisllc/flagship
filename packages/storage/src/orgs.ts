@@ -126,6 +126,15 @@ export interface OrgStorage {
   /** Appends to the org's hash chain and returns the new entry. */
   appendLog(orgId: string, kind: string, refSha256: string, at: number): Promise<OrgLogEntry>;
   listLog(orgId: string, afterSeq?: number): Promise<OrgLogEntry[]>;
+  /** When the org's Enterprise plan (the call suite) ends, or null. Only the operator sets it. */
+  getEnterpriseUntil(orgId: string): Promise<number | null>;
+  setEnterpriseUntil(orgId: string, until: number, now: number): Promise<void>;
+  /** An Enterprise code paid for in cash: worth `days`, used once. */
+  createEnterpriseCode(codeHash: string, days: number, day: string): Promise<void>;
+  /** False when there is no such unused code. */
+  voidEnterpriseCode(codeHash: string): Promise<boolean>;
+  /** Adds the code's days to the org, once: the same org asking again gets the same answer. Null: unknown, void or another org's. */
+  redeemEnterpriseCode(codeHash: string, orgId: string, now: number): Promise<number | null>;
   /** The org that issued server code `serial` (any org), or null: the install timeline accepts an org server's serial. */
   findServerCodeOrg(serial: string): Promise<string | null>;
 }
@@ -141,6 +150,32 @@ export class InMemoryOrgStorage implements OrgStorage {
   private readonly orgs = new Map<string, OrgRecord>();
   private readonly objects = new Map<string, Map<string, OrgObject>>();
   private readonly logs = new Map<string, OrgLogEntry[]>();
+  private readonly enterprise = new Map<string, number>();
+  private readonly enterpriseCodes = new Map<string, { days: number; orgId: string | null }>();
+
+  async getEnterpriseUntil(orgId: string) {
+    return this.enterprise.get(orgId) ?? null;
+  }
+  async setEnterpriseUntil(orgId: string, until: number) {
+    this.enterprise.set(orgId, until);
+  }
+  async createEnterpriseCode(codeHash: string, days: number) {
+    this.enterpriseCodes.set(codeHash, { days, orgId: null });
+  }
+  async voidEnterpriseCode(codeHash: string) {
+    const c = this.enterpriseCodes.get(codeHash);
+    if (!c || c.orgId !== null) return false;
+    return this.enterpriseCodes.delete(codeHash);
+  }
+  async redeemEnterpriseCode(codeHash: string, orgId: string, now: number) {
+    const c = this.enterpriseCodes.get(codeHash);
+    if (!c || (c.orgId !== null && c.orgId !== orgId)) return null;
+    if (c.orgId === null) {
+      c.orgId = orgId;
+      this.enterprise.set(orgId, Math.max(this.enterprise.get(orgId) ?? 0, now) + c.days * 86_400_000);
+    }
+    return this.enterprise.get(orgId) ?? null;
+  }
 
   async createOrg(rec: OrgRecord) {
     if (this.orgs.has(rec.orgId) || [...this.orgs.values()].some((o) => o.name === rec.name)) return false;
@@ -279,6 +314,38 @@ const logOf = (r: LogRow): OrgLogEntry => ({ seq: r.seq, prevHash: r.prev_hash, 
 
 export class D1OrgStorage implements OrgStorage {
   constructor(private readonly db: D1Database) {}
+
+  async getEnterpriseUntil(orgId: string) {
+    return (await this.db.prepare(`SELECT until FROM org_enterprise WHERE org_id = ?1`).bind(orgId).first<{ until: number }>())?.until ?? null;
+  }
+  async setEnterpriseUntil(orgId: string, until: number, now: number) {
+    await this.db
+      .prepare(`INSERT INTO org_enterprise (org_id, until, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(org_id) DO UPDATE SET until = ?2, updated_at = ?3`)
+      .bind(orgId, until, now)
+      .run();
+  }
+  async createEnterpriseCode(codeHash: string, days: number, day: string) {
+    await this.db.prepare(`INSERT INTO enterprise_codes (code_hash, days, day) VALUES (?1, ?2, ?3)`).bind(codeHash, days, day).run();
+  }
+  async voidEnterpriseCode(codeHash: string) {
+    const r = await this.db.prepare(`DELETE FROM enterprise_codes WHERE code_hash = ?1 AND org_id IS NULL`).bind(codeHash).run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+  async redeemEnterpriseCode(codeHash: string, orgId: string, now: number) {
+    // One transaction: the days are added only by the statement pair that also marks the code used.
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO org_enterprise (org_id, until, updated_at)
+           SELECT ?2, ?3 + days * 86400000, ?3 FROM enterprise_codes WHERE code_hash = ?1 AND org_id IS NULL
+           ON CONFLICT(org_id) DO UPDATE SET until = MAX(until, ?3) + (excluded.until - ?3), updated_at = ?3`,
+        )
+        .bind(codeHash, orgId, now),
+      this.db.prepare(`UPDATE enterprise_codes SET org_id = ?2 WHERE code_hash = ?1 AND org_id IS NULL`).bind(codeHash, orgId),
+    ]);
+    const code = await this.db.prepare(`SELECT org_id FROM enterprise_codes WHERE code_hash = ?1`).bind(codeHash).first<{ org_id: string | null }>();
+    return code?.org_id === orgId ? this.getEnterpriseUntil(orgId) : null;
+  }
 
   async createOrg(rec: OrgRecord) {
     const r = await this.db

@@ -59,6 +59,7 @@ async function org() {
   const orgs = new InMemoryOrgStorage();
   const d: OrgDeps = { orgs, usernames: new InMemoryStorage().usernames, now: () => NOW + 2 };
   expect((await handleOrgCreate(d, { name: "acme", entry: chain.entries[0] })).status).toBe(200);
+  await d.orgs.setEnterpriseUntil(chain.entries[0].record.orgId, Number.MAX_SAFE_INTEGER, 0);
   expect((await handleOrgAuthorityAppend(d, ORG, { entry: chain.entries[1] })).status).toBe(200);
   return d;
 }

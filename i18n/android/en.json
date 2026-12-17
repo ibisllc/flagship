@@ -20567,10 +20567,6 @@
     "en": "Opening and closing times must differ.",
     "ctx": "Helpdesk page editor; ui/screens/desk"
   },
-  "desk_need_limits": {
-    "en": "Waiting: 1 to 100 people and 1 to 240 minutes. Texts: up to 10,000 a day.",
-    "ctx": "Helpdesk page editor; ui/screens/desk"
-  },
   "desk_calls_heading": {
     "en": "Calls",
     "ctx": "Helpdesk page editor; ui/screens/desk"
@@ -20589,18 +20585,6 @@
   },
   "desk_time_zone": {
     "en": "Times are in %1$s.",
-    "ctx": "Helpdesk page editor; ui/screens/desk"
-  },
-  "desk_max_queue": {
-    "en": "Most people waiting",
-    "ctx": "Helpdesk page editor; ui/screens/desk"
-  },
-  "desk_max_wait": {
-    "en": "Longest wait (minutes)",
-    "ctx": "Helpdesk page editor; ui/screens/desk"
-  },
-  "desk_sms_daily": {
-    "en": "Text messages per day",
     "ctx": "Helpdesk page editor; ui/screens/desk"
   }
 }

@@ -25,22 +25,12 @@ export interface OrgPageSettings {
   inboxPubHex: string;
   /** When callers may join the line; null = always. */
   hours: VoiciCallHours | null;
-  maxQueue: number;
-  maxWaitMin: number;
-  smsDailyMax: number;
   powBits: number;
   /** The company's country code ("+237" when absent). Numbers starting with it are local. */
   smsCountry?: string;
-  /** Texts a day to numbers elsewhere, inside `smsDailyMax`; see `orgSmsAbroadDailyMax` when absent. */
-  smsAbroadDailyMax?: number;
 }
 
 export const ORG_SMS_DEFAULT_COUNTRY = "+237";
-/** Travellers can reach a company; a run of expensive foreign numbers cannot drain it. */
-export const ORG_SMS_ABROAD_DEFAULT = 20;
-export const orgSmsAbroadDailyMax = (s: Pick<OrgPageSettings, "smsDailyMax" | "smsAbroadDailyMax">): number =>
-  Math.min(s.smsAbroadDailyMax ?? ORG_SMS_ABROAD_DEFAULT, s.smsDailyMax);
-
 export interface OrgPageIndex {
   orgId: string;
   account: string;
@@ -80,12 +70,11 @@ const ID = /^[a-z0-9-]{1,32}$/;
 const IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export function parseOrgPageSettings(v: unknown): OrgPageSettings | null {
-  if (!isObj(v) || !only(v, ["displayName", "inboxPubHex", "hours", "maxQueue", "maxWaitMin", "smsDailyMax", "powBits", "smsCountry", "smsAbroadDailyMax"])) return null;
+  if (!isObj(v) || !only(v, ["displayName", "inboxPubHex", "hours", "powBits", "smsCountry"])) return null;
   if (!text(v.displayName, 80) || typeof v.inboxPubHex !== "string" || !/^[0-9a-f]{2432}$/.test(v.inboxPubHex)) return null;
   if (v.hours !== null && !parseVoiciCallHours(v.hours)) return null;
-  if (!int(v.maxQueue, 1, 100) || !int(v.maxWaitMin, 1, 240) || !int(v.smsDailyMax, 0, 10_000) || !int(v.powBits, 12, 24)) return null;
+  if (!int(v.powBits, 12, 24)) return null;
   if (v.smsCountry !== undefined && !(typeof v.smsCountry === "string" && /^\+[1-9]\d{0,3}$/.test(v.smsCountry))) return null;
-  if (v.smsAbroadDailyMax !== undefined && !int(v.smsAbroadDailyMax, 0, 10_000)) return null;
   return v as unknown as OrgPageSettings;
 }
 

@@ -5029,13 +5029,9 @@
     <string name="desk_need_point">A list slide needs at least one point.</string>
     <string name="desk_need_question">Give every question on a form a label.</string>
     <string name="desk_need_hours">Opening and closing times must differ.</string>
-    <string name="desk_need_limits">Waiting: 1 to 100 people and 1 to 240 minutes. Texts: up to 10,000 a day.</string>
     <string name="desk_calls_heading">Calls</string>
     <string name="desk_any_time">Take calls at any time</string>
     <string name="desk_opens">Opens</string>
     <string name="desk_closes">Closes</string>
     <string name="desk_time_zone">Times are in %1$s.</string>
-    <string name="desk_max_queue">Most people waiting</string>
-    <string name="desk_max_wait">Longest wait (minutes)</string>
-    <string name="desk_sms_daily">Text messages per day</string>
 </resources>

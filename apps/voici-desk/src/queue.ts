@@ -68,6 +68,7 @@ export interface QueueState {
 
 export type Effect =
   | { type: "text"; callId: string }
+  | { type: "closed-text"; callId: string; sealedNumber: string; language: string }
   | { type: "ring-ended"; callId: string; desk: string; rungAt: number; outcome: "missed" | "declined" | "answered" }
   | { type: "call-ended"; callId: string; at: number }
   | { type: "shift-ended"; desk: string; repId: string; by: "missed-rings" | "shift-limit" };
@@ -124,7 +125,21 @@ export function clockOut(s: QueueState, desk: string, now: number, fx: Effect[])
   }
 }
 
-export function step(s: QueueState, now: number, maxWaitMs: number): Effect[] {
+/**
+ * The company is closed (or may not take calls any more): everyone still waiting is told. A caller holding on the page
+ * learns it from their next ask; one waiting for a text gets one. A link already sent stays until it expires.
+ */
+export function close(s: QueueState, now: number, fx: Effect[]): void {
+  for (const e of [...s.entries.values()]) {
+    if (e.state === "answered" || e.alert?.expiresAt !== undefined) continue;
+    if (e.state === "ringing") fx.push({ type: "ring-ended", callId: e.id, desk: e.desk!, rungAt: e.since!, outcome: "missed" });
+    if (e.alert?.sealedNumber) fx.push({ type: "closed-text", callId: e.id, sealedNumber: e.alert.sealedNumber, language: e.alert.language });
+    s.entries.delete(e.id);
+  }
+}
+
+/** Waiting long is never a reason to lose a place: only a closed page (no alert asked) or a lapsed link ends one. */
+export function step(s: QueueState, now: number): Effect[] {
   const fx: Effect[] = [];
 
   for (const e of [...s.entries.values()]) {
@@ -140,7 +155,7 @@ export function step(s: QueueState, now: number, maxWaitMs: number): Effect[] {
     const linkOut = a?.expiresAt !== undefined;
     const lapsed = linkOut
       ? now >= a!.expiresAt!
-      : now - e.joinedAt >= maxWaitMs || (e.state !== "away" && now - e.seenAt >= HOLD_SILENCE_MS);
+      : e.state !== "away" && now - e.seenAt >= HOLD_SILENCE_MS;
     if (lapsed) {
       if (e.state === "ringing") fx.push({ type: "ring-ended", callId: e.id, desk: e.desk!, rungAt: e.since!, outcome: "missed" });
       s.entries.delete(e.id);
@@ -183,14 +198,13 @@ export function step(s: QueueState, now: number, maxWaitMs: number): Effect[] {
 }
 
 /** When `step` next has something to do. */
-export function nextWake(s: QueueState, maxWaitMs: number, now: number): number | null {
+export function nextWake(s: QueueState, now: number): number | null {
   const at: number[] = [];
   for (const e of s.entries.values()) {
     const a = e.alert;
     if (e.state === "answered") at.push(e.since! + MAX_CALL_MS);
     else if (a?.expiresAt !== undefined) at.push(a.expiresAt);
     else {
-      at.push(e.joinedAt + maxWaitMs);
       if (e.state !== "away") at.push(e.seenAt + HOLD_SILENCE_MS);
       if (e.state === "ringing") at.push(e.since! + RING_MS);
       if (e.state === "waiting") for (const t of Object.values(e.tried)) at.push(t + RERING_MS);

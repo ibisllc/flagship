@@ -203,9 +203,6 @@ object PageWire {
             businessName = str(settings, "displayName") ?: account,
             about = str(body, "bio").orEmpty(),
             hours = settings?.get("hours")?.takeIf { it !is JsonNull }?.let(VoiciCallHoursSettings::parseHours),
-            maxQueue = int("maxQueue", DeskContent(PageBlock.SLIDESHOW, PageTheme.CLASSIC, emptyList(), emptyList(), 0).maxQueue),
-            maxWaitMin = int("maxWaitMin", 60),
-            smsDailyMax = int("smsDailyMax", 100),
         )
     }
 
@@ -257,9 +254,6 @@ object PageWire {
         val edited: Map<String, JsonElement> = mapOf(
             "displayName" to JsonPrimitive(c.businessName.trim()),
             "hours" to (c.hours?.toJson() ?: JsonNull),
-            "maxQueue" to JsonPrimitive(c.maxQueue),
-            "maxWaitMin" to JsonPrimitive(c.maxWaitMin),
-            "smsDailyMax" to JsonPrimitive(c.smsDailyMax),
         )
         val base = published ?: JsonObject(mapOf("inboxPubHex" to JsonPrimitive(newInboxPubHex()), "powBits" to JsonPrimitive(NEW_PAGE_POW_BITS)))
         return JsonObject(base + edited)

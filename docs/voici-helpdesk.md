@@ -91,15 +91,22 @@ its own.
 
 ## 4. The queue
 
+**Enterprise only** (owner, 2026-12-17: "this entire call suite solution should only be available to those on
+enterprise plan"). Publishing a page, joining its queue, enrolling a desk phone and starting work all need the org to
+hold the Enterprise plan (§11). When it ends, the page says calls aren't available.
+
 The queue lives in the voi.ci Worker (one Durable Object per page, "Its own Worker" below), not on the lead's phone: an iPhone cannot run a service in
 the background, and a queue must work when the lead is asleep.
 
-1. The caller's browser posts the call request (checks as today, plus opening hours and queue length). The sealed
+1. The caller's browser posts the call request (checks as today, plus opening hours). The sealed
    part is for the **desk inbox key**, held by every enrolled desk phone, because the phone is not chosen yet; `.com`
    serves a request only to the phone it rings.
 2. The queue rings **one** available phone: round robin by longest time since its last call. Ring-all is a setting.
 3. No answer in about 20 s, or a decline: the next one. A rep who misses two in a row is clocked out.
-4. Nobody free: the caller sees their position and an estimated wait, then "Leave a message".
+4. Nobody free: the caller sees their position, keeps it for as long as the page stays open, or asks for a text.
+   **Waiting long never costs anyone their place** (owner, 2026-12-17: the company sets no queue length, longest
+   wait or text cap). At closing time everyone still waiting is told the company has closed, those who asked for a
+   text by text.
 5. The phone's signed answer carries its hostname and TURN credential. The browser accepts it only if the signing key
    is in an admin-signed desk-device record for that page. Then it connects to that name.
 
@@ -121,25 +128,30 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
 - What the caller wrote about their problem is sealed to the desk in an envelope held by the voi.ci Worker under the code, so the
   person answering knows who this is. Our servers cannot read it.
 - The SMS goes out before their turn (when they are about second in line). No person is kept idle for it: others are
-  served until the link is opened. An unused link expires; the caller may leave the number again.
+  served until the link is opened. An unused link expires; the caller may leave the number again. A company with no opening
+  hours never closes, so there a number stays sealed until its turn comes.
 - The link works in a browser. The app is never required.
 - **Any country** (owner, 2026-12-17: "a foreigner should be able to contact a business while traveling"). Any valid
   international (E.164) number is accepted. Numbers outside the company's country code (`smsCountry` in the signed
-  page, +237 when absent) share a smaller daily allowance inside the company's cap (`smsAbroadDailyMax`, 20 when
-  absent), so premium-rate or bulk foreign numbers cannot drain it. The per-number and per-address limits still apply.
+  page, +237 when absent) share a smaller daily allowance, so premium-rate or bulk foreign numbers cannot run up
+  the bill. The per-number and per-address limits still apply.
 - **The two alert options are SMS and, later, the app** (not built). SMS may be dropped later, only on evidence that
   callers use the app instead.
-- **Our server (the voi.ci Worker) sends the SMS through an SMS provider's API** and charges the company's vouchers per message. Owner,
+- **Our server (the voi.ci Worker) sends the SMS through an SMS provider's API**, and texts are included in the Enterprise plan: nothing is charged per
+  message. Owner,
   2026-12-17: "I think it is safe to use an api on our server to send sms's - all we learn is that phone number X is in
   touch with voi.ci page Y. it is a tradeoff. given that voi.ci will eventually expand to allow for the payment of
   bills and all that in cameroon, I think we need to be comfortable handling some data (which we delete ASAP)".
 - **Deletion rule.** The number is held only until the text is due, and deleted as soon as the provider accepts the
-  message (or the caller cancels, or their place lapses). It is never written to a log, an error or analytics. Only a
+  message (or the caller cancels, or the company closes). It is never written to a log, an error or analytics. Only a
   keyed hash of it (a server secret, never a bare hash) is kept, for 24 hours, to limit abuse; then it is deleted.
 - **What we cannot delete.** The SMS provider and the phone networks keep their own records of the number and the
   message. The caller page and the privacy text must say so.
+- **Limits against abuse are ours alone** (configuration of the voi.ci Worker, per company): `DESK_MAX_LINE`
+  callers in line (500), `DESK_SMS_DAILY_MAX` texts a day (2000), `DESK_SMS_ABROAD_DAILY_MAX` to other countries
+  (200). A caller whose text would pass the daily cap keeps their place and is tried again later.
 - **Bill payment is not covered.** Handling payments or bills later needs its own review, with counsel.
-- Open: the provider and price for Cameroon; limits per number against SMS abuse; what "faster service" and "history"
+- Open: the provider and price for Cameroon;  what "faster service" and "history"
   mean for an app user.
 
 ### The app holds your place (design only, not built)
@@ -187,7 +199,6 @@ Checked against the code (`feat/voici-helpdesk`), the binding needs:
   eligibility reads them there, so they stay.
 - **Ring push:** ring one desk. Push tokens and the FCM and APNs secrets stay on `.com` (today's `buildVoiciRingPusher`
   rings an account's admin devices; ringing one desk is not built).
-- **Voucher charge** for each SMS: the vouchers are `.com`'s (`/desk/text`, `/desk/text-back`; §11).
 
 Today voi.ci is served by the `.com` Worker (the `voi.ci/*` routes in `apps/com/wrangler.toml`, the shared
 `flagship-state` D1, `apps/com/src/voici*.ts`). Moving the existing pages, messages and calls over is a separate later
@@ -196,7 +207,7 @@ step, with a data migration. Open: whether §6's sealed records live in the new 
 **As built so far** (`feat/voici-helpdesk-queue`, not deployed):
 
 - **Publishing (H4).** `POST /api/orgs/<id>/page` (the index, `flagship/org-page/v1`, one org admin: name, desk inbox
-  X-Wing key, hours, queue length and wait, daily text cap, proof-of-work bits) and `/page-content` (admin or page
+  X-Wing key, hours, proof-of-work bits, the company's country code) and `/page-content` (admin or page
   editor: bio, theme, comments or slideshow, deck). A newer verified version is live at once (the Worker reuses a page
   for 30 s). The content's signer is checked again on every read and the content left out once it no longer verifies.
 - **Worker.** `apps/voici-desk`: the public page with a proof of work, the queue, clock in and out, holding, the text
@@ -208,7 +219,7 @@ step, with a data migration. Open: whether §6's sealed records live in the new 
 Missing: an editor or any client that signs and publishes; the content signature check in the caller's browser and on
 rep phones (they trust `.com`); re-signing content when an editor is removed; scripts and automation rules in the
 content; a comment thread on an org page; desk phones receiving the inbox secret; an SMS provider; ring push (a desk
-polls); the voucher charge; call set-up and media; the built voi.ci site does not include the desk page.
+polls); call set-up and media; the built voi.ci site does not include the desk page.
 
 ### Setting up the call (as built, 2026-12-17)
 
@@ -269,7 +280,7 @@ Built today: proof of work, a 10-an-hour and 30-a-day budget per page, a per-add
 
 - Page budgets must scale with the plan; today's would cut a helpdesk off before lunch.
 - Mobile carriers put many people behind one address, so per-address limits must be generous; measure in Cameroon.
-- Queue length, maximum wait, maximum call length and opening hours are per-page settings.
+- Opening hours are the company's setting; line length, texts a day and call length are limits we set.
 - A block holds a browser key for 30 days; clearing the browser defeats it. A typed phone number is not verified.
 - An org may require a signed-in caller, or allow video only after the rep turns it on.
 
@@ -402,33 +413,26 @@ webhooks, scripts or calls to other services in v1.
   iPhone cannot report presence from the background. Whether a force-quit iPhone or an app swiped away on a cheap
   Android phone still rings must be tested.
 
-## 11. Paying with cash
+## 11. The Enterprise plan, and paying with cash
 
-1. The owner (or a reseller) takes cash and issues a one-time **top-up code** for n vouchers from an admin screen.
-2. The org admin enters the code; the app blinds its tokens and `.com` signs them, so spends stay unlinkable.
-3. The org wallet spends vouchers on seats each month (built: `orgPlan.ts`, the sealed org wallet).
+**Enterprise** is what an org needs for the call suite (§4). Only the operator grants it, and no price is in code:
 
-New work: step 1 and the redemption half of step 2 (no cash rail exists today). We will know which org redeemed a
-code (we sold it to them); vouchers give no anonymity in a direct sale and we should not claim any.
+- **Grant.** `node scripts/cash-code.mjs grant <orgId> <days>` (0 ends it).
+- **Code sold for cash.** `node scripts/cash-code.mjs enterprise <days>` prints a single-use code;
+  `enterprise-void <code>` cancels an unused one. The org admin enters it on the org's Plan in the webapp
+  (`POST /api/orgs/<id>/enterprise`), which adds its days to whatever is left.
+- Kept in `org_enterprise` / `enterprise_codes` (D1 0202), apart from the seat plan: the trial every new org starts
+  on, and paying for seats, never grant it. `.com` checks it on every page publish, desk record, inbox-key delivery
+  and desk-phone lookup (so the relay, the certificate service and the queue too). Removing a desk phone stays allowed.
+- Seats are still paid as before. Cash for those is a **top-up code** worth n vouchers
+  (`cash-code.mjs new <vouchers>`, redeemed on the same screen into the org's sealed wallet; D1 0201). Vouchers give no
+  anonymity in a direct sale and we should not claim any.
+- **Texts are included** (owner, 2026-12-17): no text credits, nothing charged per message.
+
 App store rules on business services paid outside the app: **check before submitting** an app that shows any of this.
 
-**As built** (`feat/voici-helpdesk-vouchers`, not deployed):
-
-- **Cash code.** `node scripts/cash-code.mjs new <vouchers>` (admin secret) prints a single-use code worth that many
-  vouchers; `void <code>` cancels it. `.com` keeps only its hash (D1 0201) and records the use as a `cash` rail row in
-  `voucher_payments`. The operator script is the admin screen for now.
-- **Redeeming** is in the webapp, on the org's Plan: the code becomes blind vouchers in the org's sealed wallet, the
-  same way an invoiced batch does (a key file is saved first, so a broken run can be finished). Seats are then paid as
-  before.
-- **Texts.** On the same screen the admin spends wallet vouchers on text messages
-  (`/api/vouchers/redeem`, `for: "texts"`). The balance is two counters on the meter (`helpdesk-texts-bought` and
-  `-used`, account `org:<orgId>`). The helpdesk Worker takes one text before each send through `.com`'s
-  `deskAuthority` and gives it back when the provider refuses. With none left the caller page offers no alert.
-- **Configuration.** `HELPDESK_TEXTS_PER_VOUCHER` on `.com`. Unset: texts are not sold, so none are sent.
-
-For the owner: the number of texts a voucher buys; what a code costs in cash; whether a helpdesk rep (a desk phone) is
-billed as a seat (not billed today: the plan counts org seats only); whether a lapsed org may still use texts it
-prepaid (it may today).
+For the owner: the Enterprise price and the period a code is sold for; whether it includes the org's seats (today
+seats are billed separately); whether a helpdesk rep (a desk phone) is billed (not today).
 
 ## 12. For counsel before selling (not legal advice)
 
@@ -450,7 +454,7 @@ prepaid (it may today).
 | H5 | Queue object, shifts, round robin, missed and waiting states; agent screen and caller queue states | L |
 | H6 | Data channel; deck and script format, editor, signing; slides, highlight, prefill, submit | L |
 | H7 | Sealed records, rep history, admin view, hand-over, new-phone re-wrap, export, snapshots | L |
-| H8 | Cash top-up codes and the admin screen; billing per rep | M |
+| H8 | Enterprise plan, cash codes and the operator script | M |
 | H9 | Relay placement measurements and the second region | M |
 | H10 | Content editor in the three Social tabs: layouts, comments or slideshow, form fields, script, preview, roll back, first-run setup from examples | L |
 | H13 | Page editor seat (`voici.page`), same-day grant end, adopt-on-remove | S |

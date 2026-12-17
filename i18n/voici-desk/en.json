@@ -2,5 +2,9 @@
   "turn": {
     "en": "It's almost your turn at {0}. Open {1} within 5 minutes to go to the head of the queue. Tip: the Flagship app keeps your support history and gets you served faster.",
     "ctx": "apps/voici-desk/src/sms.ts, SMS; {0} company, {1} link"
+  },
+  "closed": {
+    "en": "{0} has closed for now, so your place in line has ended. Try again when they're open: {1}",
+    "ctx": "apps/voici-desk/src/sms.ts, SMS; {0} company, {1} link"
   }
 }

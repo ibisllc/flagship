@@ -4593,14 +4593,10 @@
   "That isn't a top-up code.": "这不是充值码。",
   "That top-up code was already used in another browser. Finish it there, or with its key file.": "该充值码已在另一个浏览器中使用。请在那里完成，或使用其密钥文件。",
   "That top-up code was cancelled.": "该充值码已作废。",
-  "Text messages aren't on sale right now.": "短信目前不出售。",
-  "The org's wallet doesn't hold that many vouchers.": "组织钱包中没有这么多代金券。",
   "Top-up code, paid in cash": "现金购买的充值码",
   "Use the code": "使用充值码",
-  "Vouchers to spend on text messages ({0} each)": "用于购买短信的代金券（每张 {0} 条）",
-  "Buy text messages": "购买短信",
-  "{0} text message left for the helpdesk": "客服还剩 {0} 条短信",
-  "Added {0} text message.": "已添加 {0} 条短信。",
-  "{0} text messages left for the helpdesk": "客服还剩 {0} 条短信",
-  "Added {0} text messages.": "已添加 {0} 条短信。"
+  "Enterprise, with voi.ci calls, until {0}": "企业版（含 voi.ci 通话），有效期至 {0}",
+  "voi.ci calls need the Enterprise plan.": "voi.ci 通话需要企业版套餐。",
+  "Enterprise code, paid in cash": "现金购买的企业版代码",
+  "Turn on Enterprise": "开通企业版"
 }

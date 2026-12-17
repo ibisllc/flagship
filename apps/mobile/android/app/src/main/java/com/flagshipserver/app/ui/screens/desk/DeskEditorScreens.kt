@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import com.flagshipserver.app.calls.VoiciCallSettings
 import com.flagshipserver.app.core.voici.VoiciCallHours
 import com.flagshipserver.app.desk.DeskContent
@@ -94,7 +93,6 @@ data class EditorActions(
     val onName: (String) -> Unit = {},
     val onAbout: (String) -> Unit = {},
     val onHours: (VoiciCallHours?) -> Unit = {},
-    val onLimits: (Int, Int, Int) -> Unit = { _, _, _ -> },
     val onRetry: () -> Unit = {},
     val onCopyLink: () -> Unit = {},
     val onShareLink: () -> Unit = {},
@@ -134,7 +132,6 @@ private fun problemText(problem: PageProblem): Int = when (problem) {
     PageProblem.POINTS -> R.string.desk_need_point
     PageProblem.QUESTIONS -> R.string.desk_need_question
     PageProblem.HOURS -> R.string.desk_need_hours
-    PageProblem.LIMITS -> R.string.desk_need_limits
 }
 
 /** Nothing to publish, nothing to show: the bar exists only while there is something to say. */
@@ -456,9 +453,6 @@ private fun CallSettings(draft: DeskContent, actions: EditorActions) {
         TimeRow(stringResource(R.string.desk_closes), hours.end, "desk-closes") { change(hours.copy(end = it)) }
         Text(stringResource(R.string.desk_time_zone, hours.zone), style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted)
     }
-    NumberField(stringResource(R.string.desk_max_queue), draft.maxQueue, "desk-max-queue") { actions.onLimits(it, draft.maxWaitMin, draft.smsDailyMax) }
-    NumberField(stringResource(R.string.desk_max_wait), draft.maxWaitMin, "desk-max-wait") { actions.onLimits(draft.maxQueue, it, draft.smsDailyMax) }
-    NumberField(stringResource(R.string.desk_sms_daily), draft.smsDailyMax, "desk-sms-daily") { actions.onLimits(draft.maxQueue, draft.maxWaitMin, it) }
 }
 
 @Composable
@@ -476,18 +470,6 @@ private fun TimeRow(label: String, minutes: Int, tag: String, onPick: (Int) -> U
             Modifier.testTag(tag),
         )
     }
-}
-
-@Composable
-private fun NumberField(label: String, value: Int, tag: String, onValue: (Int) -> Unit) {
-    OutlinedTextField(
-        // An emptied field stays empty; -1 is out of range, so the bar says what to fix.
-        value = if (value < 0) "" else value.toString(),
-        onValueChange = { t -> onValue(t.filter(Char::isDigit).take(5).toIntOrNull() ?: -1) },
-        label = { Text(label) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
-    )
 }
 
 /** The caller's page as it will be drawn: the same pieces, in the same order, without the form slides. */

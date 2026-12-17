@@ -75,9 +75,6 @@ data class DeskContent(
     val about: String = "",
     /** When callers may join the line; null = at any time. */
     val hours: VoiciCallHours? = null,
-    val maxQueue: Int = 20,
-    val maxWaitMin: Int = 60,
-    val smsDailyMax: Int = 100,
 )
 
 /** What this phone may publish, as of the last [DeskPageStore.content]. */

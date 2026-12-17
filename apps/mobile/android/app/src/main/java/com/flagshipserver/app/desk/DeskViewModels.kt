@@ -170,7 +170,7 @@ data class EditorUi(
 }
 
 /** What still keeps a draft from being published; `.com` refuses all of these. */
-enum class PageProblem { NAME, SLIDE_TITLE, POINTS, QUESTIONS, HOURS, LIMITS }
+enum class PageProblem { NAME, SLIDE_TITLE, POINTS, QUESTIONS, HOURS }
 
 fun pageProblem(c: DeskContent): PageProblem? = when {
     c.businessName.isBlank() || c.businessName.length > 80 -> PageProblem.NAME
@@ -178,7 +178,6 @@ fun pageProblem(c: DeskContent): PageProblem? = when {
     c.slides.any { s -> s.layout == SlideLayout.LIST && s.bullets.none { it.isNotBlank() } } -> PageProblem.POINTS
     c.slides.any { s -> s.layout == SlideLayout.FORM && (s.fields.isEmpty() || s.fields.any { it.label.isBlank() }) } -> PageProblem.QUESTIONS
     c.hours != null && VoiciCallHoursSettings.parseHours(c.hours.toJson()) == null -> PageProblem.HOURS
-    c.maxQueue !in 1..100 || c.maxWaitMin !in 1..240 || c.smsDailyMax !in 0..10_000 -> PageProblem.LIMITS
     else -> null
 }
 
@@ -208,7 +207,6 @@ class DeskEditorViewModel(private val repo: DeskPageStore, private val newId: ()
     fun businessName(name: String) = edit { it.copy(businessName = name) }
     fun about(about: String) = edit { it.copy(about = about.take(300)) }
     fun hours(hours: VoiciCallHours?) = edit { it.copy(hours = hours) }
-    fun limits(maxQueue: Int, maxWaitMin: Int, smsDailyMax: Int) = edit { it.copy(maxQueue = maxQueue, maxWaitMin = maxWaitMin, smsDailyMax = smsDailyMax) }
     fun slide(slide: Slide) = edit { c -> c.copy(slides = c.slides.map { if (it.id == slide.id) slide else it }) }
 
     fun addSlide(layout: SlideLayout): String {

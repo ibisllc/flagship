@@ -40,6 +40,21 @@ export async function loadOrgPlan(orgId, deps = {}) {
   return c0(deps).call("GET", `/api/orgs/${orgId}/plan`);
 }
 
+/** An Enterprise code, sold for cash: it is its own proof of payment. Returns {enterpriseUntil}. */
+export async function redeemEnterpriseCode(orgId, code, deps = {}) {
+  const c = c0(deps);
+  const r = await c.fetch(`${c.apex}/api/orgs/${orgId}/enterprise`, {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: String(code ?? "").trim() }),
+  });
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new PlanError(typeof body?.code === "string" ? body.code : "failed", { status: r.status, body });
+  return body;
+}
+
 /** The terms orgPlan.ts computes with, from the served plan. */
 export const termsOf = (p) => ({ trialEndsAt: p.trialEndsAt, trialSeats: p.status === "trial" ? p.seatLimit : 0, paidSeats: p.paidSeats, paidUntil: p.paidUntil });
 
@@ -341,35 +356,6 @@ export async function startCashCode(code, deps = {}) {
   const batch = { k: key.keyId, units: body.units, seed: hex(seed), session };
   saveBatches([...pendingBatches(c.store), { kind: "flagship-voucher-batch", v: 1, ...batch }], c.store);
   return { session, keyFile: { name: `flagship-topup-${normalized.slice(-8)}.json`, text: org.voucherBatchKeyText(batch) } };
-}
-
-// ── helpdesk texts ─────────────────────────────────────────────────────────
-
-/** {left, perVoucher}; perVoucher 0 while texts aren't sold. */
-export async function loadOrgTexts(orgId, deps = {}) {
-  return c0(deps).call("GET", `/api/orgs/${orgId}/texts`);
-}
-
-/** Spends `units` vouchers of the org's wallet on helpdesk texts. */
-export async function buyTexts(seat, snap, cfg, keys, units, { umk, current = null, now = Date.now(), deps = {} } = {}) {
-  const cur = current ?? (await openOrgWallet(seat, cfg, keys, deps));
-  if (!Number.isSafeInteger(units) || units < 1 || units > cfg.maxPerRequest || cur.wallet.vouchers.length < units) throw new PlanError("not-enough-vouchers");
-  const vouchers = cur.wallet.vouchers.slice(0, units);
-  let drop = vouchers.map(org.voucherNullifier);
-  let texts = 0;
-  let refused = null;
-  try {
-    texts = (await redeemVouchers("", "texts", vouchers, { ...deps, orgSpend: { org: seat.orgId }, spendKind: "interactive" })).texts;
-  } catch (e) {
-    if (!(e instanceof PlanError)) throw e;
-    if (e.code === "voucher-spent" && Array.isArray(e.body?.spent)) drop = e.body.spent;
-    else if (e.code === "bad-voucher" && typeof e.body?.nullifier === "string") drop = [e.body.nullifier];
-    else throw e;
-    refused = e;
-  }
-  const wallet = await updateOrgWallet(seat, snap, cfg, keys, (x) => org.markOrgVouchersSpent(x, drop), { umk, current: cur, now, deps });
-  if (refused) throw refused;
-  return { texts, wallet };
 }
 
 // ── after a `wallet` key rotation ──────────────────────────────────────────

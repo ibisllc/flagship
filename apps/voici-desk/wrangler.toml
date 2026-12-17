@@ -17,6 +17,10 @@ routes = []
 
 [vars]
 SERVICES_APEX = "flagship.services"
+# Per company, ours to set: a bot must not fill a line or run up the text bill.
+DESK_MAX_LINE = "500"
+DESK_SMS_DAILY_MAX = "2000"
+DESK_SMS_ABROAD_DAILY_MAX = "200"
 
 [[services]]
 binding = "COM"

@@ -252,11 +252,13 @@ import {
   handleVoucherIssue,
   handleVoucherRedeem,
   handleCashCodeCreate,
+  handleEnterpriseCodeCreate,
+  handleEnterpriseCodeVoid,
+  handleEnterpriseGrant,
+  handleEnterpriseRedeem,
   handleCashCodeVoid,
   handleCashCodeLookup,
   handleCashIssue,
-  orgTextsLeft,
-  textsPerVoucherFromEnv,
   handleIssueNameGrant,
   handleVoucherExchange,
   handleVoucherSupplyReport,
@@ -582,8 +584,6 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   VOUCHER_SIGNING_KEYS?: string;
   /** JSON overrides of the payment numbers (protocol paymentsConfig.ts); absent = the defaults. */
   PAYMENTS_CONFIG?: string;
-  /** Helpdesk texts one voucher buys (helpdeskTexts.ts). Unset: texts are not sold. */
-  HELPDESK_TEXTS_PER_VOUCHER?: string;
   /** "1" only in the gym: anyone may get up to 30 free test vouchers at POST /api/vouchers/test-issue. */
   VOUCHER_TEST_ISSUE?: string;
   /**
@@ -904,7 +904,7 @@ const ROUTE_RE = {
   SERVER_REGISTER: /^\/api\/server\/register$/,
   BOX_CLAIM_KEY: /^\/api\/box-claim\/key$/,
   ORGS: /^\/api\/orgs$/,
-  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|page|page-content|plan|plan-attestation|voucher-wallet|texts|read-token)$/,
+  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|enterprise|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
   ORG_INVITE: /^\/api\/orgs\/([0-9a-f]{32})\/invites\/([0-9a-f]{32})(?:\/(accept|withdraw))?$/,
   ORG_CEREMONY_APPROVE: /^\/api\/orgs\/([0-9a-f]{32})\/ceremonies\/([0-9a-f]{64})\/approvals$/,
   BOX_CLAIM_MAILBOX: /^\/api\/box-claim\/mailbox\/([0-9a-f]{64})\/(to-box|to-phone)$/,
@@ -1139,6 +1139,7 @@ const ROUTE_RE = {
   VOUCHERS_EXCHANGE: /^\/api\/vouchers\/exchange$/,
   VOUCHERS_BATCH_CHECKOUT: /^\/api\/vouchers\/stripe\/batch-checkout$/,
   VOUCHERS_BATCH_ISSUE: /^\/api\/vouchers\/batch-issue$/,
+  ENTERPRISE_ADMIN: /^\/api\/admin\/(enterprise-codes(?:\/void)?|orgs\/([0-9a-f]{32})\/enterprise)$/,
   VOUCHERS_CASH: /^\/api\/vouchers\/cash-(code|issue)$/,
   VOUCHERS_CASH_ADMIN: /^\/api\/admin\/vouchers\/cash-codes(\/void)?$/,
   VOUCHERS_APPLE_NOTIFICATIONS: /^\/api\/vouchers\/apple\/notifications$/,
@@ -1920,9 +1921,6 @@ export async function tryControlPlane(
         const scope = orgReadScope(sub);
         const check = await requireOrgRead(rtd, orgId, request.headers.get("authorization"), scope);
         if (!check.ok) return finish(check.response);
-        if (sub === "texts") {
-          return finishRead({ status: 200, body: { left: await orgTextsLeft(new D1MeterStorage(env.DB), orgId), perVoucher: textsPerVoucherFromEnv(env.HELPDESK_TEXTS_PER_VOUCHER) }, headers: { "cache-control": "no-store" } });
-        }
         if (sub === "voucher-wallet") return finishRead(await handleOrgWalletGet({ ...od, wallets: new D1BlindVoucherStorage(env.DB) }, orgId));
         if (sub === "plan-attestation") return finishRead(await handleOrgPlanAttestation({ ...od, ca }, orgId));
         if (sub === "feature-rights") {
@@ -1973,6 +1971,7 @@ export async function tryControlPlane(
         if (sub === "proposals") return finish(await handleOrgProposalPost(od, orgId, body));
         if (sub === "proposals/decisions") return finish(await handleOrgProposalDecision(od, orgId, body));
         if (sub === "desks") return finish(await handleOrgDeskPut(od, orgId, body));
+        if (sub === "enterprise") return finish(await handleEnterpriseRedeem(od, orgId, body));
         if (sub === "page") return finish(await handleOrgPagePut(od, orgId, body));
         if (sub === "page-content") return finish(await handleOrgPageContentPut(od, orgId, body));
         const desk = /^desks\/([0-9a-f]{16})\/revoke$/.exec(sub);
@@ -4082,6 +4081,17 @@ export async function tryControlPlane(
     return finishPlain(await handleAdminTierGrant({ tiers: storage.tiers }, await readJson(request)));
   }
 
+  // ── Admin: the Enterprise plan (orgEnterprise.ts), a grant or a code sold for cash ──
+  const enterpriseAdmin = method === "POST" ? ROUTE_RE.ENTERPRISE_ADMIN.exec(path) : null;
+  if (enterpriseAdmin) {
+    const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
+    if (auth) return finishPlain(auth);
+    const deps = { orgs: storage.orgs, usernames: storage.usernames };
+    const body = await readJson(request);
+    if (enterpriseAdmin[2]) return finishPlain(await handleEnterpriseGrant(deps, enterpriseAdmin[2], body));
+    return finishPlain(await (path.endsWith("/void") ? handleEnterpriseCodeVoid : handleEnterpriseCodeCreate)(deps, body));
+  }
+
   // ── Vouchers (#9) — prepaid Pro, bearer codes ─────────────────
   // POST /api/admin/voucher/issue (admin) — mint a code, return it ONCE.
   if (method === "POST" && ROUTE_RE.ADMIN_VOUCHER_ISSUE.test(path)) {
@@ -4235,7 +4245,6 @@ export async function tryControlPlane(
             readTokens: accountReadTokenDeps(storage, env),
             rights: new D1RightsPolicyStorage(env.DB),
             orgs: { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfig },
-            textsPerVoucher: textsPerVoucherFromEnv(env.HELPDESK_TEXTS_PER_VOUCHER),
             ...(() => {
               const vault = vaultRedeemDeps(env, env.DB, paymentsConfig, voucherKeys);
               return vault ? { vault } : {};

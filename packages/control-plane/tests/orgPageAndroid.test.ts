@@ -13,6 +13,7 @@ describe("a page published from Android", () => {
     const d: OrgDeps = { orgs: new InMemoryOrgStorage(), usernames: new InMemoryStorage().usernames, now: () => F.now };
     const orgId = F.genesis.record.orgId as string;
     expect((await handleOrgCreate(d, { name: "acme", entry: F.genesis })).status).toBe(200);
+    await d.orgs.setEnterpriseUntil(orgId, F.now + 1, F.now);
     expect(await handleOrgPagePut(d, orgId, F.page)).toMatchObject({ status: 200 });
     expect(await handleOrgPageContentPut(d, orgId, F.pageContent)).toMatchObject({ status: 200 });
     const live = await liveOrgPage(d, "acme");

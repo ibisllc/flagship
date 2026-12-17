@@ -52,6 +52,7 @@ export function createDeskApi({ fetch, account, solvePow, seal, now = Date.now }
 const failures = () => ({
   "queue-full": t("The line is full. Try again in a few minutes."),
   closed: t("Closed now. Please try again during opening hours."),
+  "calls-unavailable": t("Calls aren't available for this company right now."),
   "place-lost": t("You lost your place in line. Call again to join."),
   "bad-number": t("We can't text that number. Check it and try again."),
   "abroad-texts-full": t("We can't text numbers from other countries right now. Wait here, or try again tomorrow."),
@@ -67,6 +68,7 @@ export function pageState(p) {
     deck: p.content?.layout === "slideshow" ? p.content.deck : [],
     theme: p.content?.theme ?? "classic",
     open: p.open,
+    unavailable: p.available === false,
     alerts: p.alerts,
     inboxPubHex: p.inboxPubHex,
     smsCountry: p.smsCountry,
@@ -114,12 +116,13 @@ export async function startDeskPage({ root, api, tune, code = "", createCall = n
     const r = await api.offer(asked, offer).catch(() => ({ ok: false }));
     if (!r.ok && mine === voice) toLanding(failure(r.body?.error));
   };
+  const shut = (errorCode) => (errorCode === "closed" || errorCode === "calls-unavailable" ? { open: false, unavailable: errorCode === "calls-unavailable" } : {});
   const lose = (status, errorCode) => {
     stopPoll();
     dropVoice();
     ticket = null;
     flow.quiet();
-    flow.update({ view: "landing", notice: failure(errorCode) });
+    flow.update({ view: "landing", notice: failure(errorCode), ...shut(errorCode) });
   };
   const take = (body) => {
     ticket = body.ticket ?? ticket;
@@ -167,6 +170,10 @@ export async function startDeskPage({ root, api, tune, code = "", createCall = n
     async textMe(number, note, code) {
       if (!ticket) return false;
       const r = await api.alert({ ticket, callId, inboxPubHex: flow.state.inboxPubHex, number, note, code }).catch(() => ({ ok: false, body: {} }));
+      if (!r.ok && Object.keys(shut(r.body.error)).length) {
+        lose(r.status, r.body.error);
+        return false;
+      }
       if (!r.ok) {
         flow.update({ notice: failure(r.body.error) });
         return false;
@@ -187,6 +194,7 @@ export async function startDeskPage({ root, api, tune, code = "", createCall = n
       const r = await api.link(code).catch(() => ({ ok: false, body: {} }));
       if (!r.ok) {
         flow.quiet();
+        if (Object.keys(shut(r.body.error)).length) return lose(r.status, r.body.error);
         return flow.update({ view: "turn", secondsLeft: 0 });
       }
       take(r.body);

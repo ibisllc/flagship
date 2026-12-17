@@ -1,14 +1,11 @@
-// Cash top-up codes and helpdesk text credits (docs/voici-helpdesk.md §11).
+// Cash top-up codes (docs/voici-helpdesk.md §11).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PAYMENTS_CONFIG, batchRequests, finalizeBatchVouchers, parseVoucherBatchKey, verifyVoucher } from "@flagship/protocol";
-import { InMemoryMeterStore } from "@ibisllc/billing-metering";
-import { D1PrepaidCounterStorage, InMemoryVoucherCashCodeStorage, InMemoryVoucherPaymentStorage } from "@flagship/storage";
-import { createSqliteD1 } from "../../storage/tests/support/sqliteD1.js";
+import { InMemoryVoucherCashCodeStorage, InMemoryVoucherPaymentStorage } from "@flagship/storage";
 import { voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
-import { giveBackOrgText, orgTextsKey, orgTextsLeft, takeOrgText, textsPerVoucherFromEnv } from "../src/helpdeskTexts.js";
 import { handleCashCodeCreate, handleCashCodeLookup, handleCashCodeVoid, handleCashIssue, type CashRailDeps } from "../src/voucherRails.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -56,36 +53,5 @@ describe("cash top-up codes", () => {
     const b = { kind: "flagship-voucher-batch", v: 1, k: key.keyId, units: 3, seed: "00".repeat(32), session: `cash_FLAG${"A".repeat(20)}` };
     expect(parseVoucherBatchKey(b)).not.toBeNull();
     expect(parseVoucherBatchKey({ ...b, session: "cash_nope" })).toBeNull();
-  });
-});
-
-describe("helpdesk text credits", () => {
-  const ORG = "ab".repeat(16);
-
-  it("are used one at a time and never past what was bought", async () => {
-    const db = createSqliteD1(undefined, () => false);
-    db.raw.exec("CREATE TABLE meter_counters (account TEXT, resource TEXT, period TEXT, amount INTEGER, updated_at INTEGER, PRIMARY KEY (account, resource, period))");
-    const counters = new D1PrepaidCounterStorage(db);
-    expect(await takeOrgText(counters, ORG, 1)).toBe(false);
-    const k = orgTextsKey(ORG);
-    db.raw.prepare("INSERT INTO meter_counters VALUES (?, ?, ?, 2, 0)").run(k.account, k.bought, k.period);
-    const got = await Promise.all([1, 2, 3].map(() => takeOrgText(counters, ORG, 1)));
-    expect(got.filter(Boolean)).toHaveLength(2);
-    await giveBackOrgText(counters, ORG, 1);
-    expect(await takeOrgText(counters, ORG, 1)).toBe(true);
-    expect(await takeOrgText(counters, ORG, 1)).toBe(false);
-  });
-
-  it("counts what is left from the meter's counters", async () => {
-    const meter = new InMemoryMeterStore();
-    const k = orgTextsKey(ORG);
-    await meter.add(k.account, k.bought, k.period, 10, 1);
-    await meter.add(k.account, k.used, k.period, 4, 1);
-    expect(await orgTextsLeft(meter, ORG)).toBe(6);
-  });
-
-  it("are not sold until the price is configured", () => {
-    expect([undefined, "", "0", "-3", "abc"].map(textsPerVoucherFromEnv)).toEqual([0, 0, 0, 0, 0]);
-    expect(textsPerVoucherFromEnv("20")).toBe(20);
   });
 });

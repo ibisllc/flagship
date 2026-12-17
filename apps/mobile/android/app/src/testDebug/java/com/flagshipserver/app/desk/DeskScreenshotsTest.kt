@@ -133,7 +133,6 @@ open class DeskScreenshotsTest {
     }
 
     @Test fun editor_hours() = shootScrolled("15-editor-hours", "desk-opens", EditorUi(draft = officeHours, published = officeHours))
-    @Test fun editor_limits() = shootScrolled("16-editor-limits", "desk-sms-daily", EditorUi(draft = officeHours, published = content))
     @Test fun editor_only_content() = shoot("17-editor-role") {
         DeskPageEditorScreen(EditorUi(draft = content, published = content, access = PageAccess(settings = false)), "voi.ci/acme", EditorActions())
     }

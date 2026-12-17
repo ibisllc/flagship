@@ -10,7 +10,6 @@ import {
   checkVoiciCallPowChallenge,
   checkVoiciCallSdp,
   ed25519VerifyHex,
-  orgSmsAbroadDailyMax,
   ORG_SMS_DEFAULT_COUNTRY,
   issueVoiciCallPow,
   voiciCallPowSolves,
@@ -18,10 +17,10 @@ import {
   VOICI_CALL_POW_TTL_MS,
   type DeskQueueActionName,
 } from "@flagship/protocol";
-import { alertsAvailable, giveBackText, loadPage, refuse, takeText, withinBudget, type Env, type Page } from "./env.js";
-import { LINK_MS, SMS_ATTEMPTS, SMS_RETRY_MS, ahead, clockOut, nextWake, step, unring, type Desk, type Effect, type Entry, type QueueState } from "./queue.js";
+import { alertsAvailable, limits, loadPage, refuse, withinBudget, type Env, type Page } from "./env.js";
+import { LINK_MS, SMS_ATTEMPTS, SMS_RETRY_MS, ahead, clockOut, close, nextWake, step, unring, type Desk, type Effect, type Entry, type QueueState } from "./queue.js";
 import { keyedHash, openNumber, randomCode, randomHex, sealNumber, sha256Hex } from "./secrets.js";
-import { smsLanguage, turnText } from "./sms.js";
+import { closedText, smsLanguage, turnText } from "./sms.js";
 
 export interface ObjectState {
   storage: {
@@ -39,6 +38,10 @@ export const NOTE_MAX_CHARS = 8000;
 const SKEW_MS = 5 * 60_000;
 /** How long the published page is reused before `.com` is asked (and the content's signer checked) again. */
 export const PAGE_CACHE_MS = 30_000;
+/** How often a queue with opening hours looks whether the company has closed. */
+export const CLOSING_CHECK_MS = 60_000;
+/** When the day's texts are used up, a waiting caller keeps their place and is tried again later. */
+export const SMS_CAPPED_RETRY_MS = 15 * 60_000;
 const E164 = /^\+[1-9]\d{6,14}$/;
 
 interface DeskRecord {
@@ -74,7 +77,7 @@ export class DeskQueue {
       const page = await loadPage(this.env, account, now);
       this.cached = page ? { page, at: now } : null;
     }
-    return this.cached && { ...this.cached.page, open: voiciCallHoursAllow(this.cached.page.hours, now) };
+    return this.cached && { ...this.cached.page, open: this.cached.page.available && voiciCallHoursAllow(this.cached.page.hours, now) };
   }
 
   constructor(private readonly ctx: ObjectState, private readonly env: Env, private readonly now: () => number = Date.now) {}
@@ -117,17 +120,20 @@ export class DeskQueue {
         if (k.startsWith("e:")) s.entries.set(k.slice(2), structuredClone(v) as Entry);
         if (k.startsWith("d:")) s.desks.set(k.slice(2), structuredClone(v) as Desk);
       }
-      const maxWait = page.maxWaitMin * 60_000;
+      const fx: Effect[] = [];
+      if (!page.open) close(s, now, fx);
       // Deadlines first, so `apply` never acts on a lapsed entry; then again for what it changed.
-      const fx = step(s, now, maxWait);
+      fx.push(...step(s, now));
       const result = await apply(s, now, fx);
-      fx.push(...step(s, now, maxWait));
+      fx.push(...step(s, now));
       const after = new Map<string, Entry | Desk>();
       for (const [k, v] of s.entries) after.set(`e:${k}`, v);
       for (const [k, v] of s.desks) after.set(`d:${k}`, v);
       for (const [k, v] of after) if (before.get(k) !== JSON.stringify(v)) await this.ctx.storage.put(k, v);
       for (const k of before.keys()) if (/^[ed]:/.test(k) && !after.has(k)) await this.ctx.storage.delete(k);
-      const wake = nextWake(s, maxWait, now);
+      let wake = nextWake(s, now);
+      const waiting = page.open && page.hours && [...s.entries.values()].some((e) => e.state !== "answered" && e.alert?.expiresAt === undefined);
+      if (waiting) wake = Math.min(wake ?? Infinity, now + CLOSING_CHECK_MS);
       if (wake !== null) await this.ctx.storage.setAlarm(wake);
       return { result, fx };
     });
@@ -151,8 +157,25 @@ export class DeskQueue {
         .prepare("INSERT INTO desk_shifts (account, desk, rep_id, dir, received_at, ended_by) VALUES (?1, ?2, ?3, 'out', ?4, ?5)")
         .bind(page.account, e.desk, e.repId, this.now(), e.by)
         .run();
+    } else if (e.type === "closed-text") {
+      await this.sendClosedText(page, e);
     } else {
       await this.sendText(page, e.callId);
+    }
+  }
+
+  private async textAllowed(page: Page): Promise<boolean> {
+    return withinBudget(this.env, `sms-page:${page.account}`, limits(this.env).smsDaily, 86_400);
+  }
+
+  /** Sent once and not retried: the place is already gone, and the number with it. */
+  private async sendClosedText(page: Page, e: Extract<Effect, { type: "closed-text" }>): Promise<void> {
+    if (!alertsAvailable(this.env) || !(await this.textAllowed(page))) return;
+    try {
+      const to = await openNumber(this.env.SMS_NUMBER_KEY!, `${page.account}|${e.callId}`, e.sealedNumber);
+      await this.env.SMS!.send({ to, text: closedText(e.language, page.displayName, `https://voi.ci/${page.account}`) });
+    } catch {
+      // Not logged: a provider's error may repeat the number.
     }
   }
 
@@ -161,9 +184,18 @@ export class DeskQueue {
     const entry = await this.ctx.storage.get<Entry>(`e:${callId}`);
     const alert = entry?.alert;
     if (!alert?.sealedNumber) return;
+    if (!(await this.textAllowed(page))) {
+      await this.change(page, (s, now) => {
+        const a = s.entries.get(callId)?.alert;
+        if (!a) return;
+        delete a.sendingAt;
+        a.retryAt = now + SMS_CAPPED_RETRY_MS;
+      });
+      return;
+    }
     const code = randomCode();
     let accepted = false;
-    if ((await withinBudget(this.env, `sms-page:${page.account}`, page.smsDailyMax, 86_400)) && (await takeText(this.env, page.account))) {
+    {
       try {
         const to = await openNumber(this.env.SMS_NUMBER_KEY!, `${page.account}|${callId}`, alert.sealedNumber);
         const link = `https://voi.ci/${page.account}#${code}`;
@@ -171,8 +203,6 @@ export class DeskQueue {
       } catch {
         // Not logged: a provider's error may repeat the number.
       }
-      // A text the provider didn't take is not charged.
-      if (!accepted) await giveBackText(this.env, page.account);
     }
     const codeHash = await sha256Hex(code);
     await this.change(page, (s, now) => {
@@ -196,8 +226,8 @@ export class DeskQueue {
     return [...s.entries.values()].find((e) => e.ticketHash === ticketHash);
   }
 
-  private async view(page: Page, s: QueueState, e: Entry) {
-    const base = { callId: e.id, alerts: alertsAvailable(this.env) && page.texts };
+  private async view(s: QueueState, e: Entry) {
+    const base = { callId: e.id, alerts: alertsAvailable(this.env) };
     if (e.state === "answered") return { ...base, state: "answered" as const, desk: e.desk!, ...(e.answer ? { answer: e.answer } : {}) };
     if (e.state === "away") return { ...base, state: "texting" };
     return { ...base, state: "holding", ahead: ahead(s, e.id), staffed: s.desks.size > 0 };
@@ -218,9 +248,9 @@ export class DeskQueue {
   /** What anyone may see, with a fresh piece of work to do before joining. */
   private async publicPage(page: Page): Promise<Response> {
     const challenge = issueVoiciCallPow({ pageId: page.orgId, issuedAt: this.now(), bits: page.powBits, rand: randomHex() }, await this.powSecret());
-    const { account, displayName, inboxPubHex, hours, open, content } = page;
+    const { account, displayName, inboxPubHex, hours, open, available, content } = page;
     const smsCountry = page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY;
-    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env) && page.texts, smsCountry, challenge });
+    return Response.json({ account, displayName, inboxPubHex, hours, open, available, content, alerts: alertsAvailable(this.env), smsCountry, challenge });
   }
 
   /** The work is real, ours, recent and not used before. */
@@ -240,18 +270,19 @@ export class DeskQueue {
   }
 
   private async join(page: Page, body: Body): Promise<Response> {
+    if (!page.available) return refuse(409, "calls-unavailable");
     if (!page.open) return refuse(409, "closed");
     if (!(await this.spendWork(page, body.challenge, body.nonce))) return refuse(403, "bad-pow");
     const ticket = randomCode();
     const hash = await sha256Hex(ticket);
     const out = await this.change(page, (s, now) => {
-      if ([...s.entries.values()].filter((e) => e.state !== "answered").length >= page.maxQueue) return null;
+      if ([...s.entries.values()].filter((e) => e.state !== "answered").length >= limits(this.env).line) return null;
       return this.newEntry(s, now, hash).id;
     });
     if (!out) return refuse(429, "queue-full");
     const view = await this.change(page, async (s) => {
       const e = s.entries.get(out);
-      return e ? this.view(page, s, e) : null;
+      return e ? this.view(s, e) : null;
     });
     return Response.json({ ticket, ...view });
   }
@@ -263,9 +294,9 @@ export class DeskQueue {
       const e = await this.byTicket(s, hash);
       if (!e) return null;
       e.seenAt = now;
-      return this.view(page, s, e);
+      return this.view(s, e);
     });
-    if (!view) return refuse(410, "place-lost");
+    if (!view) return refuse(410, !page.available ? "calls-unavailable" : page.open ? "place-lost" : "closed");
     if (view.state !== "answered") return Response.json(view);
     const desk = await this.liveDesk(page.account, (view as unknown as { desk: string }).desk);
     if (!desk) return refuse(410, "place-lost");
@@ -276,7 +307,8 @@ export class DeskQueue {
   }
 
   private async alert(page: Page, body: Body): Promise<Response> {
-    if (!alertsAvailable(this.env) || !page.texts) return refuse(503, "alerts-off");
+    if (!alertsAvailable(this.env)) return refuse(503, "alerts-off");
+    if (!page.open) return refuse(409, page.available ? "closed" : "calls-unavailable");
     const { ticket, number, note } = body;
     if (typeof ticket !== "string" || typeof number !== "string" || !E164.test(number)) return refuse(400, "bad-number");
     if (note !== undefined && (typeof note !== "string" || note.length < NOTE_MIN_CHARS || note.length > NOTE_MAX_CHARS || !/^[A-Za-z0-9_-]+$/.test(note))) {
@@ -287,7 +319,7 @@ export class DeskQueue {
     if (!found) return refuse(410, "place-lost");
     if (!(await withinBudget(this.env, `sms-number:${await keyedHash(this.env.SMS_HASH_KEY!, number)}`, 3, 86_400))) return refuse(429, "too-many-texts");
     // Any country is served (a traveller can reach a company), but numbers abroad share a smaller daily allowance.
-    if (!number.startsWith(page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY) && !(await withinBudget(this.env, `sms-abroad:${page.account}`, orgSmsAbroadDailyMax(page), 86_400))) {
+    if (!number.startsWith(page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY) && !(await withinBudget(this.env, `sms-abroad:${page.account}`, limits(this.env).smsAbroadDaily, 86_400))) {
       return refuse(429, "abroad-texts-full");
     }
     const sealed = await sealNumber(this.env.SMS_NUMBER_KEY!, `${page.account}|${found}`, number);
@@ -343,6 +375,7 @@ export class DeskQueue {
   /** The text's link: single use, and the holder goes to the head. */
   private async link(page: Page, body: Body): Promise<Response> {
     if (typeof body.code !== "string") return refuse(400, "malformed");
+    if (!page.open) return refuse(409, page.available ? "closed" : "calls-unavailable");
     const codeHash = await sha256Hex(body.code);
     const ticket = randomCode();
     const hash = await sha256Hex(ticket);
@@ -356,7 +389,7 @@ export class DeskQueue {
     if (!id) return refuse(410, "link-expired");
     const view = await this.change(page, async (s) => {
       const e = s.entries.get(id);
-      return e ? this.view(page, s, e) : null;
+      return e ? this.view(s, e) : null;
     });
     return Response.json({ ticket, ...view });
   }

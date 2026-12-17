@@ -5020,13 +5020,9 @@
   "desk_need_point": "Una diapositiva de lista necesita al menos un punto.",
   "desk_need_question": "Pon una etiqueta a cada pregunta del formulario.",
   "desk_need_hours": "La hora de apertura y la de cierre deben ser distintas.",
-  "desk_need_limits": "Espera: de 1 a 100 personas y de 1 a 240 minutos. SMS: hasta 10 000 al día.",
   "desk_calls_heading": "Llamadas",
   "desk_any_time": "Atender llamadas a cualquier hora",
   "desk_opens": "Abre",
   "desk_closes": "Cierra",
-  "desk_time_zone": "Horas de %1$s.",
-  "desk_max_queue": "Máximo de personas en espera",
-  "desk_max_wait": "Espera máxima (minutos)",
-  "desk_sms_daily": "SMS al día"
+  "desk_time_zone": "Horas de %1$s."
 }

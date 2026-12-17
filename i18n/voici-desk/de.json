@@ -1,3 +1,4 @@
 {
-  "turn": "Du bist gleich bei {0} an der Reihe. Öffne {1} innerhalb von 5 Minuten, um an die Spitze der Warteschlange zu kommen. Tipp: Die Flagship-App speichert deinen Support-Verlauf und du kommst schneller dran."
+  "turn": "Du bist gleich bei {0} an der Reihe. Öffne {1} innerhalb von 5 Minuten, um an die Spitze der Warteschlange zu kommen. Tipp: Die Flagship-App speichert deinen Support-Verlauf und du kommst schneller dran.",
+  "closed": "{0} hat jetzt geschlossen, Ihr Platz in der Schlange ist damit beendet. Versuchen Sie es während der Öffnungszeiten erneut: {1}"
 }

@@ -4593,14 +4593,10 @@
   "That isn't a top-up code.": "これはチャージコードではありません。",
   "That top-up code was already used in another browser. Finish it there, or with its key file.": "このチャージコードは別のブラウザですでに使われています。そのブラウザかキーファイルで完了してください。",
   "That top-up code was cancelled.": "このチャージコードは取り消されました。",
-  "Text messages aren't on sale right now.": "現在、SMSは販売していません。",
-  "The org's wallet doesn't hold that many vouchers.": "組織のウォレットにはそれだけのバウチャーがありません。",
   "Top-up code, paid in cash": "現金で支払ったチャージコード",
   "Use the code": "コードを使う",
-  "Vouchers to spend on text messages ({0} each)": "SMSに使うバウチャー（1枚あたり{0}通）",
-  "Buy text messages": "SMSを購入",
-  "{0} text message left for the helpdesk": "ヘルプデスク用のSMS残り{0}通",
-  "Added {0} text message.": "SMSを{0}通追加しました。",
-  "{0} text messages left for the helpdesk": "ヘルプデスク用のSMS残り{0}通",
-  "Added {0} text messages.": "SMSを{0}通追加しました。"
+  "Enterprise, with voi.ci calls, until {0}": "Enterprise（voi.ci 通話付き）{0} まで",
+  "voi.ci calls need the Enterprise plan.": "voi.ci の通話には Enterprise プランが必要です。",
+  "Enterprise code, paid in cash": "現金で購入した Enterprise コード",
+  "Turn on Enterprise": "Enterprise を有効にする"
 }

@@ -5021,13 +5021,9 @@
     <string name="desk_need_point">列表幻灯片至少需要一项。</string>
     <string name="desk_need_question">请为表单中的每个问题填写标签。</string>
     <string name="desk_need_hours">开门和关门时间不能相同。</string>
-    <string name="desk_need_limits">等待：1–100 人、1–240 分钟。短信：每天最多 10,000 条。</string>
     <string name="desk_calls_heading">通话</string>
     <string name="desk_any_time">随时接听来电</string>
     <string name="desk_opens">开门</string>
     <string name="desk_closes">关门</string>
     <string name="desk_time_zone">时间以 %1$s 为准。</string>
-    <string name="desk_max_queue">最多等待人数</string>
-    <string name="desk_max_wait">最长等待时间（分钟）</string>
-    <string name="desk_sms_daily">每天短信数</string>
 </resources>

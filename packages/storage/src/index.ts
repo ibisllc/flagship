@@ -14,7 +14,6 @@ export * from "./voiciCalls.js";
 export * from "./voiciComments.js";
 export * from "./blindVouchers.js";
 export * from "./voucherPayments.js";
-export * from "./prepaidCounter.js";
 export * from "./voucherSupply.js";
 export * from "./names.js";
 export * from "./accountRename.js";

@@ -291,5 +291,6 @@
   "You are connected. Talk now.": "接続しました。お話しください。",
   "Allow the microphone so you can talk, then call again.": "話せるようにマイクを許可してから、もう一度お電話ください。",
   "Country code": "国番号",
-  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "現在、海外の番号にはSMSを送れません。このままお待ちいただくか、明日もう一度お試しください。"
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "現在、海外の番号にはSMSを送れません。このままお待ちいただくか、明日もう一度お試しください。",
+  "Calls aren't available for this company right now.": "現在、この会社への通話はご利用いただけません。"
 }

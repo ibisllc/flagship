@@ -6,7 +6,6 @@
 import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { handleOrgAuthorityAppend, handleOrgCreate, handleOrgPageContentPut, handleOrgPagePut, type OrgDeps } from "@flagship/control-plane";
-import { orgTextsKey } from "@flagship/control-plane";
 import {
   canonicalDeskQueueAction,
   canonicalDeskShift,
@@ -20,7 +19,7 @@ import {
   type OrgPageBody,
   type OrgPageSettings,
 } from "@flagship/protocol";
-import { D1Storage, D1MeterStorage } from "@flagship/storage";
+import { D1Storage } from "@flagship/storage";
 import { deskAuthority } from "../../com/src/deskAuthority.js";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import type { Env, Namespace } from "../src/env.js";
@@ -45,9 +44,6 @@ export const SETTINGS: OrgPageSettings = {
   displayName: "Acme Assurance",
   inboxPubHex: hex(INBOX.publicKey),
   hours: null,
-  maxQueue: 50,
-  maxWaitMin: 60,
-  smsDailyMax: 200,
   powBits: 12,
 };
 
@@ -107,19 +103,20 @@ export interface WorldOptions {
   /** null: publish the index only. */
   body?: OrgPageBody | null;
   noProvider?: boolean;
+  /** false: the org holds no Enterprise plan. */
+  enterprise?: boolean;
+  /** Operator limits (the Worker's vars). */
+  vars?: Partial<Pick<Env, "DESK_MAX_LINE" | "DESK_SMS_DAILY_MAX" | "DESK_SMS_ABROAD_DAILY_MAX">>;
   /** Publish nothing: a company with no page yet. */
   unpublished?: boolean;
-  /** Texts the company has paid for (100 unless a test says otherwise). */
-  texts?: number;
 }
 
 export async function makeWorld(opts: WorldOptions) {
   const clock = opts.clock;
   const comDb = createSqliteD1();
   const storage = new D1Storage(comDb);
-  const k = orgTextsKey(ORG);
-  await new D1MeterStorage(comDb).add(k.account, k.bought, k.period, opts.texts ?? 100, 0);
   const orgs = storage.orgs;
+  if (opts.enterprise !== false) await orgs.setEnterpriseUntil(ORG, clock() + 1e10, clock());
   const orgDeps: OrgDeps = { orgs, usernames: storage.usernames, now: clock };
   const must = async (r: Promise<{ status: number; body: unknown }>) => {
     const x = await r;
@@ -163,6 +160,7 @@ export async function makeWorld(opts: WorldOptions) {
     SERVICES_APEX: "flagship.services",
     SMS_HASH_KEY: "hash-key",
     SMS_NUMBER_KEY: "number-key",
+    ...opts.vars,
     ...(opts.noProvider ? {} : {
       SMS: {
         send: async (m: { to: string; text: string }) => {

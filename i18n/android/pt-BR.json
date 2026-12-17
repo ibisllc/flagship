@@ -5020,13 +5020,9 @@
   "desk_need_point": "Um slide de lista precisa de pelo menos um item.",
   "desk_need_question": "Dê um rótulo a cada pergunta do formulário.",
   "desk_need_hours": "Os horários de abertura e fechamento precisam ser diferentes.",
-  "desk_need_limits": "Espera: de 1 a 100 pessoas e de 1 a 240 minutos. SMS: até 10.000 por dia.",
   "desk_calls_heading": "Chamadas",
   "desk_any_time": "Atender chamadas a qualquer hora",
   "desk_opens": "Abre",
   "desk_closes": "Fecha",
-  "desk_time_zone": "Horários de %1$s.",
-  "desk_max_queue": "Máximo de pessoas esperando",
-  "desk_max_wait": "Espera máxima (minutos)",
-  "desk_sms_daily": "SMS por dia"
+  "desk_time_zone": "Horários de %1$s."
 }

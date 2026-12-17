@@ -111,6 +111,7 @@ function landing(doc, s, on) {
     notice(doc, s),
     s.open
       ? button(doc, "desk-primary desk-call", [icon(doc, "call"), t("Call us")], on.call)
+      : s.unavailable ? (s.notice ? null : h(doc, "p", { class: "desk-closed" }, t("Calls aren't available for this company right now.")))
       : h(doc, "p", { class: "desk-closed" }, s.opensAt ? t("Closed now. We open at {0}.", s.opensAt) : t("Closed now. Please try again during opening hours.")),
     s.open ? h(doc, "p", { class: "desk-hint desk-centered" }, t("No call charges. Uses your mobile data. No account needed.")) : null,
     browse(doc, s.org.name, deck, s.index ?? 0, on.index));
