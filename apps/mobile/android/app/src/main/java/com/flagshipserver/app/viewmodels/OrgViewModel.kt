@@ -45,7 +45,7 @@ val LocalOrgs = staticCompositionLocalOf<OrgRuntime?> { null }
 /**
  * Settings → Organizations on Android (docs/enterprise-accounts.md E4); the Kotlin twin of the
  * parts of iOS `OrgViewModel` an Android seat needs: the people waiting to join with their code,
- * "Codes match: admit", and the approvals inbox (a second admin completes an admin-role grant).
+ * "Codes match: admit", and the approvals inbox (more approvals when kGrant is above one).
  * Everything shown is verified from the genesis hash this phone pinned; every action is a
  * hybrid-signed approval by this phone's seat admin key.
  */
@@ -404,7 +404,7 @@ class OrgViewModel(
 
     /**
      * Admits a person whose code matched: one admin for a member; for an admin role the second
-     * admin's approval in the inbox completes it (two org admins raise a seat to admin).
+     * admin's approval in the inbox completes it.
      */
     suspend fun admit(seat: OrgSeatRecord, j: OrgPendingJoin) {
         val s = _snapshot.value ?: return
@@ -412,7 +412,7 @@ class OrgViewModel(
         try {
             val (order, body) = grantBody(j, s.state.current.version, now())
             val a = approval(seat, order)
-            if (OrgAuthority.grantThreshold(s.state.current, OrgAuthorityWire.roles(j.roles)) <= 1) {
+            if (s.state.current.kGrant <= 1) {
                 client.grant(seat.orgId, JsonObject(body + ("approvals" to buildJsonArray { add(OrgJson.approval(a)) })))
                 _message.value = FSStrings.get(R.string.org_admitted)
             } else {
@@ -456,9 +456,8 @@ class OrgViewModel(
             client.approve(seat.orgId, c.sha256, a)
             val s = _snapshot.value
             if (s != null && c.purpose == OrgAuthority.TAG_SEAT_GRANT && str(c.payload, "kind") == "grant") {
-                val roles = OrgAuthorityWire.roles(c.payload["roles"])
                 val all = c.approvals.filter { it.seatId != seat.seatId } + a
-                if (all.size >= OrgAuthority.grantThreshold(s.state.current, roles)) {
+                if (all.size >= s.state.current.kGrant) {
                     val body = JsonObject(c.payload - "kind" + ("approvals" to JsonArray(all.map { OrgJson.approval(it) })))
                     client.grant(seat.orgId, body)
                 }
@@ -627,7 +626,7 @@ class OrgViewModel(
                         put("memberBinding", g.memberBinding.toJson())
                         put("adminBinding", g.adminBinding?.toJson() ?: JsonNull)
                     }
-                    if (OrgAuthority.grantThreshold(s.state.current, p.roles) <= 1) {
+                    if (s.state.current.kGrant <= 1) {
                         client.grant(seat.orgId, JsonObject(body + ("approvals" to buildJsonArray { add(OrgJson.approval(a)) })))
                         _message.value = FSStrings.get(R.string.org_role_changed)
                     } else {

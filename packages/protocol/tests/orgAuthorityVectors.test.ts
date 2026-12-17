@@ -87,6 +87,14 @@ describe("org authority vectors", () => {
     });
   }
 
+  it("asks for as many admins as the record's kGrant, for an admin role too", () => {
+    const st = baseState();
+    const two = { ...st, records: st.records.map((r) => (r.version === 1 ? { ...r, kGrant: 2 } : r)) };
+    const c = resolveRefs(V.seatBooks[0]);
+    const book = buildOrgSeatBook(two, { grants: c.grants, revokes: [], now: V.chains[0].now });
+    expect(book.refused.map((r) => r.code)).toEqual(["threshold", "threshold"]);
+  });
+
   const book = () => {
     const c = resolveRefs(V.seatBooks[0]);
     return buildOrgSeatBook(baseState(), { grants: c.grants, revokes: c.revokes, now: V.chains[0].now });

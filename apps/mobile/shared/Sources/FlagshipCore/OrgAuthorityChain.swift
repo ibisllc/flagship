@@ -162,9 +162,6 @@ extension OrgAuthority {
 
     public static func rolesHash(_ roles: [OrgSeatRole]) throws -> String { sha256Hex(try canonicalRoles(roles)) }
 
-    public static func grantThreshold(_ r: OrgAuthorityRecord, _ roles: [OrgSeatRole]) -> Int {
-        roles.contains { $0.raisesAdmin } ? max(r.kGrant, min(2, r.authorityAdmins.count)) : r.kGrant
-    }
 
     static func verifySeatBinding(_ w: PqKeyBindingWire, role: String, orgId: String, seatId: String, now: Int64) throws -> VerifiedPqKeyBinding {
         do {
@@ -473,8 +470,8 @@ extension OrgAuthority {
         let signers = try checkApprovals(b.approvals, orgId: g.orgId, oarVersion: g.oarVersion, order: order, now: now,
                                          keyOf: { st.binding(g.oarVersion, $0) }, frozenAt: frozen)
         for s in signers { try need(r.admins.first { $0.seatId == s }?.kind == .admin, "not-an-admin", s) }
-        try need(signers.count >= grantThreshold(r, b.roles), "threshold")
-        try checkQuorumCustody(r, k: grantThreshold(r, b.roles), signers: signers, custodyOf: adminCustody(r))
+        try need(signers.count >= r.kGrant, "threshold")
+        try checkQuorumCustody(r, k: r.kGrant, signers: signers, custodyOf: adminCustody(r))
         return OrgSeat(seatId: g.seatId, roles: b.roles, member: member, admin: admin, grant: g)
     }
 
@@ -551,7 +548,7 @@ extension OrgAuthority {
             return (signers, nil)
         }
         switch action {
-        case .seatGrant(let roles): return try needK(grantThreshold(at, roles))
+        case .seatGrant: return try needK(at.kGrant)
         case .seatInvite, .seatRevoke, .freeze: return try needK(1)
         case .destroy: return try needK(at.kDestroy)
         case .site: return try needK(at.kSite)

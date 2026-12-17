@@ -354,8 +354,6 @@ object OrgAuthority {
     }
 
     fun rolesHash(roles: List<OrgSeatRole>) = sha256Hex(canonicalRoles(roles))
-    fun grantThreshold(r: OrgAuthorityRecord, roles: List<OrgSeatRole>) =
-        if (roles.any { it.raisesAdmin }) maxOf(r.kGrant, minOf(2, r.authorityAdmins.size)) else r.kGrant
 
     /** The 6-digit code both phones show before an admin approves a seat. */
     fun seatSas(inviteSha256: String, memberKeyId: String, adminKeyId: String): String {
@@ -672,8 +670,8 @@ object OrgAuthority {
         }
         val signers = checkApprovals(b.approvals, g.orgId, g.oarVersion, order, now, { st.binding(g.oarVersion, it) }, frozen)
         signers.forEach { s -> need(r.admins.firstOrNull { it.seatId == s }?.kind == OrgAdminKind.ADMIN, "not-an-admin", s) }
-        need(signers.size >= grantThreshold(r, b.roles), "threshold")
-        checkQuorumCustody(r, grantThreshold(r, b.roles), signers, adminCustody(r))
+        need(signers.size >= r.kGrant, "threshold")
+        checkQuorumCustody(r, r.kGrant, signers, adminCustody(r))
         return OrgSeat(g.seatId, b.roles, member, admin, g)
     }
 
@@ -742,7 +740,7 @@ object OrgAuthority {
             return signers to null
         }
         return when (action) {
-            is OrgAction.SeatGrant -> needK(grantThreshold(at, action.roles))
+            is OrgAction.SeatGrant -> needK(at.kGrant)
             OrgAction.SeatInvite, OrgAction.SeatRevoke, OrgAction.Freeze -> needK(1)
             OrgAction.Destroy -> needK(at.kDestroy)
             OrgAction.Site -> needK(at.kSite)

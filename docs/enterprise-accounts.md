@@ -111,7 +111,7 @@ admin" for a given app. This is an extension of the rule and needs the owner's y
 | Action | Who, by default | Default threshold |
 |---|---|---|
 | Change the OAR (add or remove an org admin, change thresholds) | org admins | **k_gov** = max(2, ⌈n/2⌉); the target of a removal is not counted and cannot block it |
-| Admit a seat, change a seat's roles or scopes | org admins | k_grant = 1 (raising a seat to server or service admin: 2, Q-E5) |
+| Admit a seat, change a seat's roles or scopes | org admins | k_grant = 1, for admin roles too (Q-E5, owner 2026-12-16) |
 | Revoke a seat (non-admin) | any org admin, or the seat itself (leave) | 1 |
 | Freeze a seat (including another admin) for 72 h | any org admin | 1, at most one freeze per admin per 7 days; lapses unless k_gov confirms |
 | Add a server (AuthCode, RCK, take-over, restore) | org admins, or a seat with the `servers:add` scope | 1 |
@@ -510,7 +510,7 @@ server names and breaks every link.
 - **Q-E3** Extend "only admins change ranks" so server admins and service admins count as admins within their scope?
 - **Q-E4** Default thresholds: k_gov = max(2, ⌈n/2⌉), k_destroy = 2, k_grant = 1 (2 to raise a seat to admin)? May an
   org go below them?
-- **Q-E5** Raising a seat to server or service admin: 1 org admin or 2?
+- **Q-E5** Raising a seat to server or service admin: 1 org admin or 2? **Answered 2026-12-16: one.**
 - **Q-E6** May a single org admin revoke another org admin's seat at once (fast offboarding), or only freeze it until
   k_gov confirms? (Recommended: freeze; revoke an admin needs k_gov.)
 - **Q-E7** Seats unlinkable from personal accounts even toward `.com` (recommended), or named seats tied to a company
@@ -556,6 +556,13 @@ server names and breaks every link.
   collects their approvals online; boxes check the bylaws themselves. Changing the bylaws needs the strictest
   ceremony of all.
 
+## Owner decision, 2026-12-16 (binding)
+
+- **One admin is enough to give a seat admin rights** (server admin, service admin, add servers): "one admin is enough
+  for all of those. multi-permission should be in limited cases". A seat grant takes the record's `kGrant` (default 1),
+  whatever the roles. An org may still set `kGrant` higher. Changes to the authority record itself keep their rules.
+  Verifiers released in 0.4 still ask for two for an admin role.
+
 ## Implementation status (branch `0.4/enterprise-build`, 2026-11-14)
 
 How the binding decisions were built, and what is still open. Not deployed, not run on a real box or phone.
@@ -585,7 +592,7 @@ How the binding decisions were built, and what is still open. Not deployed, not 
   new or re-keyed admin approves the record with its new key (consent). Freezes: one admin, at most 72 h, the second
   freeze by the same admin within 7 days is void, overturned by the bylaws' set ("Restore my access"; the frozen seat may
   open that one ceremony). Seats: invite (pseudonym digest mandatory) → accept (seat member key, UMK-derived per org) →
-  grant (k_grant; 2 org admins to raise to server/app admin). Q-E3: a server admin of S and an app admin of R authorize
+  grant (k_grant; an admin role takes k_grant too since 2026-12-16). Q-E3: a server admin of S and an app admin of R authorize
   app orders on S / in R alone; org admins are master everywhere.
 - **`.com` (E2):** `packages/control-plane/src/orgs.ts`, D1 **0141**, routes under `/api/orgs`, rate budgets
   `org-write` / `org-read`. Every write re-verifies the chain from the genesis hash recorded at creation; a new seat
@@ -649,7 +656,7 @@ How the binding decisions were built, and what is still open. Not deployed, not 
 - **Auditor CLI.** `npx tsx tools/org-audit/verify.ts <export.json> --genesis <hash>`.
 - **Ports.** `OrgServers.swift` and `OrgServers.kt` with vector tests (uncompiled here).
 - **iOS join.** `/org-join` opens `OrgJoinScreen` (accept, the 6-digit code); the org detail lists people waiting
-  to join with their code and "Codes match: admit" (a second admin completes an admin-role grant in the inbox).
+  to join with their code and "Codes match: admit" (an org whose kGrant is above one collects the other approvals in the inbox).
   Uncompiled here.
 
 **Third tranche (branch `0.4/enterprise-3`, 2026-11-15):**

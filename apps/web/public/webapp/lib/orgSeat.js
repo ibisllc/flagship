@@ -235,8 +235,7 @@ export async function approveCeremony(seat, snap, ceremony, { umk, now = Date.no
   const all = [...(ceremony.approvals ?? []).filter((x) => x.seatId !== seat.seatId), a];
   const p = ceremony.payload ?? {};
   if (p.kind === "grant" && p.grant) {
-    const need = org.orgGrantThreshold(snap.state.current, p.roles ?? []);
-    if (all.length >= need) {
+    if (all.length >= snap.state.current.kGrant) {
       const { kind: _k, ...body } = p;
       await call("POST", `/api/orgs/${seat.orgId}/seats`, { ...body, approvals: all });
       return "done";
@@ -289,7 +288,7 @@ export function joinCode(j) {
   return org.orgSeatSas(j.accept.inviteSha256, j.accept.memberKeyId, j.accept.adminKeyId ?? "");
 }
 
-/** Admits a person whose code matched: one admin for a member; two for an admin role (opens a ceremony). */
+/** Admits a person whose code matched: the org's grant threshold (one admin by default; more opens a ceremony). */
 export async function admit(seat, snap, j, { umk, now = Date.now(), deps = {} } = {}) {
   const call = orgApi(deps);
   const version = snap.state.current.version;
@@ -308,7 +307,7 @@ export async function admit(seat, snap, j, { umk, now = Date.now(), deps = {} } 
   const order = org.canonicalOrgSeatGrant(grant);
   const body = { grant, roles: j.roles, memberBinding: j.memberBinding, adminBinding: j.adminBinding };
   const a = await withSeatAdminKey(seat, umk, async (secret) => approvalBy(seat, secret, order, version, now));
-  if (org.orgGrantThreshold(snap.state.current, j.roles) <= 1) {
+  if (snap.state.current.kGrant <= 1) {
     await call("POST", `/api/orgs/${seat.orgId}/seats`, { ...body, approvals: [a] });
     return "admitted";
   }

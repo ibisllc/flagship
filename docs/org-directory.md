@@ -214,7 +214,7 @@ read by TS, Swift and Kotlin. The ring kind is the existing `directory-key` (sea
   the encrypted disk). The mapping also travels sealed under the directory key (`mappingSealed`) so any org admin can
   edit it.
 - **Role-change proposals** are carried out with a new seat grant (the seat's existing keys, the proposed roles), through
-  a ceremony when the roles need two admins; an admin role for a seat that has no admin key asks for a new invitation.
+  a ceremony when the org's kGrant is above one; an admin role for a seat that has no admin key asks for a new invitation.
 - **SCIM audit:** one content-free Activity line per request (`SCIM <method> <resource kind> <status> (connector <id8>)`;
   an unknown path reads "other"), so nothing a model could read names a person.
 - **CI:** the `openldap` job in `ci.yml` runs LDAP pull against an `osixia/openldap:1.5.0` service container

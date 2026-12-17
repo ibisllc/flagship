@@ -9032,10 +9032,6 @@ function verifySeatBinding(w, role, orgId, seatId, now) {
     throw e;
   }
 }
-function orgGrantThreshold(r, roles) {
-  const n = authorityAdmins(r).length;
-  return orgRolesRaiseAdmin(roles) ? Math.max(r.kGrant, Math.min(2, n)) : r.kGrant;
-}
 function buildOrgSeatBook(st, input) {
   const freezes = verifiedOrgFreezes(st, { freezes: input.freezes, overturns: input.overturns, now: input.now });
   const frozen = (s, t2) => freezes.some((f) => f.seatId === s && f.issuedAt <= t2 && t2 < f.untilMs);
@@ -9085,8 +9081,8 @@ function verifyOrgSeatGrant(st, b, frozen, now) {
   }
   const signers = checkApprovals(b.approvals, { orgId: g.orgId, oarVersion: g.oarVersion, order, now }, (s) => st.bindings.get(bindingKey(g.oarVersion, s)), frozen);
   for (const s of signers) if (r.admins.find((a) => a.seatId === s)?.kind !== "admin") fail3("not-an-admin", s);
-  if (signers.length < orgGrantThreshold(r, b.roles)) fail3("threshold", `${signers.length} of ${orgGrantThreshold(r, b.roles)}`);
-  checkOrgQuorumCustody(r, orgGrantThreshold(r, b.roles), signers, adminCustody(r));
+  if (signers.length < r.kGrant) fail3("threshold", `${signers.length} of ${r.kGrant}`);
+  checkOrgQuorumCustody(r, r.kGrant, signers, adminCustody(r));
   return { seatId: g.seatId, roles: b.roles, member, admin, grant: g };
 }
 function verifyOrgRecordedApprovals(st, book, order, approvals, oarVersion, now, scoped) {
@@ -9196,7 +9192,7 @@ function authorizeOrgOrder(input) {
   };
   switch (action.kind) {
     case "seat-grant":
-      return need(orgGrantThreshold(at, action.roles));
+      return need(at.kGrant);
     case "seat-invite":
     case "seat-revoke":
     case "freeze":
@@ -11178,7 +11174,6 @@ export {
   orgDirectorySliceTag,
   orgEgressGb,
   orgFounderRemovalOf,
-  orgGrantThreshold,
   orgInviteAcceptSignature,
   orgInviteReadSignature,
   orgKemKeyIdHex,

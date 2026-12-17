@@ -211,10 +211,9 @@ public final class OrgViewModel {
         do {
             let a = try approval(seat, order: Array(c.order.utf8))
             try await client.approve(orgId: seat.orgId, sha256: c.sha256, approval: a)
-            if c.purpose == OrgAuthority.tagSeatGrant, c.payload["kind"] as? String == "grant", let s = snapshot,
-               let roles = try? OrgAuthorityWire.roles(c.payload["roles"]) {
+            if c.purpose == OrgAuthority.tagSeatGrant, c.payload["kind"] as? String == "grant", let s = snapshot {
                 let all = c.approvals.filter { $0.seatId != seat.seatId } + [a]
-                if all.count >= OrgAuthority.grantThreshold(s.state.current, roles) {
+                if all.count >= s.state.current.kGrant {
                     var body = c.payload
                     body.removeValue(forKey: "kind")
                     body["approvals"] = all.map(\.jsonObject)
@@ -262,15 +261,15 @@ public final class OrgViewModel {
         return (order, body, roles)
     }
 
-    /// Admits a person whose code matched: one admin for a member; for an admin role, the second admin's
-    /// approval in the inbox completes it (two org admins raise a seat to admin).
+    /// Admits a person whose code matched: one admin, unless the org's kGrant asks for more; then the other's
+    /// approval in the inbox completes it.
     public func admit(_ seat: OrgSeatKeys.Seat, _ j: OrgPendingJoin) async {
         guard let s = snapshot else { return }
         busy = true; defer { busy = false }
         do {
             let g = try grantBody(j, version: s.state.current.version, issuedAt: now())
             let a = try approval(seat, order: g.order)
-            if OrgAuthority.grantThreshold(s.state.current, g.roles) <= 1 {
+            if s.state.current.kGrant <= 1 {
                 var body = g.body
                 body["approvals"] = [a.jsonObject]
                 try await client.grant(orgId: seat.orgId, body: body)
@@ -577,7 +576,7 @@ public final class OrgViewModel {
                     "memberBinding": g.memberBinding.jsonObject,
                     "adminBinding": g.adminBinding.map { $0.jsonObject as Any } ?? NSNull(),
                 ]
-                if OrgAuthority.grantThreshold(s.state.current, p.roles) <= 1 {
+                if s.state.current.kGrant <= 1 {
                     body["approvals"] = [a.jsonObject]
                     try await client.grant(orgId: seat.orgId, body: body)
                     message = String(localized: "Role changed.")

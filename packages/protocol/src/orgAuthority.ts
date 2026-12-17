@@ -1287,12 +1287,6 @@ function verifySeatBinding(w: PqKeyBindingWire, role: "org-seat-admin" | "org-se
   }
 }
 
-/** The threshold a seat grant needs under record `r`. */
-export function orgGrantThreshold(r: OrgAuthorityRecord, roles: readonly OrgSeatRole[]): number {
-  const n = authorityAdmins(r).length;
-  return orgRolesRaiseAdmin(roles) ? Math.max(r.kGrant, Math.min(2, n)) : r.kGrant;
-}
-
 /**
  * Builds the seat book: every grant, revoke and freeze checked against the verified chain. A grant
  * that fails is skipped (and named in `refused`); the newest valid grant per seat wins; a revoke ends
@@ -1359,8 +1353,8 @@ export function verifyOrgSeatGrant(st: OrgAuthorityState, b: OrgSeatGrantBundle,
   }
   const signers = checkApprovals(b.approvals, { orgId: g.orgId, oarVersion: g.oarVersion, order, now }, (s) => st.bindings.get(bindingKey(g.oarVersion, s)), frozen);
   for (const s of signers) if (r!.admins.find((a) => a.seatId === s)?.kind !== "admin") fail("not-an-admin", s);
-  if (signers.length < orgGrantThreshold(r!, b.roles)) fail("threshold", `${signers.length} of ${orgGrantThreshold(r!, b.roles)}`);
-  checkOrgQuorumCustody(r!, orgGrantThreshold(r!, b.roles), signers, adminCustody(r!));
+  if (signers.length < r!.kGrant) fail("threshold", `${signers.length} of ${r!.kGrant}`);
+  checkOrgQuorumCustody(r!, r!.kGrant, signers, adminCustody(r!));
   return { seatId: g.seatId, roles: b.roles, member, admin, grant: g };
 }
 
@@ -1530,7 +1524,7 @@ export function authorizeOrgOrder(input: OrgAuthorizeInput): OrgAuthorizeResult 
   };
   switch (action.kind) {
     case "seat-grant":
-      return need(orgGrantThreshold(at, action.roles));
+      return need(at.kGrant);
     case "seat-invite":
     case "seat-revoke":
     case "freeze":

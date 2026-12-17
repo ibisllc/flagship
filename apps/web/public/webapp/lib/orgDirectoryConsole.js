@@ -222,7 +222,7 @@ export async function approveProposal(seat, snap, c, p, { umk, now = Date.now(),
       const body = { grant, roles: p.roles, memberBinding: g.memberBinding, adminBinding: g.adminBinding ?? null };
       const a = approvalBy(seat, secret, order, v, now);
       let ceremony = false;
-      if (org.orgGrantThreshold(snap.state.current, p.roles) <= 1) await call("POST", `/api/orgs/${seat.orgId}/seats`, { ...body, approvals: [a] });
+      if (snap.state.current.kGrant <= 1) await call("POST", `/api/orgs/${seat.orgId}/seats`, { ...body, approvals: [a] });
       else {
         await call("POST", `/api/orgs/${seat.orgId}/ceremonies`, { order: new TextDecoder().decode(order), payload: { ...body, kind: "grant" }, approvals: [a] });
         ceremony = true;

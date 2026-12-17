@@ -33,7 +33,6 @@ import {
   orgAuthorityHash,
   orgBylawsThreshold,
   orgFounderRemovalOf,
-  orgGrantThreshold,
   orgKeyIdHex,
   orgOverturnFor,
   orgOverturnOf,
@@ -317,7 +316,8 @@ function grant(seat: string, member: Key, admin: Key | null, roles: OrgSeatRole[
 const grantM = grant(MM.seatId, MM, null, memberRoles, [A]);
 const grantSOne = grant(S.seatId, SM, S, scopedRoles, [A]);
 const grantSTwo = grant(S.seatId, SM, S, scopedRoles, [A, B]);
-const grantSBrowser = grant(S.seatId, SM, S, scopedRoles, [A, B], 1, T0 + 2 * HOUR, "browser");
+const grantSBoard = grant(S.seatId, SM, S, scopedRoles, [D]);
+const grantSBrowser = grant(S.seatId, SM, S, scopedRoles, [A], 1, T0 + 2 * HOUR, "browser");
 const grantByBoard = grant(MM.seatId, MM, null, memberRoles, [D]);
 const leaveM = signOrgSeatLeave({ orgId: ORG, seatId: MM.seatId, reason: "left", oarVersion: 1, issuedAt: T0 + 3 * HOUR }, (() => {
   return new Uint8Array([...Buffer.from(MM.edSeedHex, "hex"), ...Buffer.from(MM.mldsaSeedHex, "hex")]);
@@ -332,12 +332,13 @@ const revokeBByA = (() => {
 })();
 
 const seatBooks = [
-  { name: "a member seat by one admin, a scoped admin by two", grants: [grantM, grantSTwo], revokes: [], expectSeats: [MM.seatId, S.seatId], expectRefused: [] },
-  { name: "a scoped admin approved by one admin is refused", grants: [grantM, grantSOne], revokes: [], expectSeats: [MM.seatId], expectRefused: [{ seatId: S.seatId, code: "threshold" }] },
+  { name: "a member seat and a scoped admin, each by one admin", grants: [grantM, grantSOne], revokes: [], expectSeats: [MM.seatId, S.seatId], expectRefused: [] },
+  { name: "a scoped admin approved by a board seat is refused", grants: [grantM, grantSBoard], revokes: [], expectSeats: [MM.seatId], expectRefused: [{ seatId: S.seatId, code: "not-an-admin" }] },
   { name: "a board seat cannot admit", grants: [grantByBoard], revokes: [], expectSeats: [], expectRefused: [{ seatId: MM.seatId, code: "not-an-admin" }] },
   { name: "a member leaves; an admin offboards the scoped admin", grants: [grantM, grantSTwo], revokes: [leaveM, revokeSByA], expectSeats: [], expectRefused: [{ seatId: MM.seatId, code: "seat-revoked" }, { seatId: S.seatId, code: "seat-revoked" }] },
-  { name: "a scoped admin with a browser key, by two admins", grants: [grantSBrowser], revokes: [], expectSeats: [S.seatId], expectRefused: [] },
+  { name: "a scoped admin with a browser key, by one admin", grants: [grantSBrowser], revokes: [], expectSeats: [S.seatId], expectRefused: [] },
   { name: "an org admin's seat is not revoked by a seat revoke", grants: [grantM], revokes: [revokeBByA], expectSeats: [MM.seatId], expectRefused: [{ seatId: B.seatId, code: "seat-is-org-admin" }] },
+  { name: "a scoped admin approved by two admins", grants: [grantM, grantSTwo], revokes: [], expectSeats: [MM.seatId, S.seatId], expectRefused: [] },
 ];
 
 // ── the predicate (state after v1, seats M and S) ────────────────────────
@@ -424,7 +425,7 @@ const doc = {
   genesisHash,
   records: { v0: orgAuthorityHash(v0), v1: orgAuthorityHash(v1), v2: orgAuthorityHash(v2), v3: orgAuthorityHash(v3) },
   thresholds: {
-    v0: { overturn: orgOverturnThreshold(v0), bylaws: orgBylawsThreshold(v0), grantMember: orgGrantThreshold(v0, memberRoles), grantScoped: orgGrantThreshold(v0, scopedRoles) },
+    v0: { overturn: orgOverturnThreshold(v0), bylaws: orgBylawsThreshold(v0), grantMember: v0.kGrant, grantScoped: v0.kGrant },
     v1b: { overturn: orgOverturnThreshold(v1b), bylaws: orgBylawsThreshold(v1b) },
   },
   canonical,
