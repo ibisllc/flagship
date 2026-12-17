@@ -292,7 +292,9 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "Se envía sin tu nombre. Flagship revisa todas las denuncias.",
   "Thanks. Flagship will look at this page.": "Gracias. Flagship revisará esta página.",
   "You are connected. Talk now.": "Estás conectado. Habla.",
-  "Allow the microphone so you can talk, then call again.": "Permite el micrófono para poder hablar y vuelve a llamar."
+  "Allow the microphone so you can talk, then call again.": "Permite el micrófono para poder hablar y vuelve a llamar.",
+  "Country code": "Prefijo del país",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Ahora no podemos enviar mensajes a números de otros países. Espera aquí o inténtalo mañana."
  },
  "fr": {
   "Link copied": "Lien copié",
@@ -585,7 +587,9 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "Envoyé sans votre nom. Flagship examine chaque signalement.",
   "Thanks. Flagship will look at this page.": "Merci. Flagship va examiner cette page.",
   "You are connected. Talk now.": "Vous êtes en ligne. Parlez.",
-  "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez."
+  "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez.",
+  "Country code": "Indicatif du pays",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Impossible d’envoyer un SMS aux numéros étrangers pour le moment. Patientez ici ou réessayez demain."
  },
  "de": {
   "Link copied": "Link kopiert",
@@ -878,7 +882,9 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "Wird ohne deinen Namen gesendet. Flagship prüft jede Meldung.",
   "Thanks. Flagship will look at this page.": "Danke. Flagship sieht sich diese Seite an.",
   "You are connected. Talk now.": "Du bist verbunden. Sprich jetzt.",
-  "Allow the microphone so you can talk, then call again.": "Erlaube das Mikrofon, damit du sprechen kannst, und ruf dann noch einmal an."
+  "Allow the microphone so you can talk, then call again.": "Erlaube das Mikrofon, damit du sprechen kannst, und ruf dann noch einmal an.",
+  "Country code": "Ländervorwahl",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Gerade können wir keine SMS an ausländische Nummern senden. Warte hier oder versuch es morgen noch einmal."
  },
  "pt-BR": {
   "Link copied": "Link copiado",
@@ -1171,7 +1177,9 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "Enviada sem o seu nome. O Flagship analisa todas as denúncias.",
   "Thanks. Flagship will look at this page.": "Obrigado. O Flagship vai analisar esta página.",
   "You are connected. Talk now.": "Você está conectado. Pode falar.",
-  "Allow the microphone so you can talk, then call again.": "Permita o microfone para poder falar e ligue de novo."
+  "Allow the microphone so you can talk, then call again.": "Permita o microfone para poder falar e ligue de novo.",
+  "Country code": "Código do país",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "No momento não podemos enviar SMS para números de outros países. Aguarde aqui ou tente amanhã."
  },
  "ja": {
   "Link copied": "リンクをコピーしました",
@@ -1464,7 +1472,9 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "名前なしで送信されます。Flagship はすべての報告を確認します。",
   "Thanks. Flagship will look at this page.": "ありがとうございます。Flagship がこのページを確認します。",
   "You are connected. Talk now.": "接続しました。お話しください。",
-  "Allow the microphone so you can talk, then call again.": "話せるようにマイクを許可してから、もう一度お電話ください。"
+  "Allow the microphone so you can talk, then call again.": "話せるようにマイクを許可してから、もう一度お電話ください。",
+  "Country code": "国番号",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "現在、海外の番号にはSMSを送れません。このままお待ちいただくか、明日もう一度お試しください。"
  },
  "zh-Hans": {
   "Link copied": "链接已复制",
@@ -1757,6 +1767,8 @@ export const STRINGS = {
   "Sent without your name. Flagship reviews every report.": "不附带你的名称发送。Flagship 会审核每一条举报。",
   "Thanks. Flagship will look at this page.": "谢谢。Flagship 会查看此页面。",
   "You are connected. Talk now.": "已接通，请讲话。",
-  "Allow the microphone so you can talk, then call again.": "请允许使用麦克风以便通话，然后重新呼叫。"
+  "Allow the microphone so you can talk, then call again.": "请允许使用麦克风以便通话，然后重新呼叫。",
+  "Country code": "国家/地区代码",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "目前无法向其他国家或地区的号码发送短信。请在此等候，或明天再试。"
  }
 };

@@ -253,8 +253,18 @@ describe("the text", () => {
     const a = await t.join();
     const ask = (number: string, note?: string) => t.post("alert", { ticket: a.ticket, number, note }).then((r) => r.body.error);
     expect(await ask("612345678")).toBe("bad-number");
-    expect(await ask("+33612345678")).toBe("country-not-served");
     expect(await ask(NUMBER, "my policy was cancelled")).toBe("bad-note");
+  });
+
+  it("texts any country, with a smaller daily allowance for numbers abroad", async () => {
+    const t = await setup({ settings: { smsAbroadDailyMax: 1 } });
+    const ask = async (number: string) => {
+      const a = await t.join();
+      return (await t.post("alert", { ticket: a.ticket, number })).status;
+    };
+    expect(await ask("+33612345678")).toBe(200);
+    expect(await ask("+447700900123")).toBe(429);
+    expect(await ask(NUMBER)).toBe(200);
   });
 
   it("limits texts per number, keeping only a keyed hash, erased a day later", async () => {

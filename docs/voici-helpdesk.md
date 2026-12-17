@@ -123,6 +123,12 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
 - The SMS goes out before their turn (when they are about second in line). No person is kept idle for it: others are
   served until the link is opened. An unused link expires; the caller may leave the number again.
 - The link works in a browser. The app is never required.
+- **Any country** (owner, 2026-12-17: "a foreigner should be able to contact a business while traveling"). Any valid
+  international (E.164) number is accepted. Numbers outside the company's country code (`smsCountry` in the signed
+  page, +237 when absent) share a smaller daily allowance inside the company's cap (`smsAbroadDailyMax`, 20 when
+  absent), so premium-rate or bulk foreign numbers cannot drain it. The per-number and per-address limits still apply.
+- **The two alert options are SMS and, later, the app** (not built). SMS may be dropped later, only on evidence that
+  callers use the app instead.
 - **Our server (the voi.ci Worker) sends the SMS through an SMS provider's API** and charges the company's vouchers per message. Owner,
   2026-12-17: "I think it is safe to use an api on our server to send sms's - all we learn is that phone number X is in
   touch with voi.ci page Y. it is a tradeoff. given that voi.ci will eventually expand to allow for the payment of

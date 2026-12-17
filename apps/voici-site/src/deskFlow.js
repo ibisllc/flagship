@@ -41,12 +41,12 @@ export function createDeskFlow({ root, state, tune, backend = {}, render = rende
     },
     askText: () => set({ view: "textMe" }),
     keepWaiting: () => set({ view: "waiting" }),
-    textMe: (number, note) => {
+    textMe: (number, note, code) => {
       const done = () => {
         quiet();
         set({ view: "texted", number, notice: null });
       };
-      const asked = backend.textMe?.(number, note);
+      const asked = backend.textMe?.(number, note, code);
       // A refusal keeps the form (and the tune); the backend says why.
       if (asked?.then) asked.then((ok) => ok !== false && done());
       else done();

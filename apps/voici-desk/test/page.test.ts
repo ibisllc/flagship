@@ -51,7 +51,7 @@ describe("the caller page against the Worker", () => {
     flow.on.call();
     await until(() => flow.state.ahead === 0);
     flow.on.askText();
-    flow.on.textMe("+33 6 12 34 56 78", "");
+    flow.on.textMe("12", "");
     await until(() => !!flow.state.notice);
     expect(flow.state.view).toBe("textMe");
     flow.on.textMe("677 12 34 56", "my claim 42");
@@ -73,8 +73,10 @@ describe("the caller page against the Worker", () => {
     await again.until(() => again.flow.state.secondsLeft === 0);
   });
 
-  it("completes a bare Cameroon number only", () => {
+  it("completes a number without a country code from the one chosen", () => {
     expect(phoneNumber("6 77 12-34-56")).toBe("+237677123456");
     expect(phoneNumber("+234 803 000 0000")).toBe("+2348030000000");
+    expect(phoneNumber("06 12 34 56 78", "+33")).toBe("+33612345678");
+    expect(phoneNumber("0044 7700 900123", "+237")).toBe("+447700900123");
   });
 });

@@ -12,10 +12,14 @@ const utf8 = (s) => new TextEncoder().encode(s);
 const fromHex = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
 const base64url = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-/** A number as typed, in international form; a bare Cameroon mobile number gets +237. */
-export function phoneNumber(typed) {
+/** A number as typed, in international form: one without a "+" or "00" is in the country `code`. */
+export function phoneNumber(typed, code = "+237") {
   const n = typed.replace(/[\s().-]/g, "");
-  return /^6\d{8}$/.test(n) ? `+237${n}` : n;
+  if (n.startsWith("+")) return n;
+  if (n.startsWith("00")) return `+${n.slice(2)}`;
+  // Most countries write a leading 0 that is dropped abroad; Italy keeps it.
+  const local = code === "+39" ? n : n.replace(/^0/, "");
+  return `${code.replace(/[^+\d]/g, "")}${local}`;
 }
 
 export function createDeskApi({ fetch, account, solvePow, seal, now = Date.now }) {
@@ -34,11 +38,11 @@ export function createDeskApi({ fetch, account, solvePow, seal, now = Date.now }
     offer: (ticket, offer) => post("offer", { ticket, ...offer }),
     status: (ticket) => post("status", { ticket }),
     /** `note` is sealed here, so only the desk can read it. */
-    async alert({ ticket, callId, inboxPubHex, number, note }) {
+    async alert({ ticket, callId, inboxPubHex, number, note, code }) {
       const sealed = note.trim()
         ? base64url(seal(fromHex(inboxPubHex), { purpose: NOTE_PURPOSE, senderKeyId: new Uint8Array(32), issuedAt: now() }, [utf8(account), utf8(callId)], utf8(note.trim().slice(0, 1000))))
         : undefined;
-      return post("alert", { ticket, number: phoneNumber(number), language: locale(), ...(sealed ? { note: sealed } : {}) });
+      return post("alert", { ticket, number: phoneNumber(number, code), language: locale(), ...(sealed ? { note: sealed } : {}) });
     },
     leave: (ticket) => post("leave", { ticket }),
     link: (code) => post("link", { code }),
@@ -50,7 +54,7 @@ const failures = () => ({
   closed: t("Closed now. Please try again during opening hours."),
   "place-lost": t("You lost your place in line. Call again to join."),
   "bad-number": t("We can't text that number. Check it and try again."),
-  "country-not-served": t("We can't text that number. Check it and try again."),
+  "abroad-texts-full": t("We can't text numbers from other countries right now. Wait here, or try again tomorrow."),
   "too-many-texts": t("We can't text that number. Check it and try again."),
 });
 const failure = (code) => failures()[code] ?? t("That didn't work. Check your connection and try again.");
@@ -65,6 +69,7 @@ export function pageState(p) {
     open: p.open,
     alerts: p.alerts,
     inboxPubHex: p.inboxPubHex,
+    smsCountry: p.smsCountry,
   };
 }
 
@@ -159,9 +164,9 @@ export async function startDeskPage({ root, api, tune, code = "", createCall = n
       await offerVoice();
     },
     mute: (muted) => voice?.setMuted(muted),
-    async textMe(number, note) {
+    async textMe(number, note, code) {
       if (!ticket) return false;
-      const r = await api.alert({ ticket, callId, inboxPubHex: flow.state.inboxPubHex, number, note }).catch(() => ({ ok: false, body: {} }));
+      const r = await api.alert({ ticket, callId, inboxPubHex: flow.state.inboxPubHex, number, note, code }).catch(() => ({ ok: false, body: {} }));
       if (!r.ok) {
         flow.update({ notice: failure(r.body.error) });
         return false;

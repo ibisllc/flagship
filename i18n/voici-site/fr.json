@@ -289,5 +289,7 @@
   "We can't text that number. Check it and try again.": "Impossible d’envoyer un SMS à ce numéro. Vérifiez-le et réessayez.",
   "That didn't work. Check your connection and try again.": "Cela n’a pas fonctionné. Vérifiez votre connexion et réessayez.",
   "You are connected. Talk now.": "Vous êtes en ligne. Parlez.",
-  "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez."
+  "Allow the microphone so you can talk, then call again.": "Autorisez le micro pour pouvoir parler, puis rappelez.",
+  "Country code": "Indicatif du pays",
+  "We can't text numbers from other countries right now. Wait here, or try again tomorrow.": "Impossible d’envoyer un SMS aux numéros étrangers pour le moment. Patientez ici ou réessayez demain."
 }

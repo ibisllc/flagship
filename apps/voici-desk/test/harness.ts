@@ -156,7 +156,6 @@ export async function makeWorld(opts: WorldOptions) {
     DB: db,
     COM: { fetch: (r: Request) => deskAuthority.fetch(r, { DB: comDb }) },
     SERVICES_APEX: "flagship.services",
-    SMS_PREFIXES: "+237",
     SMS_HASH_KEY: "hash-key",
     SMS_NUMBER_KEY: "number-key",
     ...(opts.noProvider ? {} : {

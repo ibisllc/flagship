@@ -43,9 +43,9 @@ describe("desk flow", () => {
     tune.stop.mockClear();
     flow.on.askText();
     expect(tune.stop).not.toHaveBeenCalled();
-    flow.on.textMe("677123456", "SIM card");
+    flow.on.textMe("677123456", "SIM card", "+237");
     expect(tune.stop).toHaveBeenCalled();
-    expect(textMe).toHaveBeenCalledWith("677123456", "SIM card");
+    expect(textMe).toHaveBeenCalledWith("677123456", "SIM card", "+237");
     expect(flow.state).toMatchObject({ view: "texted", number: "677123456" });
   });
 

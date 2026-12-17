@@ -10,6 +10,8 @@ import {
   checkVoiciCallPowChallenge,
   checkVoiciCallSdp,
   ed25519VerifyHex,
+  orgSmsAbroadDailyMax,
+  ORG_SMS_DEFAULT_COUNTRY,
   issueVoiciCallPow,
   voiciCallPowSolves,
   voiciCallHoursAllow,
@@ -215,7 +217,8 @@ export class DeskQueue {
   private async publicPage(page: Page): Promise<Response> {
     const challenge = issueVoiciCallPow({ pageId: page.orgId, issuedAt: this.now(), bits: page.powBits, rand: randomHex() }, await this.powSecret());
     const { account, displayName, inboxPubHex, hours, open, content } = page;
-    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env), challenge });
+    const smsCountry = page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY;
+    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env), smsCountry, challenge });
   }
 
   /** The work is real, ours, recent and not used before. */
@@ -274,7 +277,6 @@ export class DeskQueue {
     if (!alertsAvailable(this.env)) return refuse(503, "alerts-off");
     const { ticket, number, note } = body;
     if (typeof ticket !== "string" || typeof number !== "string" || !E164.test(number)) return refuse(400, "bad-number");
-    if (!(this.env.SMS_PREFIXES ?? "").split(",").some((p) => p && number.startsWith(p.trim()))) return refuse(400, "country-not-served");
     if (note !== undefined && (typeof note !== "string" || note.length < NOTE_MIN_CHARS || note.length > NOTE_MAX_CHARS || !/^[A-Za-z0-9_-]+$/.test(note))) {
       return refuse(400, "bad-note");
     }
@@ -282,6 +284,10 @@ export class DeskQueue {
     const found = await this.change(page, async (s) => (await this.byTicket(s, hash))?.id);
     if (!found) return refuse(410, "place-lost");
     if (!(await withinBudget(this.env, `sms-number:${await keyedHash(this.env.SMS_HASH_KEY!, number)}`, 3, 86_400))) return refuse(429, "too-many-texts");
+    // Any country is served (a traveller can reach a company), but numbers abroad share a smaller daily allowance.
+    if (!number.startsWith(page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY) && !(await withinBudget(this.env, `sms-abroad:${page.account}`, orgSmsAbroadDailyMax(page), 86_400))) {
+      return refuse(429, "abroad-texts-full");
+    }
     const sealed = await sealNumber(this.env.SMS_NUMBER_KEY!, `${page.account}|${found}`, number);
     const kept = await this.change(page, (s, _now, fx) => {
       const e = s.entries.get(found);

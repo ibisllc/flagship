@@ -14,7 +14,6 @@ export interface Env {
   QUEUE: Namespace;
   LIMITS: Namespace;
   SERVICES_APEX: string;
-  SMS_PREFIXES?: string;
   SMS_HASH_KEY?: string;
   SMS_NUMBER_KEY?: string;
   /** Unset until a provider is chosen; tests put a fake here. */
@@ -32,6 +31,8 @@ export interface Page {
   maxQueue: number;
   maxWaitMin: number;
   smsDailyMax: number;
+  smsCountry?: string;
+  smsAbroadDailyMax?: number;
   powBits: number;
   /** The signed slides and text, or null when nothing verifiable is published. */
   content: OrgPageBody | null;

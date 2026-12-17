@@ -17,8 +17,6 @@ routes = []
 
 [vars]
 SERVICES_APEX = "flagship.services"
-# Numbers we will text, by prefix: nothing else is accepted (SMS pumping).
-SMS_PREFIXES = "+237"
 
 [[services]]
 binding = "COM"
