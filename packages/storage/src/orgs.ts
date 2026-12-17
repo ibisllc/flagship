@@ -71,7 +71,11 @@ export type OrgObjectKind =
   /** A connector's proposal, keyed by proposal id; `decided` is set in the body once an admin acted on it. */
   | "proposal"
   /** A member's sealed slice of the directory, keyed by seat id (newest wins). */
-  | "directory-slice";
+  | "directory-slice"
+  /** A helpdesk desk phone's admin-signed record, keyed by its desk label (docs/voici-helpdesk.md §2). */
+  | "desk"
+  /** The admin-signed removal of a desk phone, keyed by its desk label (the label is never used again). */
+  | "desk-revoke";
 
 export interface OrgObject {
   kind: OrgObjectKind;
