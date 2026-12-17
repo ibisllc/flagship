@@ -1,5 +1,6 @@
 package com.flagshipserver.app.viewmodels
 
+import com.flagshipserver.app.core.OrgClientException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flagshipserver.app.core.pq.DeskDevice
@@ -27,6 +28,8 @@ data class DeskPhonesUi(
     val roster: DeskRoster? = null,
     val busy: Boolean = false,
     val failed: Boolean = false,
+    /** The org's Enterprise plan ended. */
+    val needsEnterprise: Boolean = false,
     /** A phone was added from here without the page's key, so it can't read callers' notes. */
     val withoutNotes: Boolean = false,
 )
@@ -60,11 +63,12 @@ class DeskPhonesViewModel(
 
     private fun act(block: suspend () -> Unit) {
         if (_ui.value.busy) return
-        _ui.update { it.copy(busy = true, failed = false) }
+        _ui.update { it.copy(busy = true, failed = false, needsEnterprise = false) }
         viewModelScope.launch {
-            val failed = runCatching { block() }.isFailure
+            val error = runCatching { block() }.exceptionOrNull()
+            val lapsed = (error as? OrgClientException)?.code == "org-enterprise-required"
             val roster = runCatching { client.roster(orgId) }.getOrNull()
-            _ui.update { it.copy(roster = roster ?: it.roster, busy = false, failed = failed) }
+            _ui.update { it.copy(roster = roster ?: it.roster, busy = false, failed = error != null && !lapsed, needsEnterprise = lapsed) }
         }
     }
 

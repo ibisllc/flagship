@@ -234,7 +234,7 @@ phone) with its own signalling through the queue instead of a call room (`deskCa
    (`POST /api/orgs/<id>/desks/<desk>/inbox-key`), sealed to that phone.
 
 **Adding a phone (as built).** Settings → Organizations → an org → Rep phones shows a QR (org id and account). The
-rep scans it from Settings → Start work and types a name; the phone makes its keys and posts a self-signed
+rep scans it with the app's scanner (or the camera; it is a `/desk-join` link, after which Settings → Start work appears) and types a name; the phone makes its keys and posts a self-signed
 `desk-join/v1` (kept an hour, 20 at most). The admin checks the six digits (of both keys) and adds it: one admin's
 approval over the desk-device record. The page inbox key is sent only from a phone that holds it (the one that
 published the page).
@@ -396,7 +396,7 @@ person.
 | call answered; slide shown | show a slide or form; open a script step |
 | caller submits a form | the same; fill CRM fields; tag; add a follow-up |
 | rep picks an outcome; call ends | add a follow-up; tag; send a prepared message |
-| call missed; nobody free; outside hours | show the caller a slide; add to the callback list |
+| call missed; nobody free; outside hours | show the caller a slide; text those who asked when it is their turn |
 
 In-call rules run on the rep's phone. Rules for a call nobody took: `.com` can only show the caller signed slides and
 log the miss; anything that writes a sealed record or sends a message happens when a desk phone next opens. No

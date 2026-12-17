@@ -4881,12 +4881,10 @@
   "desk_personal_calls": "结束工作前，您的私人来电不会响铃。",
   "desk_phone_ringing": "%1$s的手机正在响铃。",
   "desk_your_turn": "您的手机正在响铃。",
-  "desk_to_call_back": "待回电",
   "desk_team": "团队",
   "desk_status_ready": "就绪",
   "desk_status_on_call": "通话中",
   "desk_status_off": "已下班",
-  "desk_call_back": "回电",
   "desk_no_calls": "还没有来电。",
   "desk_anonymous": "匿名来电者",
   "desk_missed": "未接",
@@ -4931,10 +4929,7 @@
   "desk_how_did_it_go": "结果如何？",
   "desk_sold": "已成交",
   "desk_not_sold": "未成交",
-  "desk_call_back_when": "什么时候回电？",
   "desk_today": "今天",
-  "desk_tomorrow": "明天",
-  "desk_pick_day": "选择日期",
   "desk_yesterday": "昨天",
   "desk_calls": "通话",
   "desk_hours": "工时",
@@ -5050,5 +5045,6 @@
   "desk_join_failed": "操作未成功。请扫描管理员的二维码并检查网络。",
   "desk_shift_channel": "服务台值班",
   "desk_shift_notification": "正在为 %1$s 值班",
-  "desk_shift_notification_body": "有人来电时此手机会响铃。打开即可结束工作。"
+  "desk_shift_notification_body": "有人来电时此手机会响铃。打开即可结束工作。",
+  "desk_needs_enterprise": "通话需要 Enterprise 套餐。请联系我们开通。"
 }

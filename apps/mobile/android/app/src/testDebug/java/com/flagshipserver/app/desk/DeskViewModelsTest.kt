@@ -69,9 +69,8 @@ class DeskViewModelsTest {
         assertTrue(vm.ui.value.ended)
         assertNull(vm.ui.value.outcome)
         assertNull(repo.savedOutcome)
-        vm.outcome(CallOutcome.CALL_BACK)
-        vm.callBack(CallBackDay.TOMORROW)
-        assertEquals(CallOutcome.CALL_BACK to CallBackDay.TOMORROW, repo.savedOutcome)
+        vm.outcome(CallOutcome.NOT_SOLD)
+        assertEquals(CallOutcome.NOT_SOLD, repo.savedOutcome)
     }
 
     @Test fun aConsentBoxIsNeverPrefilled() {

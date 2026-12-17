@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.pq.DeskOrders
 import com.flagshipserver.app.core.pq.PqHybrid
@@ -75,11 +76,19 @@ class DeskPhoneStore(private val prefs: SharedPreferences, private val random: S
     }
 }
 
-/** What the admin's screen shows as a code: `flagship-desk:1:<orgId>:<account>`. It names the helpdesk and grants nothing. */
+/**
+ * What the admin's screen shows as a code: `https://<control>/desk-join#o=<orgId>&a=<account>`, which the app's scanner
+ * and the phone's camera both open. It names the helpdesk and grants nothing.
+ */
 object DeskInviteCode {
-    private val PATTERN = Regex("^flagship-desk:1:([0-9a-f]{32}):([a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9]))$")
+    private val FRAGMENT = Regex("^o=([0-9a-f]{32})&a=([a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9]))$")
+    private val prefix get() = "${Endpoints.controlBaseUrl}/desk-join#"
 
-    fun make(orgId: String, account: String) = "flagship-desk:1:$orgId:$account"
+    fun make(orgId: String, account: String) = "${prefix}o=$orgId&a=$account"
 
-    fun parse(text: String): Pair<String, String>? = PATTERN.matchEntire(text.trim())?.let { it.groupValues[1] to it.groupValues[2] }
+    fun parse(text: String): Pair<String, String>? {
+        val link = text.trim()
+        if (!link.startsWith(prefix)) return null
+        return FRAGMENT.matchEntire(link.removePrefix(prefix))?.let { it.groupValues[1] to it.groupValues[2] }
+    }
 }

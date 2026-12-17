@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.flagshipserver.app.core.LiveOrgHttp
@@ -45,6 +46,16 @@ fun DeskPhonesRoute(seat: OrgSeatRecord, onBack: () -> Unit) {
         }
     }
     DeskPhonesScreen(ui, DeskInviteCode.make(seat.orgId, seat.orgName), vm::add, vm::remove, onBack)
+}
+
+/** Which of [orgIds] may use calls; company pages and rep phones are offered only for those. */
+@Composable
+fun rememberCallsOrgs(orgIds: List<String>): Set<String> {
+    val client = LocalOrgs.current?.client
+    val on by produceState(emptySet<String>(), client, orgIds) {
+        value = orgIds.filter { client?.callsOn(it) == true }.toSet()
+    }
+    return on
 }
 
 /** Only a key this phone already holds: making one here would not open notes sealed to the published page. */

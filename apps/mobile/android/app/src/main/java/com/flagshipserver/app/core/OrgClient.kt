@@ -270,6 +270,10 @@ class OrgClient(
     suspend fun plan(orgId: String): com.flagshipserver.app.core.payments.OrgPlanServed? =
         com.flagshipserver.app.core.payments.OrgPlanServed.parse(call("GET", "/api/orgs/$orgId/plan"))
 
+    /** Whether the org holds the Enterprise plan. No answer counts as no, so nothing is offered that would fail. */
+    suspend fun callsOn(orgId: String, now: Long = System.currentTimeMillis()): Boolean =
+        runCatching { (plan(orgId)?.enterpriseUntil ?: 0) > now }.getOrDefault(false)
+
     /** The company's voi.ci page as published: `{page: {page, approvals} | null, content: {record, approvals, body} | null}`. */
     suspend fun page(orgId: String): JsonObject = call("GET", "/api/orgs/$orgId/page")
 

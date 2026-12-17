@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flagshipserver.app.R
-import com.flagshipserver.app.desk.CallBackDay
 import com.flagshipserver.app.desk.CallOutcome
 import com.flagshipserver.app.desk.CallTab
 import com.flagshipserver.app.desk.FieldKind
@@ -84,7 +83,6 @@ data class OperatorActions(
     val onCamera: () -> Unit = {},
     val onHangUp: () -> Unit = {},
     val onOutcome: (CallOutcome) -> Unit = {},
-    val onCallBackDay: (CallBackDay) -> Unit = {},
     val onDone: () -> Unit = {},
 )
 
@@ -333,27 +331,11 @@ private fun AfterCall(ui: OperatorUi, actions: OperatorActions) {
                 stringResource(
                     when (outcome) {
                         CallOutcome.SOLD -> R.string.desk_sold
-                        CallOutcome.CALL_BACK -> R.string.desk_call_back
                         CallOutcome.NOT_SOLD -> R.string.desk_not_sold
                     },
                 ),
                 ui.outcome == outcome, "desk-outcome-${outcome.name}",
             ) { actions.onOutcome(outcome) }
-        }
-        if (ui.outcome == CallOutcome.CALL_BACK) {
-            DeskHeading(stringResource(R.string.desk_call_back_when))
-            CallBackDay.entries.forEach { day ->
-                Choice(
-                    stringResource(
-                        when (day) {
-                            CallBackDay.TODAY -> R.string.desk_today
-                            CallBackDay.TOMORROW -> R.string.desk_tomorrow
-                            CallBackDay.LATER -> R.string.desk_pick_day
-                        },
-                    ),
-                    ui.callBackDay == day, "desk-day-${day.name}",
-                ) { actions.onCallBackDay(day) }
-            }
         }
         NotesField(ui, actions)
     }

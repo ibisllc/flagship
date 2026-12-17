@@ -4882,12 +4882,10 @@
   "desk_personal_calls": "Private Anrufe klingeln erst wieder, wenn du die Arbeit beendest.",
   "desk_phone_ringing": "Das Telefon von %1$s klingelt.",
   "desk_your_turn": "Dein Telefon klingelt.",
-  "desk_to_call_back": "Zurückrufen",
   "desk_team": "Team",
   "desk_status_ready": "Bereit",
   "desk_status_on_call": "Im Gespräch",
   "desk_status_off": "Nicht im Dienst",
-  "desk_call_back": "Zurückrufen",
   "desk_no_calls": "Noch keine Anrufe.",
   "desk_anonymous": "Anonymer Anrufer",
   "desk_missed": "Verpasst",
@@ -4932,10 +4930,7 @@
   "desk_how_did_it_go": "Wie lief es?",
   "desk_sold": "Verkauft",
   "desk_not_sold": "Nicht verkauft",
-  "desk_call_back_when": "Wann zurückrufen?",
   "desk_today": "Heute",
-  "desk_tomorrow": "Morgen",
-  "desk_pick_day": "Tag wählen",
   "desk_yesterday": "Gestern",
   "desk_calls": "Anrufe",
   "desk_hours": "Arbeitszeiten",
@@ -5051,5 +5046,6 @@
   "desk_join_failed": "Das hat nicht geklappt. Scanne den Code der Verwaltung und prüfe deine Verbindung.",
   "desk_shift_channel": "Kundendienst-Schicht",
   "desk_shift_notification": "Schicht für %1$s läuft",
-  "desk_shift_notification_body": "Dieses Handy klingelt bei Anrufen. Zum Beenden öffnen."
+  "desk_shift_notification_body": "Dieses Handy klingelt bei Anrufen. Zum Beenden öffnen.",
+  "desk_needs_enterprise": "Für Anrufe braucht es den Enterprise-Tarif. Kontaktiere uns, um ihn zu aktivieren."
 }

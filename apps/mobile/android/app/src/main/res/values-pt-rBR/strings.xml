@@ -4884,12 +4884,10 @@
     <string name="desk_personal_calls">Suas ligações pessoais só voltam a tocar quando você encerrar o trabalho.</string>
     <string name="desk_phone_ringing">O telefone de %1$s está tocando.</string>
     <string name="desk_your_turn">Seu telefone está tocando.</string>
-    <string name="desk_to_call_back">Para retornar</string>
     <string name="desk_team">Equipe</string>
     <string name="desk_status_ready">Disponível</string>
     <string name="desk_status_on_call">Em ligação</string>
     <string name="desk_status_off">Fora do expediente</string>
-    <string name="desk_call_back">Retornar</string>
     <string name="desk_no_calls">Nenhuma ligação ainda.</string>
     <string name="desk_anonymous">Chamador anônimo</string>
     <string name="desk_missed">Perdida</string>
@@ -4934,10 +4932,7 @@
     <string name="desk_how_did_it_go">Como foi?</string>
     <string name="desk_sold">Vendido</string>
     <string name="desk_not_sold">Não vendido</string>
-    <string name="desk_call_back_when">Retornar quando?</string>
     <string name="desk_today">Hoje</string>
-    <string name="desk_tomorrow">Amanhã</string>
-    <string name="desk_pick_day">Escolher um dia</string>
     <string name="desk_yesterday">Ontem</string>
     <string name="desk_calls">Ligações</string>
     <string name="desk_hours">Horários</string>
@@ -5054,4 +5049,5 @@
     <string name="desk_shift_channel">Turno da central de ajuda</string>
     <string name="desk_shift_notification">Em turno por %1$s</string>
     <string name="desk_shift_notification_body">Este celular toca quando alguém liga. Abra para encerrar o turno.</string>
+    <string name="desk_needs_enterprise">As chamadas precisam do plano Enterprise. Fale com a gente para ativar.</string>
 </resources>

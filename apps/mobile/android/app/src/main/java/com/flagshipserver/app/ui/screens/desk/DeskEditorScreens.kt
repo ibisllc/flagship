@@ -124,6 +124,7 @@ private fun failureText(failure: PageFailure): Int = when (failure) {
     PageFailure.UNVERIFIED -> R.string.desk_page_unverified
     PageFailure.TOO_BIG -> R.string.desk_page_too_big
     PageFailure.OFFLINE -> R.string.desk_page_offline
+    PageFailure.NEEDS_ENTERPRISE -> R.string.desk_needs_enterprise
 }
 
 private fun problemText(problem: PageProblem): Int = when (problem) {

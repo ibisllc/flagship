@@ -78,6 +78,7 @@ import com.flagshipserver.app.ui.components.Switch
 import androidx.compose.material3.Text
 import com.flagshipserver.app.ui.components.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -147,6 +148,20 @@ fun SettingsScreen(nav: NavController) {
     // by default — flip this on for a campaign without touching the rows.
     // Kept as state so a future dismiss is a one-liner.
     var showPromo by remember { mutableStateOf(false) }
+    // "Start work" is a rep's row: only for a phone that has asked, with an admin's code, to take a helpdesk's calls.
+    // Read again on return, since joining happens in another activity.
+    var isRep by remember { mutableStateOf(false) }
+    val context = LocalContext.current.applicationContext
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isRep = runCatching { com.flagshipserver.app.desk.DeskPhoneStore(context).asked != null }.getOrDefault(false)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     val scope = rememberCoroutineScope()
     val hasRecovery by app.hasCloudRecovery.collectAsState()
     val username = app.currentUser.collectAsState().value ?: ""
@@ -285,6 +300,7 @@ fun SettingsScreen(nav: NavController) {
                     onClick = { nav.navigate("organizations") },
                     testTag = "settings-open-organizations",
                 ),
+            ) + (if (isRep) listOf(
                 FSSettingsRowData(
                     icon = Icons.Outlined.SupportAgent,
                     title = stringResource(R.string.desk_start_work),
@@ -292,6 +308,7 @@ fun SettingsScreen(nav: NavController) {
                     onClick = { ctx.startActivity(android.content.Intent(ctx, com.flagshipserver.app.desk.DeskActivity::class.java)) },
                     testTag = "settings-start-work",
                 ),
+            ) else emptyList()) + listOf(
                 FSSettingsRowData(
                     icon = Icons.Outlined.Wifi,
                     title = stringResource(R.string.offline_control),

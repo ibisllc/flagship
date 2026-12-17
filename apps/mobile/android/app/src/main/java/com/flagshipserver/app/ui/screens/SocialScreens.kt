@@ -327,7 +327,8 @@ fun SocialScreen(nav: NavController, openInPane: ((String) -> Unit)? = null) {
 @Composable
 private fun CompanyPages(nav: NavController) {
     val seats = com.flagshipserver.app.viewmodels.LocalOrgs.current?.keys?.seats()?.filter { !it.memberOnly }.orEmpty()
-    seats.forEach { seat ->
+    val enterprise = com.flagshipserver.app.ui.screens.desk.rememberCallsOrgs(seats.map { it.orgId }.distinct())
+    seats.filter { it.orgId in enterprise }.forEach { seat ->
         com.flagshipserver.app.ui.components.FSGroup {
             Column(
                 Modifier.fillMaxWidth().clickable { nav.navigate("company-page/${seat.orgId}/${seat.seatId}") }

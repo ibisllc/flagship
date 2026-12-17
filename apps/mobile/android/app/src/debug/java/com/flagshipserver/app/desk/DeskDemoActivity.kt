@@ -87,14 +87,14 @@ private fun Demo(models: DeskDemoViewModels) {
                     onTab = models.call::tab, onStep = models.call::goToStep, onPreview = models.call::preview,
                     onShow = models.call::show, onShowForm = models.call::showForm, onSuggest = models.call::suggest,
                     onNotes = models.call::notes, onMic = models.call::toggleMic, onCamera = models.call::toggleCamera,
-                    onHangUp = models.call::hangUp, onOutcome = models.call::outcome, onCallBackDay = models.call::callBack,
+                    onHangUp = models.call::hangUp, onOutcome = models.call::outcome,
                     onDone = { screen = Screen.HOME },
                 ),
             )
         }
         Screen.CALLS -> {
             var rep by remember { mutableStateOf<String?>(null) }
-            DeskCallsScreen(home.calls, rep, models.repo.now, { rep = it }, {}, { screen = Screen.HOME })
+            DeskCallsScreen(home.calls, rep, models.repo.now, { rep = it }, { screen = Screen.HOME })
         }
         Screen.HOURS -> {
             var offset by remember { mutableIntStateOf(0) }

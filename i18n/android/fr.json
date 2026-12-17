@@ -4882,12 +4882,10 @@
   "desk_personal_calls": "Vos appels personnels ne sonneront pas avant la fin du travail.",
   "desk_phone_ringing": "Le téléphone de %1$s sonne.",
   "desk_your_turn": "Votre téléphone sonne.",
-  "desk_to_call_back": "À rappeler",
   "desk_team": "Équipe",
   "desk_status_ready": "Prêt",
   "desk_status_on_call": "En ligne",
   "desk_status_off": "Hors service",
-  "desk_call_back": "Rappeler",
   "desk_no_calls": "Aucun appel pour l’instant.",
   "desk_anonymous": "Appelant anonyme",
   "desk_missed": "Manqué",
@@ -4932,10 +4930,7 @@
   "desk_how_did_it_go": "Comment s’est passé l’appel ?",
   "desk_sold": "Vendu",
   "desk_not_sold": "Pas vendu",
-  "desk_call_back_when": "Rappeler quand ?",
   "desk_today": "Aujourd’hui",
-  "desk_tomorrow": "Demain",
-  "desk_pick_day": "Choisir un jour",
   "desk_yesterday": "Hier",
   "desk_calls": "Appels",
   "desk_hours": "Horaires",
@@ -5051,5 +5046,6 @@
   "desk_join_failed": "Cela n’a pas fonctionné. Scannez le code de l’administrateur et vérifiez votre connexion.",
   "desk_shift_channel": "Service client en cours",
   "desk_shift_notification": "En service pour %1$s",
-  "desk_shift_notification_body": "Ce téléphone sonne pour les appelants. Ouvrez pour terminer le service."
+  "desk_shift_notification_body": "Ce téléphone sonne pour les appelants. Ouvrez pour terminer le service.",
+  "desk_needs_enterprise": "Les appels nécessitent l’offre Enterprise. Contactez-nous pour l’activer."
 }

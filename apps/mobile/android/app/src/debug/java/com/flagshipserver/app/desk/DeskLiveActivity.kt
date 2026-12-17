@@ -108,7 +108,7 @@ class DeskLiveActivity : ComponentActivity() {
                                     onShow = open::show, onShowForm = open::showForm, onSuggest = open::suggest,
                                     onNotes = open::notes, onMic = { open.toggleMic(); repo.setMuted(!open.ui.value.micOn) },
                                     onCamera = {}, onHangUp = { scope.launch { repo.hangUp() }; open.hangUp() },
-                                    onOutcome = open::outcome, onCallBackDay = open::callBack,
+                                    onOutcome = open::outcome,
                                     onDone = { call = null; home.load() },
                                 ),
                             )

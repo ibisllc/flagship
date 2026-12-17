@@ -40,6 +40,7 @@ fun SettingsTab() {
     val nav = rememberNavController()
     val deepLinker = LocalDeepLinker.current
     val pending by deepLinker.pending.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     // Consume DeepLink.RecoverySetup when it lands on this tab. The
     // RootShell already routed the user to .settings; we just push
     // onto the local nav stack here.
@@ -54,6 +55,10 @@ fun SettingsTab() {
         if (link is DeepLink.JoinDevice) {
             deepLinker.consume()
             nav.navigate("join-device-link/" + URLEncoder.encode(link.link, "UTF-8"))
+        }
+        if (link is DeepLink.DeskJoin) {
+            deepLinker.consume()
+            com.flagshipserver.app.desk.DeskActivity.join(context, link.link)
         }
         if (link is DeepLink.OrgJoin) {
             deepLinker.consume()
@@ -103,7 +108,9 @@ fun SettingsTab() {
             val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current
             val seat = rt?.keys?.seats()?.firstOrNull { it.orgId == e.arguments?.getString("o") && it.seatId == e.arguments?.getString("s") }
             if (seat != null) com.flagshipserver.app.ui.screens.OrgDetailScreen(seat, onOpenPlan = { nav.navigate("organization/${seat.orgId}/${seat.seatId}/plan") },
-                onOpenDesks = { nav.navigate("organization/${seat.orgId}/${seat.seatId}/desks") })
+                onOpenDesks = if (seat.orgId in com.flagshipserver.app.ui.screens.desk.rememberCallsOrgs(listOf(seat.orgId))) {
+                    { nav.navigate("organization/${seat.orgId}/${seat.seatId}/desks") }
+                } else null)
         }
         composable("organization/{o}/{s}/desks") { e ->
             val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current

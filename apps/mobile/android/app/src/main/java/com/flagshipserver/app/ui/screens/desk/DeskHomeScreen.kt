@@ -40,7 +40,6 @@ import com.flagshipserver.app.ui.theme.FS
 
 data class DeskHomeActions(
     val onClock: (Boolean) -> Unit = {},
-    val onCallBack: (String) -> Unit = {},
     val onCalls: () -> Unit = {},
     val onHours: () -> Unit = {},
     val onPage: () -> Unit = {},
@@ -94,16 +93,6 @@ fun DeskHomeScreen(ui: DeskHomeUi, actions: DeskHomeActions) {
             }
         }
         if (on) Text(stringResource(R.string.desk_personal_calls), style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted)
-        val back = ui.calls.filter { it.toCallBack }
-        if (back.isNotEmpty()) {
-            DeskHeading(stringResource(R.string.desk_to_call_back))
-            Column {
-                back.forEachIndexed { i, call ->
-                    if (i > 0) FSDivider(inset = 0.dp)
-                    CallRow(call, showRep = false, onCallBack = actions.onCallBack)
-                }
-            }
-        }
         if (ui.team.isNotEmpty()) {
             DeskHeading(stringResource(R.string.desk_team))
             Column { ui.team.sortedBy { it.status == ColleagueStatus.OFF }.forEach { TeamRow(it) } }
@@ -160,10 +149,10 @@ private fun NavRow(label: Int, tag: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun CallRow(call: CallRecord, showRep: Boolean, onCallBack: (String) -> Unit) {
+internal fun CallRow(call: CallRecord, showRep: Boolean) {
     Column(Modifier.fillMaxWidth().padding(vertical = FS.space.s2)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(call.caller ?: call.phone ?: stringResource(R.string.desk_anonymous), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(call.caller ?: stringResource(R.string.desk_anonymous), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(clock(call.startedAt), style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted)
         }
         val who = call.rep.takeIf { showRep }
@@ -179,10 +168,6 @@ internal fun CallRow(call: CallRecord, showRep: Boolean, onCallBack: (String) ->
             )
         } else {
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted)
-        }
-        val phone = call.phone
-        if (call.toCallBack && phone != null) {
-            FSSecondaryButton(stringResource(R.string.desk_call_back), { onCallBack(phone) }, Modifier.padding(top = FS.space.s2).testTag("desk-callback-${call.id}"))
         }
     }
 }

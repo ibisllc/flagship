@@ -174,6 +174,7 @@ class LiveDeskPageStore(
         throw DeskPageException(
             when {
                 e.status == 409 || e.code == "org-stale-oar" -> PageFailure.CHANGED
+                e.code == "org-enterprise-required" -> PageFailure.NEEDS_ENTERPRISE
                 e.status == 403 -> PageFailure.NOT_ALLOWED
                 else -> PageFailure.OFFLINE
             },

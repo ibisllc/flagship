@@ -76,7 +76,6 @@ data class OperatorUi(
     val noteSaved: Boolean = false,
     val ended: Boolean = false,
     val outcome: CallOutcome? = null,
-    val callBackDay: CallBackDay? = null,
 ) {
     private val formSlide: Slide? get() = content?.slides?.firstOrNull { it.fields.isNotEmpty() }
     val formShown: Boolean get() = formSlide?.let { it.id == slideId } == true
@@ -140,13 +139,10 @@ class OperatorViewModel(private val repo: DeskRepository, callId: String, caller
     fun toggleCamera() = _ui.update { it.copy(cameraOn = !it.cameraOn) }
     fun tick(seconds: Int) = _ui.update { it.copy(seconds = seconds) }
 
-    fun outcome(outcome: CallOutcome) = record(outcome, null)
-    fun callBack(day: CallBackDay) = record(CallOutcome.CALL_BACK, day)
-
-    private fun record(outcome: CallOutcome, day: CallBackDay?) {
-        _ui.update { it.copy(outcome = outcome, callBackDay = day) }
+    fun outcome(outcome: CallOutcome) {
+        _ui.update { it.copy(outcome = outcome) }
         val callId = _ui.value.callId
-        viewModelScope.launch { runCatching { repo.saveOutcome(callId, outcome, day) } }
+        viewModelScope.launch { runCatching { repo.saveOutcome(callId, outcome) } }
     }
 
     fun hangUp() {

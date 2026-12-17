@@ -108,6 +108,7 @@ class DeskPhonesTest {
     @Test fun inviteCode() {
         assertEquals(org to "acme", DeskInviteCode.parse(DeskInviteCode.make(org, "acme")))
         assertNull(DeskInviteCode.parse("https://flagshipserver.com/join"))
+        assertNull(DeskInviteCode.parse("https://example.com/desk-join#o=$org&a=acme"))
     }
 
     @Test fun aPhoneAsksAndIsAddedByOneAdmin() = runBlocking {

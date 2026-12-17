@@ -4884,12 +4884,10 @@
     <string name="desk_personal_calls">Private Anrufe klingeln erst wieder, wenn du die Arbeit beendest.</string>
     <string name="desk_phone_ringing">Das Telefon von %1$s klingelt.</string>
     <string name="desk_your_turn">Dein Telefon klingelt.</string>
-    <string name="desk_to_call_back">Zurückrufen</string>
     <string name="desk_team">Team</string>
     <string name="desk_status_ready">Bereit</string>
     <string name="desk_status_on_call">Im Gespräch</string>
     <string name="desk_status_off">Nicht im Dienst</string>
-    <string name="desk_call_back">Zurückrufen</string>
     <string name="desk_no_calls">Noch keine Anrufe.</string>
     <string name="desk_anonymous">Anonymer Anrufer</string>
     <string name="desk_missed">Verpasst</string>
@@ -4934,10 +4932,7 @@
     <string name="desk_how_did_it_go">Wie lief es?</string>
     <string name="desk_sold">Verkauft</string>
     <string name="desk_not_sold">Nicht verkauft</string>
-    <string name="desk_call_back_when">Wann zurückrufen?</string>
     <string name="desk_today">Heute</string>
-    <string name="desk_tomorrow">Morgen</string>
-    <string name="desk_pick_day">Tag wählen</string>
     <string name="desk_yesterday">Gestern</string>
     <string name="desk_calls">Anrufe</string>
     <string name="desk_hours">Arbeitszeiten</string>
@@ -5054,4 +5049,5 @@
     <string name="desk_shift_channel">Kundendienst-Schicht</string>
     <string name="desk_shift_notification">Schicht für %1$s läuft</string>
     <string name="desk_shift_notification_body">Dieses Handy klingelt bei Anrufen. Zum Beenden öffnen.</string>
+    <string name="desk_needs_enterprise">Für Anrufe braucht es den Enterprise-Tarif. Kontaktiere uns, um ihn zu aktivieren.</string>
 </resources>

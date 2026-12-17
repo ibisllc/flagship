@@ -83,7 +83,7 @@ open class DeskScreenshotsTest {
             org = repo.org(),
             queue = if (on) repo.queue() else QueueState(0),
             team = repo.team(),
-            calls = repo.calls().filter { it.rep == "Brice" || it.toCallBack },
+            calls = repo.calls().filter { it.rep == "Brice" },
             clockedInSince = if (on) repo.myShifts().first().startedAt else null,
         )
     }
@@ -108,7 +108,7 @@ open class DeskScreenshotsTest {
     @Test fun op_script_dark() = operator("04-call-script-dark", call(CallTab.SCRIPT, 1, "steps"), dark = true)
     @Test fun op_slides() = operator("05-call-slides", call(CallTab.SLIDES, 1, "steps").copy(previewId = "claim"))
     @Test fun op_form() = operator("06-call-form", call(CallTab.FORM, 2, "claim"))
-    @Test fun op_ended() = operator("07-call-ended", call(CallTab.FORM, 2, "claim").copy(ended = true, outcome = CallOutcome.CALL_BACK))
+    @Test fun op_ended() = operator("07-call-ended", call(CallTab.FORM, 2, "claim").copy(ended = true, outcome = CallOutcome.SOLD))
 
     private val edited = EditorUi(draft = content, published = content.copy(theme = PageTheme.SEA))
 
@@ -144,7 +144,7 @@ open class DeskScreenshotsTest {
     }
     @Test fun editor_refused() = shoot("20-editor-refused") { DeskPageEditorScreen(EditorUi(failure = PageFailure.NOT_ALLOWED), "voi.ci/acme", EditorActions()) }
 
-    @Test fun calls() = runBlocking { repo.calls() }.let { calls -> shoot("13-admin-calls") { DeskCallsScreen(calls, null, repo.now, {}, {}, {}) } }
+    @Test fun calls() = runBlocking { repo.calls() }.let { calls -> shoot("13-admin-calls") { DeskCallsScreen(calls, null, repo.now, {}, {}) } }
     @Test fun timesheet() = runBlocking { repo.timesheet(day) }.let { shifts ->
         shoot("14-admin-hours") { DeskTimesheetScreen(shifts, day + 8 * 3600_000L, day + 17 * 3600_000L, repo.now, {}, {}) }
     }

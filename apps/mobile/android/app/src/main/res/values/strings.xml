@@ -4891,12 +4891,10 @@
     <string name="desk_personal_calls">Your personal calls will not ring until you stop work.</string>
     <string name="desk_phone_ringing">%1$s\'s phone is ringing.</string>
     <string name="desk_your_turn">Your phone is ringing.</string>
-    <string name="desk_to_call_back">To call back</string>
     <string name="desk_team">Team</string>
     <string name="desk_status_ready">Ready</string>
     <string name="desk_status_on_call">On a call</string>
     <string name="desk_status_off">Off work</string>
-    <string name="desk_call_back">Call back</string>
     <string name="desk_no_calls">No calls yet.</string>
     <string name="desk_anonymous">Anonymous caller</string>
     <string name="desk_missed">Missed</string>
@@ -4941,10 +4939,7 @@
     <string name="desk_how_did_it_go">How did it go?</string>
     <string name="desk_sold">Sold</string>
     <string name="desk_not_sold">Not sold</string>
-    <string name="desk_call_back_when">Call back when?</string>
     <string name="desk_today">Today</string>
-    <string name="desk_tomorrow">Tomorrow</string>
-    <string name="desk_pick_day">Pick a day</string>
     <string name="desk_yesterday">Yesterday</string>
     <string name="desk_calls">Calls</string>
     <string name="desk_hours">Hours</string>
@@ -5061,4 +5056,5 @@
     <string name="desk_shift_channel">Helpdesk shift</string>
     <string name="desk_shift_notification">On shift for %1$s</string>
     <string name="desk_shift_notification_body">This phone rings for callers. Open to stop work.</string>
+    <string name="desk_needs_enterprise">Calls need the Enterprise plan. Contact us to turn it on.</string>
 </resources>

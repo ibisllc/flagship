@@ -141,6 +141,11 @@ sealed interface DeepLink {
         override fun toString(): String = "ShareOffer(shareId=$shareId)"
     }
 
+    /** An admin's "add a rep phone" code; [link] names the helpdesk and grants nothing. */
+
+    data class DeskJoin(val link: String) : DeepLink
+
+
     /** An org seat invitation (docs/enterprise-accounts.md §7):
      *  `https://flagshipserver.com/org-join#o=<orgId>&s=<seatId>&k=<link key>`, all in the fragment
      *  (the key never reaches a server and must stay out of logs). */
@@ -226,6 +231,10 @@ sealed interface DeepLink {
                 }
                 if (Endpoints.isControlHost(host) && (uri.path == "/org-join" || uri.path == "/org-join/")) {
                     return orgJoinLink(uri.encodedFragment)
+                }
+                if (Endpoints.isControlHost(host) && (uri.path == "/desk-join" || uri.path == "/desk-join/")) {
+                    val link = uri.toString().replaceFirst("/desk-join/#", "/desk-join#")
+                    return link.takeIf { com.flagshipserver.app.desk.DeskInviteCode.parse(it) != null }?.let { DeskJoin(it) }
                 }
                 if (host == Endpoints.controlHost && (uri.path == "/share" || uri.path == "/share/")) {
                     // The App Link also claims `/share/`; the link format itself is `/share`.

@@ -4882,12 +4882,10 @@
   "desk_personal_calls": "Suas ligações pessoais só voltam a tocar quando você encerrar o trabalho.",
   "desk_phone_ringing": "O telefone de %1$s está tocando.",
   "desk_your_turn": "Seu telefone está tocando.",
-  "desk_to_call_back": "Para retornar",
   "desk_team": "Equipe",
   "desk_status_ready": "Disponível",
   "desk_status_on_call": "Em ligação",
   "desk_status_off": "Fora do expediente",
-  "desk_call_back": "Retornar",
   "desk_no_calls": "Nenhuma ligação ainda.",
   "desk_anonymous": "Chamador anônimo",
   "desk_missed": "Perdida",
@@ -4932,10 +4930,7 @@
   "desk_how_did_it_go": "Como foi?",
   "desk_sold": "Vendido",
   "desk_not_sold": "Não vendido",
-  "desk_call_back_when": "Retornar quando?",
   "desk_today": "Hoje",
-  "desk_tomorrow": "Amanhã",
-  "desk_pick_day": "Escolher um dia",
   "desk_yesterday": "Ontem",
   "desk_calls": "Ligações",
   "desk_hours": "Horários",
@@ -5051,5 +5046,6 @@
   "desk_join_failed": "Não funcionou. Escaneie o código do administrador e verifique sua conexão.",
   "desk_shift_channel": "Turno da central de ajuda",
   "desk_shift_notification": "Em turno por %1$s",
-  "desk_shift_notification_body": "Este celular toca quando alguém liga. Abra para encerrar o turno."
+  "desk_shift_notification_body": "Este celular toca quando alguém liga. Abra para encerrar o turno.",
+  "desk_needs_enterprise": "As chamadas precisam do plano Enterprise. Fale com a gente para ativar."
 }

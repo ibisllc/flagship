@@ -46,6 +46,7 @@ import java.util.Calendar
  */
 class DeskActivity : ComponentActivity() {
     private val wantsAnswer = MutableStateFlow(false)
+    private val invite = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,14 +70,19 @@ class DeskActivity : ComponentActivity() {
 
     private fun read(intent: Intent?) {
         if (intent?.action == ACTION_ANSWER) wantsAnswer.value = true
+        intent?.getStringExtra(EXTRA_INVITE)?.let { invite.value = it }
     }
 
     @Composable
     private fun Join(model: DeskJoinViewModel) {
         val ui by model.ui.collectAsState()
+        val scanned by invite.collectAsState()
+        LaunchedEffect(scanned) {
+            scanned?.let { model.scan(it); invite.value = null }
+        }
         var camera by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { camera = it }
-        LaunchedEffect(ui.account == null) { if (ui.account == null && !camera) ask.launch(Manifest.permission.CAMERA) }
+        LaunchedEffect(ui.account == null) { if (ui.account == null && invite.value == null && !camera) ask.launch(Manifest.permission.CAMERA) }
         LaunchedEffect(ui.code) {
             while (ui.code != null) {
                 model.check()
@@ -163,7 +169,7 @@ class DeskActivity : ComponentActivity() {
                         onShowForm = open::showForm, onSuggest = open::suggest, onNotes = open::notes,
                         onMic = { open.toggleMic(); repo.setMuted(!open.ui.value.micOn) }, onCamera = {},
                         onHangUp = { scope.launch { repo.hangUp() }; open.hangUp() },
-                        onOutcome = open::outcome, onCallBackDay = open::callBack,
+                        onOutcome = open::outcome,
                         onDone = { call = null; home.load() },
                     ),
                 )
@@ -175,7 +181,7 @@ class DeskActivity : ComponentActivity() {
             )
             page == "calls" -> {
                 BackHandler { page = null }
-                DeskCallsScreen(ui.calls, rep, System.currentTimeMillis(), { rep = it }, {}, { page = null })
+                DeskCallsScreen(ui.calls, rep, System.currentTimeMillis(), { rep = it }, { page = null })
             }
             page == "hours" -> {
                 BackHandler { page = null }
@@ -199,6 +205,13 @@ class DeskActivity : ComponentActivity() {
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     companion object {
+        private const val EXTRA_INVITE = "invite"
+
+        /** Opens the join screen for the helpdesk a scanned `/desk-join` link names. */
+        fun join(context: android.content.Context, link: String) {
+            context.startActivity(Intent(context, DeskActivity::class.java).putExtra(EXTRA_INVITE, link))
+        }
+
         const val ACTION_SHOW = "com.flagshipserver.app.desk.SHOW"
         const val ACTION_ANSWER = "com.flagshipserver.app.desk.ANSWER"
         private val PERMISSIONS =

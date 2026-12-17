@@ -15,7 +15,7 @@ enum class ColleagueStatus { READY, ON_CALL, OFF }
 
 data class Colleague(val name: String, val status: ColleagueStatus)
 
-/** [rep] answered, or for a missed call is whose phone rang. [phone] is what the caller left, if anything. */
+/** [rep] answered, or for a missed call is whose phone rang. */
 data class CallRecord(
     val id: String,
     val caller: String?,
@@ -23,18 +23,12 @@ data class CallRecord(
     val startedAt: Long,
     val durationSeconds: Int,
     val note: String?,
-    val phone: String? = null,
-    val callBack: Boolean = false,
     val missed: Boolean = false,
-) {
-    val toCallBack: Boolean get() = phone != null && (missed || callBack)
-}
+)
 
 data class IncomingCall(val id: String, val caller: String?, val waitedSeconds: Int, val reason: String? = null, val wantsVideo: Boolean = false)
 
-enum class CallOutcome { SOLD, CALL_BACK, NOT_SOLD }
-
-enum class CallBackDay { TODAY, TOMORROW, LATER }
+enum class CallOutcome { SOLD, NOT_SOLD }
 
 enum class SlideLayout { COVER, PICTURE, LIST, FORM, CLOSING }
 
@@ -88,7 +82,7 @@ data class PageAccess(
 )
 
 /** Why a page could not be read or published. */
-enum class PageFailure { NOT_ALLOWED, NEEDS_ADMIN, CHANGED, LOCKED, UNVERIFIED, TOO_BIG, OFFLINE }
+enum class PageFailure { NOT_ALLOWED, NEEDS_ADMIN, CHANGED, LOCKED, UNVERIFIED, TOO_BIG, OFFLINE, NEEDS_ENTERPRISE }
 
 class DeskPageException(val failure: PageFailure) : Exception(failure.name)
 
@@ -110,5 +104,5 @@ interface DeskRepository : DeskPageStore {
     fun showSlide(callId: String, slideId: String)
     fun suggest(callId: String, fieldId: String, value: String)
     suspend fun saveNotes(callId: String, notes: String)
-    suspend fun saveOutcome(callId: String, outcome: CallOutcome, day: CallBackDay?)
+    suspend fun saveOutcome(callId: String, outcome: CallOutcome)
 }

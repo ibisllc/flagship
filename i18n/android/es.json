@@ -4882,12 +4882,10 @@
   "desk_personal_calls": "Tus llamadas personales no sonarán hasta que termines el trabajo.",
   "desk_phone_ringing": "Está sonando el teléfono de %1$s.",
   "desk_your_turn": "Tu teléfono está sonando.",
-  "desk_to_call_back": "Por devolver la llamada",
   "desk_team": "Equipo",
   "desk_status_ready": "Disponible",
   "desk_status_on_call": "En una llamada",
   "desk_status_off": "Fuera de servicio",
-  "desk_call_back": "Devolver llamada",
   "desk_no_calls": "Aún no hay llamadas.",
   "desk_anonymous": "Llamada anónima",
   "desk_missed": "Perdida",
@@ -4932,10 +4930,7 @@
   "desk_how_did_it_go": "¿Cómo fue?",
   "desk_sold": "Vendido",
   "desk_not_sold": "No vendido",
-  "desk_call_back_when": "¿Cuándo devolver la llamada?",
   "desk_today": "Hoy",
-  "desk_tomorrow": "Mañana",
-  "desk_pick_day": "Elegir un día",
   "desk_yesterday": "Ayer",
   "desk_calls": "Llamadas",
   "desk_hours": "Horarios",
@@ -5051,5 +5046,6 @@
   "desk_join_failed": "No ha funcionado. Escanea el código del administrador y revisa tu conexión.",
   "desk_shift_channel": "Turno del centro de ayuda",
   "desk_shift_notification": "De turno para %1$s",
-  "desk_shift_notification_body": "Este teléfono suena cuando llaman. Abre para terminar el turno."
+  "desk_shift_notification_body": "Este teléfono suena cuando llaman. Abre para terminar el turno.",
+  "desk_needs_enterprise": "Las llamadas necesitan el plan Enterprise. Contáctanos para activarlo."
 }

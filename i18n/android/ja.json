@@ -4881,12 +4881,10 @@
   "desk_personal_calls": "仕事を終えるまで、個人の電話は鳴りません。",
   "desk_phone_ringing": "%1$sさんの電話が鳴っています。",
   "desk_your_turn": "あなたの電話が鳴っています。",
-  "desk_to_call_back": "折り返し予定",
   "desk_team": "チーム",
   "desk_status_ready": "待機中",
   "desk_status_on_call": "通話中",
   "desk_status_off": "勤務外",
-  "desk_call_back": "折り返す",
   "desk_no_calls": "通話はまだありません。",
   "desk_anonymous": "匿名の発信者",
   "desk_missed": "不在着信",
@@ -4931,10 +4929,7 @@
   "desk_how_did_it_go": "結果はどうでしたか？",
   "desk_sold": "成約",
   "desk_not_sold": "不成約",
-  "desk_call_back_when": "いつ折り返しますか？",
   "desk_today": "今日",
-  "desk_tomorrow": "明日",
-  "desk_pick_day": "日付を選ぶ",
   "desk_yesterday": "昨日",
   "desk_calls": "通話",
   "desk_hours": "勤務時間",
@@ -5050,5 +5045,6 @@
   "desk_join_failed": "うまくいきませんでした。管理者のコードを読み取り、接続を確認してください。",
   "desk_shift_channel": "ヘルプデスク勤務",
   "desk_shift_notification": "%1$s で勤務中",
-  "desk_shift_notification_body": "この電話に着信があります。終了するには開いてください。"
+  "desk_shift_notification_body": "この電話に着信があります。終了するには開いてください。",
+  "desk_needs_enterprise": "通話には Enterprise プランが必要です。有効にするにはお問い合わせください。"
 }

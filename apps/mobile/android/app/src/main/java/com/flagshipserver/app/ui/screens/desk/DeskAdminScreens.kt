@@ -40,7 +40,7 @@ import java.util.Calendar
 
 /** [rep] null shows everyone, with one bar per person on a shared scale. [now] decides what "Today" means. */
 @Composable
-fun DeskCallsScreen(calls: List<CallRecord>, rep: String?, now: Long, onRep: (String?) -> Unit, onCallBack: (String) -> Unit, onBack: () -> Unit) {
+fun DeskCallsScreen(calls: List<CallRecord>, rep: String?, now: Long, onRep: (String?) -> Unit, onBack: () -> Unit) {
     val reps = calls.mapNotNull { it.rep }.distinct()
     val everyone = stringResource(R.string.desk_all_people)
     FSScreen(title = stringResource(R.string.desk_calls), onBack = onBack) {
@@ -63,7 +63,7 @@ fun DeskCallsScreen(calls: List<CallRecord>, rep: String?, now: Long, onRep: (St
             Column {
                 list.forEachIndexed { i, call ->
                     if (i > 0) FSDivider(inset = 0.dp)
-                    CallRow(call, showRep = rep == null, onCallBack = onCallBack)
+                    CallRow(call, showRep = rep == null)
                 }
             }
         }

@@ -4883,12 +4883,10 @@
     <string name="desk_personal_calls">仕事を終えるまで、個人の電話は鳴りません。</string>
     <string name="desk_phone_ringing">%1$sさんの電話が鳴っています。</string>
     <string name="desk_your_turn">あなたの電話が鳴っています。</string>
-    <string name="desk_to_call_back">折り返し予定</string>
     <string name="desk_team">チーム</string>
     <string name="desk_status_ready">待機中</string>
     <string name="desk_status_on_call">通話中</string>
     <string name="desk_status_off">勤務外</string>
-    <string name="desk_call_back">折り返す</string>
     <string name="desk_no_calls">通話はまだありません。</string>
     <string name="desk_anonymous">匿名の発信者</string>
     <string name="desk_missed">不在着信</string>
@@ -4933,10 +4931,7 @@
     <string name="desk_how_did_it_go">結果はどうでしたか？</string>
     <string name="desk_sold">成約</string>
     <string name="desk_not_sold">不成約</string>
-    <string name="desk_call_back_when">いつ折り返しますか？</string>
     <string name="desk_today">今日</string>
-    <string name="desk_tomorrow">明日</string>
-    <string name="desk_pick_day">日付を選ぶ</string>
     <string name="desk_yesterday">昨日</string>
     <string name="desk_calls">通話</string>
     <string name="desk_hours">勤務時間</string>
@@ -5053,4 +5048,5 @@
     <string name="desk_shift_channel">ヘルプデスク勤務</string>
     <string name="desk_shift_notification">%1$s で勤務中</string>
     <string name="desk_shift_notification_body">この電話に着信があります。終了するには開いてください。</string>
+    <string name="desk_needs_enterprise">通話には Enterprise プランが必要です。有効にするにはお問い合わせください。</string>
 </resources>

@@ -7,7 +7,7 @@ class MockDeskRepository(var now: Long = 0L) : DeskRepository {
     val shown = mutableListOf<String>()
     val suggestions = mutableListOf<Pair<String, String>>()
     var savedNotes: String? = null
-    var savedOutcome: Pair<CallOutcome, CallBackDay?>? = null
+    var savedOutcome: CallOutcome? = null
     var publishedContent: DeskContent = content
 
     private fun ago(minutes: Int) = now - minutes * 60_000L
@@ -27,8 +27,8 @@ class MockDeskRepository(var now: Long = 0L) : DeskRepository {
     override suspend fun calls() = listOf(
         CallRecord("1", "Nadine M.", "Brice", ago(18), 260, "Claim opened"),
         CallRecord("2", null, "Aïcha", ago(41), 95, "Asked about prices"),
-        CallRecord("3", null, "Aïcha", ago(66), 0, null, phone = "6 77 12 34 56", missed = true),
-        CallRecord("4", "Paul E.", "Brice", ago(93), 412, "Wants a quote on Friday", phone = "6 99 40 11 02", callBack = true),
+        CallRecord("3", null, "Aïcha", ago(66), 0, null, missed = true),
+        CallRecord("4", "Paul E.", "Brice", ago(93), 412, "Asked for a quote"),
         CallRecord("5", "Sandrine T.", "Clarisse", ago(121), 188, "Policy renewed"),
         CallRecord("6", null, "Aïcha", ago(150), 77, null),
         CallRecord("7", "Joseph K.", "Patrick", ago(1500), 305, "Claim follow-up"),
@@ -48,7 +48,7 @@ class MockDeskRepository(var now: Long = 0L) : DeskRepository {
     override fun showSlide(callId: String, slideId: String) { shown += slideId }
     override fun suggest(callId: String, fieldId: String, value: String) { suggestions += fieldId to value }
     override suspend fun saveNotes(callId: String, notes: String) { gate(); savedNotes = notes }
-    override suspend fun saveOutcome(callId: String, outcome: CallOutcome, day: CallBackDay?) { gate(); savedOutcome = outcome to day }
+    override suspend fun saveOutcome(callId: String, outcome: CallOutcome) { gate(); savedOutcome = outcome }
 
     companion object {
         val content = DeskContent(
@@ -68,7 +68,7 @@ class MockDeskRepository(var now: Long = 0L) : DeskRepository {
                         FormField("consent", "I agree that Acme may keep these details", FieldKind.CONSENT),
                     ),
                 ),
-                Slide("bye", SlideLayout.CLOSING, "Thank you", "We will call you back within one working day."),
+                Slide("bye", SlideLayout.CLOSING, "Thank you", "We will answer you within one working day."),
             ),
             script = listOf(
                 ScriptStep("1", "“Hello, Acme Assurance. You're speaking with Brice. How can I help?”", "cover"),

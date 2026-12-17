@@ -180,8 +180,8 @@ class LiveDeskRepository(
 
     override suspend fun saveNotes(callId: String, notes: String) = update(callId) { it.copy(note = notes) }
 
-    override suspend fun saveOutcome(callId: String, outcome: CallOutcome, day: CallBackDay?) =
-        update(callId) { it.copy(callBack = outcome == CallOutcome.CALL_BACK) }
+    // Nothing keeps outcomes yet: call history lives only while the app runs.
+    override suspend fun saveOutcome(callId: String, outcome: CallOutcome) {}
 
     private fun update(callId: String, change: (CallRecord) -> CallRecord) {
         val i = records.indexOfFirst { it.id == callId }

@@ -20019,10 +20019,6 @@
     "en": "Your phone is ringing.",
     "ctx": "Helpdesk; ui/screens/desk/DeskHomeScreen.kt"
   },
-  "desk_to_call_back": {
-    "en": "To call back",
-    "ctx": "Helpdesk; ui/screens/desk/DeskHomeScreen.kt"
-  },
   "desk_team": {
     "en": "Team",
     "ctx": "Helpdesk; ui/screens/desk/DeskHomeScreen.kt"
@@ -20037,10 +20033,6 @@
   },
   "desk_status_off": {
     "en": "Off work",
-    "ctx": "Helpdesk; ui/screens/desk/DeskHomeScreen.kt"
-  },
-  "desk_call_back": {
-    "en": "Call back",
     "ctx": "Helpdesk; ui/screens/desk/DeskHomeScreen.kt"
   },
   "desk_no_calls": {
@@ -20235,20 +20227,8 @@
     "en": "Not sold",
     "ctx": "Helpdesk; ui/screens/desk/OperatorScreen.kt"
   },
-  "desk_call_back_when": {
-    "en": "Call back when?",
-    "ctx": "Helpdesk; ui/screens/desk/OperatorScreen.kt"
-  },
   "desk_today": {
     "en": "Today",
-    "ctx": "Helpdesk; ui/screens/desk/OperatorScreen.kt"
-  },
-  "desk_tomorrow": {
-    "en": "Tomorrow",
-    "ctx": "Helpdesk; ui/screens/desk/OperatorScreen.kt"
-  },
-  "desk_pick_day": {
-    "en": "Pick a day",
     "ctx": "Helpdesk; ui/screens/desk/OperatorScreen.kt"
   },
   "desk_yesterday": {
@@ -20700,5 +20680,9 @@
   "desk_shift_notification_body": {
     "en": "This phone rings for callers. Open to stop work.",
     "ctx": "Helpdesk; desk/DeskRinger.kt"
+  },
+  "desk_needs_enterprise": {
+    "en": "Calls need the Enterprise plan. Contact us to turn it on.",
+    "ctx": "company page editor and rep phones, when the org has no Enterprise plan"
   }
 }

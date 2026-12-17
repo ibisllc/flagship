@@ -46,6 +46,8 @@ data class OrgPlanServed(
     val coveredUntil: Long,
     val liveSeats: Long,
     val price: OrgPrice?,
+    /** When the org's Enterprise plan ends, which calls need; 0 when it has none. */
+    val enterpriseUntil: Long = 0,
 ) {
     fun terms(trialSeats: Long) = OrgPlanTerms(trialEndsAt, trialSeats, paidSeats, paidUntil)
 
