@@ -19522,10 +19522,6 @@
     "en": "Camera on",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
   },
-  "%@ sees: %@": {
-    "en": "%@ sees: %@",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
-  },
   "%@ sees: nothing yet": {
     "en": "%@ sees: nothing yet",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
@@ -19593,5 +19589,9 @@
   "%@ sent this": {
     "en": "%@ sent this",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/DeskHomeView.swift"
+  },
+  "%@ sees: slide %lld, “%@”": {
+    "en": "%@ sees: slide %lld, “%@”",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Helpdesk/OperatorCallView.swift"
   }
 }

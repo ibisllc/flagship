@@ -4618,7 +4618,6 @@
   "the caller": "quien llama",
   "Muted": "Silenciado",
   "Camera on": "Cámara activada",
-  "%@ sees: %@": "%@ ve: %@",
   "%@ sees: nothing yet": "%@ ve: nada todavía",
   "Goes with “%@”": "Va con «%@»",
   "This step showed “%@” to %@.": "Este paso mostró «%@» a %@.",
@@ -4635,5 +4634,6 @@
   "This page has no form slide yet.": "Esta página aún no tiene una diapositiva de formulario.",
   "Example": "Ejemplo",
   "You typed this. %@ must check it": "Lo escribiste tú. %@ debe revisarlo.",
-  "%@ sent this": "%@ envió esto"
+  "%@ sent this": "%@ envió esto",
+  "%@ sees: slide %lld, “%@”": "%@ ve: diapositiva %lld, «%@»"
 }

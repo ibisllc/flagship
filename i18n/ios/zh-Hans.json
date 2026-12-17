@@ -4616,7 +4616,6 @@
   "the caller": "来电者",
   "Muted": "已静音",
   "Camera on": "摄像头已开",
-  "%@ sees: %@": "%@ 看到：%@",
   "%@ sees: nothing yet": "%@ 看到：暂无内容",
   "Goes with “%@”": "对应“%@”",
   "This step showed “%@” to %@.": "此步骤已向 %@ 显示“%@”。",
@@ -4633,5 +4632,6 @@
   "This page has no form slide yet.": "此页面还没有表单幻灯片。",
   "Example": "示例",
   "You typed this. %@ must check it": "这是你输入的，%@ 需要核对。",
-  "%@ sent this": "%@ 已发送"
+  "%@ sent this": "%@ 已发送",
+  "%@ sees: slide %lld, “%@”": "%@ 看到的是：第 %lld 张幻灯片「%@」"
 }

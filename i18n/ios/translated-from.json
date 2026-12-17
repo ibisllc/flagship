@@ -4612,7 +4612,6 @@
   "the caller": "a0321edb65ce",
   "Muted": "06ccfad5c6ae",
   "Camera on": "dd5c95d4fa59",
-  "%@ sees: %@": "b89c8a8affe6",
   "%@ sees: nothing yet": "60d473d5f52f",
   "Goes with “%@”": "41c7174e2afe",
   "This step showed “%@” to %@.": "c491d084e763",
@@ -4629,5 +4628,6 @@
   "This page has no form slide yet.": "1cf7bb2b2493",
   "Example": "c6b2ce7837f7",
   "You typed this. %@ must check it": "8bb91af6396d",
-  "%@ sent this": "0dfb12562769"
+  "%@ sent this": "0dfb12562769",
+  "%@ sees: slide %lld, “%@”": "1c8ca5bb9f7b"
 }

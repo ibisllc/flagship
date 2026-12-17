@@ -4616,7 +4616,6 @@
   "the caller": "相手",
   "Muted": "ミュート中",
   "Camera on": "カメラオン",
-  "%@ sees: %@": "%@に表示中: %@",
   "%@ sees: nothing yet": "%@にはまだ何も表示されていません",
   "Goes with “%@”": "「%@」と連動",
   "This step showed “%@” to %@.": "このステップで「%@」を%@に表示しました。",
@@ -4633,5 +4632,6 @@
   "This page has no form slide yet.": "このページにはまだフォームのスライドがありません。",
   "Example": "例",
   "You typed this. %@ must check it": "あなたが入力しました。%@の確認が必要です。",
-  "%@ sent this": "%@が送信しました"
+  "%@ sent this": "%@が送信しました",
+  "%@ sees: slide %lld, “%@”": "%@ が見ているもの: スライド %lld「%@」"
 }

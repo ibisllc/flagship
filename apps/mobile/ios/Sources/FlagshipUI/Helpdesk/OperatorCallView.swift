@@ -72,6 +72,10 @@ struct OperatorCallView: View {
                         .padding(.horizontal, FS.space.s4).padding(.top, FS.space.s3).padding(.bottom, FS.space.s6)
                         .fsReadingColumn()
                     }
+                    if tab == .slides {
+                        DeskButton(title: String(format: String(localized: "Show to %@"), first), icon: "paperplane.fill", enabled: shown != preview) { shown = preview }
+                            .padding(.horizontal, FS.space.s4).padding(.vertical, FS.space.s3).fsReadingColumn()
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20).fill(c.bg).ignoresSafeArea(edges: .bottom))
@@ -97,7 +101,7 @@ struct OperatorCallView: View {
         }
         .padding(.horizontal, FS.space.s4).padding(.vertical, 12)
         .frame(minHeight: 72)
-        .modifier(VideoArea(on: videoOn))
+        .modifier(VideoArea(on: videoOn && (tab == .script || tab == .notes)))
     }
 
     private struct VideoArea: ViewModifier {
@@ -113,7 +117,7 @@ struct OperatorCallView: View {
                             .overlay(Image(systemName: "person.crop.circle").foregroundColor(.white.opacity(0.7)))
                             .padding(10)
                     }
-                    .frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).padding(.horizontal, FS.space.s4)
+                    .frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).padding(.horizontal, FS.space.s4)
                 }
             }
         }
@@ -152,7 +156,7 @@ struct OperatorCallView: View {
         HStack(spacing: 8) {
             Image(systemName: shown == nil ? "eye.slash" : "dot.radiowaves.left.and.right").font(.system(size: 14, weight: .semibold))
                 .foregroundColor(shown == nil ? c.textMuted : c.primary)
-            Text(shown.map { String(format: String(localized: "%@ sees: %@"), first, deck.slides[$0].title) } ?? String(format: String(localized: "%@ sees: nothing yet"), first))
+            Text(shown.map { String(format: String(localized: "%@ sees: slide %lld, “%@”"), first, $0 + 1, deck.slides[$0].title) } ?? String(format: String(localized: "%@ sees: nothing yet"), first))
                 .font(DeskFont.secondary).foregroundColor(c.text).lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -202,7 +206,6 @@ struct OperatorCallView: View {
                 Spacer()
                 arrow("chevron.right", String(localized: "Next slide")) { preview = min(deck.slides.count - 1, preview + 1) }
             }
-            DeskButton(title: String(format: String(localized: "Show to %@"), first), icon: "paperplane.fill", enabled: shown != preview) { shown = preview }
         }
     }
 
