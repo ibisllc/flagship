@@ -81,10 +81,10 @@ final class AdminRootTests: XCTestCase {
         XCTAssertEqual(
             KeystoreTestSupport.lastWrittenSyncClass(account: "com.flagship.adminroot.pub"),
             .deviceLocal)
-        // Contrast: the UMK IS the cloud root identity and syncs.
+        // The account key's wrap stays on the device too (6e33f964d "Keep mobile account wraps on the device").
         XCTAssertEqual(
             KeystoreTestSupport.lastWrittenSyncClass(account: "com.flagship.umk.wrapped"),
-            .cloudRoot)
+            .deviceLocal)
     }
 
     // MARK: - Escrow (D-3) round-trip

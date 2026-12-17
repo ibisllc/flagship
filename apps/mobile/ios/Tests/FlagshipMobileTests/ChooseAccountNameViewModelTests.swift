@@ -433,7 +433,8 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
         XCTAssertEqual(Keystore.activeProfileId, "slot-new")
         XCTAssertEqual(Keystore.accountDeviceId(accountId: "slot-new"), deviceId)
         XCTAssertNil(Keystore.accountDeviceId(accountId: "slot-old"))
-        XCTAssertEqual(KeystoreTestSupport.lastWrittenSyncClass(account: "com.flagship.umk.wrapped.slot-new"), .cloudRoot)
+        // A wrap an older build left in the synced class moves to the device (6e33f964d).
+        XCTAssertEqual(KeystoreTestSupport.lastWrittenSyncClass(account: "com.flagship.umk.wrapped.slot-new"), .deviceLocal)
         XCTAssertNil(KeystoreTestSupport.lastWrittenSyncClass(account: "com.flagship.umk.wrapped.slot-old"))
         // Running it again (a crash after the move) changes nothing.
         Keystore.moveProfileSlot(from: "slot-old", to: "slot-new")
