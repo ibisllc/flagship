@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.ScreenShare
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.ui.draw.clip
@@ -283,6 +284,13 @@ fun SettingsScreen(nav: NavController) {
                     subtitle = stringResource(R.string.orgs_settings_subtitle),
                     onClick = { nav.navigate("organizations") },
                     testTag = "settings-open-organizations",
+                ),
+                FSSettingsRowData(
+                    icon = Icons.Outlined.SupportAgent,
+                    title = stringResource(R.string.desk_start_work),
+                    subtitle = stringResource(R.string.desk_settings_subtitle),
+                    onClick = { ctx.startActivity(android.content.Intent(ctx, com.flagshipserver.app.desk.DeskActivity::class.java)) },
+                    testTag = "settings-start-work",
                 ),
                 FSSettingsRowData(
                     icon = Icons.Outlined.Wifi,

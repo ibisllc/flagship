@@ -1170,6 +1170,66 @@
       "reason": "The phones deleted the archive-key deposit with backups v3 (the box makes its own keys, pq-suites §31); the protocol and the webapp still carry the tag."
     },
     {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-device/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-device/v1",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-device-revoke/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-device-revoke/v1",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-join/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-join/v1",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-push/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-push/v1",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/desk-status/v1",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/desk-status/v1",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:desk-join",
+      "reason": "voi.ci helpdesk (release 0.5): the iPhone/iPad admin enrollment and desk mode is not built (register, voi.ci helpdesk)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:desk-join",
+      "reason": "The webapp is never a desk phone, and it has no console that adds or removes one."
+    },
+    {
       "check": "test-vectors",
       "key": "swift:desk-device",
       "reason": "voi.ci helpdesk (release 0.5): the server side is built; the iPhone/iPad admin enrollment and desk mode is not. Remove when that port reads the vectors."

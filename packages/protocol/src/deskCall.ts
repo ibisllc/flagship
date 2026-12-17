@@ -88,7 +88,9 @@ export function canonicalDeskInboxKey(d: DeskInboxKeyDelivery): Bytes {
   need(HEX32.test(d.orgId), "orgId");
   need(DESK.test(d.desk), "desk");
   need(typeof d.sealed === "string" && /^[A-Za-z0-9_-]{100,4000}$/.test(d.sealed), "sealed");
-  need(count(d.oarVersion) && count(d.issuedAt), "issuedAt");
+  // oarVersion 0 is the genesis record.
+  need(Number.isSafeInteger(d.oarVersion) && d.oarVersion >= 0, "oarVersion");
+  need(count(d.issuedAt), "issuedAt");
   return utf8([TAG_DESK_INBOX_KEY, d.orgId, d.desk, digest(d.sealed), d.oarVersion, d.issuedAt].join("|"));
 }
 

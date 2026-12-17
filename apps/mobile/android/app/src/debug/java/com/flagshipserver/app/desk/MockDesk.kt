@@ -65,7 +65,7 @@ class MockDeskRepository(var now: Long = 0L) : DeskRepository {
                         FormField("name", "Full name", FieldKind.TEXT, required = true),
                         FormField("phone", "Phone number", FieldKind.PHONE, required = true),
                         FormField("policy", "Policy number", FieldKind.TEXT),
-                        FormField("consent", "I agree that Acme may call me back", FieldKind.CONSENT),
+                        FormField("consent", "I agree that Acme may keep these details", FieldKind.CONSENT),
                     ),
                 ),
                 Slide("bye", SlideLayout.CLOSING, "Thank you", "We will call you back within one working day."),

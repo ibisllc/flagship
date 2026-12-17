@@ -118,4 +118,32 @@ class DeskLiveTest {
         assertTrue(repo.myShifts().single().endedBySystem)
         server.shutdown()
     }
+
+    @Test fun onlyNotADeskAsksWhetherThePhoneWasRemoved() = runBlocking {
+        var refusal = "off-shift"
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.endsWith("/shift")) MockResponse().setBody("""{"onShift":true}""")
+                else MockResponse().setResponseCode(403).setBody("""{"error":"$refusal"}""")
+        }
+        server.start()
+        val profile = DeskProfile("acme", "3".repeat(32), "2".repeat(16), "4".repeat(32), "Rep", ByteArray(32) { 7 }, ByteArray(32) { 8 })
+        val api = DeskApi(OkHttpClient(), server.url("/").toString(), profile) { 5_000 }
+        var counter = 0L
+        var refused = 0
+        val repo = LiveDeskRepository(
+            profile, api, object : DeskCounter { override fun next() = ++counter }, "Acme", "voi.ci/acme",
+            { DeskCall(profile, api, NoMedia()) }, onRefusedAsDesk = { refused++ },
+        ) { 5_000 }
+        repo.setClockedIn(true)
+        repo.poll()
+        assertEquals(0, refused)
+        repo.setClockedIn(true)
+        refusal = "not-a-desk"
+        repo.poll()
+        assertEquals(1, refused)
+        assertFalse(repo.onShift)
+        server.shutdown()
+    }
 }

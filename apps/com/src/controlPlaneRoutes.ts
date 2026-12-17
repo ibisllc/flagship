@@ -357,6 +357,10 @@ import {
   handleOrgCeremonyOpen,
   handleOrgCreate,
   handleOrgDeskList,
+  handleOrgDeskJoin,
+  handleOrgDeskJoinList,
+  handleOrgDeskStatus,
+  handleOrgDeskPush,
   handleOrgDeskPut,
   handleOrgDeskInboxKey,
   handleOrgPageContentPut,
@@ -905,7 +909,7 @@ const ROUTE_RE = {
   SERVER_REGISTER: /^\/api\/server\/register$/,
   BOX_CLAIM_KEY: /^\/api\/box-claim\/key$/,
   ORGS: /^\/api\/orgs$/,
-  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|enterprise|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
+  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|desks\/[0-9a-f]{16}\/status|desks\/[0-9a-f]{16}\/push|desk-requests|enterprise|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
   ORG_INVITE: /^\/api\/orgs\/([0-9a-f]{32})\/invites\/([0-9a-f]{32})(?:\/(accept|withdraw))?$/,
   ORG_CEREMONY_APPROVE: /^\/api\/orgs\/([0-9a-f]{32})\/ceremonies\/([0-9a-f]{64})\/approvals$/,
   BOX_CLAIM_MAILBOX: /^\/api\/box-claim\/mailbox\/([0-9a-f]{64})\/(to-box|to-phone)$/,
@@ -1945,6 +1949,7 @@ export async function tryControlPlane(
         if (sub === "connectors") return finishRead(await handleOrgConnectorsGet(rtd, orgId));
         if (sub === "proposals") return finishRead(await handleOrgProposalsGet(rtd, orgId));
         if (sub === "desks") return finishRead(await handleOrgDeskList(rtd, orgId));
+        if (sub === "desk-requests") return finishRead(await handleOrgDeskJoinList(rtd, orgId));
         if (sub === "page") return finishRead(await handleOrgPageGet(rtd, orgId));
       }
       if (sub === "voucher-wallet" && method === "PUT") {
@@ -1979,6 +1984,11 @@ export async function tryControlPlane(
         if (desk) return finish(await handleOrgDeskRevoke(od, orgId, desk[1]!, body));
         const inbox = /^desks\/([0-9a-f]{16})\/inbox-key$/.exec(sub);
         if (inbox) return finish(await handleOrgDeskInboxKey(od, orgId, inbox[1]!, body));
+        if (sub === "desk-requests") return finish(await handleOrgDeskJoin(od, orgId, body));
+        const status = /^desks\/([0-9a-f]{16})\/status$/.exec(sub);
+        if (status) return finish(await handleOrgDeskStatus(od, orgId, status[1]!, body));
+        const push = /^desks\/([0-9a-f]{16})\/push$/.exec(sub);
+        if (push) return finish(await handleOrgDeskPush(od, orgId, push[1]!, body));
       }
     }
   }

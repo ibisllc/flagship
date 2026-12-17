@@ -20586,5 +20586,119 @@
   "desk_time_zone": {
     "en": "Times are in %1$s.",
     "ctx": "Helpdesk page editor; ui/screens/desk"
+  },
+  "desk_settings_subtitle": {
+    "en": "Answer your company’s helpdesk calls on this phone.",
+    "ctx": "Helpdesk; ui/screens/SettingsScreen.kt"
+  },
+  "desk_phones_title": {
+    "en": "Rep phones",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_failed": {
+    "en": "That didn’t work. Check your connection and try again.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_waiting": {
+    "en": "Waiting to be added",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_check_code": {
+    "en": "Their screen should show %1$s",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt",
+    "args": 1
+  },
+  "desk_phones_add_named": {
+    "en": "Add %1$s",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt",
+    "args": 1
+  },
+  "desk_phones_on": {
+    "en": "On the helpdesk",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_none": {
+    "en": "No phones yet.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_remove": {
+    "en": "Remove",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_remove_title": {
+    "en": "Remove %1$s?",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt",
+    "args": 1
+  },
+  "desk_phones_remove_body": {
+    "en": "Their phone stops ringing for your callers. To come back, they have to be added again.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_no_notes": {
+    "en": "The new phone can take calls but can’t read callers’ written notes. Add it from the phone that published your page to include that.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_new": {
+    "en": "Add a phone",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_new_body": {
+    "en": "On the new phone, open Flagship, then Settings, then Start work, and scan this code.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_phones_code_description": {
+    "en": "Code for the new phone to scan",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_cancel": {
+    "en": "Cancel",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_scan_body": {
+    "en": "Ask your admin to open Rep phones and Add a phone, then scan their code.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_name_body": {
+    "en": "You are joining the %1$s helpdesk. Callers see the name you give.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt",
+    "args": 1
+  },
+  "desk_join_name": {
+    "en": "Your name",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_send": {
+    "en": "Ask to join",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_waiting": {
+    "en": "Ask your %1$s admin to add you. They check that this code matches theirs.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt",
+    "args": 1
+  },
+  "desk_join_waiting_body": {
+    "en": "Keep this screen open. It moves on by itself once you’re added.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_start_over": {
+    "en": "Start over",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_join_failed": {
+    "en": "That didn’t work. Scan the admin’s code and check your connection.",
+    "ctx": "Helpdesk; ui/screens/desk/DeskPhoneScreens.kt"
+  },
+  "desk_shift_channel": {
+    "en": "Helpdesk shift",
+    "ctx": "Helpdesk; desk/DeskRinger.kt"
+  },
+  "desk_shift_notification": {
+    "en": "On shift for %1$s",
+    "ctx": "Helpdesk; desk/DeskRinger.kt",
+    "args": 1
+  },
+  "desk_shift_notification_body": {
+    "en": "This phone rings for callers. Open to stop work.",
+    "ctx": "Helpdesk; desk/DeskRinger.kt"
   }
 }

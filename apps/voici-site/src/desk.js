@@ -172,8 +172,7 @@ function texted(doc, s, on) {
       h(doc, "span", { class: "desk-done", "aria-hidden": "true" }, icon(doc, "check")),
       h(doc, "h1", {}, t("We'll text you")),
       h(doc, "p", {}, t("We will send a link to {0} when your turn is close. You can close this page.", s.number)),
-      h(doc, "p", {}, t("Open it within 5 minutes to go first in line. No one will call you.")),
-      h(doc, "p", { class: "desk-hint" }, t("The Flagship app keeps your history and gets you served faster. You don't need it."))));
+      h(doc, "p", {}, t("Open it within 5 minutes to go first in line. No one will call you."))));
 }
 
 /** Where the link in the text leads. */

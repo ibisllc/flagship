@@ -145,7 +145,10 @@ export class DeskQueue {
 
   private async perform(page: Page, e: Effect): Promise<void> {
     const db = this.env.DB;
-    if (e.type === "ring-ended") {
+    if (e.type === "ring") {
+      // Best effort: a phone that is polling rings without the push.
+      await this.env.COM.fetch(new Request("https://com/desk/ring", { method: "POST", body: JSON.stringify({ account: page.account, desk: e.desk }) })).catch(() => undefined);
+    } else if (e.type === "ring-ended") {
       await db
         .prepare("INSERT INTO desk_calls (account, call_id, desk, rung_at, outcome, answered_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
         .bind(page.account, e.callId, e.desk, e.rungAt, e.outcome, e.outcome === "answered" ? this.now() : null)

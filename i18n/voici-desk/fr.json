@@ -1,4 +1,4 @@
 {
-  "turn": "C'est bientôt votre tour chez {0}. Ouvrez {1} dans les 5 minutes pour passer en tête de la file. Astuce : l'appli Flagship garde votre historique d'assistance et accélère le service.",
+  "turn": "C'est bientôt votre tour chez {0}. Ouvrez {1} dans les 5 minutes pour passer en tête de la file.",
   "closed": "{0} a fermé pour le moment, votre place dans la file est donc terminée. Réessayez à la réouverture : {1}"
 }

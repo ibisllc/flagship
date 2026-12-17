@@ -102,7 +102,13 @@ fun SettingsTab() {
         composable("organization/{o}/{s}") { e ->
             val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current
             val seat = rt?.keys?.seats()?.firstOrNull { it.orgId == e.arguments?.getString("o") && it.seatId == e.arguments?.getString("s") }
-            if (seat != null) com.flagshipserver.app.ui.screens.OrgDetailScreen(seat, onOpenPlan = { nav.navigate("organization/${seat.orgId}/${seat.seatId}/plan") })
+            if (seat != null) com.flagshipserver.app.ui.screens.OrgDetailScreen(seat, onOpenPlan = { nav.navigate("organization/${seat.orgId}/${seat.seatId}/plan") },
+                onOpenDesks = { nav.navigate("organization/${seat.orgId}/${seat.seatId}/desks") })
+        }
+        composable("organization/{o}/{s}/desks") { e ->
+            val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current
+            val seat = rt?.keys?.seats()?.firstOrNull { it.orgId == e.arguments?.getString("o") && it.seatId == e.arguments?.getString("s") }
+            if (seat != null) com.flagshipserver.app.ui.screens.desk.DeskPhonesRoute(seat, onBack = { nav.popBackStack() })
         }
         composable("organization/{o}/{s}/plan") { e ->
             val rt = com.flagshipserver.app.viewmodels.LocalOrgs.current

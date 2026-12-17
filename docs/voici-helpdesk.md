@@ -122,7 +122,7 @@ open: a phone browser may stop the sound, or drop the place, when the screen loc
 
 A waiting caller may leave a number and close the page. **The company never calls them back.** When their turn is near,
 they get an SMS with `voi.ci/<company>#<one-time code>`, which puts them at the head of the queue for 5 minutes. The
-SMS also suggests installing the Flagship app, for ticket history and faster service.
+The SMS says nothing about the Flagship app until the app keeps ticket history and serves faster; today it does neither.
 
 - The code is in the fragment, random, single use, and says nothing about the caller. Opening it claims the head spot.
 - What the caller wrote about their problem is sealed to the desk in an envelope held by the voi.ci Worker under the code, so the
@@ -151,8 +151,7 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
   callers in line (500), `DESK_SMS_DAILY_MAX` texts a day (2000), `DESK_SMS_ABROAD_DAILY_MAX` to other countries
   (200). A caller whose text would pass the daily cap keeps their place and is tried again later.
 - **Bill payment is not covered.** Handling payments or bills later needs its own review, with counsel.
-- Open: the provider and price for Cameroon;  what "faster service" and "history"
-  mean for an app user.
+- Open: the provider and price for Cameroon.
 
 ### The app holds your place (design only, not built)
 
@@ -234,9 +233,19 @@ phone) with its own signalling through the queue instead of a call room (`deskCa
 4. The page inbox key reaches a desk as an admin-signed `desk-inbox-key/v1`
    (`POST /api/orgs/<id>/desks/<desk>/inbox-key`), sealed to that phone.
 
-Not built: push ringing (the phone polls every 2 s while the app runs), desk enrollment and inbox-key screens for
-admins, video, slides and forms on the call, a background service on the phone, iOS. Nothing has run over a real
-relay, desk certificate or phone.
+**Adding a phone (as built).** Settings → Organizations → an org → Rep phones shows a QR (org id and account). The
+rep scans it from Settings → Start work and types a name; the phone makes its keys and posts a self-signed
+`desk-join/v1` (kept an hour, 20 at most). The admin checks the six digits (of both keys) and adds it: one admin's
+approval over the desk-device record. The page inbox key is sent only from a phone that holds it (the one that
+published the page).
+
+**Ringing (as built).** On shift a foreground service holds the desk's name open, polls every 2 s and rings full
+screen like a voi.ci call. The queue also asks `.com` (service binding) to push `{category: "desk-ring"}` with no
+content to the token the desk registered (`desk-push/v1`), which restarts the service if the system stopped it.
+Android only; no Telecom integration, so a headset or car button cannot answer.
+
+Not built: video, slides and forms on the call, erasing the desk profile when the phone is removed, iOS. Nothing has
+run over a real relay, desk certificate, push or phone.
 
 ## 5. During the call: script, forms, slides, help
 

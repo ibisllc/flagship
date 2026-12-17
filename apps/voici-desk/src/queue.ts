@@ -69,6 +69,7 @@ export interface QueueState {
 export type Effect =
   | { type: "text"; callId: string }
   | { type: "closed-text"; callId: string; sealedNumber: string; language: string }
+  | { type: "ring"; desk: string }
   | { type: "ring-ended"; callId: string; desk: string; rungAt: number; outcome: "missed" | "declined" | "answered" }
   | { type: "call-ended"; callId: string; at: number }
   | { type: "shift-ended"; desk: string; repId: string; by: "missed-rings" | "shift-limit" };
@@ -181,6 +182,7 @@ export function step(s: QueueState, now: number): Effect[] {
     e.since = now;
     d.lastCallAt = now;
     busy.add(d.desk);
+    fx.push({ type: "ring", desk: d.desk });
   }
 
   // The text goes out when its owner is about second in line, and only while someone is on shift to serve them.

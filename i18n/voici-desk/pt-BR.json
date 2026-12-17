@@ -1,4 +1,4 @@
 {
-  "turn": "Está quase na sua vez em {0}. Abra {1} em até 5 minutos para ir ao início da fila. Dica: o app Flagship guarda seu histórico de atendimento e agiliza o serviço.",
+  "turn": "Está quase na sua vez em {0}. Abra {1} em até 5 minutos para ir ao início da fila.",
   "closed": "{0} fechou por agora, então seu lugar na fila foi encerrado. Tente novamente quando estiver aberto: {1}"
 }

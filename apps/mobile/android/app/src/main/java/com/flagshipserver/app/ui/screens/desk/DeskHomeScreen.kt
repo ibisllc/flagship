@@ -44,6 +44,8 @@ data class DeskHomeActions(
     val onCalls: () -> Unit = {},
     val onHours: () -> Unit = {},
     val onPage: () -> Unit = {},
+    /** The page is edited from the Social tab; the desk links to it only in the example build. */
+    val showPage: Boolean = true,
 )
 
 @Composable
@@ -110,7 +112,7 @@ fun DeskHomeScreen(ui: DeskHomeUi, actions: DeskHomeActions) {
         Column {
             NavRow(R.string.desk_calls, "desk-nav-calls", actions.onCalls)
             NavRow(R.string.desk_hours, "desk-nav-hours", actions.onHours)
-            NavRow(R.string.desk_page, "desk-nav-page", actions.onPage)
+            if (actions.showPage) NavRow(R.string.desk_page, "desk-nav-page", actions.onPage)
         }
     }
 }
