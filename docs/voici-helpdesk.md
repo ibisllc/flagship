@@ -91,7 +91,7 @@ its own.
 
 ## 4. The queue
 
-The queue lives in `.com` (one Durable Object per page), not on the lead's phone: an iPhone cannot run a service in
+The queue lives in the voi.ci Worker (one Durable Object per page, "Its own Worker" below), not on the lead's phone: an iPhone cannot run a service in
 the background, and a queue must work when the lead is asleep.
 
 1. The caller's browser posts the call request (checks as today, plus opening hours and queue length). The sealed
@@ -103,7 +103,7 @@ the background, and a queue must work when the lead is asleep.
 5. The phone's signed answer carries its hostname and TURN credential. The browser accepts it only if the signing key
    is in an admin-signed desk-device record for that page. Then it connects to that name.
 
-`.com` records per call: which desk device was rung and answered, when, for how long, and the caller's pseudonymous
+The voi.ci Worker records per call: which desk device was rung and answered, when, for how long, and the caller's pseudonymous
 key. A dropped call is not transferred (no transfer in v1).
 
 ### Leave your number: a link when it is your turn (owner, 2026-12-17)
@@ -118,12 +118,12 @@ they get an SMS with `voi.ci/<company>#<one-time code>`, which puts them at the 
 SMS also suggests installing the Flagship app, for ticket history and faster service.
 
 - The code is in the fragment, random, single use, and says nothing about the caller. Opening it claims the head spot.
-- What the caller wrote about their problem is sealed to the desk in an envelope held by `.com` under the code, so the
-  person answering knows who this is. `.com` cannot read it.
+- What the caller wrote about their problem is sealed to the desk in an envelope held by the voi.ci Worker under the code, so the
+  person answering knows who this is. Our servers cannot read it.
 - The SMS goes out before their turn (when they are about second in line). No person is kept idle for it: others are
   served until the link is opened. An unused link expires; the caller may leave the number again.
 - The link works in a browser. The app is never required.
-- **`.com` sends the SMS through an SMS provider's API** and charges the company's vouchers per message. Owner,
+- **Our server (the voi.ci Worker) sends the SMS through an SMS provider's API** and charges the company's vouchers per message. Owner,
   2026-12-17: "I think it is safe to use an api on our server to send sms's - all we learn is that phone number X is in
   touch with voi.ci page Y. it is a tradeoff. given that voi.ci will eventually expand to allow for the payment of
   bills and all that in cameroon, I think we need to be comfortable handling some data (which we delete ASAP)".
@@ -135,6 +135,25 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
 - **Bill payment is not covered.** Handling payments or bills later needs its own review, with counsel.
 - Open: the provider and price for Cameroon; limits per number against SMS abuse; what "faster service" and "history"
   mean for an app user.
+
+### Its own Worker (owner, 2026-12-17)
+
+"we can delegate voi.ci to its own worker, to kind of isolate it from .com". The helpdesk queue, SMS sending, caller
+envelopes and desk pages are built in a separate voi.ci Worker with its own D1 and its own secrets; the SMS provider's
+key exists only there. It reaches `.com` through a narrow service binding, never `.com`'s database.
+
+Checked against the code (`feat/voici-helpdesk`), the binding needs:
+
+- **Org authority:** verify an admin-signed page or desk action. Today `loadOrg` and the org records are in `.com`'s D1.
+- **Desk device records:** is this signing key a live desk of this org. Built on `.com` (`orgDesks.ts`), and the relay's
+  eligibility reads them there, so they stay.
+- **Ring push:** ring one desk. Push tokens and the FCM and APNs secrets stay on `.com` (today's `buildVoiciRingPusher`
+  rings an account's admin devices; ringing one desk is not built).
+- **Voucher charge** for each SMS (not built): the vouchers are `.com`'s.
+
+Today voi.ci is served by the `.com` Worker (the `voi.ci/*` routes in `apps/com/wrangler.toml`, the shared
+`flagship-state` D1, `apps/com/src/voici*.ts`). Moving the existing pages, messages and calls over is a separate later
+step, with a data migration. Open: whether §6's sealed records live in the new D1 too.
 
 ## 5. During the call: script, forms, slides, help
 
