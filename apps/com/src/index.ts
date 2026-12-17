@@ -7,6 +7,7 @@ export { BuilderRelaySession } from "./builderRelay.js";
 export { RateLimitCounter } from "./rateLimitCounter.js";
 export { ServingFeed } from "./servingFeed.js";
 export { VoiciCallRoom } from "./voiciCallRoom.js";
+export { deskAuthority } from "./deskAuthority.js";
 
 /**
  * flagshipserver.com — Cloudflare Worker.

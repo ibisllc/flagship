@@ -1,0 +1,46 @@
+# The voi.ci helpdesk Worker (docs/voici-helpdesk.md "Its own Worker"). NOT DEPLOYED: no route, no database, no
+# secret exists yet. It never sees `.com`'s database; its only way in is the DESK_AUTHORITY entrypoint below.
+#
+# Before a first deploy (owner):
+#   wrangler d1 create flagship-voici-desk            then paste the id below
+#   wrangler d1 migrations apply flagship-voici-desk --remote
+#   wrangler secret put SMS_HASH_KEY                  openssl rand -hex 32 (keyed hash of numbers and addresses)
+#   wrangler secret put SMS_NUMBER_KEY                openssl rand -hex 32 (seals a number until its text is due)
+#   an SMS provider (src/sms.ts has only the interface), its key as a secret of THIS Worker only
+#   add the route  { pattern = "voi.ci/api/desk/*", zone_name = "voi.ci" }  and deploy `.com` first
+name = "flagship-voici-desk"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+routes = []
+
+[vars]
+SERVICES_APEX = "flagship.services"
+# Numbers we will text, by prefix: nothing else is accepted (SMS pumping).
+SMS_PREFIXES = "+237"
+
+[[services]]
+binding = "COM"
+service = "flagship-com"
+entrypoint = "deskAuthority"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flagship-voici-desk"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "QUEUE"
+class_name = "DeskQueue"
+
+[[durable_objects.bindings]]
+name = "LIMITS"
+class_name = "DeskLimit"
+
+# The key-value backend on purpose (paid plan): SQLite-backed objects keep a point-in-time history, so a deleted
+# number would not be gone.
+[[migrations]]
+tag = "v1"
+new_classes = ["DeskQueue", "DeskLimit"]

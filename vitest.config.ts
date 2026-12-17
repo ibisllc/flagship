@@ -14,6 +14,7 @@ export default defineConfig({
       "apps/boot/test/**/*.test.ts",
       "apps/dns-broker/test/**/*.test.ts",
       "apps/issuer-recovery/test/**/*.test.ts",
+      "apps/voici-desk/test/**/*.test.ts",
       "apps/services-site/test/**/*.test.ts",
       "services/*/tests/**/*.test.ts",
       "tools/*/tests/**/*.test.ts",

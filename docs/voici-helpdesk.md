@@ -155,6 +155,12 @@ Today voi.ci is served by the `.com` Worker (the `voi.ci/*` routes in `apps/com/
 `flagship-state` D1, `apps/com/src/voici*.ts`). Moving the existing pages, messages and calls over is a separate later
 step, with a data migration. Open: whether §6's sealed records live in the new D1 too.
 
+**As built so far** (`feat/voici-helpdesk-queue`, not deployed): `apps/voici-desk` holds the queue, clock in and out,
+holding, the text with its link, and the call log. It asks `.com` one thing, whether a phone is a live desk
+(`deskAuthority`). Missing: the org page (H4; a hand-written `desk_pages` row stands in, with no desk inbox key, proof of
+work or opening hours), an SMS provider, ring push (a desk polls), the voucher charge, call set-up and media, and any
+client that calls these routes.
+
 ## 5. During the call: script, forms, slides, help
 
 A WebRTC data channel on the same connection, its messages sealed again with a key derived from the call's X-Wing
