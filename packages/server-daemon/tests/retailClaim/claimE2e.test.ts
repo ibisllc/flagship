@@ -54,9 +54,9 @@ import {
   handleBoxClaimMailboxRead,
   handleServerRegister,
 } from "@flagship/control-plane";
-import { loadBlobFromString } from "@flagship/builder";
+import { verifyClaimRecipe } from "../../src/retailClaim/recipe.js";
 import { ClaimStateStore } from "../../src/retailClaim/claimState.js";
-import { RetailClaimService, type ClaimIdentity, type RecipeCheck } from "../../src/retailClaim/claimService.js";
+import { RetailClaimService, type ClaimIdentity } from "../../src/retailClaim/claimService.js";
 import type { NetworkResult } from "../../src/retailClaim/network.js";
 import { FakePowerKeySource } from "../../src/retailClaim/powerKey.js";
 import { SetupCodeStore } from "../../src/retailClaim/setupCode.js";
@@ -161,15 +161,6 @@ async function registerAtCom(com: Com, recipeText: string, edSeed: Uint8Array, n
   );
 }
 
-function verifyRecipe(text: string): RecipeCheck {
-  try {
-    const b = loadBlobFromString(text);
-    return { ok: true, serverDomain: b.blob.serverDomain, serial: b.blob.authCode.serial };
-  } catch (e) {
-    return { ok: false, reason: (e as { code?: string }).code === "expired" ? "recipe-expired" : "recipe-invalid" };
-  }
-}
-
 /** One box: its disk under a temp dir, a fake button, a radio, scripted network and wipe. */
 async function makeBox(com: Com, opts: { dir?: string; t0: number; mailbox?: boolean; wipeFails?: boolean; network?: Array<NetworkResult>; identity?: () => Promise<ReturnType<typeof newIdentity>>; wipe?: () => Promise<void>; afterProvision?: (text: string) => Promise<void> } ) {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), "retail-box-"));
@@ -208,7 +199,7 @@ async function makeBox(com: Com, opts: { dir?: string; t0: number; mailbox?: boo
     keys,
     display: { show: async (code) => void shown.push(code), clear: async () => {} },
     ...(opts.mailbox ? { mailbox: mailboxClient } : {}),
-    verifyRecipe,
+    verifyRecipe: verifyClaimRecipe,
     createIdentity: async () => {
       const id = opts.identity ? await opts.identity() : newIdentity();
       identities.push(id);
