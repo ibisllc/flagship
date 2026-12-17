@@ -89,7 +89,7 @@ import { registerGossipFanout } from "./routes/gossipFanout.js";
 import { comServingFetcher, meshServingFetcher, ServingGate } from "./tunnel/servingGate.js";
 import { comBindingLookup, comStkLookup } from "./tunnel/stkLookup.js";
 import { ServingFeedClient } from "./tunnel/servingFeedClient.js";
-import { comPhoneEligibility, comPhoneRouteLedger, PhoneRoutes } from "./tunnel/phoneRoute.js";
+import { comDeskEligibility, comPhoneEligibility, comPhoneRouteLedger, PhoneRoutes } from "./tunnel/phoneRoute.js";
 import { startPhoneTunnel, type PhoneTunnelHandle } from "./tunnel/phoneTunnel.js";
 import { MeshNode } from "./tunnel/mesh/node.js";
 import { httpFeedSource, MeshFeedKeys, plainFeedCipher, type FeedCipher } from "./tunnel/mesh/feed.js";
@@ -481,6 +481,7 @@ export async function start(opts: {
         apex: servicesApex,
         ledger: comPhoneRouteLedger({ comBaseUrl, secret: servicesControlSecret }),
         eligibility: comPhoneEligibility({ comBaseUrl, secret: servicesControlSecret }),
+        deskEligibility: comDeskEligibility({ comBaseUrl, secret: servicesControlSecret }),
         log: (m) => console.log(m),
       });
       registry.setPhoneRoutes(phoneRoutes);
