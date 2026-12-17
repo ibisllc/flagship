@@ -278,5 +278,14 @@
   "It's your turn": "É a sua vez",
   "Call again to join the line.": "Ligue novamente para entrar na fila.",
   "Tap within {0} to go first in line.": "Toque em até {0} para ser o primeiro.",
-  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "Apagamos seu número assim que o SMS é enviado. A empresa de SMS e as operadoras mantêm seus próprios registros."
+  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "Apagamos seu número assim que o SMS é enviado. A empresa de SMS e as operadoras mantêm seus próprios registros.",
+  "Closed now. Please try again during opening hours.": "Fechado agora. Tente novamente no horário de atendimento.",
+  "Joining the line…": "Entrando na fila…",
+  "No one has started work yet. Your place is kept.": "Ninguém começou a trabalhar ainda. Seu lugar está guardado.",
+  "{0} picked up": "{0} atendeu",
+  "Voice is not connected yet.": "A voz ainda não está conectada.",
+  "The line is full. Try again in a few minutes.": "A fila está cheia. Tente novamente em alguns minutos.",
+  "You lost your place in line. Call again to join.": "Você perdeu seu lugar na fila. Ligue de novo para entrar.",
+  "We can't text that number. Check it and try again.": "Não conseguimos enviar SMS para esse número. Confira e tente novamente.",
+  "That didn't work. Check your connection and try again.": "Não deu certo. Verifique sua conexão e tente novamente."
 }

@@ -278,5 +278,14 @@
   "It's your turn": "轮到您了",
   "Call again to join the line.": "请重新呼叫以排队。",
   "Tap within {0} to go first in line.": "请在 {0} 内点按，即可排到队首。",
-  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "短信发出后，我们会删除您的号码。短信公司和电信网络会保留它们自己的记录。"
+  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "短信发出后，我们会删除您的号码。短信公司和电信网络会保留它们自己的记录。",
+  "Closed now. Please try again during opening hours.": "现在不在服务时间。请在营业时间内重试。",
+  "Joining the line…": "正在排队…",
+  "No one has started work yet. Your place is kept.": "还没有人开始上班。您的位置会保留。",
+  "{0} picked up": "{0} 已接听",
+  "Voice is not connected yet.": "语音尚未接通。",
+  "The line is full. Try again in a few minutes.": "排队人数已满。请几分钟后再试。",
+  "You lost your place in line. Call again to join.": "您的排队位置已失效。请重新呼叫。",
+  "We can't text that number. Check it and try again.": "无法向该号码发送短信。请检查后重试。",
+  "That didn't work. Check your connection and try again.": "操作未成功。请检查网络后重试。"
 }

@@ -350,6 +350,9 @@ import {
   handleOrgCreate,
   handleOrgDeskList,
   handleOrgDeskPut,
+  handleOrgPageContentPut,
+  handleOrgPageGet,
+  handleOrgPagePut,
   handleOrgDeskRevoke,
   handleOrgDirectoryGet,
   handleOrgConnectorsGet,
@@ -892,7 +895,7 @@ const ROUTE_RE = {
   SERVER_REGISTER: /^\/api\/server\/register$/,
   BOX_CLAIM_KEY: /^\/api\/box-claim\/key$/,
   ORGS: /^\/api\/orgs$/,
-  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|plan|plan-attestation|voucher-wallet|read-token)$/,
+  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
   ORG_INVITE: /^\/api\/orgs\/([0-9a-f]{32})\/invites\/([0-9a-f]{32})(?:\/(accept|withdraw))?$/,
   ORG_CEREMONY_APPROVE: /^\/api\/orgs\/([0-9a-f]{32})\/ceremonies\/([0-9a-f]{64})\/approvals$/,
   BOX_CLAIM_MAILBOX: /^\/api\/box-claim\/mailbox\/([0-9a-f]{64})\/(to-box|to-phone)$/,
@@ -1929,6 +1932,7 @@ export async function tryControlPlane(
         if (sub === "connectors") return finishRead(await handleOrgConnectorsGet(rtd, orgId));
         if (sub === "proposals") return finishRead(await handleOrgProposalsGet(rtd, orgId));
         if (sub === "desks") return finishRead(await handleOrgDeskList(rtd, orgId));
+        if (sub === "page") return finishRead(await handleOrgPageGet(rtd, orgId));
       }
       if (sub === "voucher-wallet" && method === "PUT") {
         return finish(await handleOrgWalletPut({ ...od, wallets: new D1BlindVoucherStorage(env.DB) }, orgId, await request.text()));
@@ -1955,6 +1959,8 @@ export async function tryControlPlane(
         if (sub === "proposals") return finish(await handleOrgProposalPost(od, orgId, body));
         if (sub === "proposals/decisions") return finish(await handleOrgProposalDecision(od, orgId, body));
         if (sub === "desks") return finish(await handleOrgDeskPut(od, orgId, body));
+        if (sub === "page") return finish(await handleOrgPagePut(od, orgId, body));
+        if (sub === "page-content") return finish(await handleOrgPageContentPut(od, orgId, body));
         const desk = /^desks\/([0-9a-f]{16})\/revoke$/.exec(sub);
         if (desk) return finish(await handleOrgDeskRevoke(od, orgId, desk[1]!, body));
       }

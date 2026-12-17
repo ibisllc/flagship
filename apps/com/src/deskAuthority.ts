@@ -1,15 +1,23 @@
 /**
- * The only thing the voi.ci helpdesk Worker (apps/voici-desk) may ask `.com`: is this a live desk phone of this org.
- * It is a named entrypoint, so a service binding reaches it and no public route does.
+ * The only things the voi.ci helpdesk Worker (apps/voici-desk) may ask `.com`: is this a live desk phone of this org,
+ * and what an org has published as its page. It is a named entrypoint, so a service binding reaches it and no public route does.
  */
-import { liveDeskDevice } from "@flagship/control-plane";
+import { liveDeskDevice, liveOrgPage } from "@flagship/control-plane";
 import { D1Storage, type D1Database } from "@flagship/storage";
 
 export const deskAuthority = {
   async fetch(request: Request, env: { DB?: D1Database }): Promise<Response> {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/desk/live") return new Response(null, { status: 404 });
+    const path = new URL(request.url).pathname;
+    if (request.method !== "POST" || (path !== "/desk/live" && path !== "/desk/page")) return new Response(null, { status: 404 });
     const body = (await request.json().catch(() => null)) as { account?: unknown; desk?: unknown } | null;
-    if (!env.DB || typeof body?.account !== "string" || typeof body.desk !== "string") return new Response(null, { status: 400 });
+    if (!env.DB || typeof body?.account !== "string") return new Response(null, { status: 400 });
+    if (path === "/desk/page") {
+      const storage = new D1Storage(env.DB);
+      const live = await liveOrgPage({ orgs: storage.orgs, usernames: storage.usernames }, body.account);
+      if (!live) return new Response(null, { status: 404 });
+      return Response.json({ orgId: live.page.orgId, settings: live.page.settings, content: live.content });
+    }
+    if (typeof body.desk !== "string") return new Response(null, { status: 400 });
     const r = await liveDeskDevice(new D1Storage(env.DB).orgs, body.account, { desk: body.desk }, Date.now());
     if (!r) return new Response(null, { status: 404 });
     return Response.json({ orgId: r.orgId, desk: r.desk, repId: r.repId, deskPub: r.deskPub, name: r.name });

@@ -6,6 +6,10 @@ import {
   canonicalDeskDevice,
   canonicalDeskDeviceRevocation,
   canonicalOrgPageContent,
+  canonicalOrgPage,
+  openDeskNote,
+  orgPageBodyBytes,
+  parseOrgPageBody,
   canonicalRouteClaim,
   checkRouteClaim,
   deskHostname,
@@ -21,6 +25,16 @@ describe("desk device vectors", () => {
     expect(dec(canonicalDeskDevice(V.record.fields))).toBe(V.record.canonical);
     expect(dec(canonicalDeskDeviceRevocation(V.revocation.fields))).toBe(V.revocation.canonical);
     expect(dec(canonicalOrgPageContent(V.pageContent.fields))).toBe(V.pageContent.canonical);
+    expect(dec(canonicalOrgPage(V.page.fields))).toBe(V.page.canonical);
+    expect(dec(orgPageBodyBytes(parseOrgPageBody(V.pageBody.body)!))).toBe(V.pageBody.canonical);
+  });
+
+  it("opens the sealed note, and only for its call", () => {
+    const n = V.note;
+    const seed = Buffer.from(n.inboxSeedHex, "hex");
+    const sealed = Buffer.from(n.sealedBase64Url, "base64url");
+    expect(openDeskNote(seed, n.account, n.callId, sealed)).toBe(n.text);
+    expect(() => openDeskNote(seed, n.account, "00".repeat(16), sealed)).toThrow();
   });
 
   it("refuses unsorted or repeated queues and a control character in the name", () => {

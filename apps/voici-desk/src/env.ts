@@ -1,3 +1,4 @@
+import { voiciCallHoursAllow, type OrgPageBody, type OrgPageSettings, type VoiciCallHours } from "@flagship/protocol";
 import type { D1Database } from "@flagship/storage";
 import type { SmsProvider } from "./sms.js";
 
@@ -22,27 +23,27 @@ export interface Env {
 
 export interface Page {
   account: string;
+  orgId: string;
   displayName: string;
+  inboxPubHex: string;
+  hours: VoiciCallHours | null;
+  /** Whether a caller may join the line now (the page's hours). */
   open: boolean;
   maxQueue: number;
   maxWaitMin: number;
   smsDailyMax: number;
+  powBits: number;
+  /** The signed slides and text, or null when nothing verifiable is published. */
+  content: OrgPageBody | null;
 }
 
-/** STAND-IN for H4: a company has a desk when an operator put a row in `desk_pages`. */
-export async function loadPage(db: D1Database, account: string): Promise<Page | null> {
-  const r = await db
-    .prepare("SELECT display_name, open, max_queue, max_wait_min, sms_daily_max FROM desk_pages WHERE account = ?1")
-    .bind(account)
-    .first<{ display_name: string; open: number; max_queue: number; max_wait_min: number; sms_daily_max: number }>();
-  return r && {
-    account,
-    displayName: r.display_name,
-    open: r.open === 1,
-    maxQueue: Math.min(r.max_queue, 100),
-    maxWaitMin: r.max_wait_min,
-    smsDailyMax: r.sms_daily_max,
-  };
+/** The company's published page, from `.com`. */
+export async function loadPage(env: Env, account: string, now: number): Promise<Page | null> {
+  const r = await env.COM.fetch(new Request("https://com/desk/page", { method: "POST", body: JSON.stringify({ account }) }));
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`page authority answered ${r.status}`);
+  const live = (await r.json()) as { orgId: string; settings: OrgPageSettings; content: OrgPageBody | null };
+  return { ...live.settings, account, orgId: live.orgId, open: voiciCallHoursAllow(live.settings.hours, now), content: live.content };
 }
 
 export const alertsAvailable = (env: Env) => !!(env.SMS && env.SMS_HASH_KEY && env.SMS_NUMBER_KEY);

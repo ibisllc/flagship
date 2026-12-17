@@ -42,9 +42,14 @@ export function createDeskFlow({ root, state, tune, backend = {}, render = rende
     askText: () => set({ view: "textMe" }),
     keepWaiting: () => set({ view: "waiting" }),
     textMe: (number, note) => {
-      quiet();
-      backend.textMe?.(number, note);
-      set({ view: "texted", number });
+      const done = () => {
+        quiet();
+        set({ view: "texted", number, notice: null });
+      };
+      const asked = backend.textMe?.(number, note);
+      // A refusal keeps the form (and the tune); the backend says why.
+      if (asked?.then) asked.then((ok) => ok !== false && done());
+      else done();
     },
     hangUp: () => {
       quiet();
@@ -81,5 +86,5 @@ export function createDeskFlow({ root, state, tune, backend = {}, render = rende
   };
   tune.prepare();
   render(root, s, on);
-  return { on, get state() { return s; } };
+  return { on, update: set, quiet, get state() { return s; } };
 }

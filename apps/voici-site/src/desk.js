@@ -100,15 +100,18 @@ function browse(doc, brand, deck, index, onIndex) {
       button(doc, "desk-step", t("Next"), () => onIndex(at + 1), { disabled: at === deck.length - 1 })));
 }
 
+const notice = (doc, s) => (s.notice ? h(doc, "p", { class: "desk-closed", role: "alert" }, s.notice) : null);
+
 function landing(doc, s, on) {
   // Forms are filled with someone on the line, so browsing alone skips them.
   const deck = s.deck.filter((x) => x.layout !== "form");
   return h(doc, "main", { class: "desk-page" },
     languageSwitch(doc, on),
     header(doc, s.org),
+    notice(doc, s),
     s.open
       ? button(doc, "desk-primary desk-call", [icon(doc, "call"), t("Call us")], on.call)
-      : h(doc, "p", { class: "desk-closed" }, t("Closed now. We open at {0}.", s.opensAt)),
+      : h(doc, "p", { class: "desk-closed" }, s.opensAt ? t("Closed now. We open at {0}.", s.opensAt) : t("Closed now. Please try again during opening hours.")),
     s.open ? h(doc, "p", { class: "desk-hint desk-centered" }, t("No call charges. Uses your mobile data. No account needed.")) : null,
     browse(doc, s.org.name, deck, s.index ?? 0, on.index));
 }
@@ -120,14 +123,15 @@ function waiting(doc, s, on) {
     languageSwitch(doc, on),
     h(doc, "section", { class: "desk-wait", role: "status" },
       h(doc, "p", { class: "desk-wait-org" }, s.org.name),
-      h(doc, "h1", {}, place(s.ahead)),
-      h(doc, "p", {}, s.minutes <= 1 ? t("About a minute.") : t("About {0} minutes.", s.minutes))),
+      h(doc, "h1", {}, s.ahead === undefined ? t("Joining the line…") : place(s.ahead)),
+      s.minutes === undefined ? null : h(doc, "p", {}, s.minutes <= 1 ? t("About a minute.") : t("About {0} minutes.", s.minutes)),
+      s.staffed === false ? h(doc, "p", {}, t("No one has started work yet. Your place is kept.")) : null),
     h(doc, "div", { class: "desk-hold" },
       button(doc, "desk-step desk-music", [icon(doc, "speaker"), s.music ? t("Mute music") : t("Play music")], on.music, { "aria-pressed": String(!s.music) }),
       h(doc, "p", { class: "desk-hint desk-centered" }, t("Keep this page open. If you switch apps or lock your phone, the music may stop and you may lose your place."))),
     browse(doc, s.org.name, deck, s.index ?? 0, on.index),
     h(doc, "div", { class: "desk-foot" },
-      button(doc, "desk-secondary", t("Text me when it's my turn"), on.askText),
+      s.alerts === false ? null : button(doc, "desk-secondary", t("Text me when it's my turn"), on.askText),
       button(doc, "desk-link", t("Cancel call"), on.hangUp)));
 }
 
@@ -142,6 +146,7 @@ function textMe(doc, s, on) {
       h(doc, "li", {}, t("We text you a link when your turn is close.")),
       h(doc, "li", {}, t("You have 5 minutes to use it. It puts you first in line.")),
       h(doc, "li", {}, t("No one will call you."))),
+    notice(doc, s),
     h(doc, "form", { class: "desk-ask", on: { submit: (e) => { e.preventDefault(); on.textMe(e.target.querySelector("input").value, e.target.querySelector("textarea").value); } } },
       h(doc, "div", { class: "desk-field" },
         h(doc, "label", { for: "desk-number" }, t("Your phone number")),
@@ -200,7 +205,16 @@ function inCall(doc, s, on) {
       control(doc, "call", t("Hang up"), "is-end", on.hangUp)));
 }
 
-const VIEWS = { landing, waiting, textMe, texted, turn, call: inCall };
+/** A rep took the call. The call itself is not built. */
+function answered(doc, s) {
+  return h(doc, "main", { class: "desk-page" },
+    h(doc, "section", { class: "desk-wait desk-middle", role: "status" },
+      h(doc, "p", { class: "desk-wait-org" }, s.org.name),
+      h(doc, "h1", {}, t("{0} picked up", s.agent)),
+      h(doc, "p", {}, t("Voice is not connected yet."))));
+}
+
+const VIEWS = { landing, waiting, textMe, texted, turn, answered, call: inCall };
 
 /** Draws `state.view` (a key of VIEWS) into `root`. */
 export function renderDesk(root, state, on = {}) {

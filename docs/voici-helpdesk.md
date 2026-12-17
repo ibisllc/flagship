@@ -155,11 +155,22 @@ Today voi.ci is served by the `.com` Worker (the `voi.ci/*` routes in `apps/com/
 `flagship-state` D1, `apps/com/src/voici*.ts`). Moving the existing pages, messages and calls over is a separate later
 step, with a data migration. Open: whether §6's sealed records live in the new D1 too.
 
-**As built so far** (`feat/voici-helpdesk-queue`, not deployed): `apps/voici-desk` holds the queue, clock in and out,
-holding, the text with its link, and the call log. It asks `.com` one thing, whether a phone is a live desk
-(`deskAuthority`). Missing: the org page (H4; a hand-written `desk_pages` row stands in, with no desk inbox key, proof of
-work or opening hours), an SMS provider, ring push (a desk polls), the voucher charge, call set-up and media, and any
-client that calls these routes.
+**As built so far** (`feat/voici-helpdesk-queue`, not deployed):
+
+- **Publishing (H4).** `POST /api/orgs/<id>/page` (the index, `flagship/org-page/v1`, one org admin: name, desk inbox
+  X-Wing key, hours, queue length and wait, daily text cap, proof-of-work bits) and `/page-content` (admin or page
+  editor: bio, theme, comments or slideshow, deck). A newer verified version is live at once (the Worker reuses a page
+  for 30 s). The content's signer is checked again on every read and the content left out once it no longer verifies.
+- **Worker.** `apps/voici-desk`: the public page with a proof of work, the queue, clock in and out, holding, the text
+  with its link, the sealed note (`flagship/desk-note/v1`), the call log. It asks `.com` two things (`deskAuthority`):
+  is this a live desk phone, and what has this org published.
+- **Caller page.** `apps/voici-site/src/deskApi.js` runs the desk views against the Worker. `npx tsx
+  apps/voici-desk/dev/local.ts` runs the whole path locally (fake SMS, one pretend phone).
+
+Missing: an editor or any client that signs and publishes; the content signature check in the caller's browser and on
+rep phones (they trust `.com`); re-signing content when an editor is removed; scripts and automation rules in the
+content; a comment thread on an org page; desk phones receiving the inbox secret; an SMS provider; ring push (a desk
+polls); the voucher charge; call set-up and media; the built voi.ci site does not include the desk page.
 
 ## 5. During the call: script, forms, slides, help
 

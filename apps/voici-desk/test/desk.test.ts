@@ -1,124 +1,35 @@
-import { readFileSync } from "node:fs";
-import { ed25519 } from "@noble/curves/ed25519.js";
-import { canonicalDeskQueueAction, canonicalDeskShift, type DeskQueueActionName } from "@flagship/protocol";
-import { D1Storage } from "@flagship/storage";
+import { openDeskNote, solveVoiciCallPow } from "@flagship/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deskAuthority } from "../../com/src/deskAuthority.js";
-import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
-import type { Env, Namespace } from "../src/env.js";
-import worker, { DeskLimit, DeskQueue } from "../src/index.js";
+import { DeskLimit, DeskQueue } from "../src/index.js";
+import { BODY, COMPANY, INBOX, ORG, makeWorld, type WorldOptions } from "./harness.js";
 
-const ORG = "a".repeat(32);
-const COMPANY = "acme";
 const NUMBER = "+237612345678";
 const NOTE = "A".repeat(1600);
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
-class MapStorage {
-  data = new Map<string, unknown>();
-  alarmAt: number | null = null;
-  async list<T>() {
-    return new Map([...this.data].map(([k, v]) => [k, structuredClone(v) as T]));
-  }
-  async get<T>(k: string) {
-    return structuredClone(this.data.get(k)) as T | undefined;
-  }
-  async put<T>(k: string, v: T) {
-    this.data.set(k, structuredClone(v));
-  }
-  async delete(k: string) {
-    return this.data.delete(k);
-  }
-  async setAlarm(at: number) {
-    this.alarmAt = at;
-  }
-  async deleteAll() {
-    this.data.clear();
-  }
-}
-
-function namespace<T extends { fetch(r: Request): Promise<Response> }>(make: (s: MapStorage) => T) {
-  const objects = new Map<string, { object: T; storage: MapStorage }>();
-  const at = (name: string) => {
-    let o = objects.get(name);
-    if (!o) {
-      const storage = new MapStorage();
-      objects.set(name, (o = { storage, object: make(storage) }));
-    }
-    return o;
-  };
-  const ns: Namespace = { idFromName: (n) => n, get: (id: never) => at(id as string).object };
-  return { ns, objects, at };
-}
-
-async function setup(opts: { maxWaitMin?: number; maxQueue?: number; smsDailyMax?: number; noProvider?: boolean } = {}) {
-  let now = 1_800_000_000_000;
+async function setup(opts: { maxWaitMin?: number; maxQueue?: number; smsDailyMax?: number } & Partial<WorldOptions> = {}) {
+  let now = Date.parse("2026-12-01T09:00:00Z");
   const clock = () => now;
   vi.spyOn(Date, "now").mockImplementation(clock);
-
-  const comDb = createSqliteD1();
-  const orgs = new D1Storage(comDb).orgs;
-  await orgs.createOrg({ orgId: ORG, name: COMPANY, genesisHash: "0".repeat(64), planTier: "free", seatLimit: null, paidUntil: null, createdAt: now } as never);
-  const phones = [1, 2].map((n) => ({ desk: String(n).repeat(16), repId: String(n).repeat(32), seed: new Uint8Array(32).fill(n), counter: 0 }));
-  for (const p of phones) {
-    const record = { orgId: ORG, account: COMPANY, desk: p.desk, repId: p.repId, deskPub: hex(ed25519.getPublicKey(p.seed)), name: `Rep ${p.desk[0]}`, expiresAt: now + 1e10 };
-    await orgs.putObject(ORG, { kind: "desk", key: p.desk, bodyJson: JSON.stringify({ record, approvals: [] }), issuedAt: now, storedAt: now });
-  }
-
-  const db = createSqliteD1(undefined, () => false);
-  db.raw.exec(readFileSync(new URL("../migrations/0001_desk.sql", import.meta.url), "utf8"));
-  db.raw.exec(`INSERT INTO desk_pages (account, display_name, max_wait_min, max_queue, sms_daily_max) VALUES ('${COMPANY}', 'Acme Assurance', ${opts.maxWaitMin ?? 60}, ${opts.maxQueue ?? 50}, ${opts.smsDailyMax ?? 200})`);
-
-  const sent: { to: string; text: string }[] = [];
-  const sms = { accept: true, throws: false };
-  const env = {
-    DB: db,
-    COM: { fetch: (r: Request) => deskAuthority.fetch(r, { DB: comDb }) },
-    SERVICES_APEX: "flagship.services",
-    SMS_PREFIXES: "+237",
-    SMS_HASH_KEY: "hash-key",
-    SMS_NUMBER_KEY: "number-key",
-    ...(opts.noProvider ? {} : {
-      SMS: {
-        send: async (m: { to: string; text: string }) => {
-          if (sms.throws) throw new Error(`cannot reach ${m.to}`);
-          if (sms.accept) sent.push(m);
-          return { accepted: sms.accept };
-        },
-      },
-    }),
-  } as unknown as Env;
-  const queues = namespace((s) => new DeskQueue({ storage: s }, env, clock));
-  const limits = namespace((s) => new DeskLimit({ storage: s }, undefined, clock));
-  env.QUEUE = queues.ns;
-  env.LIMITS = limits.ns;
-
-  const post = async (op: string, body: unknown = {}, ip = "10.0.0.1", company = COMPANY) => {
-    const r = await worker.fetch(new Request(`https://voi.ci/api/desk/${company}/${op}`, { method: "POST", body: JSON.stringify(body), headers: { "cf-connecting-ip": ip } }), env);
-    return { status: r.status, body: (await r.json()) as Record<string, any> };
+  const { maxWaitMin, maxQueue, smsDailyMax, ...rest } = opts;
+  const settings = Object.fromEntries(Object.entries({ maxWaitMin, maxQueue, smsDailyMax, ...rest.settings }).filter(([, v]) => v !== undefined));
+  const w = await makeWorld({ clock, ...rest, settings });
+  const [p1, p2] = w.phones;
+  const work = async () => {
+    const { challenge } = (await w.post("page", {}, "10.9.9.9")).body as { challenge: string };
+    return { challenge, nonce: solveVoiciCallPow(challenge)! };
   };
-  const [p1, p2] = phones;
-  type Phone = (typeof phones)[number];
-  const sign = (seed: Uint8Array, m: Uint8Array) => hex(ed25519.sign(m, seed));
-  const shift = (p: Phone, dir: "in" | "out", counter = ++p.counter) => {
-    const s = { orgId: ORG, repId: p.repId, desk: p.desk, dir, counter, at: now };
-    return post("shift", { ...s, signature: sign(p.seed, canonicalDeskShift(s)) });
-  };
-  const act = (p: Phone, action: DeskQueueActionName = "poll", callId = "") => {
-    const a = { account: COMPANY, desk: p.desk, action, callId, issuedAt: now };
-    return post("desk", { ...a, signature: sign(p.seed, canonicalDeskQueueAction(a)) });
-  };
-  const join = async () => (await post("join")).body as { ticket: string; callId: string; ahead: number; state: string };
-  const status = (ticket: string) => post("status", { ticket });
+  const enter = async (ip?: string, company?: string) => w.post("join", await work(), ip, company);
+  const join = async () => (await enter()).body as { ticket: string; callId: string; ahead: number; state: string };
+  const status = (ticket: string) => w.post("status", { ticket });
   const pass = async (ms: number) => {
     now += ms;
-    await (queues.at(COMPANY).object as DeskQueue).alarm();
+    await (w.queues.at(COMPANY).object as DeskQueue).alarm();
   };
-  const queueDump = () => JSON.stringify([...queues.at(COMPANY).storage.data]);
-  const rows = (sql: string) => db.prepare(sql).all().then((r) => r.results as Record<string, unknown>[]);
-  const link = () => /voi\.ci\/acme#([\w-]+)/.exec(sent.at(-1)!.text)![1]!;
-  const alarmAt = () => queues.at(COMPANY).storage.alarmAt;
-  return { alarmAt, env, comDb, orgs, post, p1: p1!, p2: p2!, shift, act, join, status, pass, sent, sms, queueDump, rows, link, limits, at: () => now };
+  const queueDump = () => JSON.stringify([...w.queues.at(COMPANY).storage.data]);
+  const rows = (sql: string) => w.db.prepare(sql).all().then((r) => r.results as Record<string, unknown>[]);
+  const link = () => /voi\.ci\/acme#([\w-]+)/.exec(w.sent.at(-1)!.text)![1]!;
+  const alarmAt = () => w.queues.at(COMPANY).storage.alarmAt;
+  return { ...w, p1: p1!, p2: p2!, work, enter, join, status, pass, queueDump, rows, link, alarmAt, at: () => now };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -202,7 +113,7 @@ describe("holding", () => {
   it("refuses past the queue's length, and a company with no desk", async () => {
     const t = await setup({ maxQueue: 1 });
     await t.join();
-    expect((await t.post("join")).body).toEqual({ error: "queue-full" });
+    expect((await t.enter()).body).toEqual({ error: "queue-full" });
     expect((await t.post("join", {}, "10.0.0.1", "nobody")).status).toBe(404);
   });
 });
@@ -378,5 +289,75 @@ it("limits joins from one address", async () => {
   const t = await setup({ maxQueue: 100 });
   for (let i = 0; i < 60; i++) await t.post("join");
   expect((await t.post("join")).body).toEqual({ error: "slow-down" });
-  expect((await t.post("join", {}, "10.0.0.2")).status).toBe(200);
+  expect((await t.enter("10.0.0.2")).status).toBe(200);
+});
+
+describe("the published page", () => {
+  it("serves what the org signed, with a piece of work to do", async () => {
+    const t = await setup();
+    const r = await t.post("page");
+    expect(r.body).toMatchObject({ account: COMPANY, displayName: "Acme Assurance", open: true, alerts: true, content: BODY });
+    expect(r.body.challenge).toContain(`|${ORG}|`);
+  });
+
+  it("is 404 until published, and applies a newer version within the cache time", async () => {
+    const t = await setup({ unpublished: true });
+    expect((await t.post("page")).status).toBe(404);
+    expect((await t.publish(1)).status).toBe(200);
+    expect((await t.post("page")).body.content).toBeNull();
+    expect((await t.publish(1)).status).toBe(409);
+    expect((await t.publish(2, { displayName: "Acme" })).status).toBe(200);
+    expect((await t.post("page")).body.displayName).toBe("Acme Assurance");
+    await t.pass(30_000);
+    expect((await t.post("page")).body.displayName).toBe("Acme");
+  });
+
+  it("refuses an index signed by an outsider, changed content and an older version", async () => {
+    const t = await setup();
+    const { adminKey } = await import("./harness.js");
+    expect((await t.publish(2, {}, adminKey("X outsider"))).status).toBe(403);
+    expect((await t.publishContent(BODY, 1)).status).toBe(409);
+    expect((await t.publishContent({ ...BODY, bio: "<b>" }, 2, adminKey("X outsider"))).status).toBe(403);
+    expect((await t.publishContent({ ...BODY, script: "x" } as never, 2)).status).toBe(400);
+  });
+
+  it("leaves the content out once its signer is no longer an editor", async () => {
+    const t = await setup();
+    const stored = await t.orgs.getObject(ORG, "page-content", "content");
+    const bad = JSON.parse(stored!.bodyJson);
+    bad.approvals[0].seatId = "ee".repeat(16);
+    await t.orgs.putObject(ORG, { ...stored!, bodyJson: JSON.stringify(bad) }, true);
+    expect((await t.post("page")).body).toMatchObject({ displayName: "Acme Assurance", content: null });
+  });
+
+  it("lets callers join only in the page's hours", async () => {
+    // 2026-12-01 09:00 UTC is a Tuesday.
+    const t = await setup({ settings: { hours: { days: "1111100", from: "1000", to: "1700", zone: "UTC" } } });
+    expect((await t.enter()).body).toEqual({ error: "closed" });
+    await t.pass(2 * 3_600_000);
+    expect((await t.enter()).status).toBe(200);
+  });
+
+  it("takes each piece of work once", async () => {
+    const t = await setup();
+    const work = await t.work();
+    expect((await t.post("join", { ...work, nonce: "x" })).body).toEqual({ error: "bad-pow" });
+    expect((await t.post("join", work)).status).toBe(200);
+    expect((await t.post("join", work)).body).toEqual({ error: "bad-pow" });
+  });
+
+  it("carries a note only the desk can open", async () => {
+    const { sealDeskNote } = await import("@flagship/protocol");
+    const t = await setup();
+    await t.shift(t.p1, "in");
+    const busy = await t.join();
+    await t.act(t.p1, "answer", busy.callId);
+    const a = await t.join();
+    const note = Buffer.from(sealDeskNote(INBOX.publicKey, COMPANY, a.callId, "my claim", t.at())).toString("base64url");
+    expect((await t.post("alert", { ticket: a.ticket, number: NUMBER, note })).status).toBe(200);
+    await t.post("link", { code: t.link() });
+    await t.act(t.p1, "end", busy.callId);
+    const got = (await t.act(t.p1)).body.call.note as string;
+    expect(openDeskNote(INBOX.secretKey, COMPANY, a.callId, Buffer.from(got, "base64url"))).toBe("my claim");
+  });
 });

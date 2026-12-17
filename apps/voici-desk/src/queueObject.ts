@@ -2,7 +2,17 @@
  * The Durable Object holding one company's queue. Every change is load, apply, `step`, save under one lock; texts and
  * D1 rows are sent after the save.
  */
-import { canonicalDeskQueueAction, canonicalDeskShift, ed25519VerifyHex, type DeskQueueActionName } from "@flagship/protocol";
+import {
+  canonicalDeskQueueAction,
+  canonicalDeskShift,
+  checkVoiciCallPowChallenge,
+  ed25519VerifyHex,
+  issueVoiciCallPow,
+  voiciCallPowSolves,
+  voiciCallHoursAllow,
+  VOICI_CALL_POW_TTL_MS,
+  type DeskQueueActionName,
+} from "@flagship/protocol";
 import { alertsAvailable, loadPage, refuse, withinBudget, type Env, type Page } from "./env.js";
 import { LINK_MS, SMS_ATTEMPTS, SMS_RETRY_MS, ahead, clockOut, nextWake, step, unring, type Desk, type Effect, type Entry, type QueueState } from "./queue.js";
 import { keyedHash, openNumber, randomCode, randomHex, sealNumber, sha256Hex } from "./secrets.js";
@@ -22,6 +32,8 @@ export interface ObjectState {
 export const NOTE_MIN_CHARS = 1500;
 export const NOTE_MAX_CHARS = 8000;
 const SKEW_MS = 5 * 60_000;
+/** How long the published page is reused before `.com` is asked (and the content's signer checked) again. */
+export const PAGE_CACHE_MS = 30_000;
 const E164 = /^\+[1-9]\d{6,14}$/;
 
 interface DeskRecord {
@@ -36,18 +48,29 @@ type Body = Record<string, unknown>;
 
 export class DeskQueue {
   private tail: Promise<unknown> = Promise.resolve();
+  private cached: { page: Page; at: number } | null = null;
+
+  private async page(account: string): Promise<Page | null> {
+    const now = this.now();
+    if (!this.cached || now - this.cached.at >= PAGE_CACHE_MS) {
+      const page = await loadPage(this.env, account, now);
+      this.cached = page ? { page, at: now } : null;
+    }
+    return this.cached && { ...this.cached.page, open: voiciCallHoursAllow(this.cached.page.hours, now) };
+  }
 
   constructor(private readonly ctx: ObjectState, private readonly env: Env, private readonly now: () => number = Date.now) {}
 
   async fetch(request: Request): Promise<Response> {
     const [, account, op] = new URL(request.url).pathname.split("/");
     const body = (await request.json().catch(() => null)) as Body | null;
-    const page = await loadPage(this.env.DB, account!);
+    const page = await this.page(account!);
     if (!page) return refuse(404, "no-desk-here");
     if (!body) return refuse(400, "malformed");
     await this.ctx.storage.put("account", account!);
     switch (op) {
-      case "join": return this.join(page);
+      case "page": return this.publicPage(page);
+      case "join": return this.join(page, body);
       case "status": return this.status(page, body);
       case "alert": return this.alert(page, body);
       case "leave": return this.leave(page, body);
@@ -60,7 +83,7 @@ export class DeskQueue {
 
   async alarm(): Promise<void> {
     const account = await this.ctx.storage.get<string>("account");
-    const page = account ? await loadPage(this.env.DB, account) : null;
+    const page = account ? await this.page(account) : null;
     if (page) await this.change(page, () => null);
   }
 
@@ -166,8 +189,37 @@ export class DeskQueue {
     return e;
   }
 
-  private async join(page: Page): Promise<Response> {
+  private async powSecret(): Promise<Uint8Array> {
+    const h = await keyedHash(this.env.SMS_HASH_KEY!, "desk-pow");
+    return Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16));
+  }
+
+  /** What anyone may see, with a fresh piece of work to do before joining. */
+  private async publicPage(page: Page): Promise<Response> {
+    const challenge = issueVoiciCallPow({ pageId: page.orgId, issuedAt: this.now(), bits: page.powBits, rand: randomHex() }, await this.powSecret());
+    const { account, displayName, inboxPubHex, hours, open, content } = page;
+    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env), challenge });
+  }
+
+  /** The work is real, ours, recent and not used before. */
+  private async spendWork(page: Page, challenge: unknown, nonce: unknown): Promise<boolean> {
+    if (typeof challenge !== "string" || typeof nonce !== "string" || !voiciCallPowSolves(challenge, nonce)) return false;
+    const now = this.now();
+    if (checkVoiciCallPowChallenge(challenge, { secret: await this.powSecret(), pageId: page.orgId, now }) !== "ok") return false;
+    const key = `p:${await sha256Hex(challenge)}`;
+    const run = this.tail.then(async () => {
+      if (await this.ctx.storage.get<number>(key)) return false;
+      for (const [k, until] of await this.ctx.storage.list<number>({ prefix: "p:" })) if (k.startsWith("p:") && until < now) await this.ctx.storage.delete(k);
+      await this.ctx.storage.put(key, now + VOICI_CALL_POW_TTL_MS + 60_000);
+      return true;
+    });
+    this.tail = run.catch(() => undefined);
+    return run;
+  }
+
+  private async join(page: Page, body: Body): Promise<Response> {
     if (!page.open) return refuse(409, "closed");
+    if (!(await this.spendWork(page, body.challenge, body.nonce))) return refuse(403, "bad-pow");
     const ticket = randomCode();
     const hash = await sha256Hex(ticket);
     const out = await this.change(page, (s, now) => {

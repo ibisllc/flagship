@@ -170,6 +170,7 @@ export * from "./boxClaim.js";
 export * from "./boxRelease.js";
 export * from "./orgAuthority.js";
 export * from "./orgPageContent.js";
+export * from "./orgPage.js";
 export * from "./deskDevice.js";
 export * from "./deskShift.js";
 export * from "./orgServers.js";

@@ -1,0 +1,151 @@
+// The helpdesk page's calls to the voi.ci Worker (apps/voici-desk), and the wiring of those answers into the caller's
+// flow. The crypto comes from flagship-web and is passed in, as is `fetch`. No shipped page imports this yet.
+
+import { createDeskFlow } from "./deskFlow.js";
+import { renderDesk } from "./desk.js";
+import { locale, t } from "./i18n.js";
+
+export const POLL_MS = 2000;
+const NOTE_PURPOSE = "flagship/desk-note/v1";
+
+const utf8 = (s) => new TextEncoder().encode(s);
+const fromHex = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+const base64url = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** A number as typed, in international form; a bare Cameroon mobile number gets +237. */
+export function phoneNumber(typed) {
+  const n = typed.replace(/[\s().-]/g, "");
+  return /^6\d{8}$/.test(n) ? `+237${n}` : n;
+}
+
+export function createDeskApi({ fetch, account, solvePow, seal, now = Date.now }) {
+  const post = async (op, body = {}) => {
+    const r = await fetch(`/api/desk/${account}/${op}`, { method: "POST", body: JSON.stringify(body) });
+    return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  return {
+    page: () => post("page"),
+    async join() {
+      const page = await post("page");
+      if (!page.ok) return page;
+      const { challenge } = page.body;
+      return post("join", { challenge, nonce: await solvePow(challenge) });
+    },
+    status: (ticket) => post("status", { ticket }),
+    /** `note` is sealed here, so only the desk can read it. */
+    async alert({ ticket, callId, inboxPubHex, number, note }) {
+      const sealed = note.trim()
+        ? base64url(seal(fromHex(inboxPubHex), { purpose: NOTE_PURPOSE, senderKeyId: new Uint8Array(32), issuedAt: now() }, [utf8(account), utf8(callId)], utf8(note.trim().slice(0, 1000))))
+        : undefined;
+      return post("alert", { ticket, number: phoneNumber(number), language: locale(), ...(sealed ? { note: sealed } : {}) });
+    },
+    leave: (ticket) => post("leave", { ticket }),
+    link: (code) => post("link", { code }),
+  };
+}
+
+const failures = () => ({
+  "queue-full": t("The line is full. Try again in a few minutes."),
+  closed: t("Closed now. Please try again during opening hours."),
+  "place-lost": t("You lost your place in line. Call again to join."),
+  "bad-number": t("We can't text that number. Check it and try again."),
+  "country-not-served": t("We can't text that number. Check it and try again."),
+  "too-many-texts": t("We can't text that number. Check it and try again."),
+});
+const failure = (code) => failures()[code] ?? t("That didn't work. Check your connection and try again.");
+
+/** What the views need, from the page the Worker serves. */
+export function pageState(p) {
+  return {
+    org: { name: p.displayName, bio: p.content?.bio ?? "" },
+    // Comment threads for an organization's page are not built: only a slideshow is shown.
+    deck: p.content?.layout === "slideshow" ? p.content.deck : [],
+    theme: p.content?.theme ?? "classic",
+    open: p.open,
+    alerts: p.alerts,
+    inboxPubHex: p.inboxPubHex,
+  };
+}
+
+/** Runs the page for one company. `code` is the fragment of the text's link, if the page was opened from it. */
+export async function startDeskPage({ root, api, tune, code = "", render = renderDesk, timers = globalThis }) {
+  const first = await api.page();
+  if (!first.ok) return null;
+  let ticket = null;
+  let callId = null;
+  let poll = null;
+  const stopPoll = () => {
+    timers.clearInterval(poll);
+    poll = null;
+  };
+  const lose = (status, errorCode) => {
+    stopPoll();
+    ticket = null;
+    flow.quiet();
+    flow.update({ view: "landing", notice: failure(errorCode) });
+  };
+  const take = (body) => {
+    ticket = body.ticket ?? ticket;
+    callId = body.callId ?? callId;
+    if (body.state === "holding") flow.update({ ahead: body.ahead, staffed: body.staffed, alerts: body.alerts });
+  };
+  const check = async () => {
+    if (!ticket) return;
+    const asked = ticket;
+    const r = await api.status(asked).catch(() => null);
+    if (!r || asked !== ticket) return;
+    if (!r.ok) return r.status === 410 ? lose(r.status, r.body.error) : undefined;
+    if (r.body.state === "answered") {
+      stopPoll();
+      flow.quiet();
+      // Setting up the call itself is not built.
+      flow.update({ view: "answered", agent: r.body.desk.name });
+    } else take(r.body);
+  };
+  const follow = () => {
+    stopPoll();
+    poll = timers.setInterval(check, POLL_MS);
+  };
+
+  const backend = {
+    async call() {
+      flow.update({ ahead: undefined, notice: null });
+      const r = await api.join().catch(() => ({ ok: false, body: {} }));
+      if (!r.ok) return lose(r.status, r.body.error);
+      // Cancelled while the work was being done.
+      if (flow.state.view !== "waiting") return api.leave(r.body.ticket);
+      take(r.body);
+      follow();
+    },
+    async textMe(number, note) {
+      if (!ticket) return false;
+      const r = await api.alert({ ticket, callId, inboxPubHex: flow.state.inboxPubHex, number, note }).catch(() => ({ ok: false, body: {} }));
+      if (!r.ok) {
+        flow.update({ notice: failure(r.body.error) });
+        return false;
+      }
+      stopPoll();
+      ticket = null;
+      return true;
+    },
+    async hangUp() {
+      stopPoll();
+      const gone = ticket;
+      ticket = null;
+      if (gone) await api.leave(gone);
+    },
+    async useLink() {
+      const r = await api.link(code).catch(() => ({ ok: false, body: {} }));
+      if (!r.ok) {
+        flow.quiet();
+        return flow.update({ view: "turn", secondsLeft: 0 });
+      }
+      take(r.body);
+      follow();
+    },
+  };
+  if (root.ownerDocument) root.ownerDocument.documentElement.dataset.theme = first.body.content?.theme ?? "classic";
+  const flow = createDeskFlow({ root, tune, backend, render, timers, state: pageState(first.body) });
+  if (code) flow.on.link();
+  return flow;
+}

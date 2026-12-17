@@ -278,5 +278,14 @@
   "It's your turn": "あなたの番です",
   "Call again to join the line.": "列に並ぶには、もう一度電話してください。",
   "Tap within {0} to go first in line.": "{0}以内にタップすると列の先頭になります。",
-  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "SMSの送信後、番号は削除します。SMS事業者と電話会社には、それぞれの記録が残ります。"
+  "We delete your number once the text is sent. The SMS company and phone networks keep their own records.": "SMSの送信後、番号は削除します。SMS事業者と電話会社には、それぞれの記録が残ります。",
+  "Closed now. Please try again during opening hours.": "ただいま受付時間外です。受付時間内にもう一度お試しください。",
+  "Joining the line…": "列に並んでいます…",
+  "No one has started work yet. Your place is kept.": "まだ担当者が勤務を開始していません。順番は保たれます。",
+  "{0} picked up": "{0}が応答しました",
+  "Voice is not connected yet.": "音声はまだ接続されていません。",
+  "The line is full. Try again in a few minutes.": "ただいま混み合っています。数分後にもう一度お試しください。",
+  "You lost your place in line. Call again to join.": "順番が失われました。もう一度お電話ください。",
+  "We can't text that number. Check it and try again.": "この番号にはSMSを送れません。番号を確認してもう一度お試しください。",
+  "That didn't work. Check your connection and try again.": "うまくいきませんでした。接続を確認してもう一度お試しください。"
 }
