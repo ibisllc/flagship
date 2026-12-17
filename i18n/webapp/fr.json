@@ -4589,5 +4589,18 @@
   "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "Quiconque obtient une copie des données de ce navigateur pourrait l'essayer très vite. Quelques mots au hasard sont bien plus sûrs. Cette vérification a eu lieu uniquement sur cet appareil.",
   "Use it anyway": "L'utiliser quand même",
   "Choose another": "En choisir une autre",
-  "Your setup file couldn’t be signed yet. Try again later.": "Votre fichier d’installation n’a pas encore pu être signé. Réessayez plus tard."
+  "Your setup file couldn’t be signed yet. Try again later.": "Votre fichier d’installation n’a pas encore pu être signé. Réessayez plus tard.",
+  "That isn't a top-up code.": "Ce n'est pas un code de recharge.",
+  "That top-up code was already used in another browser. Finish it there, or with its key file.": "Ce code de recharge a déjà été utilisé dans un autre navigateur. Terminez là-bas, ou avec son fichier de clé.",
+  "That top-up code was cancelled.": "Ce code de recharge a été annulé.",
+  "Text messages aren't on sale right now.": "Les SMS ne sont pas en vente pour le moment.",
+  "The org's wallet doesn't hold that many vouchers.": "Le portefeuille de l'organisation ne contient pas autant de bons.",
+  "Top-up code, paid in cash": "Code de recharge, payé en espèces",
+  "Use the code": "Utiliser le code",
+  "Vouchers to spend on text messages ({0} each)": "Bons à dépenser en SMS ({0} chacun)",
+  "Buy text messages": "Acheter des SMS",
+  "{0} text message left for the helpdesk": "{0} SMS restant pour l'assistance",
+  "Added {0} text message.": "{0} SMS ajouté.",
+  "{0} text messages left for the helpdesk": "{0} SMS restants pour l'assistance",
+  "Added {0} text messages.": "{0} SMS ajoutés."
 }

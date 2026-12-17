@@ -187,7 +187,7 @@ Checked against the code (`feat/voici-helpdesk`), the binding needs:
   eligibility reads them there, so they stay.
 - **Ring push:** ring one desk. Push tokens and the FCM and APNs secrets stay on `.com` (today's `buildVoiciRingPusher`
   rings an account's admin devices; ringing one desk is not built).
-- **Voucher charge** for each SMS (not built): the vouchers are `.com`'s.
+- **Voucher charge** for each SMS: the vouchers are `.com`'s (`/desk/text`, `/desk/text-back`; §11).
 
 Today voi.ci is served by the `.com` Worker (the `voi.ci/*` routes in `apps/com/wrangler.toml`, the shared
 `flagship-state` D1, `apps/com/src/voici*.ts`). Moving the existing pages, messages and calls over is a separate later
@@ -396,6 +396,24 @@ webhooks, scripts or calls to other services in v1.
 New work: step 1 and the redemption half of step 2 (no cash rail exists today). We will know which org redeemed a
 code (we sold it to them); vouchers give no anonymity in a direct sale and we should not claim any.
 App store rules on business services paid outside the app: **check before submitting** an app that shows any of this.
+
+**As built** (`feat/voici-helpdesk-vouchers`, not deployed):
+
+- **Cash code.** `node scripts/cash-code.mjs new <vouchers>` (admin secret) prints a single-use code worth that many
+  vouchers; `void <code>` cancels it. `.com` keeps only its hash (D1 0201) and records the use as a `cash` rail row in
+  `voucher_payments`. The operator script is the admin screen for now.
+- **Redeeming** is in the webapp, on the org's Plan: the code becomes blind vouchers in the org's sealed wallet, the
+  same way an invoiced batch does (a key file is saved first, so a broken run can be finished). Seats are then paid as
+  before.
+- **Texts.** On the same screen the admin spends wallet vouchers on text messages
+  (`/api/vouchers/redeem`, `for: "texts"`). The balance is two counters on the meter (`helpdesk-texts-bought` and
+  `-used`, account `org:<orgId>`). The helpdesk Worker takes one text before each send through `.com`'s
+  `deskAuthority` and gives it back when the provider refuses. With none left the caller page offers no alert.
+- **Configuration.** `HELPDESK_TEXTS_PER_VOUCHER` on `.com`. Unset: texts are not sold, so none are sent.
+
+For the owner: the number of texts a voucher buys; what a code costs in cash; whether a helpdesk rep (a desk phone) is
+billed as a seat (not billed today: the plan counts org seats only); whether a lapsed org may still use texts it
+prepaid (it may today).
 
 ## 12. For counsel before selling (not legal advice)
 

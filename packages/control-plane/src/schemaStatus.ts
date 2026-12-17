@@ -253,6 +253,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0197",
   "0199",
   "0200",
+  // Cash top-up codes (docs/voici-helpdesk.md §11).
+  "0201",
 ];
 
 export interface SchemaStatusDeps {

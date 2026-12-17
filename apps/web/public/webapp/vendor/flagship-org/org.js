@@ -10807,7 +10807,7 @@ var VOUCHER_FILE_KIND = "flagship-vouchers";
 var VOUCHER_FILE_MAX = 5e3;
 var te5 = new TextEncoder();
 var KEY_ID2 = /^[0-9a-f]{16}$/;
-var SESSION = /^cs_(live|test)_[A-Za-z0-9]{8,200}$/;
+var SESSION = /^(cs_(live|test)_[A-Za-z0-9]{8,200}|cash_[A-Z0-9]{24})$/;
 var isObj3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function batchVoucherRequest(key, seed, i) {
   const pk = rsaFromVoucherKey(key);

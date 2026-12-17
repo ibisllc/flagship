@@ -36,6 +36,8 @@ export interface Page {
   powBits: number;
   /** The signed slides and text, or null when nothing verifiable is published. */
   content: OrgPageBody | null;
+  /** The company has a prepaid text left. */
+  texts: boolean;
 }
 
 /** The company's published page, from `.com`. */
@@ -43,8 +45,8 @@ export async function loadPage(env: Env, account: string, now: number): Promise<
   const r = await env.COM.fetch(new Request("https://com/desk/page", { method: "POST", body: JSON.stringify({ account }) }));
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`page authority answered ${r.status}`);
-  const live = (await r.json()) as { orgId: string; settings: OrgPageSettings; content: OrgPageBody | null };
-  return { ...live.settings, account, orgId: live.orgId, open: voiciCallHoursAllow(live.settings.hours, now), content: live.content };
+  const live = (await r.json()) as { orgId: string; settings: OrgPageSettings; content: OrgPageBody | null; texts?: boolean };
+  return { ...live.settings, texts: live.texts === true, account, orgId: live.orgId, open: voiciCallHoursAllow(live.settings.hours, now), content: live.content };
 }
 
 export const alertsAvailable = (env: Env) => !!(env.SMS && env.SMS_HASH_KEY && env.SMS_NUMBER_KEY);
@@ -56,3 +58,10 @@ export async function withinBudget(env: Env, name: string, limit: number, window
 }
 
 export const refuse = (status: number, code: string) => Response.json({ error: code }, { status });
+
+async function com(env: Env, path: string, account: string): Promise<Response> {
+  return env.COM.fetch(new Request(`https://com${path}`, { method: "POST", body: JSON.stringify({ account }) }));
+}
+/** Takes one of the company's prepaid texts; false when there is none (or `.com` can't be asked). */
+export const takeText = async (env: Env, account: string) => (await com(env, "/desk/text", account)).ok;
+export const giveBackText = async (env: Env, account: string) => void (await com(env, "/desk/text-back", account));

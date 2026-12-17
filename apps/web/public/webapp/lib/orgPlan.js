@@ -288,14 +288,16 @@ export async function finishBatch(batch, deps = {}) {
   if (!key) throw new PlanError("no-key");
   const seed = unhex(batch.seed);
   const { blinded } = org.batchRequests(key, seed, batch.units);
+  // A cash top-up code stands where a Stripe session would.
+  const cash = batch.session.startsWith(CASH);
   const sigs = [];
   while (sigs.length < batch.units) {
-    const r = await c.fetch(`${c.apex}/api/vouchers/batch-issue`, {
+    const r = await c.fetch(`${c.apex}/api/vouchers/${cash ? "cash-issue" : "batch-issue"}`, {
       method: "POST",
       credentials: "omit",
       cache: "no-store",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ v: 1, session: batch.session, k: batch.k, blinded, from: sigs.length }),
+      body: JSON.stringify({ v: 1, ...(cash ? { code: batch.session.slice(CASH.length) } : { session: batch.session }), k: batch.k, blinded, from: sigs.length }),
     });
     const body = await r.json().catch(() => null);
     if (!r.ok) {
@@ -306,6 +308,68 @@ export async function finishBatch(batch, deps = {}) {
     sigs.push(...body.sigs);
   }
   return org.finalizeBatchVouchers(key, seed, 0, sigs);
+}
+
+// ── a cash top-up code ─────────────────────────────────────────────────────
+
+const CASH = "cash_";
+
+/**
+ * Turns a top-up code into a pending batch in this browser (finishBatch claims its vouchers). Returns {session,
+ * keyFile}: save the key file first, since a claimed code can only be finished with the same seed.
+ */
+export async function startCashCode(code, deps = {}) {
+  const c = c0(deps);
+  const normalized = String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!/^[A-Z0-9]{24}$/.test(normalized)) throw new PlanError("payment-invalid");
+  const session = CASH + normalized;
+  const known = pendingBatches(c.store).find((b) => b.session === session);
+  if (known) return { session, keyFile: null };
+  const pc = deps.paymentsConfig ?? (await loadPaymentsConfig(deps));
+  const key = pc.keys.find((k) => k.issuing !== false);
+  if (!key) throw new PlanError("no-key");
+  const r = await c.fetch(`${c.apex}/api/vouchers/cash-code`, {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ v: 1, code: normalized }),
+  });
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new PlanError(typeof body?.code === "string" ? body.code : "failed", { status: r.status, body });
+  const seed = deps.seed ?? crypto.getRandomValues(new Uint8Array(32));
+  const batch = { k: key.keyId, units: body.units, seed: hex(seed), session };
+  saveBatches([...pendingBatches(c.store), { kind: "flagship-voucher-batch", v: 1, ...batch }], c.store);
+  return { session, keyFile: { name: `flagship-topup-${normalized.slice(-8)}.json`, text: org.voucherBatchKeyText(batch) } };
+}
+
+// ── helpdesk texts ─────────────────────────────────────────────────────────
+
+/** {left, perVoucher}; perVoucher 0 while texts aren't sold. */
+export async function loadOrgTexts(orgId, deps = {}) {
+  return c0(deps).call("GET", `/api/orgs/${orgId}/texts`);
+}
+
+/** Spends `units` vouchers of the org's wallet on helpdesk texts. */
+export async function buyTexts(seat, snap, cfg, keys, units, { umk, current = null, now = Date.now(), deps = {} } = {}) {
+  const cur = current ?? (await openOrgWallet(seat, cfg, keys, deps));
+  if (!Number.isSafeInteger(units) || units < 1 || units > cfg.maxPerRequest || cur.wallet.vouchers.length < units) throw new PlanError("not-enough-vouchers");
+  const vouchers = cur.wallet.vouchers.slice(0, units);
+  let drop = vouchers.map(org.voucherNullifier);
+  let texts = 0;
+  let refused = null;
+  try {
+    texts = (await redeemVouchers("", "texts", vouchers, { ...deps, orgSpend: { org: seat.orgId }, spendKind: "interactive" })).texts;
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    if (e.code === "voucher-spent" && Array.isArray(e.body?.spent)) drop = e.body.spent;
+    else if (e.code === "bad-voucher" && typeof e.body?.nullifier === "string") drop = [e.body.nullifier];
+    else throw e;
+    refused = e;
+  }
+  const wallet = await updateOrgWallet(seat, snap, cfg, keys, (x) => org.markOrgVouchersSpent(x, drop), { umk, current: cur, now, deps });
+  if (refused) throw refused;
+  return { texts, wallet };
 }
 
 // ── after a `wallet` key rotation ──────────────────────────────────────────

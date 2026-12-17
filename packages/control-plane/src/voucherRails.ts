@@ -18,7 +18,8 @@ import {
   type PaymentsConfig,
   type VoucherRail,
 } from "@flagship/protocol";
-import type { VoucherPaymentRow, VoucherPaymentStorage } from "@flagship/storage";
+import type { VoucherCashCodeStorage, VoucherPaymentRow, VoucherPaymentStorage } from "@flagship/storage";
+import { mintVoucherCode, normalizeVoucherCode } from "./voucher.js";
 import { verifyAppleSignedJws } from "./appleJws.js";
 import type { VoucherSigningKey } from "./blindVouchers.js";
 import type { GooglePlayApi } from "./googlePlay.js";
@@ -568,6 +569,85 @@ export async function handleBatchIssue(deps: VoucherRailsDeps, body: unknown): P
   if (row.state === "refunded") return refuse(409, "payment-refunded");
   if (row.blindedHash !== blindedHash || row.keyId !== body.k) return refuse(409, "payment-used");
 
+  const end = Math.min(blinded.length, from + BATCH_ISSUE_CHUNK);
+  const sigs: string[] = [];
+  for (let i = from; i < end; i++) {
+    try {
+      sigs.push(signBlindedVoucher(key.sk, blinded[i]!));
+    } catch {
+      return refuse(400, "malformed");
+    }
+  }
+  return ok({ k: key.pub.keyId, from, sigs, units, done: end === blinded.length }, { ...NO_STORE });
+}
+
+// ── Cash top-up codes (docs/voici-helpdesk.md §11) ────────────────────
+//
+// The operator takes cash and hands over a single-use code worth `units` vouchers. The code is a proof of payment like
+// any other: it buys exactly that many blind signatures, once, in the batch's chunked shape.
+
+export interface CashRailDeps {
+  keys: VoucherSigningKey[];
+  config: PaymentsConfig;
+  payments: VoucherPaymentStorage;
+  codes: VoucherCashCodeStorage;
+  now?: () => number;
+}
+
+const cashHash = (code: string) => voucherPaymentHash("cash", normalizeVoucherCode(code));
+const validUnits = (cfg: PaymentsConfig, n: unknown): n is number =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= cfg.business.batchMaxUnits;
+
+/** Admin only (the route checks). The code is returned once and never stored. */
+export async function handleCashCodeCreate(deps: CashRailDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  if (!isObj(body) || !validUnits(deps.config, body.units)) return refuse(400, "malformed", { max: deps.config.business.batchMaxUnits });
+  const code = mintVoucherCode();
+  await deps.codes.create(cashHash(code), body.units, utcDay((deps.now ?? Date.now)()));
+  return ok({ code, units: body.units }, { ...NO_STORE });
+}
+
+/** Admin only: a lost or unpaid code buys nothing any more (vouchers already signed stay good). */
+export async function handleCashCodeVoid(deps: CashRailDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  if (!isObj(body) || typeof body.code !== "string") return refuse(400, "malformed");
+  const hash = cashHash(body.code);
+  if ((await deps.codes.units(hash)) === null) return refuse(404, "payment-invalid");
+  await deps.payments.markRefunded(hash, "cash", utcDay((deps.now ?? Date.now)()));
+  return ok({ ok: true }, { ...NO_STORE });
+}
+
+/** `POST /api/vouchers/cash-code {v: 1, code}` → `{units}`: what the browser must make requests for. */
+export async function handleCashCodeLookup(deps: CashRailDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  if (!isObj(body) || body.v !== 1 || typeof body.code !== "string" || body.code.length > 64) return refuse(400, "malformed");
+  const hash = cashHash(body.code);
+  const units = await deps.codes.units(hash);
+  if (units === null) return refuse(400, "payment-invalid");
+  const paid = await deps.payments.get(hash);
+  if (paid?.state === "refunded") return refuse(409, "payment-refunded");
+  return ok({ units }, { ...NO_STORE });
+}
+
+/** `POST /api/vouchers/cash-issue {v: 1, code, k, blinded, from}` → `{k, from, sigs, units, done}` (as batch-issue). */
+export async function handleCashIssue(deps: CashRailDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = (deps.now ?? Date.now)();
+  if (!isObj(body) || body.v !== 1 || typeof body.k !== "string" || typeof body.code !== "string" || body.code.length > 64 || !Array.isArray(body.blinded)) {
+    return refuse(400, "malformed");
+  }
+  const from = body.from;
+  if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0 || from >= body.blinded.length) return refuse(400, "malformed");
+  if (body.blinded.length > deps.config.business.batchMaxUnits) return refuse(400, "too-many", { max: deps.config.business.batchMaxUnits });
+  if (!body.blinded.every((b): b is string => typeof b === "string" && b.length > 0 && b.length <= 2048 && /^[A-Za-z0-9+/]+={0,2}$/.test(b))) return refuse(400, "malformed");
+  const blinded = body.blinded as string[];
+  if (new Set(blinded).size !== blinded.length) return refuse(400, "malformed");
+  const key = deps.keys.find((x) => x.pub.keyId === body.k && (x.issueUntil === 0 || now < x.issueUntil));
+  if (!key) return refuse(409, "no-key");
+  const paymentHash = cashHash(body.code);
+  const units = await deps.codes.units(paymentHash);
+  if (units === null) return refuse(400, "payment-invalid");
+  if (blinded.length !== units) return refuse(409, "wrong-count", { units });
+  const blindedHash = voucherBlindedSetHash(body.k, blinded);
+  const row = await deps.payments.claim({ paymentHash, rail: "cash", units, keyId: body.k, blindedHash, day: utcDay(now), state: "signed" });
+  if (row.state === "refunded") return refuse(409, "payment-refunded");
+  if (row.blindedHash !== blindedHash || row.keyId !== body.k) return refuse(409, "payment-used");
   const end = Math.min(blinded.length, from + BATCH_ISSUE_CHUNK);
   const sigs: string[] = [];
   for (let i = from; i < end; i++) {

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { handleOrgAuthorityAppend, handleOrgCreate, handleOrgPageContentPut, handleOrgPagePut, type OrgDeps } from "@flagship/control-plane";
+import { orgTextsKey } from "@flagship/control-plane";
 import {
   canonicalDeskQueueAction,
   canonicalDeskShift,
@@ -19,7 +20,7 @@ import {
   type OrgPageBody,
   type OrgPageSettings,
 } from "@flagship/protocol";
-import { D1Storage } from "@flagship/storage";
+import { D1Storage, D1MeterStorage } from "@flagship/storage";
 import { deskAuthority } from "../../com/src/deskAuthority.js";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import type { Env, Namespace } from "../src/env.js";
@@ -108,12 +109,16 @@ export interface WorldOptions {
   noProvider?: boolean;
   /** Publish nothing: a company with no page yet. */
   unpublished?: boolean;
+  /** Texts the company has paid for (100 unless a test says otherwise). */
+  texts?: number;
 }
 
 export async function makeWorld(opts: WorldOptions) {
   const clock = opts.clock;
   const comDb = createSqliteD1();
   const storage = new D1Storage(comDb);
+  const k = orgTextsKey(ORG);
+  await new D1MeterStorage(comDb).add(k.account, k.bought, k.period, opts.texts ?? 100, 0);
   const orgs = storage.orgs;
   const orgDeps: OrgDeps = { orgs, usernames: storage.usernames, now: clock };
   const must = async (r: Promise<{ status: number; body: unknown }>) => {

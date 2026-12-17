@@ -251,6 +251,12 @@ import {
   vaultIncludedPublicKeys,
   handleVoucherIssue,
   handleVoucherRedeem,
+  handleCashCodeCreate,
+  handleCashCodeVoid,
+  handleCashCodeLookup,
+  handleCashIssue,
+  orgTextsLeft,
+  textsPerVoucherFromEnv,
   handleIssueNameGrant,
   handleVoucherExchange,
   handleVoucherSupplyReport,
@@ -421,7 +427,7 @@ import {
   type BootUnlockV3Deps,
   type RecipeCa,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherCashCodeStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, D1AuthStateStorage, D1CommandReplayStore, D1RecoveryRecordV4Storage, D1EquivocationProofStorage, D1CredentialDirectoryStorage, D1UmkRotationStorage, D1BoxCommandStorage, D1BootUnlockV3Storage, RequestD1, type D1Database } from "@flagship/storage";
 import { CA_LEASE_PQ_PIN, hexToBytes } from "@flagship/protocol";
 import committedReceiptKeys from "../../../release/head-receipt-keys.json";
 import {
@@ -576,6 +582,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   VOUCHER_SIGNING_KEYS?: string;
   /** JSON overrides of the payment numbers (protocol paymentsConfig.ts); absent = the defaults. */
   PAYMENTS_CONFIG?: string;
+  /** Helpdesk texts one voucher buys (helpdeskTexts.ts). Unset: texts are not sold. */
+  HELPDESK_TEXTS_PER_VOUCHER?: string;
   /** "1" only in the gym: anyone may get up to 30 free test vouchers at POST /api/vouchers/test-issue. */
   VOUCHER_TEST_ISSUE?: string;
   /**
@@ -896,7 +904,7 @@ const ROUTE_RE = {
   SERVER_REGISTER: /^\/api\/server\/register$/,
   BOX_CLAIM_KEY: /^\/api\/box-claim\/key$/,
   ORGS: /^\/api\/orgs$/,
-  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|page|page-content|plan|plan-attestation|voucher-wallet|read-token)$/,
+  ORG_SUB: /^\/api\/orgs\/([0-9a-f]{32})\/(authority|invites|seats|revokes|freezes|overturns|vetoes|ceremonies|log|servers|servers\/code|servers\/register|seat-kems|box-kems|box-log-heads|keys|export|directory|directory\/slices|connectors|proposals|proposals\/decisions|desks|desks\/[0-9a-f]{16}\/revoke|desks\/[0-9a-f]{16}\/inbox-key|page|page-content|plan|plan-attestation|voucher-wallet|texts|read-token)$/,
   ORG_INVITE: /^\/api\/orgs\/([0-9a-f]{32})\/invites\/([0-9a-f]{32})(?:\/(accept|withdraw))?$/,
   ORG_CEREMONY_APPROVE: /^\/api\/orgs\/([0-9a-f]{32})\/ceremonies\/([0-9a-f]{64})\/approvals$/,
   BOX_CLAIM_MAILBOX: /^\/api\/box-claim\/mailbox\/([0-9a-f]{64})\/(to-box|to-phone)$/,
@@ -1131,6 +1139,8 @@ const ROUTE_RE = {
   VOUCHERS_EXCHANGE: /^\/api\/vouchers\/exchange$/,
   VOUCHERS_BATCH_CHECKOUT: /^\/api\/vouchers\/stripe\/batch-checkout$/,
   VOUCHERS_BATCH_ISSUE: /^\/api\/vouchers\/batch-issue$/,
+  VOUCHERS_CASH: /^\/api\/vouchers\/cash-(code|issue)$/,
+  VOUCHERS_CASH_ADMIN: /^\/api\/admin\/vouchers\/cash-codes(\/void)?$/,
   VOUCHERS_APPLE_NOTIFICATIONS: /^\/api\/vouchers\/apple\/notifications$/,
   STRIPE_WEBHOOK: /^\/api\/stripe\/webhook$/,
   STRIPE_CHECKOUT: /^\/api\/stripe\/checkout$/,
@@ -1910,6 +1920,9 @@ export async function tryControlPlane(
         const scope = orgReadScope(sub);
         const check = await requireOrgRead(rtd, orgId, request.headers.get("authorization"), scope);
         if (!check.ok) return finish(check.response);
+        if (sub === "texts") {
+          return finishRead({ status: 200, body: { left: await orgTextsLeft(new D1MeterStorage(env.DB), orgId), perVoucher: textsPerVoucherFromEnv(env.HELPDESK_TEXTS_PER_VOUCHER) }, headers: { "cache-control": "no-store" } });
+        }
         if (sub === "voucher-wallet") return finishRead(await handleOrgWalletGet({ ...od, wallets: new D1BlindVoucherStorage(env.DB) }, orgId));
         if (sub === "plan-attestation") return finishRead(await handleOrgPlanAttestation({ ...od, ca }, orgId));
         if (sub === "feature-rights") {
@@ -4133,6 +4146,8 @@ export async function tryControlPlane(
     ROUTE_RE.VOUCHERS_EXCHANGE.test(path) ||
     ROUTE_RE.VOUCHERS_BATCH_CHECKOUT.test(path) ||
     ROUTE_RE.VOUCHERS_BATCH_ISSUE.test(path) ||
+    ROUTE_RE.VOUCHERS_CASH.test(path) ||
+    ROUTE_RE.VOUCHERS_CASH_ADMIN.test(path) ||
     ROUTE_RE.VOUCHERS_APPLE_NOTIFICATIONS.test(path)
   ) {
     const voucherKeys = voucherSigningKeysFromEnv(env.VOUCHER_SIGNING_KEYS);
@@ -4164,6 +4179,18 @@ export async function tryControlPlane(
     }
     if (method === "POST" && ROUTE_RE.VOUCHERS_BATCH_ISSUE.test(path)) {
       return finish(await handleBatchIssue(rails, await readJson(request)));
+    }
+    // Cash top-up codes (docs/voici-helpdesk.md §11): the admin makes and voids them; the holder claims the vouchers.
+    const cashDeps = () => ({ keys: voucherKeys, config: paymentsConfig, payments: new D1VoucherPaymentStorage(env.DB), codes: new D1VoucherCashCodeStorage(env.DB) });
+    if (method === "POST" && ROUTE_RE.VOUCHERS_CASH.test(path)) {
+      const handle = path.endsWith("cash-code") ? handleCashCodeLookup : handleCashIssue;
+      return finish(await handle(cashDeps(), await readJson(request)));
+    }
+    if (method === "POST" && ROUTE_RE.VOUCHERS_CASH_ADMIN.test(path)) {
+      const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
+      if (auth) return finishPlain(auth);
+      const handle = path.endsWith("/void") ? handleCashCodeVoid : handleCashCodeCreate;
+      return finish(await handle(cashDeps(), await readJson(request)));
     }
     // An org wallet's exchange after its key rotated: spends old vouchers, blind-signs as many fresh ones.
     if (method === "POST" && ROUTE_RE.VOUCHERS_EXCHANGE.test(path)) {
@@ -4208,6 +4235,7 @@ export async function tryControlPlane(
             readTokens: accountReadTokenDeps(storage, env),
             rights: new D1RightsPolicyStorage(env.DB),
             orgs: { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfig },
+            textsPerVoucher: textsPerVoucherFromEnv(env.HELPDESK_TEXTS_PER_VOUCHER),
             ...(() => {
               const vault = vaultRedeemDeps(env, env.DB, paymentsConfig, voucherKeys);
               return vault ? { vault } : {};

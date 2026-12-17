@@ -1,4 +1,6 @@
 import { openDeskNote, solveVoiciCallPow } from "@flagship/protocol";
+import { orgTextsLeft } from "@flagship/control-plane";
+import { D1MeterStorage } from "@flagship/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DeskLimit, DeskQueue } from "../src/index.js";
 import { BODY, COMPANY, INBOX, ORG, makeWorld, type WorldOptions } from "./harness.js";
@@ -285,6 +287,28 @@ describe("the text", () => {
     await texted(t);
     await texted(t);
     expect(t.sent).toHaveLength(1);
+  });
+
+  it("charges one prepaid text each, and none for a text the provider refuses", async () => {
+    const t = await setup({ texts: 1 });
+    const left = () => orgTextsLeft(new D1MeterStorage(t.comDb), ORG);
+    await t.shift(t.p1, "in");
+    t.sms.accept = false;
+    await texted(t);
+    await t.pass(60_000);
+    expect(await left()).toBe(1);
+    t.sms.accept = true;
+    await texted(t);
+    await t.pass(60_000);
+    expect(t.sent).toHaveLength(1);
+    expect(await left()).toBe(0);
+  });
+
+  it("is not offered once the company has no text left", async () => {
+    const t = await setup({ texts: 0 });
+    const { a, r } = await texted(t);
+    expect(r.body).toEqual({ error: "alerts-off" });
+    expect((await t.status(a.ticket)).body.alerts).toBe(false);
   });
 
   it("is not offered without a provider", async () => {

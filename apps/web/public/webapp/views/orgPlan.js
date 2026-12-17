@@ -53,6 +53,16 @@ export function orgPlanErrorText(e) {
       return tr("A batch is {0} to {1} vouchers.", e.min, e.max);
     case "batch-key-bad":
       return tr("That isn't a Flagship batch key file.");
+    case "payment-invalid":
+      return tr("That isn't a top-up code.");
+    case "payment-used":
+      return tr("That top-up code was already used in another browser. Finish it there, or with its key file.");
+    case "payment-refunded":
+      return tr("That top-up code was cancelled.");
+    case "texts-off":
+      return tr("Text messages aren't on sale right now.");
+    case "not-enough-vouchers":
+      return tr("The org's wallet doesn't hold that many vouchers.");
     case "rail-off":
       return tr("Card payments aren't available right now.");
     case "bank-off":
@@ -138,6 +148,7 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
   const price = op.priceOf(cfg, seats);
   const bal = wallet ? op.orgBalance(cfg, { ...wallet.wallet, settings: { ...wallet.wallet.settings, seats } }) : null;
   const batches = op.pendingBatches();
+  const texts = wallet ? await op.loadOrgTexts(seat.orgId).catch(() => null) : null;
   host.innerHTML = `
     <p class="fs-detail-label">${escapeHtml(tr("Plan"))}</p>
     <p class="fs-row-title" data-org-plan-status>${escapeHtml(orgPlanStatusText(plan))}</p>
@@ -154,6 +165,19 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
       <p class="note" data-org-balance>${escapeHtml(trn(bal.vouchers, "{0} voucher in the org's wallet", "{0} vouchers in the org's wallet"))} · ${escapeHtml(trn(bal.months, "about {0} month", "about {0} months"))}</p>
       <label><input type="checkbox" data-org-autopay ${wallet.wallet.settings.autoPay ? "checked" : ""}> ${escapeHtml(tr("Pay automatically from the org's wallet"))}</label>
       <button class="secondary" data-org-import>${escapeHtml(tr("Import voucher files"))}</button>
+      <label>${escapeHtml(tr("Top-up code, paid in cash"))} <input type="text" data-org-code autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <button class="secondary" data-org-code-use>${escapeHtml(tr("Use the code"))}</button>
+      ${
+        texts
+          ? `<p class="note" data-org-texts>${escapeHtml(trn(texts.left, "{0} text message left for the helpdesk", "{0} text messages left for the helpdesk"))}</p>
+      ${
+        texts.perVoucher > 0
+          ? `<label>${escapeHtml(tr("Vouchers to spend on text messages ({0} each)", texts.perVoucher))} <input type="number" data-org-text-units min="1" max="${cfg.maxPerRequest}" value="1"></label>
+      <button class="secondary" data-org-texts-buy>${escapeHtml(tr("Buy text messages"))}</button>`
+          : ""
+      }`
+          : ""
+      }
       <label>${escapeHtml(tr("Invoiced batch for the company"))} <input type="number" data-org-batch-units min="${cfg.business.batchMinUnits}" max="${cfg.business.batchMaxUnits}" value="${Math.max(cfg.business.batchMinUnits, price.units * 12)}"></label>
       <p class="note">${escapeHtml(tr("The invoice names your company and the number of vouchers, never this org or anyone in it."))}</p>
       <button data-org-batch-buy ${pc.rails?.stripe ? "" : "disabled"}>${escapeHtml(tr("Buy a batch"))}</button>
@@ -225,6 +249,22 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
     }
     return { b, vouchers };
   };
+  host.querySelector("[data-org-code-use]")?.addEventListener("click", () =>
+    run(async () => {
+      // The key file is saved before the code is claimed: after that only the same seed can finish it.
+      const started = await op.startCashCode(host.querySelector("[data-org-code]")?.value, { paymentsConfig: pc });
+      if (started.keyFile) downloadTextFile(started.keyFile.name, started.keyFile.text);
+      const got = await finish(started.session);
+      if (!got) return null;
+      await op.updateOrgWallet(seat, snap, cfg, keys, (w) => ({ ...w, vouchers: [...w.vouchers, ...got.vouchers] }), opts());
+      op.forgetBatch(got.b.session);
+      return got.vouchers.length;
+    }, (n) => (n ? trn(n, "Added {0} voucher.", "Added {0} vouchers.") : null)),
+  );
+  host.querySelector("[data-org-texts-buy]")?.addEventListener("click", () => {
+    const units = Number(host.querySelector("[data-org-text-units]")?.value);
+    void run(() => op.buyTexts(seat, snap, cfg, keys, units, opts()), (r) => trn(r.texts, "Added {0} text message.", "Added {0} text messages."));
+  });
   for (const btn of host.querySelectorAll("[data-org-batch-wallet]")) {
     btn.addEventListener("click", () =>
       run(async () => {

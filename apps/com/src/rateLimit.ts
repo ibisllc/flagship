@@ -311,6 +311,8 @@ export type RateLimitEndpoint =
   | "vouchers-exchange"
   | "vouchers-batch-checkout"
   | "vouchers-batch-issue"
+  | "vouchers-cash-code"
+  | "vouchers-cash-issue"
   // Monetization — public per-user allowance read (the #6 dashboard + #7
   // alert data source). Unauthenticated account metadata (same class as the
   // `/pods` directory) keyed by username in the path; per-IP only, generous
@@ -684,6 +686,12 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "vouchers-batch-checkout": [
     { axis: "ip", limit: 5, windowSec: 60 },
     { axis: "ip", limit: 30, windowSec: 3600 },
+  ],
+  // A code is 100 bits, so this fences noise, not guessing.
+  "vouchers-cash-code": [{ axis: "ip", limit: 30, windowSec: 3600 }],
+  "vouchers-cash-issue": [
+    { axis: "ip", limit: 120, windowSec: 60 },
+    { axis: "ip", limit: 600, windowSec: 3600 },
   ],
   "vouchers-batch-issue": [
     { axis: "ip", limit: 120, windowSec: 60 },
@@ -1138,6 +1146,8 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && pathname === "/api/vouchers/exchange") return "vouchers-exchange";
   if (m === "POST" && pathname === "/api/vouchers/stripe/batch-checkout") return "vouchers-batch-checkout";
   if (m === "POST" && pathname === "/api/vouchers/batch-issue") return "vouchers-batch-issue";
+  if (m === "POST" && pathname === "/api/vouchers/cash-code") return "vouchers-cash-code";
+  if (m === "POST" && pathname === "/api/vouchers/cash-issue") return "vouchers-cash-issue";
   if (m === "POST" && pathname === "/api/vouchers/apple/notifications") return "vouchers-apple-notifications";
   if (/^\/api\/accounts\/[^/]+\/voucher-wallet$/.test(pathname)) return "voucher-wallet";
   if (m === "GET" && /^\/api\/users\/[^/]+\/(?:allowance|plan-attestation|overlay)$/.test(pathname)) {

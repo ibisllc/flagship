@@ -18,7 +18,7 @@ import {
   VOICI_CALL_POW_TTL_MS,
   type DeskQueueActionName,
 } from "@flagship/protocol";
-import { alertsAvailable, loadPage, refuse, withinBudget, type Env, type Page } from "./env.js";
+import { alertsAvailable, giveBackText, loadPage, refuse, takeText, withinBudget, type Env, type Page } from "./env.js";
 import { LINK_MS, SMS_ATTEMPTS, SMS_RETRY_MS, ahead, clockOut, nextWake, step, unring, type Desk, type Effect, type Entry, type QueueState } from "./queue.js";
 import { keyedHash, openNumber, randomCode, randomHex, sealNumber, sha256Hex } from "./secrets.js";
 import { smsLanguage, turnText } from "./sms.js";
@@ -163,7 +163,7 @@ export class DeskQueue {
     if (!alert?.sealedNumber) return;
     const code = randomCode();
     let accepted = false;
-    if (await withinBudget(this.env, `sms-page:${page.account}`, page.smsDailyMax, 86_400)) {
+    if ((await withinBudget(this.env, `sms-page:${page.account}`, page.smsDailyMax, 86_400)) && (await takeText(this.env, page.account))) {
       try {
         const to = await openNumber(this.env.SMS_NUMBER_KEY!, `${page.account}|${callId}`, alert.sealedNumber);
         const link = `https://voi.ci/${page.account}#${code}`;
@@ -171,6 +171,8 @@ export class DeskQueue {
       } catch {
         // Not logged: a provider's error may repeat the number.
       }
+      // A text the provider didn't take is not charged.
+      if (!accepted) await giveBackText(this.env, page.account);
     }
     const codeHash = await sha256Hex(code);
     await this.change(page, (s, now) => {
@@ -194,8 +196,8 @@ export class DeskQueue {
     return [...s.entries.values()].find((e) => e.ticketHash === ticketHash);
   }
 
-  private async view(s: QueueState, e: Entry) {
-    const base = { callId: e.id, alerts: alertsAvailable(this.env) };
+  private async view(page: Page, s: QueueState, e: Entry) {
+    const base = { callId: e.id, alerts: alertsAvailable(this.env) && page.texts };
     if (e.state === "answered") return { ...base, state: "answered" as const, desk: e.desk!, ...(e.answer ? { answer: e.answer } : {}) };
     if (e.state === "away") return { ...base, state: "texting" };
     return { ...base, state: "holding", ahead: ahead(s, e.id), staffed: s.desks.size > 0 };
@@ -218,7 +220,7 @@ export class DeskQueue {
     const challenge = issueVoiciCallPow({ pageId: page.orgId, issuedAt: this.now(), bits: page.powBits, rand: randomHex() }, await this.powSecret());
     const { account, displayName, inboxPubHex, hours, open, content } = page;
     const smsCountry = page.smsCountry ?? ORG_SMS_DEFAULT_COUNTRY;
-    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env), smsCountry, challenge });
+    return Response.json({ account, displayName, inboxPubHex, hours, open, content, alerts: alertsAvailable(this.env) && page.texts, smsCountry, challenge });
   }
 
   /** The work is real, ours, recent and not used before. */
@@ -249,7 +251,7 @@ export class DeskQueue {
     if (!out) return refuse(429, "queue-full");
     const view = await this.change(page, async (s) => {
       const e = s.entries.get(out);
-      return e ? this.view(s, e) : null;
+      return e ? this.view(page, s, e) : null;
     });
     return Response.json({ ticket, ...view });
   }
@@ -261,7 +263,7 @@ export class DeskQueue {
       const e = await this.byTicket(s, hash);
       if (!e) return null;
       e.seenAt = now;
-      return this.view(s, e);
+      return this.view(page, s, e);
     });
     if (!view) return refuse(410, "place-lost");
     if (view.state !== "answered") return Response.json(view);
@@ -274,7 +276,7 @@ export class DeskQueue {
   }
 
   private async alert(page: Page, body: Body): Promise<Response> {
-    if (!alertsAvailable(this.env)) return refuse(503, "alerts-off");
+    if (!alertsAvailable(this.env) || !page.texts) return refuse(503, "alerts-off");
     const { ticket, number, note } = body;
     if (typeof ticket !== "string" || typeof number !== "string" || !E164.test(number)) return refuse(400, "bad-number");
     if (note !== undefined && (typeof note !== "string" || note.length < NOTE_MIN_CHARS || note.length > NOTE_MAX_CHARS || !/^[A-Za-z0-9_-]+$/.test(note))) {
@@ -354,7 +356,7 @@ export class DeskQueue {
     if (!id) return refuse(410, "link-expired");
     const view = await this.change(page, async (s) => {
       const e = s.entries.get(id);
-      return e ? this.view(s, e) : null;
+      return e ? this.view(page, s, e) : null;
     });
     return Response.json({ ticket, ...view });
   }

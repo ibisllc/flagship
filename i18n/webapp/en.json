@@ -18652,5 +18652,57 @@
   "Your setup file couldn’t be signed yet. Try again later.": {
     "en": "Your setup file couldn’t be signed yet. Try again later.",
     "ctx": "webapp/lib/browserCreate.js:73"
+  },
+  "That isn't a top-up code.": {
+    "en": "That isn't a top-up code.",
+    "ctx": "webapp/views/orgPlan.js:57"
+  },
+  "That top-up code was already used in another browser. Finish it there, or with its key file.": {
+    "en": "That top-up code was already used in another browser. Finish it there, or with its key file.",
+    "ctx": "webapp/views/orgPlan.js:59"
+  },
+  "That top-up code was cancelled.": {
+    "en": "That top-up code was cancelled.",
+    "ctx": "webapp/views/orgPlan.js:61"
+  },
+  "Text messages aren't on sale right now.": {
+    "en": "Text messages aren't on sale right now.",
+    "ctx": "webapp/views/orgPlan.js:63"
+  },
+  "The org's wallet doesn't hold that many vouchers.": {
+    "en": "The org's wallet doesn't hold that many vouchers.",
+    "ctx": "webapp/views/orgPlan.js:65"
+  },
+  "Top-up code, paid in cash": {
+    "en": "Top-up code, paid in cash",
+    "ctx": "webapp/views/orgPlan.js:168"
+  },
+  "Use the code": {
+    "en": "Use the code",
+    "ctx": "webapp/views/orgPlan.js:169"
+  },
+  "Vouchers to spend on text messages ({0} each)": {
+    "en": "Vouchers to spend on text messages ({0} each)",
+    "ctx": "webapp/views/orgPlan.js:175"
+  },
+  "Buy text messages": {
+    "en": "Buy text messages",
+    "ctx": "webapp/views/orgPlan.js:176"
+  },
+  "{0} text message left for the helpdesk": {
+    "en": "{0} text message left for the helpdesk",
+    "ctx": "webapp/views/orgPlan.js:172"
+  },
+  "Added {0} text message.": {
+    "en": "Added {0} text message.",
+    "ctx": "webapp/views/orgPlan.js:266"
+  },
+  "{0} text messages left for the helpdesk": {
+    "en": "{0} text messages left for the helpdesk",
+    "ctx": "webapp/views/orgPlan.js:172"
+  },
+  "Added {0} text messages.": {
+    "en": "Added {0} text messages.",
+    "ctx": "webapp/views/orgPlan.js:266"
   }
 }

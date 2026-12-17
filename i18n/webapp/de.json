@@ -4589,5 +4589,18 @@
   "Anyone who gets a copy of this browser's data could try it quickly. A few random words are much safer. This check ran on this device only.": "Wer eine Kopie der Daten dieses Browsers erhält, könnte sie schnell ausprobieren. Ein paar zufällige Wörter sind viel sicherer. Diese Prüfung lief nur auf diesem Gerät.",
   "Use it anyway": "Trotzdem verwenden",
   "Choose another": "Andere wählen",
-  "Your setup file couldn’t be signed yet. Try again later.": "Deine Einrichtungsdatei konnte noch nicht signiert werden. Versuch es später erneut."
+  "Your setup file couldn’t be signed yet. Try again later.": "Deine Einrichtungsdatei konnte noch nicht signiert werden. Versuch es später erneut.",
+  "That isn't a top-up code.": "Das ist kein Aufladecode.",
+  "That top-up code was already used in another browser. Finish it there, or with its key file.": "Dieser Aufladecode wurde bereits in einem anderen Browser verwendet. Schließe es dort ab oder mit der Schlüsseldatei.",
+  "That top-up code was cancelled.": "Dieser Aufladecode wurde storniert.",
+  "Text messages aren't on sale right now.": "SMS werden zurzeit nicht verkauft.",
+  "The org's wallet doesn't hold that many vouchers.": "Die Wallet der Organisation enthält nicht so viele Gutscheine.",
+  "Top-up code, paid in cash": "Aufladecode, bar bezahlt",
+  "Use the code": "Code verwenden",
+  "Vouchers to spend on text messages ({0} each)": "Gutscheine für SMS ({0} je Gutschein)",
+  "Buy text messages": "SMS kaufen",
+  "{0} text message left for the helpdesk": "{0} SMS für den Helpdesk übrig",
+  "Added {0} text message.": "{0} SMS hinzugefügt.",
+  "{0} text messages left for the helpdesk": "{0} SMS für den Helpdesk übrig",
+  "Added {0} text messages.": "{0} SMS hinzugefügt."
 }
