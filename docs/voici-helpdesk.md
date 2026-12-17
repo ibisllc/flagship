@@ -108,6 +108,11 @@ key. A dropped call is not transferred (no transfer in v1).
 
 ### Leave your number: a link when it is your turn (owner, 2026-12-17)
 
+**Holding is the default** (owner, 2026-12-17): the caller sits on hold, connected to nothing, while their phone plays a
+waiting tune (our own, synthesised in the browser, with a mute button, started by the Call tap). The page must stay
+open: a phone browser may stop the sound, or drop the place, when the screen locks or the caller switches apps.
+**The text is optional.**
+
 A waiting caller may leave a number and close the page. **The company never calls them back.** When their turn is near,
 they get an SMS with `voi.ci/<company>#<one-time code>`, which puts them at the head of the queue for 5 minutes. The
 SMS also suggests installing the Flagship app, for ticket history and faster service.
@@ -118,10 +123,16 @@ SMS also suggests installing the Flagship app, for ticket history and faster ser
 - The SMS goes out before their turn (when they are about second in line). No person is kept idle for it: others are
   served until the link is opened. An unused link expires; the caller may leave the number again.
 - The link works in a browser. The app is never required.
-- Proposed: `.com` sends the SMS through an SMS provider, keeps the number only until it is sent, and charges the
-  company's vouchers per message. It therefore sees the number, and so does the provider. The alternative, the
-  company's Android phone sending it from its own SIM, keeps the number from us, but Google Play restricts SMS
-  sending permission and an iPhone cannot send one without a tap.
+- **`.com` sends the SMS through an SMS provider's API** and charges the company's vouchers per message. Owner,
+  2026-12-17: "I think it is safe to use an api on our server to send sms's - all we learn is that phone number X is in
+  touch with voi.ci page Y. it is a tradeoff. given that voi.ci will eventually expand to allow for the payment of
+  bills and all that in cameroon, I think we need to be comfortable handling some data (which we delete ASAP)".
+- **Deletion rule.** The number is held only until the text is due, and deleted as soon as the provider accepts the
+  message (or the caller cancels, or their place lapses). It is never written to a log, an error or analytics. Only a
+  keyed hash of it (a server secret, never a bare hash) is kept, for 24 hours, to limit abuse; then it is deleted.
+- **What we cannot delete.** The SMS provider and the phone networks keep their own records of the number and the
+  message. The caller page and the privacy text must say so.
+- **Bill payment is not covered.** Handling payments or bills later needs its own review, with counsel.
 - Open: the provider and price for Cameroon; limits per number against SMS abuse; what "faster service" and "history"
   mean for an app user.
 
