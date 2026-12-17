@@ -21,6 +21,10 @@ Owner decisions (2026-12-16, on the first draft):
 - **A rep's phone acts as a device of the organization**, not as the person who carries it.
 - **Anonymous calls stay.**
 - **A rep sees their own call history. Admins see every call and which rep's phone took it.**
+- **Slides and automations are editable per organization**, by a sales engineer, from the app's Social tab, using what
+  is already there. Simple and elegant.
+- **A rep may have a private Flagship account.** Clocking in (in Settings) switches to the company; admins get a
+  clock-in view (who was online when).
 
 ## 1. What exists
 
@@ -34,6 +38,8 @@ Owner decisions (2026-12-16, on the first draft):
 | Org calls, queue, call hub | **Not built.** `voici-calls-v2.md` §2 designed it on an org box; this replaces that for box-less orgs. |
 | voi.ci pages for an org name | **Not built.** A page is signed by a personal account's keys; an org has no UMK. |
 | Slides, forms, script, data channel, CRM | **Not built.** The call SDP check refuses anything but audio and video. |
+| Page editor in the Social tab (iOS, Android, webapp): inline editing of photo, name, bio, links, posts; Publish; three themes; call settings with business hours; admin-device-only publishing | Built. No slide, form, script or automation editing. |
+| Several accounts on one phone ("Profiles", switched in Settings) | Built. Each has its own account key. |
 | Anonymous (no account) callers | Built for pages whose setting allows it (proof of work). |
 
 ## 2. Every agent phone has its own name
@@ -75,7 +81,7 @@ its own.
 - **Removal.** An admin signs a revocation: the queue stops ringing the phone, the relays drop its eligibility, its
   certificate is revoked, `.com` refuses its reads, the app erases the desk profile when `.com` says it was removed
   (best effort), and the page inbox key is rotated. **What the rep already saw or copied cannot be taken back.**
-- **Shift.** A rep taps "On shift". Off shift, the phone is never rung.
+- **Shift.** A rep clocks in (§10). Clocked out, the phone is never rung.
 
 ## 4. The queue
 
@@ -86,7 +92,7 @@ the background, and a queue must work when the lead is asleep.
    part is for the **desk inbox key**, held by every enrolled desk phone, because the phone is not chosen yet; `.com`
    serves a request only to the phone it rings.
 2. The queue rings **one** available phone: round robin by longest time since its last call. Ring-all is a setting.
-3. No answer in about 20 s, or a decline: the next one. A rep who misses two in a row is set off shift.
+3. No answer in about 20 s, or a decline: the next one. A rep who misses two in a row is clocked out.
 4. Nobody free: the caller sees their position and an estimated wait, then "Leave a message".
 5. The phone's signed answer carries its hostname and TURN credential. The browser accepts it only if the signing key
    is in an admin-signed desk-device record for that page. Then it connects to that name.
@@ -153,7 +159,66 @@ Built today: proof of work, a 10-an-hour and 30-a-day budget per page, a per-add
   then tabs Script / Form / Slides.
 - French and English from the start (both are already app languages).
 
-## 9. Paying with cash
+## 9. The editor, in the Social tab
+
+A desk profile's Social tab has four parts: **Page**, **Slides**, **Script**, **Automations**. A form is a kind of
+slide. Nothing here is HTML or code.
+
+**Reused from today's editor** (`PageEditorScreen.swift`, `PageEditorScreens.kt`, `page-editor.js`):
+
+| Existing piece | Used for |
+|---|---|
+| Inline edit with pencil and Done, draft, Publish bar | editing a slide or script step in place |
+| Photo picking and JPEG handling (no metadata, size caps) | slide images |
+| Link list with add, reorder, remove | the slide list, script steps, form fields |
+| Themes (Classic, Ink, Sea) | the look of page and slides |
+| Call settings and business hours | opening hours |
+| Signed, content-addressed pieces with anti-rollback | the deck format |
+
+New: the slide, field, step and rule editors, and the renderer (also the preview).
+
+- **The deck** (slides, forms, script, rules) is one signed record with its own version number, apart from the page
+  index, so editing it never needs the page key.
+- **Who edits.** Admins, and an **editor**: a desk device whose admin-signed record says `editor`. An editor publishes
+  decks, nothing else (not reps, not who may call, not the page). A sales engineer is an editor. The caller's browser
+  and each rep phone check the deck signature against the admin-signed record; removing the editor ends it.
+- **Preview** plays the deck as a caller sees it, without a call. **Publish** applies to the next call; a call in
+  progress keeps the version it started with. **Roll back** republishes one of the last 10 versions under a new number
+  (keeping those versions' pieces is new work).
+- **Automations** are a fixed list, "when X, do Y", with at most one condition (a form field equals a value):
+
+| When | Do |
+|---|---|
+| call answered; slide shown | show a slide or form; open a script step |
+| caller submits a form | the same; fill CRM fields; tag; add a follow-up |
+| rep picks an outcome; call ends | add a follow-up; tag; send a prepared message |
+| call missed; nobody free; outside hours | show the caller a slide; add to the callback list |
+
+In-call rules run on the rep's phone. Rules for a call nobody took: `.com` can only show the caller signed slides and
+log the miss; anything that writes a sealed record or sends a message happens when a desk phone next opens. No
+webhooks, scripts or calls to other services in v1.
+
+## 10. Clocking in
+
+- A phone holds the desk profile beside the person's own accounts. **It is a new kind of profile**: no account key.
+  Settings shows **Clock in** on it; clocking in switches the app to the company, clocking out switches back.
+- **Calls while clocked in.** Today the app answers for one account at a time: it registers the ring token for the
+  active account, keeps earlier registrations, and answers with the active account's keys (read from the code, not
+  tested). So a private account's calls cannot be handled during a shift. v1: clock-in withdraws the private account's
+  ring token (the request exists, a null token) and clock-out restores it, so private callers get "no answer" meanwhile.
+  `.com` cannot do this itself without learning that the two belong to one person.
+- **Attendance record.** `flagship/desk-shift/v1|<org>|<rep>|<device>|<in|out>|<counter>|<time>`, signed by the desk
+  device; `.com` adds the time it received it, which is what counts. A rep is rung only once `.com` has the clock-in.
+- **No clock-out** (app killed, flat battery, no network): the queue clocks the phone out after two missed rings, or at
+  a maximum shift length. The entry reads "ended by the system", with the last time the phone was heard from. A
+  clock-out made offline is sent later, with both times shown.
+- **Admin view:** per rep and day, the shifts, how each ended, calls answered and missed; CSV export. A rep sees their
+  own.
+- **What it is not.** It shows who was clocked in and which rings they answered, not who was looking at the phone: an
+  iPhone cannot report presence from the background. Whether a force-quit iPhone or an app swiped away on a cheap
+  Android phone still rings must be tested.
+
+## 11. Paying with cash
 
 1. The owner (or a reseller) takes cash and issues a one-time **top-up code** for n vouchers from an admin screen.
 2. The org admin enters the code; the app blinds its tokens and `.com` signs them, so spends stay unlinkable.
@@ -163,15 +228,16 @@ New work: step 1 and the redemption half of step 2 (no cash rail exists today). 
 code (we sold it to them); vouchers give no anonymity in a direct sale and we should not claim any.
 App store rules on business services paid outside the app: **check before submitting** an app that shows any of this.
 
-## 10. For counsel before selling (not legal advice)
+## 12. For counsel before selling (not legal advice)
 
 - Data protection law in Cameroon (and Nigeria or France if data or a relay is there): who is controller of the CRM,
   what notice and consent a caller needs, data leaving the country.
 - Whether a relay in Cameroon needs a telecom licence or registration.
 - **No call recording in v1.** It needs consent rules and a place to keep audio; neither exists.
+- Recording employees' working hours: notice and retention duties toward reps.
 - Terms for operators we supply: they see the client's customer data as that organization's reps.
 
-## 11. Build order (sizes: S, M, L)
+## 13. Build order (sizes: S, M, L)
 
 | # | Work | Size |
 |---|---|---|
@@ -184,16 +250,25 @@ App store rules on business services paid outside the app: **check before submit
 | H7 | Sealed records, rep history, admin view, hand-over, new-phone re-wrap, export, snapshots | L |
 | H8 | Cash top-up codes and the admin screen; billing per rep | M |
 | H9 | Relay placement measurements and the second region | M |
+| H10 | Deck editor in the three Social tabs: slides, form fields, script, preview, roll back, editor role | L |
+| H11 | Automations: the fixed rule set and its editor | M |
+| H12 | Clock in and out, private ring token pause, attendance records, admin timesheet | M |
 
-A first sellable slice is H1-H5 (a shared phone desk with video), then H6, then H7.
+A first sellable slice is H1-H5 with H12 (a shared phone desk with video and timesheets), then H6 with H10, then H7
+and H11.
 
-## 12. What cannot work as asked
+## 14. What cannot work as asked
 
 - An iPhone cannot run a standing service for the lead; the sealed records replace it.
 - "Reps see only their own history" means a returning caller is a stranger to a new rep until an admin hands over.
 - Removing a rep stops future access; it cannot erase what their phone already showed them.
+- The editor cannot be only "existing components": themes, images, lists, drafts and publishing are reused, but slide,
+  form, script and rule editing do not exist.
+- A rep cannot take private calls while clocked in (§10).
+- "Who was online when" can only be "who was clocked in, and which rings they answered".
 
-## 13. Open questions for the owner
+## 15. Open questions for the owner
 
-1. May reps have no personal Flagship account at all (a desk phone joins by scanning an admin's code)? Assumed yes.
-2. Who is the first client, how many reps, and what must their slides and form collect?
+1. May an editor publish a deck directly, or must an admin approve it first? Assumed directly.
+2. Is it acceptable that a rep's private calls go unanswered during a shift? Assumed yes.
+3. Who is the first client, how many reps, and what must their slides and form collect?
