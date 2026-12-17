@@ -1126,6 +1126,16 @@
     },
     {
       "check": "signed-tags",
+      "key": "ios:flagship/rescue-history/v1",
+      "reason": "A phone catches its account copy up from its box before a rescue session; Android signs the request, the iOS port is open (register, Phones: rescue history)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/rescue-history/v1",
+      "reason": "Offline control is phones only: a browser cannot pin a box's own certificate, so the webapp never asks a box for its history."
+    },
+    {
+      "check": "signed-tags",
       "key": "web:flagship/server-restore/v1",
       "reason": "A server waits for its backup on a server.restore command (Q01 P29c, pq-suites §31.8); the webapp and Android deleted the create-time order. iOS still signs it until its backups v3 port; then the tag goes."
     },

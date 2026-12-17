@@ -15,6 +15,8 @@ import {
   type RescueExchange,
 } from "../src/rescue.js";
 import { hex } from "../src/canonicalBase.js";
+import { hybridSign } from "../src/pqHybrid.js";
+import { rescueHistoryBytes, TAG_RESCUE_HISTORY } from "../src/rescue.js";
 import { deriveSTK, deriveSWK } from "../src/keys.js";
 import { OPS } from "../src/commandOps.js";
 
@@ -64,6 +66,15 @@ describe("rescue vectors (test-vectors/rescue/vectors.json)", () => {
     for (const op of ["server.rescue", "server.offline-control"]) {
       expect(OPS[op]).toMatchObject({ target: "server", permission: "admin", fresh: "-", sensitive: true, share: false });
     }
+  });
+});
+
+describe("rescue history vector", () => {
+  const h = (V as unknown as { history: { edSeedHex: string; mldsaSeedHex: string; helloDigest: string; after: number; canonical: string; signature: string } }).history;
+  it("pins the canonical bytes and the deterministic hybrid signature", () => {
+    const payload = rescueHistoryBytes(h.helloDigest, h.after);
+    expect(new TextDecoder().decode(payload)).toBe(h.canonical);
+    expect(hex(hybridSign(Buffer.from(h.edSeedHex + h.mldsaSeedHex, "hex"), TAG_RESCUE_HISTORY, payload, { deterministic: true }))).toBe(h.signature);
   });
 });
 

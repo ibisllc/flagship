@@ -1,5 +1,11 @@
 package com.flagshipserver.app.core.pq
 
+import com.flagshipserver.app.core.BoxCommandReply
+import com.flagshipserver.app.core.BoxCommandTransport
+import com.flagshipserver.app.core.BoxCommander
+import com.flagshipserver.app.core.Rescue
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -56,6 +62,7 @@ class EnrolV3Test {
     @Test
     fun adminPhoneAddsAPhoneThatJoins() = runBlocking {
         val w = world()
+        val behind = w.session.chain
         val (d, s) = MemoryQrRelayV3.pair()
         val newPhone = SoftwareCredentialSecrets.generate("phone")
         val rec = newPhone.record("phone", CredentialCustody.HARDWARE_WRAPPED, t0 - 1_000)
@@ -104,6 +111,37 @@ class EnrolV3Test {
         assertEquals(2, w.com.entries.size)
         sj.refresh(w.com.client(), { newPhone }, { t0 })
         assertEquals("harbour", sj.chain.username)
+
+        assertPhoneBehindCatchesUpFromItsBox(behind, w)
+    }
+
+    /** A phone holding the chain from before the approval takes the missing entry from its box (`/api/rescue/history`). */
+    private suspend fun assertPhoneBehindCatchesUpFromItsBox(behind: CredentialChainRecord, w: World) {
+        var held = behind
+        val asked = mutableListOf<Int>()
+        val digest = "cd".repeat(32)
+        val commander = BoxCommander(
+            session = { CredentialSession(held, t0) }, signer = { w.admin }, client = w.com.client(),
+            transport = object : BoxCommandTransport {
+                override suspend fun postToBox(serverDomain: String, body: JsonObject) = BoxCommandReply(500, JsonObject(emptyMap()))
+                override suspend fun deposit(accountId: String, body: JsonObject) = BoxCommandReply(500, JsonObject(emptyMap()))
+            },
+            persist = { held = it }, now = { t0 },
+        )
+        fun page(entries: List<JsonElement>, more: Boolean) = JsonObject(mapOf("entries" to JsonArray(entries), "more" to JsonPrimitive(more)))
+
+        // Entries that don't verify are not kept.
+        commander.catchUp(digest, "test") { _, _ -> page(listOf(w.com.entries.first()), false) }
+        assertEquals(1, held.hops.size)
+
+        commander.catchUp(digest, "test") { after, sig ->
+            asked += after
+            Credential.verifySignature(w.admin.edPub, w.admin.mldsaPub, Rescue.TAG_RESCUE_HISTORY, Rescue.historyBytes(digest, after), sig)
+            page(w.com.entries.drop(after).take(1), w.com.entries.size > after + 1)
+        }
+        assertEquals(listOf(1), asked)
+        assertEquals(w.com.entries.size, held.hops.size)
+        assertEquals(2L, CredentialSession(held, t0).version)
     }
 
     @Test

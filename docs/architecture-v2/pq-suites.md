@@ -2926,8 +2926,8 @@ above `after`, with `headVersion` and `more`. It answers only a credential of th
 credential's hybrid signature, purpose `flagship/rescue-history/v1`, over `flagship/rescue-history/v1|<helloDigest>|<after>`,
 bound to a hello the box issued, unexpired, on its current certificate, and spending nothing (the same hello then opens the
 session). A stranger on the network learns nothing about the account. The phone replays the entries it lacks through its own
-chain verification, signs the command against the new head, and opens the session. Phones (P19/P20 for iOS/Android) do not
-call it yet.
+chain verification, signs the command against the new head, and opens the session. Android calls it before signing
+`server.rescue` (`after` = the entries it holds); iOS does not yet.
 
 **Sensitivity has one source.** The F column lives only in the op table data (`commandOps.ts`, a leaf module with no
 imports from `authState.ts` or `command.ts`), including the payload-conditional rows; `authState.ts`

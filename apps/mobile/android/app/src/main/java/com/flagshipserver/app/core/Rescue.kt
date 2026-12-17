@@ -98,6 +98,10 @@ object Rescue {
         return HexUtil.encode(mac.doFinal("$DISCOVERY_TAG|${serverDomain.lowercase()}".toByteArray(Charsets.UTF_8)).copyOf(8))
     }
 
+    /** `flagship/rescue-history/v1|<helloDigest>|<after>`: what this phone's credential signs to catch up from its box. */
+    const val TAG_RESCUE_HISTORY = "flagship/rescue-history/v1"
+    fun historyBytes(helloDigest: String, after: Int): ByteArray = "$TAG_RESCUE_HISTORY|$helloDigest|$after".toByteArray(Charsets.UTF_8)
+
     fun newNonce(): String = HexUtil.encode(ByteArray(16).also { SecureRandom().nextBytes(it) })
 
     enum class Action(val wire: String) {
