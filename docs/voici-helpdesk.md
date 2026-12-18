@@ -68,8 +68,27 @@ its own.
   background exception as today. No pre-emption: nobody else may claim a phone's name.
 - **Concurrency.** As many calls at once as phones on shift, one per phone. Limits are the plan, the relay's bandwidth
   (a video call passes through it twice, up to 1.2 Mbit/s each way) and each phone's network.
-- **Mesh.** A second relay region needs bare-class forwarding between relays. `relay-mesh.md` designs it;
-  `voici-calls.md` still lists a call across two relays as open. Test it before the Cameroon relay.
+- **Mesh (checked 2026-12-17; needs an owner decision).** A mesh relay refuses desk sessions (`unavailable`), one
+  relay or several. It admits a phone's name only from proof it checks against the relay log (the account's admin root,
+  relay-mesh.md §8.2), so that even a blessed but compromised relay can't grant a name to a made-up key. A desk record
+  is signed by org admins' seat keys, which the log doesn't carry. Visitor routing also reads `<device>.desk.<org>` as
+  a box name. Choices:
+  - **A (recommended).** A new relay-log entry: `.com` publishes each live desk name and its key, and removes it on
+    revocation or plan lapse. Desk phones then get their own item type between relays, checked against that entry.
+    Peers can't invent a desk key; `.com` is trusted as it already is for the log's account entries. Every relay must
+    be upgraded before the first such entry, because an older one stops at an entry kind it doesn't know.
+  - **B.** The relay holding the desk asks `.com`, as a non-mesh relay does, and tells no peer. Small, but works with
+    one relay only, and `.com` learns which relay holds a desk phone (§12 says it never does).
+- **Before a relay in Cameroon, Nigeria or France (code, not provisioning).**
+  - The mesh item above, and a call across two relays, never tested.
+  - Steering: `*.<apex>` is one address today. Without regional DNS steering the audio goes through the far relay even
+    when both ends are local. relay-mesh.md §2 wants a Cloudflare load balancer on the wildcard, unverified;
+    `npm run zone-health` and the release relay check expect the single address.
+  - A non-Fly relay has Caddy in front of `:8443`, and the relay then sees every client as Caddy's address
+    (`client_address` reads only `Fly-Client-IP` or the socket peer), so all phones share one per-address cap.
+  - That cap (8 open phone tunnels per address, 20 `begin`s a minute) also hits a call centre behind one office
+    connection, on any relay: a ninth rep can't start work there.
+  - A shared `tunnel.<apex>` certificate across more than one Fly relay is still open (runbooks/relay-mesh.md §4).
 - Certificate Transparency logs are public: they show how many phones an organization has enrolled, under opaque
   labels.
 
