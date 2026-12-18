@@ -17,6 +17,16 @@ import FlagshipAPI
 /// middle (which must present another one) is caught before the phone signs anything.
 public enum Rescue {
     public static let helloTag = "flagship/rescue-hello/v1"
+    /// What a phone's credential signs to catch its account copy up from its box: `<tag>|<helloDigest>|<after>`.
+    public static let historyTag = "flagship/rescue-history/v1"
+    public static func historyBytes(helloDigest: String, after: Int) -> [UInt8] { Array("\(historyTag)|\(helloDigest)|\(after)".utf8) }
+
+    /// A page of the box's accepted account history (`POST /api/rescue/history`).
+    public struct HistoryPage: Sendable {
+        public var entries: [JSONValue]
+        public var more: Bool
+        public init(entries: [JSONValue], more: Bool) { self.entries = entries; self.more = more }
+    }
     static let discoveryTag = "flagship/lan-discovery/v1"
     /// A hello and the order that answers it are good for this long.
     public static let helloTtlMs: Int64 = 2 * 60_000

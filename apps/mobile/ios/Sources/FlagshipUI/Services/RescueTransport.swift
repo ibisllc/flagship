@@ -101,6 +101,8 @@ public protocol RescueConnection: AnyObject, Sendable {
     func hello(clientNonce: String) async throws -> RescueHelloReply
     /// After a good hello: only connections that present this certificate are accepted.
     func pin(certSha256: String)
+    /// `POST /api/rescue/history`: the box's account entries above `after`; nil when it serves none.
+    func history(exchange: Rescue.Exchange, after: Int, sig: [String: String]) async throws -> Rescue.HistoryPage?
     /// `command`: the signed `server.rescue` command that answers `exchange`'s hello.
     func openSession(command: JSONValue, exchange: Rescue.Exchange) async throws -> Int64
     func server() async throws -> RescueServerSnapshot
@@ -111,6 +113,11 @@ public protocol RescueConnection: AnyObject, Sendable {
     func bundle(offset: Int64) async throws -> Data
     func archiveForget() async throws
     func close()
+}
+
+public extension RescueConnection {
+    /// A connection that serves no history (a test double): nothing to catch up on.
+    func history(exchange: Rescue.Exchange, after: Int, sig: [String: String]) async throws -> Rescue.HistoryPage? { nil }
 }
 
 public protocol RescueConnector: Sendable {
@@ -227,6 +234,29 @@ public final class LiveRescueConnection: RescueConnection, @unchecked Sendable {
 
     private static func json(_ v: JSONValue) throws -> Any {
         try JSONSerialization.jsonObject(with: Data(try CanonicalJson.canonicalJsonBytes(v)))
+    }
+
+    public func history(exchange: Rescue.Exchange, after: Int, sig: [String: String]) async throws -> Rescue.HistoryPage? {
+        let body: [String: Any] = [
+            "exchange": ["clientNonce": exchange.clientNonce, "boxNonce": exchange.boxNonce, "issuedAt": exchange.issuedAt],
+            "after": after,
+            "sig": sig,
+        ]
+        // A box that refuses or has no history leaves this phone's copy as it is; the session answer then says why.
+        let data: Data
+        do {
+            (data, _) = try await request("/api/rescue/history", method: "POST", json: body)
+        } catch RescueTransportError.box {
+            return nil
+        }
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let raw = o["entries"] as? [Any] else { return nil }
+        var entries: [JSONValue] = []
+        for e in raw {
+            guard let d = try? JSONSerialization.data(withJSONObject: e, options: [.fragmentsAllowed]), let t = String(data: d, encoding: .utf8),
+                  let v = JSONValue.parse(t) else { return nil }
+            entries.append(v)
+        }
+        return Rescue.HistoryPage(entries: entries, more: (o["more"] as? Bool) == true)
     }
 
     public func openSession(command: JSONValue, exchange: Rescue.Exchange) async throws -> Int64 {

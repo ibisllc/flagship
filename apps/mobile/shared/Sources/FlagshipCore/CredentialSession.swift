@@ -174,6 +174,19 @@ public final class CredentialSession: @unchecked Sendable {
         return chain
     }
 
+    /// Entries the box holds beyond this phone's chain (`/api/rescue/history`), verified hop by hop on top of it. False, and
+    /// nothing kept, when they would not verify, move the head back or remove this credential.
+    @discardableResult
+    public func follow(_ entries: [JSONValue], now: Int64) -> Bool {
+        guard let next = try? Self.verify(chain.entries + entries, now: now, keys: []) else { return false }
+        if (next.body["version"]?.safeInt ?? 0) < version { return false }
+        guard let entry = AuthState.credentialIn(next.body, credId, now: now), entry["recordHash"]?.string == credentialRecord.recordHashHex else { return false }
+        chain.hops += entries.compactMap { try? CanonicalJson.canonicalJson($0) }
+        state = next
+        permissions = entry["permissions"]?.array?.compactMap(\.string) ?? []
+        return true
+    }
+
     /// After this device published `hops` itself (an approval): the verified head, and the answer's receipt (or the
     /// interim when `.com`'s head is exactly that head and no receipt key is certified).
     func adopt(published hops: [JSONValue], head: (version: Int64, stateHash: String)?, receipt: JSONValue?, now: Int64, keys: [HeadReceipt.ReceiptKey]) throws {

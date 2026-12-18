@@ -26,6 +26,15 @@ final class RescueVectorTests: XCTestCase {
                         boxNonce: c["boxNonce"] as! String, certSha256: c["certSha256"] as! String, issuedAt: i64(c["issuedAt"]))
     }
 
+    func testHistoryRequestSignsTheSameBytesAsEveryPort() throws {
+        let h = try XCTUnwrap(try load("vectors.json")["history"] as? [String: Any])
+        let payload = Rescue.historyBytes(helloDigest: h["helloDigest"] as! String, after: (h["after"] as! NSNumber).intValue)
+        XCTAssertEqual(String(decoding: payload, as: UTF8.self), h["canonical"] as? String)
+        let sk = [UInt8](d(h["edSeedHex"])) + [UInt8](d(h["mldsaSeedHex"]))
+        let sig = try PqHybrid.hybridSign(secretKey: sk, purpose: Rescue.historyTag, payload: payload, deterministic: true)
+        XCTAssertEqual(PqBin.hex(sig), h["signature"] as? String)
+    }
+
     func testHelloSessionAndDiscovery() throws {
         let v = try load("vectors.json")
         for c in v["cases"] as! [[String: Any]] {

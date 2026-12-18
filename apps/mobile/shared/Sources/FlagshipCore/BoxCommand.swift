@@ -137,9 +137,14 @@ public protocol BoxCommanding: Sendable {
     func serverIds(ofStks stks: [String]) -> [String]
     /// The server keys of `ids`, in the same order; unknown ids are left out.
     func stks(ofServerIds ids: [String]) -> [String]
+    /// Brings this phone's account copy up to the box's before an offline order (`.com` may be gone): `fetch` asks the box
+    /// for the entries after `after`, signed for `helloDigest`; they are kept only if they verify on this phone.
+    func catchUp(helloDigest: String, reason: String, fetch: @Sendable (_ after: Int, _ sig: [String: String]) async throws -> Rescue.HistoryPage?) async
 }
 
 public extension BoxCommanding {
+    func catchUp(helloDigest: String, reason: String, fetch: @Sendable (Int, [String: String]) async throws -> Rescue.HistoryPage?) async {}
+
     func lookUp(domain: String, reason: String) async -> AccountServerEntry? {
         servers().first { $0.domain == domain.lowercased() }
     }
@@ -264,6 +269,21 @@ public final class BoxCommander: BoxCommanding, @unchecked Sendable {
             persist(s.chain)
         } catch {}
         return AccountServerEntry.list(of: s).first { $0.domain == domain.lowercased() }
+    }
+
+    private static let historyPages = 64
+
+    public func catchUp(helloDigest: String, reason: String, fetch: @Sendable (Int, [String: String]) async throws -> Rescue.HistoryPage?) async {
+        guard let s = try? session(), let key = try? await signer(reason) else { return }
+        for _ in 0..<Self.historyPages {
+            let after = s.chain.hops.count
+            do {
+                let sig = try Credential.sign(key, purpose: Rescue.historyTag, payload: Rescue.historyBytes(helloDigest: helloDigest, after: after))
+                guard let page = try await fetch(after, sig.json), !page.entries.isEmpty, s.follow(page.entries, now: now()) else { return }
+                persist(s.chain)
+                if !page.more { return }
+            } catch { return }
+        }
     }
 
     // MARK: Signing

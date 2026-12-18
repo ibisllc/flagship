@@ -18,6 +18,8 @@ public struct OfflineControlEnvironment: Sendable {
     /// confirmed (it needs no `.com`); the box's gate checks it.
     public var signCommand: @Sendable (_ request: BoxCommandRequest) async throws -> JSONValue
     public var connector: RescueConnector
+    /// Catches this phone's account copy up from the box before it signs (`BoxCommanding.catchUp`).
+    public var catchUp: @Sendable (_ helloDigest: String, _ reason: String, _ fetch: @Sendable (Int, [String: String]) async throws -> Rescue.HistoryPage?) async -> Void
     public var discovery: @Sendable () -> RescueDiscovery
     public var book: RescueServerBook
     public var now: @Sendable () -> Int64
@@ -25,9 +27,12 @@ public struct OfflineControlEnvironment: Sendable {
     public init(servers: @escaping @Sendable () -> [(domain: String, stkHex: String?, lan: [String])],
                 pinnedMldsa: @escaping @Sendable (String) -> String?, strict: @escaping @Sendable (String) -> Bool,
                 signCommand: @escaping @Sendable (BoxCommandRequest) async throws -> JSONValue,
-                connector: RescueConnector, discovery: @escaping @Sendable () -> RescueDiscovery, book: RescueServerBook,
+                connector: RescueConnector,
+                catchUp: @escaping @Sendable (String, String, @Sendable (Int, [String: String]) async throws -> Rescue.HistoryPage?) async -> Void = { _, _, _ in },
+                discovery: @escaping @Sendable () -> RescueDiscovery, book: RescueServerBook,
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.servers = servers; self.pinnedMldsa = pinnedMldsa; self.strict = strict; self.signCommand = signCommand
+        self.catchUp = catchUp
         self.connector = connector; self.discovery = discovery; self.book = book; self.now = now
     }
 
@@ -49,6 +54,7 @@ public struct OfflineControlEnvironment: Sendable {
             strict: { QuantumSafetyService.isStrict(username: user, serverDomain: $0) },
             signCommand: { try await commander.sign($0) },
             connector: LiveRescueConnector(),
+            catchUp: { digest, reason, fetch in await commander.catchUp(helloDigest: digest, reason: reason, fetch: fetch) },
             discovery: { BonjourRescueDiscovery() },
             book: .shared)
     }
@@ -227,9 +233,11 @@ public final class OfflineControlViewModel {
         conn.pin(certSha256: reply.seenCertSha256)
         // The command names this hello by its digest; the box rebuilds the hello from the exchange and its own certificate.
         let digest = try reply.hello.helloDigest()
+        let reason = String(localized: "Connect to \(domain) on this network")
+        let exchange = reply.hello
+        await env.catchUp(digest, reason) { after, sig in try await conn.history(exchange: exchange, after: after, sig: sig) }
         let command = try await env.signCommand(BoxCommandRequest(
-            op: "server.rescue", serverDomain: domain, payload: ["helloDigest": .string(digest)], delivery: .box,
-            reason: String(localized: "Connect to \(domain) on this network")))
+            op: "server.rescue", serverDomain: domain, payload: ["helloDigest": .string(digest)], delivery: .box, reason: reason))
         _ = try await conn.openSession(command: command, exchange: reply.hello)
         helloDigest = digest
         let s = try await conn.server()
